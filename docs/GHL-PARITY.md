@@ -16,7 +16,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Dates | Date, time, date-time | Date, time, date and time (typed "30/11/2026 2:30 pm" or picked; shown Indian style; stored as the account's local time) |
 | Files | File upload, signature | Signature on forms (stored on the submission). File upload: never on public forms (decided) |
 | Other | User picker | Not a field type: contacts have an owner and deals an assigned person, which is what GHL's user picker is mostly used for (filters, bulk "assign owner", automations) |
-| Records | Contacts, opportunities, companies, custom objects | Contacts, deals, companies (docs/CONTACTS.md "Companies"), custom objects with their own fields, linked to contacts (docs/CONTACTS.md "Custom objects") |
+| Records | Contacts, opportunities, companies, custom objects | Contacts, deals, companies (docs/CONTACTS.md "Companies"), custom objects with their own fields, linked to contacts, deals and companies (associations, shown on both sides) and imported from CSV (docs/CONTACTS.md "Custom objects"); the "Custom object record added or changed" automation trigger and the "Create or update custom object record" step, with `{{record.*}}`, export to CSV and a contacts filter by record (docs/AUTOMATIONS-MCP.md) |
 | Organisation | Folders (groups), placeholder, description, unique key | Groups (create, rename, reorder, delete, bulk move, drag to reorder fields), placeholder, stable key (merge tag) |
 | On the contact | Sections per folder | "Contact details" card, then one collapsible section per group (remembered per person), "Hide empty fields" and a search box |
 | AI contact search | Search contacts by describing them (AI) | **Find with AI** in Filters: a sentence becomes tag, date, field, owner and deal filters, checked against the account's real tags, fields, people and pipelines, then shown for review before applying (docs/CONTACTS.md "Find with AI") |
@@ -41,7 +41,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Fallbacks | Yes (email) | Yes, everywhere: `{{contact.first_name \| there}}` |
 | Where used | SMS, email, workflows, funnels, social | Email, WhatsApp, automations, broadcasts, pages and forms |
 | Trigger links | Yes | Yes (automations: "Trigger link clicked") |
-| Lead scoring | Contact score, "Update lead score" action, score trigger | Lead score on every contact, "Change lead score" step, "Lead score reached" trigger, If / else and filters on it (docs/CONTACTS.md "Lead score") |
+| Lead scoring | Contact score, "Update lead score" action, score trigger, scoring rules | Lead score on every contact, "Change lead score" step, "Lead score reached" trigger, If / else and filters on it, and **scoring rules** (event → points, saved as automations in a "Lead scoring" folder) (docs/CONTACTS.md "Lead score") |
 | Task and DND triggers | Task added, task due reminder, contact DND changed | Same: "Task added" (by a team member), "Task due" (X minutes before, `{{task.*}}` in the run), "Do not disturb turned on or off" (email / WhatsApp) |
 | Scheduler trigger | Start a workflow daily, weekly or monthly at a time, for a set of contacts | Same: "Scheduler" (every day, chosen weekdays or a day of the month, at a time in the account's time zone), for every contact or those with any of the chosen tags, once per contact per run |
 | Quiz and AI bot actions | Course quiz events; turn the Conversation AI bot on / off for a contact in a workflow | Trigger "Quiz submitted" (course, passed / failed, `{{quiz.*}}` in the run) and step "AI replies on / off" for the contact's conversation |
@@ -50,6 +50,8 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Delete contact action | "Delete contact" workflow action | Step "Delete contact": deletes the contact for good and ends the run (their other runs stop); must be the last step of its branch, and only people who can delete contacts can save it (docs/AUTOMATIONS-MCP.md `delete_contact`) |
 | Workflow to workflow | "Add to workflow", "Remove from workflow" | "Start another automation", "End another automation" (one or every other) |
 | A/B split in workflows | Split by percentage | If / else "a random split (A/B test)": 1-99% go down Yes |
+| Multi-branch If / else | If / else with several branches (segments) | "Add else if" on an If / else: up to 8 branches between Yes and No, each with its own condition and steps; the first that matches runs, No runs when none does |
+| Workflow re-entry | "Allow re-entry" setting | "Contacts can go through it more than once" in the builder (on by default); off, a contact who went through it once is never started again (enforced in the database; test runs don't count) |
 | Inbound webhook trigger | Yes (premium action) | Yes, free: own URL per automation, contact matched or created, `{{webhook.*}}` fields (docs/AUTOMATIONS-MCP.md "Inbound webhook") |
 | Custom webhook action (method, headers, body, use the response) | Yes (premium action) | Yes, free: GET / POST / PUT / PATCH / DELETE, headers, JSON / form / text body with merge fields; the answer is `{{webhook_response.*}}` in later steps and can fill contact fields (docs/AUTOMATIONS-MCP.md `custom_webhook`) |
 

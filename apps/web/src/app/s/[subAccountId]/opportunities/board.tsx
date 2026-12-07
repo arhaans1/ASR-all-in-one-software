@@ -25,6 +25,7 @@ import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea 
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DealRecords } from "./deal-records";
 import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
@@ -402,6 +403,7 @@ function DealFields({
 }
 
 export function Board({
+  openDealId,
   subAccountId,
   pipelineId,
   stages,
@@ -417,6 +419,8 @@ export function Board({
   knownTags,
   workflows,
 }: {
+  /** A deal to open on arrival (`?deal=`). */
+  openDealId?: string;
   subAccountId: string;
   pipelineId: string;
   stages: BoardStage[];
@@ -440,7 +444,7 @@ export function Board({
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<BoardDeal | null>(null);
+  const [selected, setSelected] = useState<BoardDeal | null>(() => (openDealId ? stages.flatMap((st) => st.opportunities).find((d) => d.id === openDealId) ?? null : null));
   const [addTo, setAddTo] = useState<string | null>(null);
   const [notesFor, setNotesFor] = useState<BoardDeal | null>(null);
   const [fields, setFields] = useState(cardFields);
@@ -642,6 +646,7 @@ export function Board({
               <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} />
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
+            {access.contacts ? <DealRecords key={`records-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} /> : null}
             <div className="border-t border-line pt-4">
               <ConfirmDialog
                 trigger={

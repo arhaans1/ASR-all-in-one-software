@@ -48,6 +48,7 @@ export const TRIGGER_TYPES = {
   task_due: "Task due (X minutes before, or when it's due)",
   dnd_changed: "Do not disturb turned on or off",
   note_added: "Note added (by a team member)",
+  object_record: "Custom object record added or changed",
   contact_changed: "Contact changed (a field got a new value)",
   webinar_registered: "Registered for a webinar",
   webinar_attended: "Attended a webinar",
@@ -207,6 +208,16 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("webinar_left_before_pitch"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("trigger_link_clicked"), linkId: z.string().nullable() }),
   z.object({ type: z.literal("page_visited"), pageId: z.string().nullable() }),
+  /**
+   * A record of the object (null = any custom object) linked to the contact ("added") or a linked record changed
+   * ("changed"; `field` = only that field's key, "$name" = the record's name, null = any change). {{record.*}} in the run.
+   */
+  z.object({
+    type: z.literal("object_record"),
+    objectId: z.string().uuid().nullable().default(null),
+    event: z.enum(["added", "changed"]).default("added"),
+    field: z.string().trim().regex(/^(\$name|[a-z0-9_]{1,40})$/, "Choose the field").nullable().default(null),
+  }),
   z.object({ type: z.literal("website_form_submitted") }),
   /** Another app posts to this workflow's own URL (/api/hooks/workflows/<key>, made when the trigger is saved). */
   z.object({ type: z.literal("inbound_webhook") }),
@@ -378,6 +389,7 @@ export const STEP_TYPES = {
   end_workflow: "End another automation",
   go_to: "Go to step",
   update_custom_value: "Update custom value",
+  save_object_record: "Create or update custom object record",
   ai_prompt: "Ask AI (your own AI key)",
   if_else: "If / else",
   webhook: "Send webhook",
@@ -700,6 +712,23 @@ const simpleSteps = [
     value: z.string().max(5000, "Keep it under 5,000 characters").default(""),
   }),
   /**
+   * Saves a record of a custom object for the contact (docs/AUTOMATIONS-MCP.md "save_object_record"): "update" changes
+   * the contact's latest linked record of the object (or adds one when they have none), "create" always adds one.
+   * `name` (merge fields) is the record's name: needed to add one, left as it is on an update when empty. `values` set
+   * fields by key (merge fields; an empty result leaves the field alone). The record is linked to the contact.
+   */
+  z.object({
+    id,
+    type: z.literal("save_object_record"),
+    objectId: z.string().trim().uuid("Choose the custom object"),
+    mode: z.enum(["update", "create"]).default("update"),
+    name: z.string().max(500).default(""),
+    values: z
+      .array(z.object({ key: z.string().trim().regex(/^[a-z0-9_]{1,40}$/, "Choose the field"), value: z.string().max(2000, "Keep each value under 2,000 characters") }))
+      .max(50)
+      .default([]),
+  }),
+  /**
    * Asks the client account's own AI (Pages → AI settings) a question with merge fields. The answer is {{ai.answer}}
    * in later steps of the run and can be saved to a contact field (saveTo "field", target = its key) or a custom value
    * (saveTo "custom_value", target = its key). Skipped (the run carries on) with no key, at the plan's AI limit or if
@@ -807,14 +836,25 @@ const simpleSteps = [
 export const simpleStepSchema = z.discriminatedUnion("type", simpleSteps);
 export type SimpleStep = z.infer<typeof simpleStepSchema>;
 
-const ifElseStep = z.object({
-  id,
-  type: z.literal("if_else"),
+const branchCondition = {
   condition: z.enum(Object.keys(BRANCH_CONDITIONS) as [BranchCondition, ...BranchCondition[]]),
   tag: z.string().trim().max(50).default(""),
   field: z.string().trim().max(60).default(""),
   value: z.string().trim().max(200).default(""),
+};
+/** An "Else if" of an If / else: checked, in order, when the main condition (and earlier branches) didn't match. */
+const elseIfBranch = z.object({ id, ...branchCondition, steps: z.array(simpleStepSchema).max(25).default([]) });
+export type ElseIfBranch = z.infer<typeof elseIfBranch>;
+/** Most "Else if" branches on one If / else. */
+export const MAX_ELSE_IF = 8;
+
+const ifElseStep = z.object({
+  id,
+  type: z.literal("if_else"),
+  ...branchCondition,
   yes: z.array(simpleStepSchema).max(25).default([]),
+  /** "Else if" branches between Yes and No (the first that matches runs; No runs when none does). */
+  branches: z.array(elseIfBranch).max(MAX_ELSE_IF).optional(),
   no: z.array(simpleStepSchema).max(25).default([]),
 });
 
@@ -825,23 +865,30 @@ export type IfElseStep = z.infer<typeof ifElseStep>;
 /** Every step, including those inside If / else branches (for validation and lookups). */
 /** A workflow's "Send email" steps in order, labelled "Email 2: <subject>" (the number is what MCP's email_number means). */
 export function emailSteps(steps: unknown[]): { stepId: string; label: string }[] {
-  type Raw = { type?: unknown; id?: unknown; subject?: unknown; yes?: unknown; no?: unknown };
+  type Raw = { type?: unknown; id?: unknown; subject?: unknown; yes?: unknown; no?: unknown; branches?: unknown };
   const list = (v: unknown) => (Array.isArray(v) ? (v as Raw[]).filter((s) => s && typeof s === "object") : []);
-  // allSteps' order: each If / else's "yes" steps, then its "no" steps.
-  const flat = list(steps).flatMap((s) => (s.type === "if_else" ? [s, ...list(s.yes), ...list(s.no)] : [s]));
+  // allSteps' order: each If / else's "yes" steps, its "else if" steps, then its "no" steps.
+  const branchSteps = (v: unknown) => (Array.isArray(v) ? (v as { steps?: unknown }[]).flatMap((b) => list(b?.steps)) : []);
+  const flat = list(steps).flatMap((s) => (s.type === "if_else" ? [s, ...list(s.yes), ...branchSteps(s.branches), ...list(s.no)] : [s]));
   return flat
     .filter((s) => s.type === "send_email" && typeof s.id === "string")
     .map((s, i) => ({ stepId: s.id as string, label: `Email ${i + 1}: ${String(s.subject ?? "").slice(0, 80) || "(no subject)"}` }));
 }
 
 export function allSteps(steps: WorkflowStep[]): WorkflowStep[] {
-  return steps.flatMap((s) => (s.type === "if_else" ? [s, ...s.yes, ...s.no] : [s]));
+  return steps.flatMap((s) => (s.type === "if_else" ? [s, ...s.yes, ...(s.branches ?? []).flatMap((b) => b.steps), ...s.no] : [s]));
+}
+
+/** An "Else if" branch as the If / else test the runner checks (same condition fields, its own id). */
+export function elseIfTest(s: IfElseStep, b: ElseIfBranch): IfElseStep {
+  return { id: b.id, type: "if_else", condition: b.condition, tag: b.tag, field: b.field, value: b.value, yes: [], branches: [], no: [] };
 }
 
 /**
  * The flat program the runner walks (an enrollment's current_step is a position in it):
- * an If / else becomes a test that falls through to its "yes" steps or jumps to its "no" steps,
- * and the end of "yes" jumps past "no".
+ * an If / else becomes a test that falls through to its "yes" steps or jumps to the next test, and the end of
+ * "yes" jumps past the rest. Each "else if" is another test (with its steps and a jump to the end) between "yes"
+ * and "no", so an If / else without them compiles exactly as before.
  */
 export type ProgramOp = { op: "run"; step: SimpleStep } | { op: "if"; step: IfElseStep; elseAt: number } | { op: "goto"; to: number };
 export function compileWorkflow(steps: WorkflowStep[]): ProgramOp[] {
@@ -851,14 +898,23 @@ export function compileWorkflow(steps: WorkflowStep[]): ProgramOp[] {
       out.push({ op: "run", step: s });
       continue;
     }
-    const test: ProgramOp & { op: "if" } = { op: "if", step: s, elseAt: -1 };
+    const skips: (ProgramOp & { op: "goto" })[] = [];
+    let test: ProgramOp & { op: "if" } = { op: "if", step: s, elseAt: -1 };
     out.push(test);
     for (const y of s.yes) out.push({ op: "run", step: y });
-    const skip: ProgramOp & { op: "goto" } = { op: "goto", to: -1 };
-    out.push(skip);
+    skips.push({ op: "goto", to: -1 });
+    out.push(skips[skips.length - 1]!);
+    for (const b of s.branches ?? []) {
+      test.elseAt = out.length;
+      test = { op: "if", step: elseIfTest(s, b), elseAt: -1 };
+      out.push(test);
+      for (const y of b.steps) out.push({ op: "run", step: y });
+      skips.push({ op: "goto", to: -1 });
+      out.push(skips[skips.length - 1]!);
+    }
     test.elseAt = out.length;
     for (const n of s.no) out.push({ op: "run", step: n });
-    skip.to = out.length;
+    for (const skip of skips) skip.to = out.length;
   }
   return out;
 }
@@ -873,7 +929,7 @@ export function programPositions(steps: WorkflowStep[]): Map<string, number> {
 }
 
 export function newStep(type: StepType, stepId: string): WorkflowStep {
-  if (type === "if_else") return { id: stepId, type, condition: "has_tag", tag: "", field: "", value: "", yes: [], no: [] };
+  if (type === "if_else") return { id: stepId, type, condition: "has_tag", tag: "", field: "", value: "", yes: [], branches: [], no: [] };
   if (type === "webhook") return { id: stepId, type, url: "", secret: "" };
   return newSimpleStep(type, stepId);
 }
@@ -960,6 +1016,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, stepId: "", times: 3 };
     case "update_custom_value":
       return { id: stepId, type, key: "", value: "" };
+    case "save_object_record":
+      return { id: stepId, type, objectId: "", mode: "update", name: "", values: [] };
     case "ai_prompt":
       return { id: stepId, type, prompt: "Write a warm one-line opener for {{contact.first_name | there}}, who is interested in {{contact.source | our services}}. Plain text only.", saveTo: "none", target: "" };
     case "webhook":
@@ -1113,6 +1171,8 @@ export function describeStep(s: WorkflowStep): string {
       return s.workflowId ? "End another automation" : "End all their other automations";
     case "update_custom_value":
       return `Set {{custom_values.${s.key || "…"}}}`;
+    case "save_object_record":
+      return s.mode === "create" ? "Create custom object record" : "Create or update custom object record";
     case "ai_prompt":
       return s.saveTo === "field" ? `Ask AI → ${fieldName(s.target)}` : s.saveTo === "custom_value" ? `Ask AI → {{custom_values.${s.target || "…"}}}` : "Ask AI";
     case "go_to":

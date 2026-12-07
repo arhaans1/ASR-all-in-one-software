@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -32,6 +32,8 @@ export const workflows = pgTable(
     inboundAt: timestamp("inbound_at", { withTimezone: true }),
     /** The folder it's listed under on the Automations page (null: none). */
     folder: text("folder"),
+    /** "Allow re-entry": false = a contact who went through it once (any outcome) isn't started again. */
+    allowReentry: boolean("allow_reentry").notNull().default(true),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -99,6 +101,7 @@ export const workflowEnrollments = pgTable(
     uniqueIndex("workflow_enrollments_live_key").on(t.workflowId, t.contactId).where(sql`${t.status} = 'active'`),
     index("workflow_enrollments_due_idx").on(t.nextRunAt).where(sql`${t.status} = 'active'`),
     index("workflow_enrollments_workflow_idx").on(t.workflowId, t.status),
+    index("workflow_enrollments_contact_idx").on(t.workflowId, t.contactId),
   ],
 );
 

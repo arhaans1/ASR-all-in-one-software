@@ -85,6 +85,7 @@ export * from "./snippets";
 export * from "./messaging-providers";
 export * from "./whatsapp-onboarding";
 export * from "./automations";
+export * from "./lead-scoring";
 export * from "./manual-actions";
 export * from "./workflow-versions";
 export * from "./workflow-schema";
