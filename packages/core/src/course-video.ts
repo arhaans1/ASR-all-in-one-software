@@ -58,3 +58,8 @@ export function youtubeId(raw: string | null | undefined): string | null {
     return null;
   }
 }
+
+/** Players that tell us when the video ends (YouTube, video files): the ones "Lessons with a video" completion can follow. */
+export function videoEndTrackable(raw: string | null | undefined): boolean {
+  return !!youtubeId(raw) || videoEmbed(raw ?? "")?.kind === "video";
+}

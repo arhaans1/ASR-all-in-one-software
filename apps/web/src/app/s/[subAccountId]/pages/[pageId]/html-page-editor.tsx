@@ -1,14 +1,15 @@
 "use client";
 
-import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical } from "lucide-react";
+import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Input, Label } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
-import { deletePageAction, publishPageAction, saveHtmlPageAction, updatePageDetailsAction } from "../actions";
+import { deletePageAction, duplicatePageAction, publishPageAction, saveHtmlPageAction, updatePageDetailsAction } from "../actions";
 
 /** Website pages: the HTML on the left, a sandboxed preview on the right; publish when it's ready. */
 export function HtmlPageEditor({
@@ -41,6 +42,15 @@ export function HtmlPageEditor({
   const latest = useRef(html);
   latest.current = html;
   const dirty = html !== saved;
+  const router = useRouter();
+  // "Duplicate" (docs/DUPLICATE.md): a draft copy of the saved page, opened in the editor.
+  const duplicate = async () => {
+    if (dirty && !window.confirm("Your unsaved changes won't be in the copy. Duplicate the last saved version?")) return;
+    const res = await duplicatePageAction(subAccountId, pageId);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success("Copy made. It's a draft until you publish it.");
+    router.push(`/s/${subAccountId}/pages/${res.data}`);
+  };
 
   // The preview follows the code after a short pause.
   useEffect(() => {
@@ -103,6 +113,9 @@ export function HtmlPageEditor({
               <Link href={`/s/${subAccountId}/pages/${pageId}/tracking`}>
                 <Code2 /> Tracking code
               </Link>
+            </DropdownItem>
+            <DropdownItem onSelect={() => void duplicate()}>
+              <Copy /> Duplicate
             </DropdownItem>
             <DropdownItem asChild>
               <Link href={`/s/${subAccountId}/pages/${pageId}/split-test`}>

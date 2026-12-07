@@ -1,6 +1,6 @@
-import { billingDocumentPayments, billingDocumentReminders, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
+import { billingDocumentPayments, billingDocumentReminders, billingDocumentSignReminders, billingDocumentSigners, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentField, type DocumentFieldValues, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
 import { and, asc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactBilling } from "./billing-details";
 import { contactDisplayName } from "./contacts";
@@ -10,6 +10,7 @@ import {
   applyChoices,
   CHOICE_KINDS,
   CONVERTS_TO,
+  DOCUMENT_FIELD_TYPES,
   DOCUMENT_KINDS,
   KIND_LABEL,
   PAYMENT_METHODS,
@@ -47,6 +48,9 @@ function friendly(error: unknown): never {
   const cause = (error as { cause?: { code?: string; message?: string; constraint?: string } }).cause ?? (error as { code?: string; message?: string; constraint?: string });
   if (isUniqueViolation(error)) throw new UserFacingError("Another document of this kind already has that number.");
   if (isPermissionDenied(error)) throw new UserFacingError(NO_PERMISSION);
+  if (cause?.code === "55000" && cause.message?.includes("someone has signed")) throw new UserFacingError("Someone has signed it, so it can't be changed now. If it needs changing, void it and make a new one.");
+  if (cause?.code === "55000" && cause.message?.includes("fields can no longer")) throw new UserFacingError("The client has answered, so the fields can't be changed now.");
+  if (cause?.code === "23514" && cause.constraint?.includes("fields")) throw new UserFacingError("Check the fields for the client: up to 20, each with a label up to 80 characters.");
   if (cause?.code === "55000" && cause.message?.includes("less than what")) throw new UserFacingError("The total can't be less than what's been paid. Remove a payment first.");
   if (cause?.code === "22023" && cause.message?.includes("payment schedule"))
     throw new UserFacingError("Check the payment schedule: two to twelve parts that add up to 100%, with their dates in order.");
@@ -110,6 +114,12 @@ export const billingSettingsInput = z.object({
     .transform((d) => [...new Set(d)].sort((a, b) => a - b))
     .refine((d) => d.length >= 1, "Pick at least one day to send reminders on")
     .refine((d) => d.every((x) => (REMINDER_DAYS as readonly number[]).includes(x)), "Pick the reminder days from the list"),
+  /** Email whoever hasn't answered a proposal, estimate or contract yet (docs/DOCUMENTS.md "Reminders to sign"). */
+  signRemindersEnabled: z.boolean().default(false),
+  /** Days between reminders, the first that many days after it was sent. */
+  signReminderEvery: z.coerce.number().int().min(1, "Remind every 1 to 14 days").max(14, "Remind every 1 to 14 days").default(3),
+  /** Reminders per person at most. */
+  signReminderMax: z.coerce.number().int().min(1, "Send 1 to 5 reminders").max(5, "Send 1 to 5 reminders").default(3),
 }).superRefine((s, ctx) => {
   const number = `${s.invoicePrefix}${String(s.invoiceNext).padStart(s.numberPadding, "0")}`;
   if (number.length > 16)
@@ -232,6 +242,27 @@ export const paymentScheduleInput = z
     if (parts.some((p, i) => i > 0 && p.dueDate < parts[i - 1]!.dueDate)) ctx.addIssue({ code: "custom", message: "Put the parts in order of their due dates." });
   });
 
+/** Fields for the client (docs/DOCUMENTS.md "Fields for the client"): up to 20; a field without an id gets one. */
+export const documentFieldsInput = z
+  .array(
+    z.object({
+      id: z.string().regex(/^[a-z0-9]{1,12}$/).optional(),
+      label: z.string().trim().min(1, "Give each field a label").max(80, "Field labels: up to 80 characters"),
+      type: z.enum(DOCUMENT_FIELD_TYPES),
+      required: z.boolean().default(false),
+    }),
+  )
+  .max(20, "Up to 20 fields")
+  .transform((fs): DocumentField[] => {
+    const seen = new Set<string>();
+    return fs.map((f) => {
+      let id = f.id && !seen.has(f.id) ? f.id : "";
+      while (!id || seen.has(id)) id = randomBytes(4).toString("hex");
+      seen.add(id);
+      return { id, label: f.label, type: f.type, required: f.required };
+    });
+  });
+
 export const documentInput = z.object({
   title: optional(200),
   number: z.string().trim().max(30).optional(),
@@ -251,6 +282,10 @@ export const documentInput = z.object({
   showBankDetails: z.boolean().optional(),
   paymentLink: z.boolean().optional(),
   requiresSignature: z.boolean().optional(),
+  /** Someone in the account signs it too, in the app, once it's out (needs requiresSignature). */
+  countersign: z.boolean().optional(),
+  /** Proposals, estimates and contracts: fields the client fills in when answering. */
+  fields: documentFieldsInput.optional(),
   /** Invoices: parts of the total due by dates (null: paid in one go). */
   paymentSchedule: paymentScheduleInput.nullish(),
   /** Invoices: send the account's payment reminders for this one. */
@@ -407,7 +442,9 @@ export async function createDocument(
         showBankDetails: data.showBankDetails ?? true,
         paymentLink: data.paymentLink ?? false,
         requiresSignature: data.requiresSignature ?? kind === "contract",
+        countersign: kind !== "invoice" && (data.requiresSignature ?? kind === "contract") && (data.countersign ?? false),
         paymentSchedule: kind === "invoice" ? (data.paymentSchedule ?? null) : null,
+        fields: kind === "invoice" ? [] : (data.fields ?? []),
         reminders: data.reminders ?? true,
         createdBy: scope.userId,
       })
@@ -450,7 +487,10 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
   if (data.showBankDetails !== undefined) set.showBankDetails = data.showBankDetails;
   if (data.paymentLink !== undefined) set.paymentLink = data.paymentLink;
   if (data.requiresSignature !== undefined) set.requiresSignature = data.requiresSignature;
+  if (data.countersign !== undefined) set.countersign = data.countersign;
+  if (data.requiresSignature === false) set.countersign = false;
   if (data.paymentSchedule !== undefined) set.paymentSchedule = data.paymentSchedule;
+  if (data.fields !== undefined) set.fields = data.fields;
   if (data.reminders !== undefined) set.reminders = data.reminders;
   if (!Object.keys(set).length) return;
   try {
@@ -460,6 +500,8 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
       .where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)))
       .returning({ id: billingDocuments.id });
     if (!rows.length) throw new UserFacingError(NO_PERMISSION);
+    // Without a signature there's nobody else to sign either.
+    if (data.requiresSignature === false) await tx.delete(billingDocumentSigners).where(eq(billingDocumentSigners.documentId, id));
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
     friendly(error);
@@ -706,6 +748,8 @@ export async function convertDocument(tx: UserTx, scope: Scope, id: string, to: 
         showBankDetails: doc.showBankDetails,
         paymentLink: doc.paymentLink,
         requiresSignature: to === "contract" || (to !== "invoice" && doc.requiresSignature),
+        countersign: to !== "invoice" && doc.countersign && (to === "contract" || doc.requiresSignature),
+        fields: to === "invoice" ? [] : doc.fields,
         sourceDocumentId: doc.id,
         ...(to === "invoice" && doc.paidAt
           ? { paidAt: doc.paidAt, paidAmount: doc.paidAmount, paymentMethod: doc.paymentMethod, paymentReference: doc.paymentReference }
@@ -778,6 +822,29 @@ export function verifyDocumentToken(token: string): string | null {
 
 export const documentLink = (origin: string, id: string) => `${origin.replace(/\/+$/, "")}/doc/${documentToken(id)}`;
 
+/** A document in the client's portal (docs/DOCUMENTS.md "In the client portal"); `path` opens it on its signed link. */
+export type StudentDocument = {
+  id: string;
+  kind: DocumentKind;
+  number: string;
+  title: string | null;
+  status: DocumentStatus;
+  currency: string;
+  total: number;
+  /** Invoices: paise still to pay (0 once paid; always 0 for other kinds). */
+  left: number;
+  issueDate: string;
+  /** Invoices: the next unpaid part's date (or the due date); others: valid until. */
+  dueDate: string | null;
+  path: string;
+};
+
+/** The documents the account sent a signed-in portal contact (withService, after checking the student session). */
+export async function studentDocuments(service: UserTx, subAccountId: string, contactId: string): Promise<StudentDocument[]> {
+  const [r] = await service.execute<{ d: Omit<StudentDocument, "path">[] }>(sql`select app.student_documents(${subAccountId}, ${contactId}) as d`);
+  return (r?.d ?? []).map((d) => ({ ...d, path: `/doc/${documentToken(d.id)}` }));
+}
+
 export type PublicDocument = {
   id: string;
   kind: DocumentKind;
@@ -818,8 +885,22 @@ export type PublicDocument = {
   dueNow: number;
   /** An invoice's payment schedule with each part's amount and what's left of it. */
   schedule: SchedulePart[] | null;
+  /** Who else signs and who has so far (null when only the client signs). */
+  signing: DocumentSigning | null;
+  /** Fields the client fills in, and their answers once they have. */
+  fields: DocumentField[];
+  fieldValues: DocumentFieldValues;
   business: string;
   bank: { accountName: string | null; accountNumber: string | null; ifsc: string | null; bankName: string | null; branch: string | null; upiId: string | null; note: string | null } | null;
+};
+
+export type DocumentSigning = {
+  clientSigned: boolean;
+  signers: { name: string; signedAt: string | null; signerName: string | null; signature: string | null }[];
+  countersign: boolean;
+  countersignedAt: string | null;
+  countersignerName: string | null;
+  countersignature: string | null;
 };
 
 /** The client's copy (withService, after the link's signature is checked). Null for a bad link or a draft. */
@@ -834,20 +915,181 @@ export async function getPublicDocument(service: UserTx, token: string): Promise
 export async function respondToDocument(
   service: UserTx,
   token: string,
-  input: { accept: boolean; name?: string | null; signature?: string | null; reason?: string | null; ip?: string | null; choices?: LineChoice[] | null },
-): Promise<DocumentStatus> {
+  input: { accept: boolean; name?: string | null; signature?: string | null; reason?: string | null; ip?: string | null; choices?: LineChoice[] | null; values?: DocumentFieldValues | null },
+): Promise<DocumentStatus | "waiting"> {
   const id = verifyDocumentToken(token);
   if (!id) throw new UserFacingError("This link isn't valid.");
   try {
-    const [r] = await service.execute<{ status: DocumentStatus }>(
+    // The client's answers to the document's fields go in first (required ones checked), in the same transaction.
+    if (input.accept) await service.execute(sql`select app.document_fill(${id}, ${JSON.stringify(input.values ?? {})}::jsonb)`);
+    const [r] = await service.execute<{ status: DocumentStatus | "waiting" }>(
       sql`select app.document_respond(${id}, ${input.accept}, ${input.name ?? null}, ${input.signature ?? null}, ${input.ip ?? null}, ${input.reason ?? null}, ${input.choices ? JSON.stringify(input.choices) : null}::jsonb) as status`,
     );
     return r!.status;
   } catch (error) {
-    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
-    if (cause?.code === "55000" || cause?.code === "22023") throw new UserFacingError(`${cause.message!.charAt(0).toUpperCase()}${cause.message!.slice(1)}.`);
+    answerError(error);
+  }
+}
+
+function answerError(error: unknown): never {
+  const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+  if (cause?.code === "55000" || cause?.code === "22023") throw new UserFacingError(`${cause.message!.charAt(0).toUpperCase()}${cause.message!.slice(1)}.`);
+  throw error;
+}
+
+// ── More signers and countersigning (docs/DOCUMENTS.md "More signers and countersigning") ─────────────
+
+const MAX_SIGNERS = 5;
+
+/** `s.<signer id>.<signature>`: another signer's own link to the document (/doc/<token>). */
+export const signerToken = (id: string) => `s.${id}.${createHmac("sha256", linkKey()).update(`signer:${id}`).digest("base64url").slice(0, 22)}`;
+
+export function verifySignerToken(token: string): string | null {
+  const [s, id, sig, ...rest] = token.split(".");
+  if (s !== "s" || !id || !sig || rest.length || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const expected = signerToken(id).split(".")[2]!;
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
+}
+
+export const signerLink = (origin: string, id: string) => `${origin.replace(/\/+$/, "")}/doc/${signerToken(id)}`;
+
+/** A document's other signers, in signing order, with their contact's details. */
+export async function listDocumentSigners(tx: UserTx, documentId: string) {
+  return tx
+    .select({
+      id: billingDocumentSigners.id,
+      contactId: billingDocumentSigners.contactId,
+      name: billingDocumentSigners.name,
+      email: contacts.email,
+      phone: contacts.phone,
+      signedAt: billingDocumentSigners.signedAt,
+      signerName: billingDocumentSigners.signerName,
+      signature: billingDocumentSigners.signature,
+    })
+    .from(billingDocumentSigners)
+    .leftJoin(contacts, eq(contacts.id, billingDocumentSigners.contactId))
+    .where(eq(billingDocumentSigners.documentId, documentId))
+    .orderBy(asc(billingDocumentSigners.position), asc(billingDocumentSigners.createdAt));
+}
+export type DocumentSignerRow = Awaited<ReturnType<typeof listDocumentSigners>>[number];
+
+const SIGNED_LOCK = "Someone has signed it, so signers can't be changed now.";
+
+/** Adds a contact who signs the document too (up to 5). The document must ask for a signature. */
+export async function addDocumentSigner(tx: UserTx, scope: Omit<Scope, "userId">, documentId: string, contactId: string) {
+  const doc = await loadForAction(tx, scope.subAccountId, documentId);
+  if (doc.kind === "invoice" || !doc.requiresSignature) throw new UserFacingError("Turn on signing for this document first.");
+  if (!["draft", "sent", "viewed", "declined"].includes(doc.status)) throw new UserFacingError("This document can't take more signers now.");
+  if (doc.contactId === contactId) throw new UserFacingError("That's the document's client: they sign on the main link.");
+  const [c] = await tx.select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone }).from(contacts).where(and(eq(contacts.subAccountId, scope.subAccountId), eq(contacts.id, contactId)));
+  if (!c) throw new UserFacingError("Contact not found.");
+  const name = contactDisplayName(c).slice(0, 120) || "Signer";
+  const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(billingDocumentSigners).where(eq(billingDocumentSigners.documentId, documentId));
+  if (n >= MAX_SIGNERS) throw new UserFacingError(`Up to ${MAX_SIGNERS} other signers.`);
+  try {
+    const [row] = await tx
+      .insert(billingDocumentSigners)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, documentId, contactId, name, position: n })
+      .returning({ id: billingDocumentSigners.id });
+    return row!.id;
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (isUniqueViolation(error)) throw new UserFacingError("That contact already signs this document.");
+    if (code === "54000") throw new UserFacingError(`Up to ${MAX_SIGNERS} other signers.`);
+    if (isPermissionDenied(error)) throw new UserFacingError(doc.status === "sent" || doc.status === "viewed" ? SIGNED_LOCK : NO_PERMISSION);
     throw error;
   }
+}
+
+/** Takes a signer off the document (before anyone has signed). */
+export async function removeDocumentSigner(tx: UserTx, subAccountId: string, documentId: string, signerId: string) {
+  const rows = await tx
+    .delete(billingDocumentSigners)
+    .where(and(eq(billingDocumentSigners.subAccountId, subAccountId), eq(billingDocumentSigners.documentId, documentId), eq(billingDocumentSigners.id, signerId)))
+    .returning({ id: billingDocumentSigners.id });
+  if (!rows.length) throw new UserFacingError(SIGNED_LOCK);
+}
+
+/** Someone in the account countersigns in the app. Returns the document's status, or "waiting" for the others. */
+export async function countersignDocument(tx: UserTx, subAccountId: string, id: string, input: { name: string; signature: string }): Promise<DocumentStatus | "waiting"> {
+  try {
+    const [r] = await tx.execute<{ status: DocumentStatus | "waiting" }>(sql`select app.document_countersign(${subAccountId}, ${id}, ${input.name}, ${input.signature}) as status`);
+    return r!.status;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError(NO_PERMISSION);
+    answerError(error);
+  }
+}
+
+export type SignerDocument = {
+  doc: PublicDocument;
+  signer: { name: string; signedAt: string | null; signerName: string | null; canSign: boolean; waitingForClient: boolean };
+};
+
+/** Another signer's page (withService, after their link's signature is checked). Null for a bad link. */
+export async function getSignerDocument(service: UserTx, token: string): Promise<SignerDocument | null> {
+  const id = verifySignerToken(token);
+  if (!id) return null;
+  const [r] = await service.execute<{ page: SignerDocument | null }>(sql`select app.document_signer_public(${id}) as page`);
+  return r?.page ?? null;
+}
+
+/** Another signer signs or declines (withService, after their link's signature is checked). */
+export async function respondAsSigner(
+  service: UserTx,
+  token: string,
+  input: { accept: boolean; name?: string | null; signature?: string | null; reason?: string | null; ip?: string | null },
+): Promise<DocumentStatus | "waiting"> {
+  const id = verifySignerToken(token);
+  if (!id) throw new UserFacingError("This link isn't valid.");
+  try {
+    const [r] = await service.execute<{ status: DocumentStatus | "waiting" }>(
+      sql`select app.document_signer_respond(${id}, ${input.accept}, ${input.name ?? null}, ${input.signature ?? null}, ${input.ip ?? null}, ${input.reason ?? null}) as status`,
+    );
+    return r!.status;
+  } catch (error) {
+    answerError(error);
+  }
+}
+
+/** "Hi Priya, please review and sign contract CON-3 from ASR Media here: <link>" */
+export function signerMessage(doc: { kind: string; number: string }, v: { firstName?: string | null; business: string; link: string }) {
+  return `Hi ${v.firstName?.trim() || "there"}, please review and sign ${KIND_LABEL[doc.kind as DocumentKind].toLowerCase()} ${doc.number} from ${v.business} here: ${v.link}`;
+}
+
+/** Sends a signer their own link by email or WhatsApp (the document must already be out with the client). */
+export async function sendToSigner(
+  tx: UserTx,
+  scope: Scope,
+  documentId: string,
+  signerId: string,
+  input: { channel: SendChannel; origin: string },
+): Promise<{ link: string; queued: QueuedMessage }> {
+  const channel = z.enum(SEND_CHANNELS).parse(input.channel);
+  const doc = await loadForAction(tx, scope.subAccountId, documentId);
+  if (doc.status !== "sent" && doc.status !== "viewed") throw new UserFacingError("Send the document to the client first.");
+  const [s] = await tx.select().from(billingDocumentSigners).where(and(eq(billingDocumentSigners.documentId, doc.id), eq(billingDocumentSigners.id, signerId)));
+  if (!s) throw new UserFacingError("Signer not found.");
+  if (s.signedAt) throw new UserFacingError("They've already signed.");
+  if (!s.contactId) throw new UserFacingError("This signer's contact was deleted. Copy their link instead.");
+  const [c] = await tx.select({ firstName: contacts.firstName }).from(contacts).where(eq(contacts.id, s.contactId));
+  const [account] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, scope.subAccountId));
+  const business = account?.name ?? "us";
+  const link = signerLink(input.origin, s.id);
+  let queued: QueuedMessage | null;
+  try {
+    const conversationId = await openConversation(tx, scope, s.contactId);
+    queued = await queueMessage(tx, scope, conversationId, {
+      channel,
+      subject: channel === "email" ? `Please sign ${KIND_LABEL[doc.kind as DocumentKind].toLowerCase()} ${doc.number} from ${business}` : undefined,
+      body: signerMessage(doc, { firstName: c?.firstName, business, link }),
+    });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Sending needs access to Conversations. Copy the link instead.");
+    throw error;
+  }
+  if (!queued) throw new UserFacingError("The message couldn't be sent. Copy the link instead.");
+  return { link, queued };
 }
 
 // ── Paying online ─────────────────────────────────────────────────────────────────────
@@ -1070,6 +1312,89 @@ export async function runInvoiceReminders(run: <T>(fn: (tx: UserTx) => Promise<T
     }
   }
   return { due: due.length, sent };
+}
+
+// ── Reminders to sign (docs/DOCUMENTS.md "Reminders to sign") ───────────────────────────────────────
+
+type DueSignReminder = {
+  id: string;
+  sub_account_id: string;
+  signer_id: string | null;
+  contact_id: string;
+  email: string;
+  first_name: string | null;
+  kind: DocumentKind;
+  number: string;
+  requires_signature: boolean;
+  due_date: string | null;
+  round: string;
+  n: number;
+  business: string;
+};
+
+/** "Reminder: please sign contract AGR-3 from ASR Media" */
+export function signReminderEmail(d: Pick<DueSignReminder, "first_name" | "kind" | "number" | "requires_signature" | "due_date" | "business">, link: string) {
+  const what = `${KIND_LABEL[d.kind].toLowerCase()} ${d.number}`;
+  const verb = d.requires_signature ? "sign" : "accept";
+  const by = d.due_date && d.kind !== "contract" ? ` It's open until ${longDate(d.due_date)}.` : "";
+  const hi = `Hi ${d.first_name?.trim() || "there"},`;
+  const line = `A friendly reminder that ${what} from ${d.business} is waiting for you to review and ${verb}.${by}`;
+  return {
+    subject: `Reminder: please ${verb} ${what} from ${d.business}`.slice(0, 200),
+    body: `${hi}\n\n${line} You can open it here:\n${link}\n\nIf you have any questions, just reply to this email.\n\n${d.business}`,
+    presentation: {
+      intro: `${hi}\n\n${line}`,
+      details: [
+        { label: "Document", value: `${KIND_LABEL[d.kind]} ${d.number}` },
+        ...(by ? [{ label: "Open until", value: longDate(d.due_date!) }] : []),
+      ],
+      button: { label: d.requires_signature ? "Review and sign" : "Review and accept", url: link },
+      signoff: "Thanks,",
+    } satisfies EmailPresentation,
+  };
+}
+
+/**
+ * The tick: emails the client and other signers who haven't answered a proposal, estimate or contract yet, every few
+ * days up to a few times (the account's Document settings), from the account's own email, from 9 am in the account's
+ * time zone. Each is claimed before it's sent, so it goes once; a failed send isn't retried. Do not disturb (email) is
+ * respected.
+ */
+export async function runSignReminders(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
+  const origin = opts.origin ?? appOrigin();
+  if (!origin) return { due: 0, sent: 0 };
+  const due = await run((tx) =>
+    tx.execute<DueSignReminder>(
+      sql`select id, sub_account_id, signer_id, contact_id, email, first_name, kind, number, requires_signature, due_date::text as due_date, round::text as round, n, business from app.document_sign_reminders_due(${opts.limit ?? 25}::int)`,
+    ),
+  );
+  let sent = 0;
+  for (const d of due) {
+    try {
+      const email = signReminderEmail(d, d.signer_id ? signerLink(origin, d.signer_id) : documentLink(origin, d.id));
+      const status = await run(async (tx) => {
+        const [claim] = await tx.execute<{ ok: boolean }>(sql`select app.document_sign_reminder_claim(${d.id}::uuid, ${d.signer_id}::uuid, ${d.round}::timestamptz, ${d.n}::int) as ok`);
+        if (!claim?.ok) return "skipped" as const;
+        const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${d.sub_account_id}::uuid, ${d.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
+        if (!row?.id) return "failed" as const;
+        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
+      });
+      if (status === "sent") sent++;
+    } catch (error) {
+      console.error("sign reminder failed", d.id, error);
+    }
+  }
+  return { due: due.length, sent };
+}
+
+/** Reminders to sign sent for a document this round, oldest first (the team's document page). */
+export async function documentSignReminders(tx: UserTx, documentId: string) {
+  return tx
+    .select({ id: billingDocumentSignReminders.id, signerId: billingDocumentSignReminders.signerId, n: billingDocumentSignReminders.n, sentAt: billingDocumentSignReminders.sentAt })
+    .from(billingDocumentSignReminders)
+    .innerJoin(billingDocuments, and(eq(billingDocuments.id, billingDocumentSignReminders.documentId), eq(billingDocuments.sentAt, billingDocumentSignReminders.round)))
+    .where(eq(billingDocumentSignReminders.documentId, documentId))
+    .orderBy(asc(billingDocumentSignReminders.sentAt));
 }
 
 export type { DocumentKind, DocumentStatus, PaymentMethod };

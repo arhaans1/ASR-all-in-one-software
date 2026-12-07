@@ -9,6 +9,7 @@ import {
   deleteProject,
   toFunnelType,
   saveProjectNotes,
+  setProjectStatus,
   updateProject,
   type BoardOp,
 } from "@asr/core";
@@ -18,7 +19,9 @@ import { formText, runAction, runDataAction, type ActionState, type DataResult }
 import { projectDetails } from "@/lib/project-form";
 import { asUser, requireModule } from "@/lib/session";
 
-const path = (sub: string, id?: string) => `/s/${sub}/projects${id ? `/${id}` : ""}`;
+/** The Project overview tab (docs/ONBOARDING-REVAMP.md §2); a project other than the newest one is picked with ?project=. */
+const path = (sub: string, id?: string) => `/s/${sub}/dashboard/project${id ? `?project=${id}` : ""}`;
+const refresh = (sub: string) => revalidatePath(`/s/${sub}/dashboard`, "layout");
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "projects");
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
@@ -39,7 +42,7 @@ export async function updateProjectAction(sub: string, projectId: string, _: Act
   return runAction(async () => {
     await scope(sub);
     await asUser((tx) => updateProject(tx, sub, projectId, projectDetails(form)));
-    revalidatePath(path(sub, projectId));
+    refresh(sub);
     return { message: "Project saved." };
   });
 }
@@ -57,7 +60,7 @@ export async function saveNotesAction(sub: string, projectId: string, _: ActionS
   return runAction(async () => {
     const s = await scope(sub);
     await asUser((tx) => saveProjectNotes(tx, s, projectId, { notes: formText(form, "notes"), links: formText(form, "links") }));
-    revalidatePath(path(sub, projectId));
+    refresh(sub);
     return { message: "Notes saved." };
   });
 }
@@ -69,8 +72,18 @@ export async function applyTemplateAction(sub: string, projectId: string, _: Act
     const type = toFunnelType(template);
     if (!type) return { error: "Pick a template." };
     await asUser((tx) => applyProjectTemplate(tx, s, projectId, type, formText(form, "replace") === "on"));
-    revalidatePath(path(sub, projectId));
+    refresh(sub);
     return { message: "Template added." };
+  });
+}
+
+/** The status menu on the Project overview (optimistic in the browser; RLS needs projects.edit). */
+export async function setProjectStatusAction(sub: string, projectId: string, status: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scope(sub);
+    await asUser((tx) => setProjectStatus(tx, sub, projectId, status));
+    refresh(sub);
+    return null;
   });
 }
 
@@ -78,7 +91,7 @@ export async function boardAction(sub: string, projectId: string, op: BoardOp): 
   return runDataAction(async () => {
     const s = await scope(sub);
     const id = await asUser((tx) => applyBoardOp(tx, s, projectId, op));
-    revalidatePath(path(sub, projectId));
+    refresh(sub);
     return id;
   });
 }

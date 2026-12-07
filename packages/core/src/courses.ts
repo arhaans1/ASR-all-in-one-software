@@ -71,6 +71,10 @@ export async function createCourse(tx: UserTx, scope: Scope, title: string) {
   }
 }
 
+/** How lessons with a video are completed (docs/COURSES.md "Completing with the video"). */
+export const VIDEO_COMPLETION = ["manual", "auto", "required"] as const;
+export type VideoCompletion = (typeof VIDEO_COMPLETION)[number];
+
 export const courseDetailsInput = z.object({
   title: z.string().trim().min(1, "Name the course").max(200),
   description: z.string().trim().max(3000),
@@ -83,6 +87,8 @@ export const courseDetailsInput = z.object({
   commentsEnabled: z.boolean().optional(),
   /** Each lesson opens once the ones before it are complete (docs/COURSES.md "Drip"). */
   lessonsInOrder: z.boolean().optional(),
+  /** How lessons with a video are completed (docs/COURSES.md "Completing with the video"). */
+  videoCompletion: z.enum(VIDEO_COMPLETION).optional(),
   /** Members open the course themselves at this community level (2-9); null turns it off (docs/COURSES.md "Unlock at a level"). */
   unlockLevel: z.coerce.number().int().min(2, "Pick a level from 2 to 9").max(9, "Pick a level from 2 to 9").nullable().optional(),
 });
@@ -100,6 +106,7 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
       ...(d.commentsEnabled === undefined ? {} : { commentsEnabled: d.commentsEnabled }),
       ...(d.lessonsInOrder === undefined ? {} : { lessonsInOrder: d.lessonsInOrder }),
+      ...(d.videoCompletion === undefined ? {} : { videoCompletion: d.videoCompletion }),
       ...(d.unlockLevel === undefined ? {} : { unlockLevel: d.unlockLevel }),
     })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
@@ -354,6 +361,8 @@ export type StudentCourse = {
   enrolled_at: string;
   /** Lessons open one by one, once the ones before are complete. */
   lessons_in_order: boolean;
+  /** Lessons with a video: marked by the student, completed when the video ends, or Mark as complete only after it ends. */
+  video_completion: VideoCompletion;
   /** `open`: the student can watch it now (module unlocked and, with lessons in order, every lesson before it complete). */
   modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean; open: boolean }[] }[];
 };
@@ -367,6 +376,8 @@ export type StudentLesson = {
   completed: boolean;
   quiz: StudentQuiz | null;
   assignment: StudentAssignment | null;
+  /** Seconds into the video where it picks up (0: from the start). */
+  resume_at: number;
 };
 
 /** Starts "Signed in to the student portal" automations (run withService, after the signed link was checked). */
@@ -417,6 +428,15 @@ export async function studentLesson(tx: UserTx, subAccountId: string, contactId:
 }
 export async function setLessonDone(tx: UserTx, subAccountId: string, contactId: string, lessonId: string, done: boolean) {
   const [row] = await tx.execute<{ ok: boolean }>(sql`select app.student_set_progress(${subAccountId}, ${contactId}, ${lessonId}, ${done}) as ok`);
+  return !!row?.ok;
+}
+
+/** Saves where the student is in the lesson's video (docs/COURSES.md "Picking up where they left off"). */
+export async function saveVideoPosition(tx: UserTx, subAccountId: string, contactId: string, lessonId: string, position: number, duration: number | null) {
+  if (!/^[0-9a-f-]{36}$/i.test(lessonId) || !Number.isFinite(position)) return false;
+  const pos = Math.max(0, Math.min(86400, Math.floor(position)));
+  const dur = duration != null && Number.isFinite(duration) && duration >= 1 ? Math.min(86400, Math.round(duration)) : null;
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.student_save_video_position(${subAccountId}, ${contactId}, ${lessonId}, ${pos}, ${dur}) as ok`);
   return !!row?.ok;
 }
 

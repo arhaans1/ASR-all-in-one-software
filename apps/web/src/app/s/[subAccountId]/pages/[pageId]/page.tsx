@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, formChoices, getPage, siteFormPath, visibleModules } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, siteFormPath, visibleModules, type BrandKit } from "@asr/core";
 import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -29,8 +29,8 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   // person may see them; row-level security applies to both.
   const choicesLoad = startLoading(
     validId
-      ? asUser(async (tx) => ({ formList: await formChoices(tx, subAccountId), calendarList: await calendarChoices(tx, subAccountId) }))
-      : Promise.resolve({ formList: [], calendarList: [] }),
+      ? asUser(async (tx) => ({ formList: await formChoices(tx, subAccountId), calendarList: await calendarChoices(tx, subAccountId), kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null }))
+      : Promise.resolve({ formList: [], calendarList: [], kit: null as BrandKit | null }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -92,6 +92,7 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
         calendars={calendars}
         calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
+        brandColors={choices.kit?.colors ?? []}
       />
     </>
   );

@@ -28,6 +28,7 @@ import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
 import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewLinkPath, reviewMessage } from "./reputation";
 import { descNullsLast } from "./sql-order";
+import { workflowRecipe } from "./workflow-recipes";
 import { formatMoney } from "./payments";
 import { documentLink } from "./documents";
 import { formatValue } from "./formatter";
@@ -140,6 +141,15 @@ export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subA
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can create automations.");
     throw error;
   }
+}
+
+/** Fills a new workflow from a recipe (docs/AUTOMATIONS-MCP.md "Recipes"): its trigger, steps and exit goals; it stays a draft. */
+export async function applyWorkflowRecipe(tx: UserTx, subAccountId: string, workflowId: string, key: string) {
+  const recipe = workflowRecipe(key);
+  if (!recipe) throw new UserFacingError("Choose one of the recipes");
+  const [w] = await tx.select({ name: workflows.name }).from(workflows).where(and(eq(workflows.id, workflowId), eq(workflows.subAccountId, subAccountId)));
+  if (!w) throw new UserFacingError("Workflow not found");
+  await saveWorkflow(tx, subAccountId, workflowId, { name: w.name, trigger: recipe.trigger, steps: recipe.steps, exitOn: recipe.exitOn });
 }
 
 /**
