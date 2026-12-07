@@ -149,6 +149,7 @@ work in texts and parameters.
 - `{"type":"trigger_link_clicked","linkId":"<link id>"}`
 - `{"type":"website_form_submitted"}`
 - `{"type":"date_reminder","field":"birthday","offsetDays":0,"annual":true,"hour":9}`
+- `{"type":"schedule","frequency":"weekly","weekdays":["mon","thu"],"dayOfMonth":1,"time":"09:00","tags":["newsletter"]}`: GHL's "Scheduler". Starts on a schedule in the account's time zone: `daily`, `weekly` on the `weekdays` (mon-sun, at least one) or `monthly` on `dayOfMonth` (1-31; the month's last day when it's shorter), at `time` (HH:MM, 24-hour). Runs for every contact with any of the `tags` (not case sensitive; [] = every contact), once per contact per scheduled time, from the jobs tick (big lists over a few minutes). Someone still in an earlier run joins when it ends, if that's within 6 hours of the time
 - `{"type":"lead_score_reached","score":50}`: the contact's lead score rises to the level or past it (only when it
   goes up through it: a score that was already above, or falls, doesn't start it)
 - `{"type":"inbound_webhook"}`: another app posts to the workflow's own URL (see "Inbound webhook" below)

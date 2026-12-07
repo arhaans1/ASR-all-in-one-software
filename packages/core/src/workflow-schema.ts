@@ -58,6 +58,7 @@ export const TRIGGER_TYPES = {
   trigger_link_clicked: "Clicked a trigger link",
   website_form_submitted: "Website form submitted (HTML pages)",
   date_reminder: "Date reminder (birthday, renewal…)",
+  schedule: "Scheduler (every day, week or month at a set time)",
   social_comment: "New Facebook / Instagram comment",
   social_comment_keyword: "Comment with a keyword (Facebook / Instagram)",
   social_dm: "New Facebook / Instagram DM",
@@ -68,6 +69,8 @@ export const TRIGGER_TYPES = {
   review_link_clicked: "Clicked through to the review site",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
+
+export const SCHEDULE_FREQUENCIES = ["daily", "weekly", "monthly"] as const;
 
 /** Triggers narrowed by one course (`courseId`, null = any course). */
 export const COURSE_TRIGGERS = ["course_completed", "lesson_completed", "course_started", "course_access_granted", "course_access_removed"] as const;
@@ -212,6 +215,18 @@ export const triggerSchema = z.discriminatedUnion("type", [
     annual: z.boolean().default(true),
     hour: z.coerce.number().int().min(0).max(23).default(9),
   }),
+  /**
+   * On a schedule in the client's time zone (app.run_schedule_triggers, 0339): every day, on the `weekdays`, or on
+   * `dayOfMonth` (the month's last day when it's shorter), at `time`; for every contact, or those with any of `tags`.
+   */
+  z.object({
+    type: z.literal("schedule"),
+    frequency: z.enum(SCHEDULE_FREQUENCIES).default("weekly"),
+    weekdays: z.array(z.enum(WEEKDAYS)).max(7).default(["mon"]),
+    dayOfMonth: z.coerce.number().int().min(1).max(31).default(1),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time like 09:00").default("09:00"),
+    tags: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+  }).refine((t) => t.frequency !== "weekly" || t.weekdays.length > 0, { message: "Pick at least one day", path: ["weekdays"] }),
   /** A comment on one of the account's Facebook Page or Instagram posts (optionally only these posts). */
   z.object({ type: z.literal("social_comment"), platform: socialPlatform, accountId: socialAccountId, postIds: socialPostIds }),
   /** A comment containing one of the keywords (case-insensitive; "price" also matches "prices"). */

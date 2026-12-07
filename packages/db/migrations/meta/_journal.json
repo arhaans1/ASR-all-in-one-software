@@ -2444,6 +2444,13 @@
       "when": 1796601455198,
       "tag": "0338_task_dnd_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 349,
+      "version": "7",
+      "when": 1796601515198,
+      "tag": "0339_schedule_trigger",
+      "breakpoints": true
     }
   ]
 }
