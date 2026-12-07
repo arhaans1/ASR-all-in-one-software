@@ -135,6 +135,12 @@ export async function runTaskDueTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>
   return row?.n ?? 0;
 }
 
+/** "Scheduler" automations (app.run_schedule_triggers, 0339): daily, weekly or monthly at a time, for all contacts or tagged ones. */
+export async function runScheduleTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
+  const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_schedule_triggers() as n`));
+  return row?.n ?? 0;
+}
+
 /** "Checkout abandoned" automations (app.run_abandoned_checkout_triggers, 0330): details filled in, not paid in X minutes. */
 export async function runAbandonedCheckoutTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
   const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_abandoned_checkout_triggers() as n`));

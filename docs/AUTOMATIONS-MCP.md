@@ -48,6 +48,7 @@ the current list.
 | `assign_owner` (Assign owner) | `{"type":"assign_owner","userIds":["<user id>"],"keepExisting":true}` | userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone. |
 | `remove_owner` (Remove owner) | `{"type":"remove_owner"}` | Clears the contact's owner (GHL's "Remove assigned user"); skipped when they have none. |
 | `edit_conversation` (Edit conversation (read, unread, star, close…)) | `{"type":"edit_conversation","action":"unread"}` | action: read \| unread \| star \| unstar \| close \| open, on the contact's conversation in Conversations (for the whole team). Skipped when the contact has no conversation yet or it already is. |
+| `set_conversation_ai` (AI replies on / off (for this contact)) | `{"type":"set_conversation_ai","on":false}` | on: false stops the AI replying in the contact's conversation (like "Stop AI" in Conversations; the team takes over), true lets it reply again with its reply count started over. AI replies must be on for the account. Skipped when the contact has no conversation yet or it already is. |
 | `set_dnd` (Set Do not disturb) | `{"type":"set_dnd","channels":["whatsapp"],"on":true}` | channels: email and / or whatsapp (WhatsApp covers the Cloud API and QR numbers); on: true turns Do not disturb on (nothing is sent there, by people, automations or broadcasts), false turns it off. A note on the contact says which automation did it. |
 | `add_note` (Add note) | `{"type":"add_note","body":"Came in from the {{contact.source}} form"}` |  |
 | `create_task` (Create task) | `{"type":"create_task","title":"Call {{contact.first_name}}","body":"","dueAmount":1,"dueUnit":"days","assignTo":"owner"}` | dueAmount 0 = no due time; dueUnit: minutes \| hours \| days (after the step runs); assignTo: owner (the contact's owner) \| user (userId from list_team) \| none. |
@@ -136,6 +137,7 @@ work in texts and parameters.
 - `{"type":"appointment_rescheduled","calendarIds":[]}`: a booked appointment moved to another time (also when moved in the connected Google / Outlook calendar)
 - `{"type":"course_completed","courseId":null}`: the student finished every lesson of the course (null = any course)
 - `{"type":"lesson_completed","courseId":null}`: the student marked a lesson of the course done (each lesson; null = any course)
+- `{"type":"quiz_submitted","courseId":null,"result":"failed"}`: the student handed in a lesson quiz (each attempt; courseId null = any course; result passed \| failed \| null = either). Steps can use `{{quiz.score}}` (percent right), `{{quiz.result}}` (passed / failed), `{{quiz.lesson}}` and `{{quiz.course}}` (the contact's latest attempt)
 - `{"type":"course_started","courseId":null}`: the student opened the course in the portal for the first time
 - `{"type":"course_access_granted","courseId":null}`: the contact got access to the course (added by the team, an automation, a payment or a bundle, or given back after it was removed)
 - `{"type":"course_access_removed","courseId":null}`: the contact's access was removed (by the team, a "Remove course access" step, a refund or an ended subscription; deleting the contact or the course doesn't count)
@@ -149,6 +151,7 @@ work in texts and parameters.
 - `{"type":"trigger_link_clicked","linkId":"<link id>"}`
 - `{"type":"website_form_submitted"}`
 - `{"type":"date_reminder","field":"birthday","offsetDays":0,"annual":true,"hour":9}`
+- `{"type":"schedule","frequency":"weekly","weekdays":["mon","thu"],"dayOfMonth":1,"time":"09:00","tags":["newsletter"]}`: GHL's "Scheduler". Starts on a schedule in the account's time zone: `daily`, `weekly` on the `weekdays` (mon-sun, at least one) or `monthly` on `dayOfMonth` (1-31; the month's last day when it's shorter), at `time` (HH:MM, 24-hour). Runs for every contact with any of the `tags` (not case sensitive; [] = every contact), once per contact per scheduled time, from the jobs tick (big lists over a few minutes). Someone still in an earlier run joins when it ends, if that's within 6 hours of the time
 - `{"type":"lead_score_reached","score":50}`: the contact's lead score rises to the level or past it (only when it
   goes up through it: a score that was already above, or falls, doesn't start it)
 - `{"type":"inbound_webhook"}`: another app posts to the workflow's own URL (see "Inbound webhook" below)
