@@ -270,6 +270,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Email report | Reporting → Emails report: sent, delivered, opened, clicked, bounced, failed, unsubscribed by source, email or day, chart, CSV; MCP `get_email_report`; report links on the Reporting page (docs/REPORTING.md "Emails") | none |
 | (next PR) | Form analytics | Forms → Analytics: views, started, submissions, conversion, per-day chart, step-by-step drop-off; beacon from the public form; MCP `get_form_stats` (docs/FORMS.md "Analytics") | 0625 `form_visits`; 0626 `app.record_form_event`, `app.form_visits_prune` |
 | (next PR) | Global sections | Page editor: Make global, add from Add section, edits sync to every page (drafts; live on publish), Detach, More → Global sections (rename, delete); MCP `list_global_sections`, `update_section` `global_section_id` (docs/FUNNELS.md "Global sections") | 0627 `global_sections`; 0628 RLS, audit |
+| (next PR) | Pop-up triggers | The page pop-up opens by itself after N seconds, after scrolling N%, or on exit intent; once per visit / week / every view; not after it was sent; MCP `set_page_popup` `auto_*` (docs/FUNNELS.md "Pop-up triggers") | none |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 

@@ -96,6 +96,55 @@ export function PopupProvider({
     return () => document.removeEventListener("click", onClick);
   }, [enabled]);
 
+  // Opening by itself (docs/FUNNELS.md "Pop-up triggers"): timer, scroll depth or exit intent, as often as set.
+  const auto = popup?.autoOpen && popup.autoOpen !== "off" ? popup.autoOpen : null;
+  const autoKey = popup?.formId ? `asr_popup_${popup.formId}` : null;
+  useEffect(() => {
+    if (!enabled || !auto || !autoKey) return;
+    const repeat = popup?.autoRepeat ?? "visit";
+    try {
+      if (localStorage.getItem(`${autoKey}_sent`)) return;
+      if (repeat === "visit" && sessionStorage.getItem(autoKey)) return;
+      if (repeat === "week" && Date.now() - Number(localStorage.getItem(autoKey) ?? 0) < 7 * 86_400_000) return;
+    } catch {
+      // Storage blocked (private mode): open it, as for a first visit.
+    }
+    let done = false;
+    const show = () => {
+      if (done || document.querySelector("[data-asr-popup-shell]")) return;
+      done = true;
+      try {
+        sessionStorage.setItem(autoKey, "1");
+        localStorage.setItem(autoKey, String(Date.now()));
+      } catch {}
+      setOpen(true);
+      cleanup();
+    };
+    const timer = auto === "delay" ? window.setTimeout(show, (popup?.autoDelay ?? 10) * 1000) : undefined;
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (max <= 0 || (window.scrollY / max) * 100 >= (popup?.autoScroll ?? 50)) show();
+    };
+    const onLeave = (e: MouseEvent) => {
+      if (!e.relatedTarget && e.clientY <= 0) show();
+    };
+    if (auto === "scroll") window.addEventListener("scroll", onScroll, { passive: true });
+    if (auto === "exit") document.documentElement.addEventListener("mouseout", onLeave);
+    function cleanup() {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener("scroll", onScroll);
+      document.documentElement.removeEventListener("mouseout", onLeave);
+    }
+    return cleanup;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, auto, autoKey, popup?.autoDelay, popup?.autoScroll, popup?.autoRepeat]);
+  const sent = () => {
+    if (!autoKey) return;
+    try {
+      localStorage.setItem(`${autoKey}_sent`, "1");
+    } catch {}
+  };
+
   // The pop-up takes the form's background and text colour (white with dark text for a form without a theme).
   const primary = form?.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : color;
   const look = form && hasFormTheme(form.settings.theme) ? resolveFormTheme(form.settings.theme, primary, pageLook) : null;
@@ -173,7 +222,7 @@ export function PopupProvider({
                 </>
               )}
               <div className={header ? "mt-4" : "mt-5"}>
-                <PublicForm form={form!} color={color} theme={look} />
+                <PublicForm form={form!} color={color} theme={look} onSuccess={sent} />
               </div>
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>

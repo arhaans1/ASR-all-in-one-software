@@ -142,7 +142,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_popup",
-    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up.',
+    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up. auto_open makes it open by itself (after auto_delay_seconds, after scrolling auto_scroll_percent of the page, or on exit intent on computers), auto_repeat how often (once per visit by default); never again for someone who sent the form.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -153,8 +153,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       kicker: z.string().max(120).nullable().optional().describe('Line above the offer; "Take your next step" when empty'),
       price: z.string().max(40).nullable().optional().describe('e.g. "1999" (shown as ₹1,999)'),
       offer: z.string().max(160).nullable().optional().describe('Instead of "Get <heading> for ₹<price>"'),
+      auto_open: z.enum(["off", "delay", "scroll", "exit"]).optional().describe("Open by itself: off (only from buttons), delay, scroll or exit (exit intent, computers only)"),
+      auto_delay_seconds: z.number().int().min(1).max(300).optional().describe("For delay: seconds on the page (default 10)"),
+      auto_scroll_percent: z.number().int().min(10).max(100).optional().describe("For scroll: how far down the page, in % (default 50)"),
+      auto_repeat: z.enum(["visit", "week", "always"]).optional().describe("How often it opens by itself: once per visit (default), once a week, or every page view"),
     },
-    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer }) => {
+    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer, auto_open, auto_delay_seconds, auto_scroll_percent, auto_repeat }) => {
       const a = await ctx.account(sub_account_id);
       if (image_url && !cleanPopupImage(image_url)) throw new UserFacingError("image_url must be an https:// link to an image.");
       const popup = await ctx.as(async (tx) => {
@@ -174,6 +178,10 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
               kicker: keep(kicker, was?.kicker),
               price: keep(price, was?.price),
               offer: keep(offer, was?.offer),
+              ...((auto_open ?? was?.autoOpen) ? { autoOpen: auto_open ?? was?.autoOpen } : {}),
+              ...((auto_delay_seconds ?? was?.autoDelay) ? { autoDelay: auto_delay_seconds ?? was?.autoDelay } : {}),
+              ...((auto_scroll_percent ?? was?.autoScroll) ? { autoScroll: auto_scroll_percent ?? was?.autoScroll } : {}),
+              ...((auto_repeat ?? was?.autoRepeat) ? { autoRepeat: auto_repeat ?? was?.autoRepeat } : {}),
             }
           : null;
         // The page's own tracking code is left alone (savePageContent keeps it when it isn't sent).

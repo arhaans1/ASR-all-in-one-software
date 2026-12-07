@@ -474,6 +474,45 @@ export function PageEditor({
                 <Input id="popup-sub" value={content.popup.subheading ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, subheading: e.target.value || null } })} />
               </div>
               <p className="text-xs text-muted">Empty fields use the form&apos;s own pop-up header (Forms → the form → Pop-up header).</p>
+              <div className="space-y-3 rounded-lg border border-line p-3" data-popup-auto>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="popup-auto">Open by itself</Label>
+                    <Select
+                      id="popup-auto"
+                      value={content.popup.autoOpen ?? "off"}
+                      onChange={(e) => change({ ...content, popup: { ...content.popup!, autoOpen: e.target.value as "off" | "delay" | "scroll" | "exit" } })}
+                    >
+                      <option value="off">No, only from buttons</option>
+                      <option value="delay">After some seconds</option>
+                      <option value="scroll">After scrolling down</option>
+                      <option value="exit">When they&apos;re about to leave (computers)</option>
+                    </Select>
+                  </div>
+                  {content.popup.autoOpen === "delay" ? (
+                    <div>
+                      <Label htmlFor="popup-delay" hint="1 to 300">Seconds on the page</Label>
+                      <Input id="popup-delay" type="number" min={1} max={300} value={content.popup.autoDelay ?? 10} onChange={(e) => change({ ...content, popup: { ...content.popup!, autoDelay: Math.min(300, Math.max(1, Math.round(Number(e.target.value) || 10))) } })} />
+                    </div>
+                  ) : content.popup.autoOpen === "scroll" ? (
+                    <div>
+                      <Label htmlFor="popup-scroll" hint="10 to 100">How far down (%)</Label>
+                      <Input id="popup-scroll" type="number" min={10} max={100} step={5} value={content.popup.autoScroll ?? 50} onChange={(e) => change({ ...content, popup: { ...content.popup!, autoScroll: Math.min(100, Math.max(10, Math.round(Number(e.target.value) || 50))) } })} />
+                    </div>
+                  ) : null}
+                </div>
+                {content.popup.autoOpen && content.popup.autoOpen !== "off" ? (
+                  <div>
+                    <Label htmlFor="popup-repeat">How often</Label>
+                    <Select id="popup-repeat" value={content.popup.autoRepeat ?? "visit"} onChange={(e) => change({ ...content, popup: { ...content.popup!, autoRepeat: e.target.value as "visit" | "week" | "always" } })}>
+                      <option value="visit">Once per visit</option>
+                      <option value="week">Once a week</option>
+                      <option value="always">Every time the page opens</option>
+                    </Select>
+                    <p className="mt-1 text-xs text-muted">It doesn&apos;t open by itself again for someone who has sent the form.</p>
+                  </div>
+                ) : null}
+              </div>
               {!sections.some((s) => ("ctaHref" in s && s.ctaHref === POPUP_HREF) || (s.type === "pricing" && s.plans.some((p) => p.ctaHref === POPUP_HREF))) ? (
                 <p className="rounded-lg bg-surface-muted p-3 text-xs text-muted">No button opens it yet. Set a button&apos;s link to {POPUP_HREF} in its section settings.</p>
               ) : null}

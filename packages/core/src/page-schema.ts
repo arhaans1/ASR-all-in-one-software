@@ -349,6 +349,16 @@ export const popupSchema = z.object({
   kicker: z.string().max(120).nullable().optional(),
   price: z.string().max(40).nullable().optional(),
   offer: z.string().max(160).nullable().optional(),
+  /**
+   * Opening by itself (docs/FUNNELS.md "Pop-up triggers"; GHL's pop-up timing): after some seconds, after scrolling
+   * part of the page, or when the mouse leaves towards the browser's tabs (exit intent, computers only). Buttons and
+   * "#popup" links open it as before. `autoRepeat`: once per visit (the tab), once a week, or on every page view.
+   * Never again on that browser once the form was sent from the pop-up.
+   */
+  autoOpen: z.enum(["off", "delay", "scroll", "exit"]).optional(),
+  autoDelay: z.number().int().min(1).max(300).optional(),
+  autoScroll: z.number().int().min(10).max(100).optional(),
+  autoRepeat: z.enum(["visit", "week", "always"]).optional(),
 });
 export type PagePopup = z.infer<typeof popupSchema>;
 

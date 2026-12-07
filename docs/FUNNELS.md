@@ -422,6 +422,23 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
 
+## Pop-up triggers
+
+A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also
+**open by itself** (GHL's pop-up timing):
+
+- **After some seconds** on the page (1 to 300, 10 by default);
+- **After scrolling down** part of the page (10% to 100%, half by default);
+- **When they're about to leave**: the mouse leaves the page towards the browser's tabs or address bar (exit intent).
+  Phones have no such movement, so it doesn't open by itself there.
+
+**How often:** once per visit (the browser tab; the default), once a week, or every time the page opens. It never opens
+by itself again on that browser once the form was sent from the pop-up, and never while another pop-up is open.
+Buttons still open it any time. The choice is stored on the page's `popup` (`autoOpen`, `autoDelay`, `autoScroll`,
+`autoRepeat`) and goes live when the page is published; the visitor's side is kept in their browser only
+(`asr_popup_<form id>` in session and local storage). The AI connector sets it with `set_page_popup` (`auto_open`,
+`auto_delay_seconds`, `auto_scroll_percent`, `auto_repeat`).
+
 ## Global sections
 
 A section used on several pages, such as the header menu, the footer or a testimonials block, can be a **global
