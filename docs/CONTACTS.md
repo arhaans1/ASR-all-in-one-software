@@ -198,7 +198,7 @@ branches, children's names or extra addresses: up to 20 entries of up to 500 cha
 - On forms it's a multi-line answer, one entry per line.
 - It's shown, exported and filled into merge fields with commas (`Anna Nagar, Adyar`); filters "contains" and
   "empty" work on it.
-- Stored as a JSON list in `contacts.custom_fields` (the `list` value of `custom_field_type`, migration 0378).
+- Stored as a JSON list in `contacts.custom_fields` (the `list` value of `custom_field_type`, migration 0380).
 
 ## Custom objects
 
