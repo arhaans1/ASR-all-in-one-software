@@ -61,6 +61,15 @@ describe("gallery and logos sections", () => {
     expect(SECTION_LABELS.bar).toBe("Announcement bar");
   });
 
+  it("image and text: blank version passes, the AI can write it, at most 8 lines", () => {
+    const split = sectionSchema.parse(blankSection("split"));
+    expect(split).toMatchObject({ type: "split", imageSide: "left", imageUrl: null, ctaLabel: null });
+    expect(AI_SECTION_TYPES).toContain("split");
+    expect(SECTION_LABELS.split).toBe("Image and text");
+    expect(aiSectionSchema.safeParse({ section: split }).success).toBe(true);
+    expect(sectionSchema.safeParse({ ...split, bullets: Array.from({ length: 9 }, (_, i) => ({ text: `L${i}` })) }).success).toBe(false);
+  });
+
   it("evergreen countdowns: 'evergreen:<minutes>' up to 30 days, not a date", () => {
     expect(evergreenMinutes("evergreen:90")).toBe(90);
     expect(evergreenMinutes(" evergreen:1440 ")).toBe(1440);

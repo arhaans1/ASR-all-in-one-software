@@ -316,6 +316,38 @@ function SectionBody({ s }: { s: StoredSection }) {
           </figure>
         </section>
       );
+    case "split": {
+      // Without a picture (live page), the text stands alone.
+      const pic = safeImageUrl(s.imageUrl) || editing;
+      return (
+        <section className="py-16" data-split-section>
+          <div className={cn(wrap, "grid items-center gap-10", pic ? "md:grid-cols-2 md:gap-14" : "max-w-3xl")}>
+            {pic ? <Img src={s.imageUrl} alt={s.heading ?? ""} className={cn("aspect-[4/3] w-full", s.imageSide === "right" && "md:order-2")} /> : null}
+            <div>
+              <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-4")} />
+              <T as="div" value={s.body} path={["body"]} multiline className="space-y-4 text-lg leading-relaxed opacity-80" />
+              {s.bullets.length ? (
+                <ul className="mt-6 space-y-3">
+                  {s.bullets.map((b, i) => (
+                    <li key={i} className="flex items-start gap-3">
+                      <span aria-hidden className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--p)] text-[var(--on-p)]">
+                        <Check className="size-3.5" />
+                      </span>
+                      <T as="span" value={b.text} path={["bullets", i, "text"]} className="text-base font-medium" />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {s.ctaLabel !== null ? (
+                <div className="mt-8">
+                  <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      );
+    }
     case "gallery":
       return (
         <section className="py-16">

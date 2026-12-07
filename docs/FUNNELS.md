@@ -422,6 +422,13 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
 
+## Image and text section
+
+A picture beside a heading, a short paragraph, up to 8 ticked lines and an optional button (GHL's image feature
+element). **Picture on the** left or right (alternate them down a sales page); on phones the picture comes first.
+Without a picture the live page shows the text alone. Lines are edited on the page or in the section's settings (add,
+change, remove). The AI page builder can write and rewrite this section (with no picture unless one was given).
+
 ## Announcement bar
 
 A thin bar in the page's colour for a short notice (GHL's sticky announcement bar): one line of text ("Limited offer:

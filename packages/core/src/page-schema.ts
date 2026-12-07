@@ -98,6 +98,18 @@ export const imageSection = z.object({
   caption: z.string().nullable(),
 });
 
+/** A picture beside a heading, text, a ticked list and an optional button (GHL's image feature), on either side. */
+export const splitSection = z.object({
+  type: z.literal("split"),
+  heading: z.string().nullable(),
+  body: z.string().describe("A short paragraph; separate paragraphs with a blank line"),
+  bullets: z.array(z.object({ text: z.string() })).max(8).describe("0 to 6 short benefit lines, shown with ticks"),
+  imageUrl,
+  imageSide: z.enum(["left", "right"]),
+  ctaLabel: z.string().nullable(),
+  ctaHref: href,
+});
+
 export const ctaSection = z.object({
   type: z.literal("cta"),
   heading: z.string(),
@@ -249,6 +261,7 @@ export const SECTION_SCHEMAS = [
   faqSection,
   textSection,
   imageSection,
+  splitSection,
   ctaSection,
   formSection,
   bookingSection,
@@ -289,6 +302,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   faq: "FAQ",
   text: "Text",
   image: "Image",
+  split: "Image and text",
   cta: "Call to action",
   form: "Form",
   booking: "Booking calendar",
@@ -462,6 +476,8 @@ export function blankSection(type: SectionType): Section {
       return { type, brandName: "Your business", imageUrl: null, links: [{ label: "Services", href: "#features" }, { label: "Pricing", href: "#pricing" }, { label: "FAQ", href: "#faq" }], ctaLabel: "Contact us", ctaHref: "#contact", sticky: true };
     case "footer":
       return { type, heading: "Your business", body: "Your address\nPhone or email", links: [{ label: "Privacy policy", href: "" }, { label: "Terms", href: "" }] };
+    case "split":
+      return { type, heading: "Why it works", body: "Say in a sentence or two what makes this different.", bullets: [{ text: "First benefit" }, { text: "Second benefit" }, { text: "Third benefit" }], imageUrl: null, imageSide: "left", ctaLabel: null, ctaHref: "#contact" };
     case "bar":
       return { type, text: "Limited offer: 20% off this week only", endsAt: "", ctaLabel: "Claim offer", ctaHref: POPUP_HREF, sticky: true };
     case "code":

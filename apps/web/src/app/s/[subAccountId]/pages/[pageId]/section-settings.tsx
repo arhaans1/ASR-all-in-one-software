@@ -414,6 +414,38 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "split") {
+    const bullets = section.bullets;
+    return (
+      <div className="space-y-5">
+        {fieldsOf({ heading: section.heading, imageUrl: section.imageUrl }, set)}
+        <div>
+          <Label htmlFor={`split-side-${section.id}`}>Picture on the</Label>
+          <Select id={`split-side-${section.id}`} value={section.imageSide} onChange={(e) => set("imageSide", e.target.value)}>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <p className="text-sm font-semibold text-ink">Ticked lines</p>
+          {bullets.map((b, i) => (
+            <div key={i} className="flex gap-2">
+              <Input aria-label={`Line ${i + 1}`} value={b.text} maxLength={160} onChange={(e) => set("bullets", bullets.map((x, k) => (k === i ? { text: e.target.value } : x)))} />
+              <button type="button" aria-label={`Remove line ${i + 1}`} onClick={() => set("bullets", bullets.filter((_, k) => k !== i))} className="rounded p-1 text-muted hover:text-danger">
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ))}
+          {bullets.length < 8 ? (
+            <button type="button" onClick={() => set("bullets", [...bullets, { text: "Another benefit" }])} className="text-sm font-medium text-brand hover:underline">
+              + Add a line
+            </button>
+          ) : null}
+        </div>
+        <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
+      </div>
+    );
+  }
   if (section.type === "bar") {
     return (
       <div className="space-y-5">
