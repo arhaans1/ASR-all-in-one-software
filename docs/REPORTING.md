@@ -151,6 +151,30 @@ It reads as the signed-in person: without the Conversations module there is noth
 `conversationReport` and `conversationTable` in `packages/core/src/conversation-report.ts`. MCP:
 `get_conversation_report` (docs/MCP-TOOLS.md "Conversation and email reports").
 
+## Team
+
+**Reporting → Team report** (`/s/<account>/reporting/team`): what each team member did over the last 7, 30 or 90 days,
+in one table (GHL's agent reporting).
+
+| Column | Counts |
+|---|---|
+| Messages sent | messages they sent to contacts (not internal notes, "Send later" or cancelled messages) |
+| First replies / Median first reply | customers' messages that waited for an answer (as in the conversation report) whose first reply came from them, and the median time to it |
+| Appointments / Show rate | appointments assigned to them whose time falls in the range (up to the end of today), and showed ÷ (showed + no-show); hover for the counts |
+| Deals won / Won value / Deals lost | deals they own: won in the range (by the day won) with their value, and lost in the range (by when they last changed) |
+| Tasks done / Overdue now | tasks they marked done in the range, and open tasks assigned to them that are past due right now |
+
+- Everyone on the account's team gets a row, busiest first, zeros included. Messages, deals or tasks from people who
+  have since left are added up as **Former team members**.
+- The tiles: first replies (with the median), show rate, deals won (with their value) and tasks done (with how many are
+  overdue).
+- Columns follow the modules the signed-in person can see (Conversations, Calendars, Opportunities, Contacts); it
+  reads as them (row-level security), so a module they can't see counts nothing.
+- **Download CSV** exports the same range (show rate in %, median first reply in minutes, won value in rupees).
+
+Code: `teamReport` and `teamTable` in `packages/core/src/team-report.ts`. MCP: `get_team_report`
+(docs/MCP-TOOLS.md "Conversation and email reports").
+
 ## Emails
 
 **Reporting → Emails report** (the links under the charts) opens the email report (`/s/<account>/reporting/emails`):

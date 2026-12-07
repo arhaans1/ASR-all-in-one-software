@@ -121,6 +121,7 @@ export * from "./platform-revenue";
 export * from "./reports";
 export * from "./attribution";
 export * from "./appointment-report";
+export * from "./team-report";
 export * from "./pipeline-report";
 export * from "./conversation-report";
 export * from "./email-report";
