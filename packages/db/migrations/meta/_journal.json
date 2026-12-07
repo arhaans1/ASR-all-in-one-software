@@ -2616,7 +2616,119 @@
     {
       "idx": 373,
       "version": "7",
-      "when": 1796640258110,
+      "when": 1796636641219,
+      "tag": "0420_community_polls",
+      "breakpoints": true
+    },
+    {
+      "idx": 374,
+      "version": "7",
+      "when": 1796636651432,
+      "tag": "0421_community_polls_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 375,
+      "version": "7",
+      "when": 1796637147444,
+      "tag": "0422_lesson_free_preview",
+      "breakpoints": true
+    },
+    {
+      "idx": 376,
+      "version": "7",
+      "when": 1796637159112,
+      "tag": "0423_lesson_free_preview_fn",
+      "breakpoints": true
+    },
+    {
+      "idx": 377,
+      "version": "7",
+      "when": 1796638073192,
+      "tag": "0424_drip_on_lessons_in_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 378,
+      "version": "7",
+      "when": 1796638086363,
+      "tag": "0425_drip_on_lessons_in_order_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 379,
+      "version": "7",
+      "when": 1796638657434,
+      "tag": "0426_deal_stage_moves",
+      "breakpoints": true
+    },
+    {
+      "idx": 380,
+      "version": "7",
+      "when": 1796638669678,
+      "tag": "0427_deal_stage_moves_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 381,
+      "version": "7",
+      "when": 1796639676181,
+      "tag": "0428_course_unlock_level",
+      "breakpoints": true
+    },
+    {
+      "idx": 382,
+      "version": "7",
+      "when": 1796639687995,
+      "tag": "0429_course_unlock_level_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 383,
+      "version": "7",
+      "when": 1796640277106,
+      "tag": "0430_community_event_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 384,
+      "version": "7",
+      "when": 1796640288518,
+      "tag": "0431_community_event_reminders_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 385,
+      "version": "7",
+      "when": 1796641059359,
+      "tag": "0432_product_stock",
+      "breakpoints": true
+    },
+    {
+      "idx": 386,
+      "version": "7",
+      "when": 1796641071669,
+      "tag": "0433_product_stock_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 387,
+      "version": "7",
+      "when": 1796641591989,
+      "tag": "0434_member_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 388,
+      "version": "7",
+      "when": 1796641599429,
+      "tag": "0435_member_chat_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 389,
+      "version": "7",
+      "when": 1796641659429,
       "tag": "0436_remove_test_superadmin",
       "breakpoints": true
     }

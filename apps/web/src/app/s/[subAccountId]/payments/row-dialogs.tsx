@@ -34,6 +34,9 @@ export type ProductRow = ProductChoice & {
   hsnSac: string | null;
   salesRole: string | null;
   planGroup: string | null;
+  stockLimit: number | null;
+  showStockLeft: boolean;
+  stockSold: number | null;
 };
 
 /** Products that can be the order bump, upsell or downsell of `p` (`current` stays listed even if archived). */
@@ -56,7 +59,7 @@ export function ProductDialogs({
   communities: { id: string; label: string }[];
   salesRoles: [string, string][];
   gst: { profileHref: string; registered: boolean; rate: number };
-  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action };
+  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action };
 }) {
   return (
     <>
@@ -160,6 +163,18 @@ export function ProductDialogs({
             </option>
           ))}
         </SelectField>
+      </FormDialog>
+      <FormDialog
+        trigger="Stock"
+        triggerVariant="ghost"
+        title={`Limited stock for ${p.name}`}
+        description="Sell a set number, like seats in a cohort. Once they're gone the checkout shows Sold out, the order bump isn't offered and an upsell or downsell is skipped. Refunded orders free their place again."
+        action={actions.stock}
+        submitLabel="Save"
+      >
+        <Field label="How many can be sold" name="stockLimit" type="number" min={1} max={1000000} defaultValue={p.stockLimit ?? ""} placeholder="Unlimited" hint="empty: unlimited" />
+        {p.stockLimit !== null ? <p className="text-xs text-muted">Sold so far: {p.stockSold ?? 0} of {p.stockLimit}.</p> : null}
+        <Checkbox label={'Show "Only N left" on the checkout page'} name="showStockLeft" defaultChecked={p.showStockLeft} />
       </FormDialog>
       {p.billing === "subscription" ? (
         <FormDialog

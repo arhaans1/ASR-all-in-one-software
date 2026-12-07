@@ -1,8 +1,9 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
 import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -27,15 +28,16 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
       ? asUser(async (tx) => {
           const course = await getCourse(tx, subAccountId, courseId);
           if (!course) return null;
-          const [students, quizResults, assignments, comments, commentCount, others] = await oneByOne(
+          const [students, progress, quizResults, assignments, comments, commentCount, others] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
+            () => tab === "progress" ? courseProgress(tx, courseId) : null,
             () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
             () => tab === "assignments" ? courseAssignmentSubmissions(tx, courseId) : [],
             () => tab === "comments" ? listCourseComments(tx, courseId) : [],
             () => countCourseComments(tx, courseId),
             () => tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? listCourses(tx, subAccountId).then((all) => all.filter((c) => c.id !== courseId)) : [],
           );
-          return { course, students, quizResults, assignments, comments, commentCount, others };
+          return { course, students, progress, quizResults, assignments, comments, commentCount, others };
         })
       : Promise.resolve(null),
   );
@@ -43,14 +45,14 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { course, students, quizResults, assignments, comments, commentCount, others } = data;
+  const { course, students, progress, quizResults, assignments, comments, commentCount, others } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
   const manager = canManage(ctx.level);
   const totalLessons = course.modules.reduce((n, m) => n + m.lessons.length, 0);
   const base = `/s/${subAccountId}/courses/${courseId}`;
-  const tabs = [["content", "Content"], ["students", "Students"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(hasAssignments || tab === "assignments" ? [["assignments", "Assignments"]] : []), ...(course.commentsEnabled || commentCount > 0 || tab === "comments" ? [["comments", `Comments${commentCount ? ` (${commentCount})` : ""}`]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
+  const tabs = [["content", "Content"], ["students", "Students"], ["progress", "Progress"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(hasAssignments || tab === "assignments" ? [["assignments", "Assignments"]] : []), ...(course.commentsEnabled || commentCount > 0 || tab === "comments" ? [["comments", `Comments${commentCount ? ` (${commentCount})` : ""}`]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
     <>
@@ -82,7 +84,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           subAccountId={subAccountId}
           courseId={courseId}
           canEdit={manager}
-          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment) })) }))}
+          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
         />
       ) : null}
 
@@ -180,6 +182,56 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
         </div>
       ) : null}
 
+      {tab === "progress" && progress ? (
+        <div className="space-y-6" data-course-progress="">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile label="Students" value={progress.students.toLocaleString("en-IN")} hint="With access now" />
+            <StatTile label="Started" value={progress.started.toLocaleString("en-IN")} hint={progress.students ? `${Math.round((progress.started / progress.students) * 100)}% finished a lesson` : undefined} />
+            <StatTile label="Finished" value={progress.finished.toLocaleString("en-IN")} hint={progress.students ? `${Math.round((progress.finished / progress.students) * 100)}% did every lesson` : undefined} />
+            <StatTile label="Average progress" value={progress.average == null ? "—" : `${Math.round(progress.average * 100)}%`} />
+          </div>
+          <Card>
+            <CardHeader title="By lesson" description="How many students with access finished each lesson, in course order: a big drop shows where students stop." />
+            <CardBody className="p-0">
+              {progress.lessons.length === 0 ? (
+                <p className="p-6 text-sm text-muted">Add lessons in the Content tab first.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className={table.table}>
+                    <thead className={table.head}>
+                      <tr>
+                        <th className={table.th}>Lesson</th>
+                        <th className={table.th}>Module</th>
+                        <th className={`${table.th} text-right`}>Finished</th>
+                        <th className={`${table.th} w-1/3`}>Of students</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {progress.lessons.map((l, i) => {
+                        const pct = progress.students ? Math.round((l.done / progress.students) * 100) : 0;
+                        return (
+                          <tr key={l.id} className={table.row} data-progress-lesson={l.title}>
+                            <td className={`${table.td} max-w-xs truncate`} title={l.title}><span className="mr-2 text-muted tabular-nums">{i + 1}.</span>{l.title}</td>
+                            <td className={`${table.td} max-w-[12rem] truncate text-muted`} title={l.moduleTitle}>{l.moduleTitle}</td>
+                            <td className={`${table.td} text-right tabular-nums`}>{l.done.toLocaleString("en-IN")}</td>
+                            <td className={table.td}>
+                              <div className="flex items-center gap-2">
+                                <div className="h-2 flex-1 overflow-hidden rounded-full bg-line" aria-hidden="true"><div className="h-full bg-brand" style={{ width: `${pct}%` }} /></div>
+                                <span className="w-10 text-right text-xs tabular-nums text-muted">{pct}%</span>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        </div>
+      ) : null}
+
       {tab === "students" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
           <div className={table.wrap}>
@@ -259,6 +311,20 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                   <input type="checkbox" name="commentsEnabled" defaultChecked={course.commentsEnabled} className="mt-0.5 size-4" />
                   <span>Students can comment under lessons<span className="block text-xs text-muted">You reply and remove comments in the Comments tab.</span></span>
                 </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="lessonsInOrder" defaultChecked={course.lessonsInOrder} className="mt-0.5 size-4" />
+                  <span>Lessons in order<span className="block text-xs text-muted">Each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).</span></span>
+                </label>
+                <div>
+                  <Label htmlFor="unlockLevel">Unlock at a community level</Label>
+                  <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""}>
+                    <option value="">Off (bought or added only)</option>
+                    {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                      <option key={n} value={n}>Level {n} ({LEVEL_POINTS[n - 1]!.toLocaleString("en-IN")} points)</option>
+                    ))}
+                  </Select>
+                  <p className="mt-1 text-xs text-muted">Members who reach this level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.</p>
+                </div>
                 <fieldset className="space-y-3 rounded-lg border border-line p-4">
                   <legend className="px-1 text-sm font-medium text-ink">Certificate of completion</legend>
                   <label className="flex items-start gap-2 text-sm">

@@ -12,6 +12,48 @@ Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.
 
+## Drip and lessons in order
+
+Each module opens either **days after enrolling** (0 = straight away) or **on a date** (the module row's "Opens"
+picker in the Content tab): a date opens it at midnight in the account's time zone for everyone, whenever they
+enrolled, which suits cohorts and live launches. Students see "Opens on …" with a lock until then.
+
+**Lessons in order** (course Settings) opens each lesson only once every lesson before it (modules, then lessons, in
+their order) is complete; a required quiz or assignment has to be passed or approved first. The portal shows the
+later lessons locked and "Complete this lesson to open the next one". Un-completing a lesson closes the ones after
+it again; turning the setting off opens everything that has dripped.
+
+- `course_modules.drip_on` (date) and `courses.lessons_in_order` (migration 0424). `app.module_unlock_at` works out
+  when a module opens; `app.student_lesson_open(enrollment, lesson)` (server only) applies both rules, and
+  `student_course` (each lesson's `open`), `student_lesson`, `student_set_progress`, `student_submit_quiz`,
+  `student_submit_assignment` and `student_comment_enrollment` all use it (migration 0425).
+- AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
+  `drip_days`).
+
+## Progress
+
+The course's **Progress** tab (GHL's course analytics): students with access now, how many **started** (finished at
+least one lesson), how many **finished** every lesson, and the **average progress**; then every lesson in course order
+with how many of those students finished it and the share, so a big drop shows where students stop. Students whose
+access was removed or ended don't count. Code: `courseProgress` in `packages/core/src/courses.ts` (read as the signed-in
+person: Courses module).
+
+## Unlock at a level
+
+GHL / Skool-style gamification: course **Settings → Unlock at a community level** (Off, or level 2 to 9). Members of
+the portal whose all-time community level (docs/COMMUNITY.md "Points and levels": posts, comments, likes on their
+posts and finished lessons) has reached it open the course themselves, free:
+
+- **Learning** shows "Free at level N" on the course (with the price under it when it's also on sale), or "Unlock
+  free: you've reached level N" once they're there.
+- The locked course page shows how many points they still need (with a link to the leaderboard), or an **Unlock this
+  course** button. Pressing it adds their access with source `level`; from there it works like any other access (the
+  course's group, "Course access granted" automations, bundles).
+- A course the contact had before (access the team removed, or that ended) isn't offered this way again.
+- `courses.unlock_level` (2-9, migration 0428). `app.student_level_unlocks` (points, level and the courses on offer)
+  and `app.student_unlock_course` (checks the level again and adds the enrollment) are portal-server only (migration
+  0429). AI connector: `create_course` / `update_course` take `unlock_level` (null turns it off).
+
 ## Quizzes
 
 Any lesson can have a quiz (lesson editor → **Quiz**):
@@ -66,6 +108,20 @@ How it works:
   allows only "approved" or "changes", records who reviewed it and when, and adds the lesson's completion on
   approval. Answers are audited.
 - AI connector: `create_course` lessons take `assignment: { prompt, required }` (null removes it).
+
+## Free preview
+
+Tick **Free preview** in the lesson editor to let people try a lesson before buying (the lesson list shows a
+"Free preview" badge). When a contact signed in to the portal opens a published course they don't have, the locked
+page lists the free lessons under **Watch free** above the price and Pay button; opening one shows its video, notes,
+pictures and downloads. Quizzes, assignments, comments and progress stay for students with the course. Anyone with
+the course sees free lessons like any other lesson (drip still applies to them).
+
+- Stored as `course_lessons.free_preview` (migration 0422). The portal reads previews through
+  `app.student_course_preview(sub, contact, course, lesson)` (migration 0423; server only, `withService` after the
+  signed student session), which returns nothing unless the course is published in that account and the contact
+  belongs to it, and opens only lessons marked free.
+- AI connector: `create_course` lessons take `free_preview: true|false`.
 
 ## Certificates
 

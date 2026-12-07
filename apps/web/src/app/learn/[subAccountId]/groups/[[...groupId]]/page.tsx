@@ -66,7 +66,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                 </p>
               </div>
               {selected.access && feed ? (
-                <Feed sub={sub} feed={feed} base={href(selected.id)} channel={ch} color={color} />
+                <Feed sub={sub} contactId={portal.contactId} feed={feed} base={href(selected.id)} channel={ch} color={color} />
               ) : (
                 <Locked sub={sub} message={LOCKED_GROUP} offers={selected.offers} from={href(selected.id)} color={color} business={home.business_name} />
               )}
