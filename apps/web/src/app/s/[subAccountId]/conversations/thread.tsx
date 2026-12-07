@@ -2,7 +2,7 @@
 
 import type { getConversation, MessageAttachment, ShareLinkKind, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Star, X } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Sparkles, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -144,6 +144,17 @@ export function Thread({
   const fileInput = useRef<HTMLInputElement>(null);
   const bodyBox = useRef<HTMLTextAreaElement>(null);
   const [filling, setFilling] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  /** "Suggest a reply" (docs/CONVERSATIONS.md): the AI's draft goes into the box; nothing is sent. */
+  const suggest = async () => {
+    if (body.trim() && !window.confirm("Replace what you've written with a suggested reply?")) return;
+    setSuggesting(true);
+    const res = await suggestReplyAction(subAccountId, c.id, channel, "");
+    setSuggesting(false);
+    if (!res.ok) return void toast.error(res.error);
+    setBody(res.data);
+    bodyBox.current?.focus();
+  };
   /** Drops a snippet (merge fields filled for this contact) in at the cursor; its subject fills an empty email subject. */
   const insertSnippet = async (id: string) => {
     setFilling(true);
@@ -517,6 +528,11 @@ export function Thread({
               ))}
               <option value="manage">{snippets.length ? "Manage snippets…" : "Add snippets…"}</option>
             </Select>
+          ) : null}
+          {!templateMode && channel !== "note" ? (
+            <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" disabled={suggesting} onClick={() => void suggest()} title="Draft a reply with your AI; check it before sending">
+              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} {suggesting ? "Writing…" : "Suggest a reply"}
+            </Button>
           ) : null}
           {!templateMode && links.length ? (
             <Select

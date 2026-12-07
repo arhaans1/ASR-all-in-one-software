@@ -9,6 +9,7 @@ import { isTrackingKey } from "./tracking-fields";
 import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
 import { createForm } from "./forms";
+import { syncGlobalSections } from "./global-sections";
 import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
@@ -98,8 +99,15 @@ export async function createPage(
   }
 }
 
-export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown) {
+/**
+ * Saves a page's draft. Global sections on it are kept in step (docs/FUNNELS.md "Global sections"; `editedGlobals`:
+ * see syncGlobalSections). Returns the sections when copies of global sections were brought up to date, so the editor
+ * can show them.
+ */
+export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown, opts: { editedGlobals?: string[] } = {}): Promise<{ sections: StoredSection[] | null }> {
   const parsed = parsePageContent(content);
+  const synced = await syncGlobalSections(tx, subAccountId, pageId, parsed.sections, { edited: opts.editedGlobals });
+  parsed.sections = synced.sections;
   // The page's own tracking code is edited separately (savePageTrackingCode); editors that don't send it keep it.
   const keepCode = parsed.headCode === undefined && parsed.bodyCode === undefined;
   const rows = await tx
@@ -108,6 +116,7 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  return { sections: synced.changed ? synced.sections : null };
 }
 
 /**
@@ -208,8 +217,11 @@ export async function updatePageDetails(tx: UserTx, subAccountId: string, pageId
   }
 }
 
-/** Makes the current draft live. */
+/** Makes the current draft live, and its global sections live on the other published pages using them. */
 export async function publishPage(tx: UserTx, subAccountId: string, pageId: string) {
+  const [row] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  const sections = (row?.content as { sections?: StoredSection[] } | undefined)?.sections;
+  if (sections?.some((s) => s.globalId)) await syncGlobalSections(tx, subAccountId, pageId, sections, { edited: [], publish: true });
   await tx
     .update(pages)
     .set({ publishedContent: sql`${pages.content}`, publishedAt: new Date() })
