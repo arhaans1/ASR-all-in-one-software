@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
 type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null };
 let domains: D[] = [];
+let robots: string | null = null;
 let vercel: { status: "pending" | "active" | "error"; detail: string | null; records: { type: "TXT"; name: string; value: string }[]; missing?: true } | null = null;
 const PAGE = "66666666-6666-4666-8666-666666666666";
 const FUNNEL = "77777777-7777-4777-8777-777777777777";
@@ -28,6 +29,14 @@ vi.mock("@asr/core", async (importOriginal) => {
     },
     setDomainHomePage: async (_tx: unknown, _s: string, id: string, page: string | null) => void (calls.push(["home", id, page]), (domains.find((d) => d.id === id)!.homePageId = page)),
     getPage: async (_tx: unknown, _s: string, id: string) => (id === PAGE ? { id } : null),
+    listRedirects: async (_tx: unknown, _s: string, id: string) => (calls.push(["list_redirects", id]), [{ id: "r1", path: "/old", target: "/new", permanent: true, hiddenByPage: false }]),
+    saveRedirect: async (_tx: unknown, scope: { userId: string }, input: { domainId: string; path: string; target: string; permanent?: boolean }) => {
+      calls.push(["save_redirect", scope.userId, input.domainId, input.path, input.target, input.permanent]);
+      return { id: "r2", path: real.normalizeRedirectPath(input.path), target: real.normalizeRedirectTarget(input.target), permanent: input.permanent ?? true };
+    },
+    removeRedirect: async (_tx: unknown, _s: string, id: string) => void calls.push(["remove_redirect", id]),
+    getRobotsTxt: async () => robots,
+    setRobotsTxt: async (_tx: unknown, _s: string, id: string, text: string) => void (calls.push(["robots", id, text]), (robots = text.trim() || null)),
     getFunnel: async (_tx: unknown, _s: string, id: string) => (id === FUNNEL ? { id, steps: [{ kind: "url", pageId: null }, { kind: "page", pageId: "funnel-optin-page" }] } : null),
   };
 });
@@ -54,6 +63,7 @@ describe("MCP domain tools", () => {
   beforeEach(() => {
     calls.length = 0;
     domains = [];
+    robots = null;
     httpsOk = false;
     vercel = { status: "pending", detail: "Add the TXT record below to prove you own this domain.", records: [{ type: "TXT", name: "_vercel", value: "vc-domain-verify=abc" }] };
   });
@@ -115,6 +125,45 @@ describe("MCP domain tools", () => {
     await expect(setup("user")("add_domain")({ hostname: "go.example.com" })).rejects.toThrow("Only admins can manage domains.");
     await expect(setup("admin", ["contacts"])("verify_domain")({ hostname: "go.example.com" })).rejects.toThrow("isn't turned on for you");
     await expect(setup("admin")("add_domain")({ hostname: "1.2.3.4" })).rejects.toThrow("not an IP address");
+    expect(calls).toEqual([]);
+  });
+
+  it("redirects and robots.txt: list, add, remove and set, admin-only", async () => {
+    await setup("admin")("add_domain")({ hostname: "go.example.com" });
+    calls.length = 0;
+    const tool = setup("admin");
+    expect(await tool("list_redirects")({ hostname: "go.example.com" })).toEqual({
+      domainId: "d1",
+      hostname: "go.example.com",
+      redirects: [{ id: "r1", path: "/old", target: "/new", permanent: true, hiddenByPage: false }],
+      robotsTxt: null,
+      robotsTxtServed: "User-agent: *\nAllow: /\n\nSitemap: https://go.example.com/sitemap.xml\n",
+      sitemapUrl: "https://go.example.com/sitemap.xml",
+    });
+    expect(await tool("add_redirect")({ domain_id: "d1", path: "Old-Offer/", target: "shop.example.org/sale", permanent: false })).toEqual({
+      id: "r2",
+      path: "/old-offer",
+      target: "https://shop.example.org/sale",
+      permanent: false,
+      from: "https://go.example.com/old-offer",
+    });
+    expect(await tool("remove_redirect")({ redirect_id: "r2" })).toEqual({ removed: true });
+    expect(await tool("set_robots_txt")({ hostname: "go.example.com", robots_txt: "User-agent: *\nDisallow: /thanks" })).toEqual({
+      hostname: "go.example.com",
+      robotsTxt: "User-agent: *\nDisallow: /thanks",
+      robotsTxtServed: "User-agent: *\nDisallow: /thanks\n\nSitemap: https://go.example.com/sitemap.xml\n",
+      url: "https://go.example.com/robots.txt",
+    });
+    expect(calls).toEqual([
+      ["list_redirects", "d1"],
+      ["save_redirect", "u", "d1", "Old-Offer/", "shop.example.org/sale", false],
+      ["remove_redirect", "r2"],
+      ["robots", "d1", "User-agent: *\nDisallow: /thanks"],
+    ]);
+    calls.length = 0;
+    await expect(setup("user")("add_redirect")({ domain_id: "d1", path: "/a", target: "/b" })).rejects.toThrow("Only admins can manage domains.");
+    await expect(setup("user")("list_redirects")({ domain_id: "d1" })).rejects.toThrow("Only admins can manage domains.");
+    await expect(tool("add_redirect")({ hostname: "other.example.com", path: "/a", target: "/b" })).rejects.toThrow("isn't connected");
     expect(calls).toEqual([]);
   });
 });

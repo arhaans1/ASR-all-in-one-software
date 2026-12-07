@@ -232,9 +232,12 @@ export const domains = pgTable(
     /** Extra DNS records the host asked for (e.g. a TXT record proving ownership). */
     verification: jsonb("verification").$type<{ type: string; name: string; value: string }[]>().notNull().default([]),
     checkedAt: timestamp("checked_at", { withTimezone: true }),
+    /** The domain's own robots.txt (docs/FUNNELS.md "Sitemap, robots.txt and redirects"); null = allow all. */
+    robotsTxt: text("robots_txt"),
     ...timestamps,
   },
   (t) => [
+    check("domains_robots_txt_check", sql`${t.robotsTxt} is null or length(${t.robotsTxt}) <= 10000`),
     foreignKey({
       name: "domains_sub_account_fk",
       columns: [t.subAccountId, t.agencyId],
@@ -243,6 +246,36 @@ export const domains = pgTable(
     check("domains_status_check", sql`${t.status} in ('pending', 'active', 'error')`),
     check("domains_hostname_check", sql`${t.hostname} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$'`),
     index("domains_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+/**
+ * A redirect on a client's domain (GoHighLevel's URL redirects): visitors to `path` there go to `target` (a full
+ * http(s) address or a path on the same domain), permanently (301) or temporarily (302). Only for addresses where
+ * no page is live. Matched without regard to case or a trailing slash; the visitor's query string is kept when the
+ * target has none. Visitors are redirected through app.domain_redirect.
+ */
+export const siteRedirects = pgTable(
+  "site_redirects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    domainId: uuid("domain_id")
+      .notNull()
+      .references(() => domains.id, { onDelete: "cascade" }),
+    /** Lowercase, starting with "/", no trailing slash, not "/" itself. */
+    path: text("path").notNull(),
+    target: text("target").notNull(),
+    permanent: boolean("permanent").notNull().default(true),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "site_redirects_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("site_redirects_path_key").on(t.domainId, t.path),
+    index("site_redirects_sub_account_idx").on(t.subAccountId),
+    check("site_redirects_path_check", sql`${t.path} ~ '^/[a-z0-9._~!*+,=:@%/()-]+$' and length(${t.path}) <= 501 and ${t.path} !~ '/$' and ${t.path} !~ '//'`),
+    check("site_redirects_target_check", sql`length(${t.target}) <= 2000 and (${t.target} ~ '^https?://[^[:space:]/?#][^[:space:]]*$' or ${t.target} ~ '^/[^[:space:]]*$') and ${t.target} !~ '^//'`),
   ],
 );
 

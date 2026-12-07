@@ -6,11 +6,17 @@ import {
   dnsRecordsFor,
   getFunnel,
   getPage,
+  getRobotsTxt,
   listDomains,
+  listRedirects,
   normalizeHostname,
   registrableDomain,
+  removeRedirect,
+  robotsTxt,
+  saveRedirect,
   setDomainHomePage,
   setDomainStatus,
+  setRobotsTxt,
   UserFacingError,
   vercelDomainsConfigured,
   type DnsRecord,
@@ -165,5 +171,80 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
       return (await ctx.as((tx) => listDomains(tx, a.scope.subAccountId))).map((d) => out(d));
     },
     { readOnly: true },
+  );
+
+  // Redirects, robots.txt and the sitemap (docs/FUNNELS.md "Sitemap, robots.txt and redirects").
+  const domainRef = { domain_id: z.uuid().optional(), hostname: z.string().max(253).optional() };
+
+  tool(
+    "list_redirects",
+    "A connected domain's URL redirects (old address → new page or link), its robots.txt and its sitemap link. hiddenByPage marks a redirect that a published page at the same address overrides.",
+    { ...subArg, ...domainRef },
+    async ({ sub_account_id, domain_id, hostname }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const d = await find(tx, sub, { domain_id, hostname });
+        const own = await getRobotsTxt(tx, sub, d.id);
+        return {
+          domainId: d.id,
+          hostname: d.hostname,
+          redirects: await listRedirects(tx, sub, d.id),
+          robotsTxt: own,
+          robotsTxtServed: robotsTxt({ robots: own }, d.hostname),
+          sitemapUrl: `https://${d.hostname}/sitemap.xml`,
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "add_redirect",
+    "Redirect an old address on a connected domain (e.g. /old-offer) to a new path on the same domain (/new-offer) or any https link. Permanent (301) by default; permanent: false makes it temporary (302). The visitor's query string is kept when the target has none. Saving the same address again changes its target.",
+    {
+      ...subArg,
+      ...domainRef,
+      path: z.string().min(1).max(600).describe("The old address, e.g. /old-offer"),
+      target: z.string().min(1).max(2000).describe("A path on this domain (/new-offer) or a full https link"),
+      permanent: z.boolean().optional(),
+    },
+    async ({ sub_account_id, domain_id, hostname, path, target, permanent }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const d = await find(tx, sub, { domain_id, hostname });
+        const r = await saveRedirect(tx, a.scope, { domainId: d.id, path, target, permanent });
+        return { ...r, from: `https://${d.hostname}${r.path}` };
+      });
+    },
+  );
+
+  tool(
+    "remove_redirect",
+    "Remove a URL redirect (its id from list_redirects).",
+    { ...subArg, redirect_id: z.uuid() },
+    async ({ sub_account_id, redirect_id }) => {
+      const a = await admin(sub_account_id);
+      await ctx.as((tx) => removeRedirect(tx, a.scope.subAccountId, redirect_id));
+      return { removed: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "set_robots_txt",
+    "Set a connected domain's robots.txt (what search engines may crawl). Empty text goes back to the default, which allows everything. A Sitemap line is added when the text has none.",
+    { ...subArg, ...domainRef, robots_txt: z.string().max(10000) },
+    async ({ sub_account_id, domain_id, hostname, robots_txt }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const d = await find(tx, sub, { domain_id, hostname });
+        await setRobotsTxt(tx, sub, d.id, robots_txt);
+        const own = await getRobotsTxt(tx, sub, d.id);
+        return { hostname: d.hostname, robotsTxt: own, robotsTxtServed: robotsTxt({ robots: own }, d.hostname), url: `https://${d.hostname}/robots.txt` };
+      });
+    },
   );
 }

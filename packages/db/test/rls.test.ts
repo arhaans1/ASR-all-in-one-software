@@ -377,7 +377,7 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "get_certificate", "get_public_calendar", "get_public_form",
+      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
       "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
@@ -439,6 +439,48 @@ describe("custom domains", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(domains))).toEqual([]);
     const r = await withAnon(t.admin, (tx) => tx.execute<{ sub_account_id: string; home_slug: string }>(sql`select * from app.resolve_domain('A.Example.com')`));
     expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: "home" });
+  });
+});
+
+describe("site redirects, robots.txt and sitemap", () => {
+  it("admins manage a domain's redirects; visitors get the redirect, robots text and published pages only", async () => {
+    const { domains, siteRedirects } = await import("../src/schema");
+    const [d] = await as(ids.ownerA, (tx) => tx.select({ id: domains.id }).from(domains).where(eq(domains.hostname, "a.example.com")));
+    const row = (sub: string, path: string, target = "/home") => ({ agencyId: ids.agencyA, subAccountId: sub, domainId: d!.id, path, target });
+    // Plain users can't add redirects; admins can; another client's domain can't be used.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(siteRedirects).values(row(ids.subA1, "/old"))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(siteRedirects).values(row(ids.subA2, "/old"))))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(siteRedirects).values(row(ids.subA1, "/old")));
+    await as(ids.clientAdmin, (tx) => tx.insert(siteRedirects).values({ ...row(ids.subA1, "/promo", "https://shop.example.org/sale?x=1"), permanent: false }));
+    // Addresses are stored normalized; bad ones and loose targets are refused by the table.
+    for (const path of ["/", "/Old", "/old/", "old", "/a//b", "/a b"]) expect(await pgError(as(ids.ownerA, (tx) => tx.insert(siteRedirects).values(row(ids.subA1, path))))).toBe("23514");
+    for (const target of ["//evil.example", "javascript:alert(1)", "https://", "/a b"]) expect(await pgError(as(ids.ownerA, (tx) => tx.insert(siteRedirects).values(row(ids.subA1, "/t", target))))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(siteRedirects).values(row(ids.subA1, "/old"))))).toBe("23505");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(siteRedirects))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(siteRedirects))).toEqual([]); // no Pages module
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(siteRedirects))).toHaveLength(2);
+
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const redirect = (host: string, path: string) => anon((tx) => tx.execute<{ target: string; permanent: boolean }>(sql`select * from app.domain_redirect(${host}, ${path})`));
+    expect(await redirect("A.example.com", "/OLD/")).toEqual([{ target: "/home", permanent: true }]);
+    expect(await redirect("a.example.com", "/promo")).toEqual([{ target: "https://shop.example.org/sale?x=1", permanent: false }]);
+    expect(await redirect("a.example.com", "/nope")).toEqual([]);
+    expect(await redirect("other.example.com", "/old")).toEqual([]);
+
+    // robots.txt: admins only; the sitemap lists published pages of the domain's account.
+    expect(await as(ids.clientUser, (tx) => tx.update(domains).set({ robotsTxt: "User-agent: *" }).where(eq(domains.id, d!.id)).returning())).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(domains).set({ robotsTxt: "User-agent: *\nDisallow: /thanks" }).where(eq(domains.id, d!.id)));
+    await t.admin.update(pages).set({ publishedContent: {}, publishedAt: new Date("2026-11-01T00:00:00Z") }).where(and(eq(pages.subAccountId, ids.subA1), eq(pages.slug, "home")));
+    const files = async () => (await anon((tx) => tx.execute<{ j: { robots: string; home: string | null; pages: { slug: string }[] } }>(sql`select app.domain_site_files('a.example.com') as j`)))[0]!.j;
+    const f = await files();
+    expect(f.robots).toBe("User-agent: *\nDisallow: /thanks");
+    expect(f.home).toBe("home");
+    expect(f.pages.map((p) => p.slug)).toContain("home");
+    expect(f.pages.map((p) => p.slug)).not.toContain("other");
+    expect((await anon((tx) => tx.execute<{ j: unknown }>(sql`select app.domain_site_files('nope.example.com') as j`)))[0]!.j).toBeNull();
+    // Admins remove redirects.
+    await as(ids.ownerA, (tx) => tx.delete(siteRedirects).where(eq(siteRedirects.path, "/promo")));
+    expect(await as(ids.ownerA, (tx) => tx.select({ path: siteRedirects.path }).from(siteRedirects))).toEqual([{ path: "/old" }]);
   });
 });
 

@@ -448,3 +448,31 @@ page of the same kind (B), at A's own web address. Page editor → **More → A/
 - **Not counted:** a website-form lead who was already a contact and submits from a new browser (website
   forms keep the visitor id only on new contacts); headless forms (ROADMAP 8b) will count like built-in forms.
 
+
+## Sitemap, robots.txt and redirects
+
+Each connected domain (Pages & websites → Domains → **Redirects & SEO**,
+`apps/web/src/app/s/[subAccountId]/pages/domains/[domainId]`, `packages/core/src/site-redirects.ts`) has:
+
+- **Redirects:** an old address on the domain (e.g. `/old-offer`) sends visitors to a path on the same domain
+  or any http(s) link, permanent (301, the default) or temporary (302). Addresses are stored lower case,
+  without the query, hash or trailing slash (a pasted full link is cut to its address); the domain's root
+  can't be redirected (choose its home page instead), and a redirect can't point to itself. Up to 1,000 per
+  domain; saving the same address again changes its target. A published page at the same address always
+  wins (the table marks those), and so do a page's old addresses (`page_slug_redirect`, 308). The proxy asks
+  `app.domain_redirect(host, path)` (granted to visitors) only when nothing is live at the address and caches
+  the answer for 30 seconds per instance. The visitor's query string (UTMs, fbclid) is kept when the target
+  has none. Only admins add or remove redirects (`site_redirects`, like `domains`); everyone with Pages &
+  websites can see them.
+- **robots.txt:** `https://<domain>/robots.txt` shows the domain's own text (`domains.robots_txt`, up to 10,000
+  characters; empty means "allow everything"). A `Sitemap:` line pointing at the domain's sitemap is added when
+  the text has none.
+- **sitemap.xml:** `https://<domain>/sitemap.xml` lists the account's published pages (up to 5,000): the home
+  page at the root and the others at `/<slug>`, each with when it was last published. Drafts are left out; it
+  updates by itself.
+
+Both files are served by `app/site-files/[file]/route.ts` (the proxy rewrites them on client domains) from
+`app.domain_site_files(host)` (granted to visitors), cached for 5 minutes. On the app's own addresses they're
+not found.
+
+MCP: `list_redirects`, `add_redirect`, `remove_redirect`, `set_robots_txt` (docs/MCP-TOOLS.md "Domains").
