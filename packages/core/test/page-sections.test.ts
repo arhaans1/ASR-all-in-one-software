@@ -84,3 +84,23 @@ describe("gallery and logos sections", () => {
     expect(SOCIAL_NETWORKS.whatsapp.label).toBe("WhatsApp");
   });
 });
+
+describe("order form (checkout) section", () => {
+  it("starts without a product, passes the schema and is never written by the AI", () => {
+    const s = blankSection("checkout");
+    expect(sectionSchema.parse(s)).toMatchObject({ type: "checkout", heading: "Get instant access", productId: null });
+    expect(SECTION_LABELS.checkout).toBe("Order form");
+    expect(AI_SECTION_TYPES).not.toContain("checkout");
+    expect(aiSectionSchema.safeParse({ ...s, productId: "p1" }).success).toBe(false);
+  });
+
+  it("keeps the chosen product when a page is read back", () => {
+    const content = parsePageContent({
+      title: "P",
+      theme: { primaryColor: "#123456", style: "light", font: "sans" },
+      seo: { title: "", description: "" },
+      sections: [{ id: "c", type: "checkout", heading: "Join today", subheading: null, productId: "11111111-2222-4333-8444-555555555555" }],
+    });
+    expect(content.sections[0]).toMatchObject({ type: "checkout", heading: "Join today", productId: "11111111-2222-4333-8444-555555555555" });
+  });
+});

@@ -255,6 +255,7 @@ export function SectionSettings(props: {
   onChange: (s: StoredSection) => void;
   formOptions: { id: string; name: string }[];
   calendarOptions: { id: string; name: string }[];
+  productOptions?: { id: string; name: string }[];
 }) {
   return (
     <div className="space-y-5">
@@ -269,11 +270,13 @@ function SectionFields({
   onChange,
   formOptions,
   calendarOptions,
+  productOptions = [],
 }: {
   section: StoredSection;
   onChange: (s: StoredSection) => void;
   formOptions: { id: string; name: string }[];
   calendarOptions: { id: string; name: string }[];
+  productOptions?: { id: string; name: string }[];
 }) {
   const s = section as unknown as Obj;
   const set = (key: string, value: unknown) => onChange({ ...s, [key]: value } as unknown as StoredSection);
@@ -291,6 +294,28 @@ function SectionFields({
             ))}
           </Select>
           <p className="mt-1 text-xs text-muted">Visitors see open times from this calendar and can book right on the page.</p>
+        </div>
+        {fieldsOf(s, set)}
+      </div>
+    );
+  }
+  if (section.type === "checkout") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor="checkout-product">Product</Label>
+          <Select id="checkout-product" value={section.productId ?? ""} onChange={(e) => set("productId", e.target.value || null)}>
+            <option value="">Choose a product…</option>
+            {productOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 text-xs text-muted">
+            Visitors fill in their details and pay right on the page, with the product&apos;s order bump, coupons and GST; its upsells follow
+            the payment. If a product you just created doesn&apos;t show in the editor yet, reload the page.
+          </p>
         </div>
         {fieldsOf(s, set)}
       </div>

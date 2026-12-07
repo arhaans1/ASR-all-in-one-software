@@ -1,4 +1,5 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, siteFormPath, visibleModules, type BrandKit } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, productChoices, siteFormPath, visibleModules, type BrandKit } from "@asr/core";
+import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -29,8 +30,8 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   // person may see them; row-level security applies to both.
   const choicesLoad = startLoading(
     validId
-      ? asUser(async (tx) => ({ formList: await formChoices(tx, subAccountId), calendarList: await calendarChoices(tx, subAccountId), kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null }))
-      : Promise.resolve({ formList: [], calendarList: [], kit: null as BrandKit | null }),
+      ? asUser(async (tx) => ({ formList: await formChoices(tx, subAccountId), calendarList: await calendarChoices(tx, subAccountId), productList: await productChoices(tx, subAccountId), kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null }))
+      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -70,9 +71,11 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   const choices = await choicesLoad();
   const formList = choices.formList;
   const calendarList = canCalendars ? choices.calendarList : [];
-  const [forms, calendars] = await Promise.all([
+  const productList = choices.productList;
+  const [forms, calendars, checkouts] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
     loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
+    loadPageCheckouts(subAccountId, page.content, productList.map((p) => p.id)),
   ]);
 
   return (
@@ -92,6 +95,8 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
         calendars={calendars}
         calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
+        checkouts={checkouts}
+        productOptions={productList}
         brandColors={choices.kit?.colors ?? []}
       />
     </>

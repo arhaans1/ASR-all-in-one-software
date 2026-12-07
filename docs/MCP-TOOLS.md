@@ -134,6 +134,10 @@ connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e
 be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
 checkout), `status` (archived stops new sales).
 
+To sell on a funnel page itself, add an **Order form** section (`{"type": "checkout", "heading": …, "subheading": …,
+"productId": "<id from list_products>"}`) with `update_page` or `update_section`; `list_section_types` describes it.
+The visitor pays on the page with the product's own settings (order bump, coupons, GST, upsells).
+
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.
 
