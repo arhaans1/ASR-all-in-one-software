@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
+import { youtubeId } from "./course-video";
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 const url = z
@@ -25,6 +26,15 @@ export const emailBlockSchema = z.discriminatedUnion("type", [
   z.object({ id, type: z.literal("image"), src: url, alt: z.string().max(200).default(""), link: url.default(""), width: z.number().int().min(10).max(100).default(100), align: align.default("center") }),
   z.object({ id, type: z.literal("divider") }),
   z.object({ id, type: z.literal("spacer"), height: z.number().int().min(4).max(96).default(24) }),
+  // A video: its picture (a YouTube video's own when left empty) linking to it, with a "Watch" link under it.
+  z.object({ id, type: z.literal("video"), url, thumbnail: url.default(""), caption: z.string().max(80).default("▶ Watch the video"), align: align.default("center") }),
+  // Links to the business's social profiles, as coloured buttons (no pictures, so every inbox shows them).
+  z.object({
+    id,
+    type: z.literal("social"),
+    links: z.array(z.object({ network: z.enum(["facebook", "instagram", "youtube", "linkedin", "x", "whatsapp", "telegram", "website"]), url })).max(8).default([]),
+    align: align.default("center"),
+  }),
   // A countdown timer to a date and time in a time zone (an animated picture, drawn when the email is opened).
   z.object({
     id,
@@ -144,6 +154,26 @@ function fmt(s: string) {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
 }
 
+// ── Video and social links ─────────────────────────────────────────────────────────────
+
+export const SOCIAL_NETWORKS = {
+  facebook: { label: "Facebook", color: "#1877F2" },
+  instagram: { label: "Instagram", color: "#E4405F" },
+  youtube: { label: "YouTube", color: "#FF0000" },
+  linkedin: { label: "LinkedIn", color: "#0A66C2" },
+  x: { label: "X", color: "#000000" },
+  whatsapp: { label: "WhatsApp", color: "#1DA851" },
+  telegram: { label: "Telegram", color: "#229ED9" },
+  website: { label: "Website", color: "" },
+} as const;
+
+/** The picture shown for a video block: its own, or the YouTube video's. */
+export function videoThumbnail(b: { url: string; thumbnail: string }) {
+  if (b.thumbnail.trim()) return b.thumbnail.trim();
+  const yt = youtubeId(b.url);
+  return yt ? `https://img.youtube.com/vi/${yt}/hqdefault.jpg` : "";
+}
+
 // ── Countdown timer ─────────────────────────────────────────────────────────────────────
 
 type CountdownBlock = Extract<EmailBlock, { type: "countdown" }>;
@@ -213,6 +243,26 @@ function blockHtml(b: EmailBlock, d: BlockEmailDesign, fill: Fill): string {
       return td(`<hr style="border:0;border-top:1px solid #e5e5ea;margin:8px 0 20px">`);
     case "spacer":
       return `<tr><td style="height:${b.height}px;line-height:${b.height}px;font-size:0">&nbsp;</td></tr>`;
+    case "video": {
+      const href = safeHref(fill(b.url));
+      if (!href) return "";
+      const thumb = safeHref(videoThumbnail({ url: fill(b.url), thumbnail: fill(b.thumbnail) }));
+      const caption = fill(b.caption).trim() || "Watch the video";
+      const link = `<a href="${href}" style="font-family:${FONT};font-size:15px;font-weight:600;color:${d.brandColor};text-decoration:none">${esc(caption)}</a>`;
+      const img = thumb && /^https?:/i.test(thumb) ? `<a href="${href}"><img src="${thumb}" alt="${esc(caption)}" width="536" style="display:block;width:100%;max-width:100%;height:auto;border:0;border-radius:8px"></a>` : "";
+      return td(`${img}<p style="margin:${img ? "8px" : "0"} 0 16px;text-align:${b.align}">${link}</p>`);
+    }
+    case "social": {
+      const links = b.links.map((l) => ({ ...l, href: safeHref(fill(l.url)) })).filter((l) => l.href);
+      if (!links.length) return "";
+      const pills = links
+        .map((l) => {
+          const n = SOCIAL_NETWORKS[l.network];
+          return `<td style="padding:0 4px 8px"><a href="${l.href}" style="display:inline-block;padding:7px 14px;border-radius:999px;background:${n.color || d.brandColor};font-family:${FONT};font-size:13px;font-weight:600;color:#ffffff;text-decoration:none">${n.label}</a></td>`;
+        })
+        .join("");
+      return td(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="${b.align}" style="margin:0 ${b.align === "center" ? "auto" : "0"} 12px"><tr>${pills}</tr></table>`);
+    }
     case "countdown": {
       const src = countdownImageUrl(b, d.brandColor);
       if (!src) return "";
@@ -240,6 +290,11 @@ export function renderEmailText(design: EmailDesign, fill: Fill = (s) => s) {
     else if (b.type === "image" && b.link && safeHref(fill(b.link))) out.push(`${fill(b.alt) || "Image"}: ${fill(b.link).trim()}`);
     else if (b.type === "divider") out.push("—");
     else if (b.type === "countdown" && countdownLabel(b)) out.push(countdownLabel(b));
+    else if (b.type === "video" && safeHref(fill(b.url))) out.push(`${fill(b.caption).replace(/^▶\s*/, "") || "Watch the video"}: ${fill(b.url).trim()}`);
+    else if (b.type === "social") {
+      const links = b.links.filter((l) => safeHref(fill(l.url))).map((l) => `${SOCIAL_NETWORKS[l.network].label}: ${fill(l.url).trim()}`);
+      if (links.length) out.push(links.join("\n"));
+    }
   }
   return out.join("\n\n").trim();
 }
@@ -248,7 +303,7 @@ export function renderEmailText(design: EmailDesign, fill: Fill = (s) => s) {
 export function designText(design: EmailDesign) {
   if (isHtmlDesign(design)) return `${design.html} ${design.preheader}`;
   return design.blocks
-    .map((b) => (b.type === "heading" || b.type === "text" ? b.text : b.type === "button" ? `${b.label} ${b.url}` : b.type === "image" ? `${b.src} ${b.alt} ${b.link}` : ""))
+    .map((b) => (b.type === "heading" || b.type === "text" ? b.text : b.type === "button" ? `${b.label} ${b.url}` : b.type === "image" ? `${b.src} ${b.alt} ${b.link}` : b.type === "video" ? `${b.url} ${b.thumbnail} ${b.caption}` : b.type === "social" ? b.links.map((l) => l.url).join(" ") : ""))
     .concat(design.preheader)
     .join(" ");
 }
@@ -269,6 +324,10 @@ export function fillDesign(design: EmailDesign, fill: Fill): EmailDesign {
           return { ...b, label: fill(b.label), url: fill(b.url) };
         case "image":
           return { ...b, src: fill(b.src), alt: fill(b.alt), link: fill(b.link) };
+        case "video":
+          return { ...b, url: fill(b.url), thumbnail: fill(b.thumbnail), caption: fill(b.caption) };
+        case "social":
+          return { ...b, links: b.links.map((l) => ({ ...l, url: fill(l.url) })) };
         default:
           return b;
       }

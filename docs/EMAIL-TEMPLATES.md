@@ -35,6 +35,18 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
   sidebar after Broadcasts or Automations when they have neither Project Studio nor Pages & websites.
 - Keep images about 1200 px wide and under 1 MB; the email is 600 px wide.
 
+## Video and social links
+
+- **Video**: emails can't play videos, so the block shows the video's picture with a link under it ("▶ Watch the
+  video" to start with), both opening the video. A YouTube link uses the video's own picture
+  (`img.youtube.com/vi/<id>/hqdefault.jpg`) unless you pick one; other sites (Vimeo, a course lesson, any page) show
+  your picture, or only the link without one. Plain text: "Watch the video: <link>".
+- **Social links**: up to 8 links (Facebook, Instagram, YouTube, LinkedIn, X, WhatsApp, Telegram, Website) shown as
+  rounded buttons in each network's colour (Website in the email's brand colour). They're text, not pictures, so
+  inboxes that block images still show them. Links without an address are left out; merge tags and custom values work
+  (`https://instagram.com/{{custom_values.instagram}}`).
+- MCP: `video { url, thumbnail?, caption, align }` and `social { links: [{ network, url }], align }` in block designs.
+
 ## Countdown timer
 
 - A **Countdown** block counts down to a date and time (picked in a time zone, India by default): days, hours,

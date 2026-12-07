@@ -80,6 +80,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
+| Video and social | Video element (thumbnail linking to the video), social icons | Same: a Video block (a YouTube video's own picture, or yours, with a "Watch" link) and Social links (up to 8 networks as coloured buttons that show even with images off) (docs/EMAIL-TEMPLATES.md "Video and social links") |
 | Countdown timer | Countdown timer element in emails | Same: a Countdown block (date, time zone, colour, message once it's over), a live picture worked out each time the email is opened, also usable in Custom HTML (docs/EMAIL-TEMPLATES.md "Countdown timer") |
 
 ## Calendars
