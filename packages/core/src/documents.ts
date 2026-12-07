@@ -25,7 +25,8 @@ import {
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { GST_STATES } from "./gst-states";
 import { isValidGstin } from "./gst";
-import { createCheckout, createRazorpayPlan, createRecurringCheckout, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
+import { createCheckout, createRazorpayPlan, createRecurringCheckout, isRecurringProvider, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
+import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
 import { formatMoney } from "./payments";
 import type { EmailPresentation } from "./email-layout";
 import { appOrigin } from "./trigger-links";
@@ -884,7 +885,7 @@ export async function startDocumentPayment(service: UserTx, token: string, origi
   let result;
   try {
     result = await createCheckout(
-      { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) },
+      await gatewayCredentials(service, r.sub_account_id, r),
       {
         orderId,
         amount: r.amount,
@@ -894,6 +895,8 @@ export async function startDocumentPayment(service: UserTx, token: string, origi
         customer: r.customer,
         returnUrl: `${base}/pay/return?order=${orderId}`,
         cancelUrl: `${base}/doc/${token}`,
+        notifyUrl: paymentWebhookUrl(base, r.provider, r.sub_account_id),
+        startUrl: payuStartUrl(base, orderId),
       },
       f,
     );
@@ -914,6 +917,8 @@ export async function startDocumentPayment(service: UserTx, token: string, origi
 async function startDocumentSubscription(service: UserTx, r: CheckoutRow, token: string, base: string, f: typeof fetch): Promise<string> {
   const rec = r.recurring!;
   if (rec.error !== undefined) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
+  // document_checkout picks Razorpay or Stripe for these; PayU, Cashfree and Instamojo take one-time payments only.
+  if (!isRecurringProvider(r.provider)) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
   const subscriptionId = randomUUID();
   const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) };
   const interval = rec.interval as BillingInterval;

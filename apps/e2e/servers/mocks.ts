@@ -11,11 +11,14 @@
  * - Facebook's Graph API (social planner): Facebook Login's token swaps, one granted Page ("E2E Clinic", no
  *   Instagram), webhook subscriptions, and publishing (feed posts, photos, first comments), all recorded.
  *
+ * - Cashfree (sandbox.cashfree.com): key check, payment links with a stand-in hosted page (`/cf/<link id>`, "Pay now"
+ *   marks it paid and returns to the app), the link's orders and refunds. Instamojo (test.instamojo.com): tokens and
+ *   payment requests. PayU (test.payu.in): verify_payment (the key check and payment status) and refunds.
  * - Google: OAuth token swaps and the account's email (always GOOGLE_ACCOUNT), and Calendar free/busy and
  *   events (created with a Meet link when asked, moved, deleted). POST /__mock/google sets the busy times
  *   (`{ busy }`) or moves an event as its owner would in Google Calendar (`{ move: { id, start, end } }`).
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google.
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -29,6 +32,7 @@ type Recorded = { service: string; method: string; path: string; body: unknown; 
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
 type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
+type CfLink = { id: string; amount: number; currency: string; returnUrl: string; purpose: string; phone: string; status: "ACTIVE" | "PAID"; orderId: string | null };
 
 /** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
 function snsKeys() {
@@ -40,6 +44,7 @@ function snsKeys() {
 export function startMocks(port: number) {
   const recorded: Recorded[] = [];
   const links = new Map<string, Link>();
+  const cfLinks = new Map<string, CfLink>();
   // ASR's own plans for agencies (PLATFORM_RAZORPAY_PLAN_*), made once in ASR's Razorpay dashboard.
   const plans = new Map<string, { amount: number; currency: string }>(Object.entries(PLATFORM_PLANS));
   const subs = new Map<string, Sub>();
@@ -130,6 +135,60 @@ export function startMocks(port: number) {
       return json(res, 200, { id: `rfnd_${randomBytes(7).toString("hex")}`, entity: "refund", payment_id: refund[1], amount: b.amount ?? l.amount, currency: l.currency, notes: b.notes ?? {}, status: "processed" });
     }
     return json(res, 400, { error: { description: `mock razorpay: ${req.method} ${path} isn't implemented` } });
+  }
+
+  /** Cashfree PG (sandbox): the secret "wrong" is refused; amounts are in rupees. */
+  function cashfree(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    const secret = String(req.headers["x-client-secret"] ?? "");
+    if (!secret || secret === "wrong" || !req.headers["x-client-id"]) return json(res, 401, { message: "authentication Failed", code: "request_failed", type: "authentication_error" });
+    if (req.headers["x-api-version"] !== "2023-08-01") return json(res, 400, { message: "x-api-version missing", type: "invalid_request_error" });
+    if (req.method === "POST" && path === "/pg/links") {
+      const b = JSON.parse(raw) as { link_id: string; link_amount: number; link_currency: string; link_purpose: string; customer_details: { customer_phone?: string }; link_meta: { return_url: string } };
+      if (!b.customer_details?.customer_phone) return json(res, 400, { message: "customer_details.customer_phone : is missing in the request", type: "invalid_request_error" });
+      if (cfLinks.has(b.link_id)) return json(res, 409, { message: "link_id already exists", type: "invalid_request_error" });
+      cfLinks.set(b.link_id, { id: b.link_id, amount: b.link_amount, currency: b.link_currency, returnUrl: b.link_meta.return_url, purpose: b.link_purpose, phone: b.customer_details.customer_phone, status: "ACTIVE", orderId: null });
+      return json(res, 200, { cf_link_id: Date.now(), link_id: b.link_id, link_status: "ACTIVE", link_amount: b.link_amount, link_currency: b.link_currency, link_url: `${publicUrl}/cf/${b.link_id}` });
+    }
+    const link = /^\/pg\/links\/([\w-]+)(\/orders)?$/.exec(path);
+    if (req.method === "GET" && link) {
+      const l = cfLinks.get(link[1]!);
+      if (!l) return json(res, 404, { message: "link does not exist", code: "link_not_found", type: "invalid_request_error" });
+      if (link[2]) return json(res, 200, l.orderId ? [{ order_id: l.orderId, order_status: "PAID", order_amount: l.amount }] : []);
+      return json(res, 200, { link_id: l.id, link_status: l.status, link_amount: l.amount, link_amount_paid: l.status === "PAID" ? l.amount : 0, link_currency: l.currency });
+    }
+    const refund = /^\/pg\/orders\/([\w-]+)\/refunds$/.exec(path);
+    if (req.method === "POST" && refund) {
+      const b = JSON.parse(raw) as { refund_amount: number; refund_id: string };
+      return json(res, 200, { cf_refund_id: Date.now(), refund_id: b.refund_id, order_id: refund[1], refund_amount: b.refund_amount, refund_status: "SUCCESS" });
+    }
+    return json(res, 400, { message: `mock cashfree: ${req.method} ${path} isn't implemented` });
+  }
+
+  /** Instamojo (test): client credentials, payment requests. */
+  function instamojo(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (req.method === "POST" && path === "/oauth2/token/") {
+      const b = new URLSearchParams(raw);
+      if (b.get("grant_type") !== "client_credentials" || !b.get("client_id") || b.get("client_secret") === "wrong") return json(res, 401, { error: "invalid_client" });
+      return json(res, 200, { access_token: `imtok_${randomBytes(6).toString("hex")}`, token_type: "Bearer", expires_in: 36000, scope: "read write" });
+    }
+    if (!/^Bearer imtok_/.test(String(req.headers.authorization ?? ""))) return json(res, 401, { success: false, message: "Authentication credentials were not provided." });
+    if (req.method === "POST" && path === "/v2/payment_requests/") {
+      const id = randomBytes(16).toString("hex");
+      return json(res, 201, { id, status: "Pending", longurl: `${publicUrl}/im/${id}`, amount: new URLSearchParams(raw).get("amount") });
+    }
+    return json(res, 400, { success: false, message: `mock instamojo: ${req.method} ${path} isn't implemented` });
+  }
+
+  /** PayU (test): postservice commands; the salt "wrong" makes every hash fail. */
+  function payu(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (req.method !== "POST" || path !== "/merchant/postservice.php") return json(res, 404, { status: 0, msg: "Not found" });
+    const b = new URLSearchParams(raw);
+    if (!b.get("key") || !b.get("hash") || b.get("key") === "wrong") return json(res, 200, { status: 0, msg: "Invalid Hash." });
+    if (b.get("command") === "verify_payment") {
+      const txnid = b.get("var1") ?? "";
+      return json(res, 200, { status: 0, msg: "0 out of 1 Transactions Fetched Successfully", transaction_details: { [txnid]: { mihpayid: "Not Found", status: "Not Found" } } });
+    }
+    return json(res, 200, { status: 0, msg: `mock payu: ${b.get("command")} isn't implemented` });
   }
 
   async function aws(req: IncomingMessage, res: ServerResponse, host: string, path: string, raw: string) {
@@ -235,9 +294,28 @@ export function startMocks(port: number) {
       if (svc) {
         const host = svc[1]!;
         const path = svc[2] ?? "/";
-        const service = /\.googleapis\.com$/.test(host) ? "google" : host === "api.razorpay.com" ? "razorpay" : host === "api.resend.com" ? "resend" : host === "api.stripe.com" ? "stripe" : /^email\./.test(host) ? "ses" : host.split(".")[0]!;
+        const service = /\.googleapis\.com$/.test(host)
+          ? "google"
+          : host === "api.razorpay.com"
+            ? "razorpay"
+            : host === "api.resend.com"
+              ? "resend"
+              : host === "api.stripe.com"
+                ? "stripe"
+                : host === "sandbox.cashfree.com"
+                  ? "cashfree"
+                  : host === "test.instamojo.com"
+                    ? "instamojo"
+                    : host === "test.payu.in"
+                      ? "payu"
+                      : /^email\./.test(host)
+                        ? "ses"
+                        : host.split(".")[0]!;
         recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
         if (service === "razorpay") return razorpay(req, res, path, raw);
+        if (service === "cashfree") return cashfree(req, res, path, raw);
+        if (service === "instamojo") return instamojo(req, res, path, raw);
+        if (service === "payu") return payu(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
@@ -266,6 +344,21 @@ export function startMocks(port: number) {
         back.searchParams.set("razorpay_payment_link_status", "paid");
         back.searchParams.set("razorpay_signature", sig);
         res.writeHead(302, { location: back.toString() });
+        return res.end();
+      }
+
+      // The stand-in for a Cashfree payment link page: "Pay now" marks it paid and returns to the app's return_url.
+      const cfPage = /^\/cf\/([\w-]+)(\/pay)?$/.exec(url.pathname);
+      if (cfPage) {
+        const l = cfLinks.get(cfPage[1]!);
+        if (!l) return json(res, 404, { error: "unknown link" });
+        if (!cfPage[2]) {
+          res.writeHead(200, { "content-type": "text/html" });
+          return res.end(`<!doctype html><title>Cashfree test checkout</title><h1>Cashfree (sandbox)</h1><p>${l.purpose}</p><p data-amount>${l.currency} ${l.amount.toFixed(2)}</p><p data-phone>${l.phone}</p><a href="/cf/${l.id}/pay">Pay now</a>`);
+        }
+        l.status = "PAID";
+        l.orderId ??= `CFPay_${l.id.slice(0, 12)}_${randomBytes(3).toString("hex")}`;
+        res.writeHead(302, { location: l.returnUrl });
         return res.end();
       }
 
@@ -310,6 +403,7 @@ export function startMocks(port: number) {
       }
       if (url.pathname === "/__mock/google") return json(res, 200, { busy: google.busy, events: [...google.events.values()] });
       if (url.pathname === "/__mock/links") return json(res, 200, [...links.values()].map(({ secret: _, ...l }) => l));
+      if (url.pathname === "/__mock/cashfree-links") return json(res, 200, [...cfLinks.values()]);
       if (url.pathname === "/__mock/sns-sign" && req.method === "POST") {
         // Body: { topicArn, message }. Returns a Notification signed like SNS (SignatureVersion 2).
         const b = JSON.parse(raw) as { topicArn: string; message: string };

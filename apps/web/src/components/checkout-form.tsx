@@ -30,6 +30,7 @@ export function CheckoutForm({
   quoteOnLoad = false,
   back,
   prefill,
+  phoneRequired = false,
 }: {
   productId: string;
   amount: number;
@@ -47,6 +48,8 @@ export function CheckoutForm({
   back?: string;
   /** The signed-in member's details; the email is fixed so access goes to their account. */
   prefill?: { name: string; email: string };
+  /** The gateway needs the buyer's phone (PayU, Cashfree). */
+  phoneRequired?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +123,7 @@ export function CheckoutForm({
       ) : (
         <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
       )}
-      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} />
+      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} />
 
       {bump ? (
         <label className="flex cursor-pointer gap-3 rounded-xl border-2 border-dashed p-4" style={{ borderColor: color, backgroundColor: `${color}0d` }}>
