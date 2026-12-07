@@ -451,6 +451,98 @@ export async function bulkEnroll(tx: UserTx, workflowId: string, ids: string[]):
   }
 }
 
+/**
+ * Turns Do not disturb on or off on some channels for many contacts ("Do not disturb" on the contacts list). Contacts
+ * already that way are left alone; each changed one gets a note, like the switch on a contact's page. Returns how many
+ * changed.
+ */
+export async function bulkSetDnd(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  ids: string[],
+  channels: z.input<typeof dndInput>,
+  on: boolean,
+): Promise<number> {
+  const list = bulkIds.parse(ids);
+  const chans = [...new Set(dndInput.min(1, "Pick email, WhatsApp or both").parse(channels))].sort();
+  const arr = textArray(chans);
+  // The contacts that change, with their channels before, so each note says what changed for that contact.
+  const before = await tx
+    .select({ id: contacts.id, dnd: contacts.dndChannels })
+    .from(contacts)
+    .where(
+      and(
+        eq(contacts.subAccountId, scope.subAccountId),
+        inArray(contacts.id, list),
+        on ? sql`not (${contacts.dndChannels} @> ${arr})` : sql`${contacts.dndChannels} && ${arr}`,
+      ),
+    );
+  if (!before.length) return 0;
+  let rows: { id: string }[];
+  try {
+    rows = await tx
+      .update(contacts)
+      .set({
+        dndChannels: on
+          ? sql`array(select distinct x from unnest(${contacts.dndChannels} || ${arr}) x order by x)`
+          : sql`array(select x from unnest(${contacts.dndChannels}) x where x <> all(${arr}) order by x)`,
+      })
+      .where(and(eq(contacts.subAccountId, scope.subAccountId), inArray(contacts.id, before.map((b) => b.id))))
+      .returning({ id: contacts.id });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who can edit contacts can change Do not disturb.");
+    throw error;
+  }
+  const changed = new Set(rows.map((r) => r.id));
+  const label = (c: string) => (c === "email" ? "email" : "WhatsApp");
+  const notes = before
+    .filter((b) => changed.has(b.id))
+    .map((b) => {
+      const which = chans.filter((c) => (on ? !b.dnd.includes(c) : b.dnd.includes(c))).map(label);
+      return { agencyId: scope.agencyId, subAccountId: scope.subAccountId, contactId: b.id, body: `Do not disturb turned ${on ? "on" : "off"} for ${which.join(" and ")}.`, authorUserId: scope.userId };
+    });
+  if (notes.length) await tx.insert(contactNotes).values(notes);
+  return rows.length;
+}
+
+/**
+ * "Add to pipeline" on the contacts list: a new open deal in a stage for each contact, named after the contact, with a
+ * value of 0 and the contact's owner (or the person adding them). Contacts that already have an open deal in that
+ * pipeline are skipped. Returns how many deals were added.
+ */
+export async function bulkAddToPipeline(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  ids: string[],
+  stageId: string,
+): Promise<number> {
+  const list = bulkIds.parse(ids);
+  const stage = z.uuid("Pick a stage").parse(stageId);
+  try {
+    const rows = await tx.execute<{ id: string }>(sql`
+      with st as (
+        select s.id, s.pipeline_id from public.pipeline_stages s where s.id = ${stage} and s.sub_account_id = ${scope.subAccountId}
+      )
+      insert into public.opportunities (agency_id, sub_account_id, pipeline_id, stage_id, contact_id, title, owner_user_id)
+      select ${scope.agencyId}, ${scope.subAccountId}, st.pipeline_id, st.id, c.id,
+        left(coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, c.phone, 'Unnamed contact'), 200),
+        coalesce(c.owner_user_id, ${scope.userId}::uuid)
+      from st cross join public.contacts c
+      where c.sub_account_id = ${scope.subAccountId} and c.id = any(${textArray(list)}::uuid[])
+        and not exists (select 1 from public.opportunities o
+          where o.contact_id = c.id and o.pipeline_id = st.pipeline_id and o.status = 'open')
+      returning id`);
+    if (!rows.length) {
+      const [found] = await tx.execute<{ ok: boolean }>(sql`select exists (select 1 from public.pipeline_stages where id = ${stage} and sub_account_id = ${scope.subAccountId}) as ok`);
+      if (!found?.ok) throw new UserFacingError("That stage isn't in this account. Pick another one.");
+    }
+    return rows.length;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who can add deals can add contacts to a pipeline.");
+    throw error;
+  }
+}
+
 // ── Export ──────────────────────────────────────────────────────────────────────────
 
 export const EXPORT_LIMIT = 50_000;
