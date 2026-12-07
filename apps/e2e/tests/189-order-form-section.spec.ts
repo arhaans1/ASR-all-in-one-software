@@ -3,7 +3,7 @@ import { db, newWorkspace, unique } from "./helpers";
 
 // docs/FUNNELS.md "Order form section".
 test("pages: an Order form section sells a product on the page itself", async ({ page, browser }) => {
-  const { subAccountId } = await newWorkspace(page, "Order form");
+  const { subAccountId } = await newWorkspace(page, "OrderForm");
 
   await page.goto(`/s/${subAccountId}/payments`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
