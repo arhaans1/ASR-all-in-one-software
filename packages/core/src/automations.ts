@@ -518,6 +518,15 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       })
       .catch((error) => console.error("order merge fields", error));
   }
+  // {{order.download_link}} / {{order.download_name}}: the file of the contact's latest paid purchase that has one.
+  if (/\{\{\s*order\.download_/.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ d: { name: string; url: string } | null }>(sql`select app.workflow_download(${e.id}) as d`))
+      .then(([row]) => {
+        const c = ctx as Record<string, unknown>;
+        c.order = { ...((c.order as Record<string, string> | undefined) ?? {}), download_link: row?.d?.url ?? "", download_name: row?.d?.name ?? "" };
+      })
+      .catch((error) => console.error("download merge fields", error));
+  }
   // {{invoice.*}}: the invoice this run started from (an "Invoice overdue" run), with the client's link to pay it.
   if (/\{\{\s*invoice\./.test(JSON.stringify(e.steps))) {
     await run((tx) => tx.execute<{ d: { id: string; number: string; title: string | null; total: number; paid_amount: number; currency: string; due_date: string | null } | null }>(sql`select app.workflow_invoice(${e.id}) as d`))

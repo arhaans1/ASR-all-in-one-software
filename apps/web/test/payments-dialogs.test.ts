@@ -45,11 +45,11 @@ const fakeAction = (tag: string) => Object.assign(async () => ({ ok: true }), { 
 const actionsFor = (id: string) => ({
   bump: fakeAction(`bump:${id}`), offers: fakeAction(`offers:${id}`), access: fakeAction(`access:${id}`),
   gst: fakeAction(`gst:${id}`), salesRole: fakeAction(`role:${id}`), planGroup: fakeAction(`group:${id}`), stock: fakeAction(`stock:${id}`),
-  shipping: fakeAction(`shipping:${id}`),
+  shipping: fakeAction(`shipping:${id}`), download: fakeAction(`download:${id}`),
   options: fakeAction(`options:${id}`),
 });
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
-const LATER = ["stock", "shipping", "options"];
+const LATER = ["download", "stock", "shipping", "options"];
 const laterDialog = (tag: string, id: string) => new RegExp(`<section data-props="[^"]*" data-action="${tag}:${id}">.*?</section>`, "s");
 const withoutLater = (out: string, id: string) => LATER.reduce((s, t) => s.replace(laterDialog(t, id), ""), out);
 
@@ -58,7 +58,7 @@ const choices = (list: typeof items) => list.map((p) => ({ id: p.id, name: p.nam
 const rowOf = (p: (typeof items)[number], list: typeof items) => {
   const c = choices(list).find((x) => x.id === p.id)!;
   const { bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup } = p;
-  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, collectAddress: false, quantityMax: null, paymentOptions: null };
+  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, collectAddress: false, quantityMax: null, downloadUrl: null, downloadName: null, paymentOptions: null };
 };
 
 describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {

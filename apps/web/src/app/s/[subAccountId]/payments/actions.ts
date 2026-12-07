@@ -21,6 +21,7 @@ import {
   setProductSalesRole,
   setCollectAddress,
   setPaymentOptions,
+  setProductDownload,
   setProductQuantity,
   setProductStock,
   setProductPlanGroup,
@@ -262,6 +263,15 @@ export async function setCollectAddressAction(subAccountId: string, productId: s
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setCollectAddress(tx, subAccountId, productId, form.get("collectAddress") === "on"));
+    revalidatePath(path(subAccountId));
+    return { message: "Saved." };
+  });
+}
+
+export async function setProductDownloadAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setProductDownload(tx, subAccountId, productId, { downloadUrl: formText(form, "downloadUrl"), downloadName: formText(form, "downloadName") }));
     revalidatePath(path(subAccountId));
     return { message: "Saved." };
   });

@@ -129,6 +129,23 @@ For physical products (GHL order forms with an address): the checkout asks buyer
     on a pending checkout without an address whose product asks for one.
   - MCP: `collect_address` on `create_product` / `update_product`; `list_orders` rows carry `shippingAddress`.
 
+## Digital downloads
+
+For e-books, workbooks, templates or recordings (GHL's digital products): buyers get the file after paying.
+
+- On a product's row, **Download** → **File link** (any https link: a Library file's link, or a Google Drive / Dropbox
+  link shared so anyone with it can open it) and an optional **Name shown to buyers**.
+- The thank-you page (`/pay/return`) shows a **Download …** button for each file the purchase gives: the product, its
+  order bump and any upsell / downsell paid after it; for a subscription or instalment plan, while it's active or
+  completed. Unpaid and refunded orders show none.
+- A product with a thank-you redirect URL sends buyers to that page instead, so deliver the file by email from an
+  automation: `{{order.download_link}}` and `{{order.download_name}}` are the file of the contact's latest paid purchase
+  that has one (a "Payment received" trigger's product first). They're empty when there's none.
+- The link itself isn't secret (anyone who has it can open it), like GHL's file links.
+- Data: `products.download_url` (https, at most 2,048 characters) and `products.download_name` (at most 120).
+  - `app.paid_downloads` (the thank-you page) and `app.workflow_download` (automations) are server only (withService).
+  - MCP: `download_url` / `download_name` on `create_product` / `update_product`; products show `download`.
+
 ## Quantity
 
 For products people buy several of (jars, tickets, seats for a team; GHL's order form quantity): the buyer picks how many.

@@ -33,6 +33,8 @@ const productShape = {
   stock_limit: z.number().int().min(1).max(1_000_000).nullable().optional().describe("Limited stock / seats: how many can be sold in all (null: unlimited); then it shows Sold out"),
   show_stock_left: z.boolean().optional().describe('Show "Only N left" on the checkout page'),
   quantity_max: z.number().int().min(2).max(100).nullable().optional().describe("One-time products: the most a buyer can choose per order (2-100) shows a quantity picker on the checkout; null: one each"),
+  download_url: z.string().max(2048).nullable().optional().describe("Digital download: an https file link buyers get after paying (thank-you page, {{order.download_link}} in automations), e.g. a Library file or a shared Drive link; null removes it"),
+  download_name: z.string().max(120).nullable().optional().describe("The name buyers see for the download (default: the product's name)"),
   collect_address: z.boolean().optional().describe("Ask buyers for a shipping address at checkout (physical products); it's kept on the order (list_orders shippingAddress)"),
   status: z.enum(["active", "archived"]).optional().describe("archived stops new sales"),
   order_bump: z
@@ -104,6 +106,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       showStockLeft: p.showStockLeft,
       collectAddress: p.collectAddress,
       quantityMax: p.quantityMax,
+      download: p.downloadUrl ? { url: p.downloadUrl, name: p.downloadName ?? p.name } : null,
       orderBump: p.bumpProductId ? { productId: p.bumpProductId, headline: p.bumpHeadline, description: p.bumpDescription } : null,
       upsell: p.upsellProductId ? { productId: p.upsellProductId, headline: p.upsellHeadline, description: p.upsellDescription } : null,
       downsell: p.downsellProductId ? { productId: p.downsellProductId, headline: p.downsellHeadline, description: p.downsellDescription } : null,
@@ -164,7 +167,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
             ...defined({ endRevokesAccess: args.end_revokes_access }),
           }
         : {}),
-      ...defined({ gstApplicable: args.gst_applicable, gstInclusive: args.gst_inclusive, hsnSac: args.hsn_sac, salesRole: args.sales_role, stockLimit: args.stock_limit, showStockLeft: args.show_stock_left, collectAddress: args.collect_address, quantityMax: args.quantity_max }),
+      ...defined({ gstApplicable: args.gst_applicable, gstInclusive: args.gst_inclusive, hsnSac: args.hsn_sac, salesRole: args.sales_role, stockLimit: args.stock_limit, showStockLeft: args.show_stock_left, collectAddress: args.collect_address, quantityMax: args.quantity_max, downloadUrl: args.download_url, downloadName: args.download_name }),
     };
     const id = p ? (await updateProduct(tx, sub, p.id, input), p.id) : await createProduct(tx, a.scope, input);
     if (args.status && args.status !== (p?.status ?? "active")) await setProductStatus(tx, sub, id, args.status);

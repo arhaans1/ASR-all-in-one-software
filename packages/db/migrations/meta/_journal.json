@@ -2997,6 +2997,20 @@
       "when": 1796670155236,
       "tag": "0452_checkout_quantity_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 428,
+      "version": "7",
+      "when": 1796670902693,
+      "tag": "0453_product_downloads",
+      "breakpoints": true
+    },
+    {
+      "idx": 429,
+      "version": "7",
+      "when": 1796670928304,
+      "tag": "0454_product_downloads_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -39,6 +39,8 @@ export type ProductRow = ProductChoice & {
   stockSold: number | null;
   collectAddress: boolean;
   quantityMax: number | null;
+  downloadUrl: string | null;
+  downloadName: string | null;
   paymentOptions: { label: string; options: { productId: string; label: string }[] } | null;
 };
 
@@ -67,7 +69,7 @@ export function ProductDialogs({
   communities: { id: string; label: string }[];
   salesRoles: [string, string][];
   gst: { profileHref: string; registered: boolean; rate: number };
-  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action; shipping: Action; options: Action };
+  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action; shipping: Action; download: Action; options: Action };
 }) {
   return (
     <>
@@ -181,6 +183,17 @@ export function ProductDialogs({
         submitLabel="Save"
       >
         <Checkbox label="Ask for a shipping address at checkout" name="collectAddress" defaultChecked={p.collectAddress} />
+      </FormDialog>
+      <FormDialog
+        trigger="Download"
+        triggerVariant="ghost"
+        title={`Download for ${p.name}`}
+        description="A file buyers get after paying: a Download button on the thank-you page (with its order bump and upsells), and {{order.download_link}} for automation emails. Use a Library file's link or any https link (Google Drive, Dropbox), shared so anyone with the link can open it."
+        action={actions.download}
+        submitLabel="Save"
+      >
+        <Field label="File link" name="downloadUrl" type="url" defaultValue={p.downloadUrl ?? ""} placeholder="https://" hint="empty: no download" />
+        <Field label="Name shown to buyers" name="downloadName" defaultValue={p.downloadName ?? ""} placeholder={p.name} maxLength={120} hint="optional, e.g. the workbook (PDF)" />
       </FormDialog>
       <FormDialog
         trigger="Stock"

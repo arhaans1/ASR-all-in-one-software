@@ -133,6 +133,7 @@ connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e
 `course_id`, `community_id`, `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
 be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
 checkout), `collect_address` (ask for a shipping address at checkout; `list_orders` rows carry `shippingAddress`),
+`download_url` / `download_name` (a file buyers get after paying: thank-you page and `{{order.download_link}}`),
 `quantity_max` (one-time products: buyers pick 1 to N, 2-100, on the checkout; `list_orders` rows carry `quantity`),
 `status` (archived stops new sales).
 

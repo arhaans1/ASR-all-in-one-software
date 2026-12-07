@@ -52,6 +52,7 @@ import {
   setCollectAddressAction,
   setPaymentOptionsAction,
   setProductStockAction,
+  setProductDownloadAction,
   setProductStatusAction,
   duplicateProductAction,
   setPlanGroupAction,
@@ -345,7 +346,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
                         <ProductDialogs
-                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, collectAddress: p.collectAddress, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
+                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, collectAddress: p.collectAddress, quantityMax: p.quantityMax ?? null, downloadUrl: p.downloadUrl ?? null, downloadName: p.downloadName ?? null, paymentOptions: p.paymentOptions ?? null }}
                           products={productChoices}
                           courses={courseChoices}
                           communities={communityChoices}
@@ -359,6 +360,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             salesRole: setProductSalesRoleAction.bind(null, subAccountId, p.id),
                             stock: setProductStockAction.bind(null, subAccountId, p.id),
                             shipping: setCollectAddressAction.bind(null, subAccountId, p.id),
+                            download: setProductDownloadAction.bind(null, subAccountId, p.id),
                             options: setPaymentOptionsAction.bind(null, subAccountId, p.id),
                             planGroup: setPlanGroupAction.bind(null, subAccountId, p.id),
                           }}

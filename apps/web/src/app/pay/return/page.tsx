@@ -1,6 +1,6 @@
-import { afterOrderOffers, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, manageUrl, orderBooking, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
+import { afterOrderOffers, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, manageUrl, orderBooking, paidDownloads, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import { CheckCircle2, Clock } from "lucide-react";
+import { CheckCircle2, Clock, Download } from "lucide-react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
@@ -44,7 +44,10 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   if (result.redirectUrl) redirect(paid ? withThankYouRef(result.redirectUrl, subscription ? thankYouRef("s", subscription) : thankYouRef("o", order!)) : result.redirectUrl);
   const trialEnds = "trialEndsAt" in result && result.trialEndsAt instanceof Date ? DAY.format(result.trialEndsAt) : null;
   const price: string = "price" in result && typeof result.price === "string" ? result.price : formatMoney(result.amount, result.currency);
-  const invoice = paid ? await withService(getDatabase(), (tx) => invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order })) : null;
+  // The GST invoice and the files the purchase gives (digital downloads), in one trip.
+  const [invoice, downloads] = paid
+    ? await withService(getDatabase(), async (tx) => [await invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order }), await paidDownloads(tx, subscription ? { subscriptionId: subscription } : { orderId: order })] as const)
+    : [null, []];
   return (
     <main data-light-page="" className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
       <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-black/5">
@@ -59,6 +62,15 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
             ? (result.successMessage ?? `Thank you! ${result.businessName} will be in touch.`)
             : "If you completed the payment, it can take a minute to confirm. Refresh this page shortly. If you cancelled, you haven't been charged."}
         </p>
+        {downloads.length ? (
+          <div data-downloads className="mt-6 space-y-2">
+            {downloads.map((d) => (
+              <a key={d.url} href={d.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 rounded-xl bg-[#0b0b10] px-4 py-3 text-sm font-semibold text-white">
+                <Download className="size-4" /> Download {d.name}
+              </a>
+            ))}
+          </div>
+        ) : null}
         {offers?.continueUrl ? (
           <a href={offers.continueUrl} className="mt-6 block text-sm font-medium underline">
             No thanks, continue

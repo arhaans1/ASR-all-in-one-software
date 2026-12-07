@@ -14,7 +14,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     successMessage: input.successMessage, redirectUrl: input.redirectUrl, courseId: input.courseId, communityId: input.communityId, status: "active",
     billing: input.billing, billingInterval: input.billingInterval ?? null, billingIntervalCount: input.billingIntervalCount ?? null, instalmentCount: input.instalmentCount ?? null,
     trialDays: input.trialDays ?? null, planGroup: input.planGroup ?? null, gstApplicable: input.gstApplicable ?? false, gstInclusive: input.gstInclusive ?? false,
-    collectAddress: input.collectAddress ?? false, quantityMax: input.quantityMax ?? null,
+    collectAddress: input.collectAddress ?? false, quantityMax: input.quantityMax ?? null, downloadUrl: input.downloadUrl ?? null, downloadName: input.downloadName ?? null,
   });
   return {
     ...real,
@@ -76,6 +76,12 @@ describe("MCP product tools", () => {
     const out = await setup("admin")("create_product")({ name: "Honey jar", price: 250, quantity_max: 5 });
     expect(calls[0]![1]).toMatchObject({ quantityMax: 5 });
     expect(out).toMatchObject({ quantityMax: 5 });
+  });
+
+  it("adds a digital download and shows it in the reply", async () => {
+    const out = await setup("admin")("create_product")({ name: "Meal guide", price: 499, download_url: "https://files.example.test/guide.pdf", download_name: "the guide (PDF)" });
+    expect(calls[0]![1]).toMatchObject({ downloadUrl: "https://files.example.test/guide.pdf", downloadName: "the guide (PDF)" });
+    expect(out).toMatchObject({ download: { url: "https://files.example.test/guide.pdf", name: "the guide (PDF)" } });
   });
 
   it("creates a monthly subscription with a trial and a plan group", async () => {

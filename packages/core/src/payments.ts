@@ -150,6 +150,16 @@ const planGroupField = z.preprocess((v) => (typeof v === "string" && v.trim() ==
 /** Quantity at checkout (docs/PAYMENTS.md "Quantity"): the most a buyer can choose, 2 to 100 (null: always 1). */
 export const quantityMaxField = z.preprocess(emptyNull, z.coerce.number().int("Use a whole number").min(2, "At least 2").max(100, "At most 100").nullable());
 
+/** Digital downloads (docs/PAYMENTS.md "Digital downloads"): a file link buyers get after paying. */
+export const downloadUrlField = z.preprocess(
+  (v) => (typeof v === "string" ? (v.trim() === "" ? null : v.trim()) : emptyNull(v)),
+  z.string().max(2048, "That link is too long").regex(/^https:\/\/\S+$/, "Use an https:// link").nullable(),
+);
+export const downloadNameField = z.preprocess(
+  (v) => (typeof v === "string" ? (v.trim() === "" ? null : v.trim()) : emptyNull(v)),
+  z.string().max(120, "At most 120 characters").nullable(),
+);
+
 export const productInput = z
   .object({
   name: z.string().trim().min(1, "Name the product").max(200),
@@ -193,6 +203,8 @@ export const productInput = z
   collectAddress: z.boolean().optional(),
   /** Buyers choose how many, up to this (one-time products; null: always 1; undefined = leave as is). */
   quantityMax: quantityMaxField.optional(),
+  downloadUrl: downloadUrlField.optional(),
+  downloadName: downloadNameField.optional(),
 })
   .superRefine((d, ctx) => {
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
@@ -240,6 +252,8 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   ...(d.showStockLeft !== undefined ? { showStockLeft: d.showStockLeft } : {}),
   ...(d.collectAddress !== undefined ? { collectAddress: d.collectAddress } : {}),
   ...(d.quantityMax !== undefined && d.billing !== "subscription" && d.billing !== "instalments" ? { quantityMax: d.quantityMax } : {}),
+  ...(d.downloadUrl !== undefined ? { downloadUrl: d.downloadUrl } : {}),
+  ...(d.downloadName !== undefined ? { downloadName: d.downloadName } : {}),
 });
 
 /** Most products offered in the email designer's Product block. */
@@ -292,6 +306,8 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       showStockLeft: products.showStockLeft,
       collectAddress: products.collectAddress,
       quantityMax: products.quantityMax,
+      downloadUrl: products.downloadUrl,
+      downloadName: products.downloadName,
       stockSold: sql<number | null>`stock.sold`,
       paymentOptions: products.paymentOptions,
       bumpProductId: products.bumpProductId,
@@ -785,6 +801,34 @@ export const checkoutInput = z.object({
 });
 
 /** The most a buyer can choose on this product's checkout (null: always 1; withService). */
+/** Digital downloads: the file buyers get after paying (null link: none). Admins only. */
+export async function setProductDownload(tx: UserTx, subAccountId: string, productId: string, raw: { downloadUrl: unknown; downloadName?: unknown }) {
+  const downloadUrl = downloadUrlField.parse(raw.downloadUrl);
+  const downloadName = downloadUrl ? downloadNameField.parse(raw.downloadName ?? null) : null;
+  let rows: { id: string }[];
+  try {
+    rows = await tx
+      .update(products)
+      .set({ downloadUrl, downloadName })
+      .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
+      .returning({ id: products.id });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
+  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+}
+
+export type PaidDownload = { name: string; url: string };
+
+/** The files a paid order (product, bump, paid upsells / downsells) or an active subscription gives. Trusted server step. */
+export async function paidDownloads(tx: UserTx, ref: { orderId?: string | null; subscriptionId?: string | null }): Promise<PaidDownload[]> {
+  if (!ref.orderId && !ref.subscriptionId) return [];
+  const rows = await tx.execute<{ name: string; url: string }>(sql`select name, url from app.paid_downloads(${ref.orderId ?? null}::uuid, ${ref.subscriptionId ?? null}::uuid)`);
+  const seen = new Set<string>();
+  return rows.filter((r) => !seen.has(r.url) && seen.add(r.url)).map((r) => ({ name: r.name, url: r.url }));
+}
+
 export async function productQuantityMax(tx: UserTx, productId: string): Promise<number | null> {
   const [r] = await tx.execute<{ n: number | null }>(sql`select app.product_quantity_max(${productId}) as n`);
   return r?.n ?? null;

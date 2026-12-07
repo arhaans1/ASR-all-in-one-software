@@ -120,6 +120,9 @@ export const products = pgTable(
     collectAddress: boolean("collect_address").notNull().default(false),
     /** Buyers choose how many, from 1 up to this (one-time products; docs/PAYMENTS.md "Quantity"). null: always 1. */
     quantityMax: integer("quantity_max"),
+    /** A file buyers get after paying (any https link, e.g. a Library file or a Drive link), and the name shown for it. */
+    downloadUrl: text("download_url"),
+    downloadName: text("download_name"),
     /**
      * Payment options (docs/PAYMENTS.md "Payment options"): the checkout also offers other products of the account as
      * choices, e.g. "Pay in full" (this product) or "3 monthly payments" (an instalment plan). `label` names this
@@ -131,6 +134,7 @@ export const products = pgTable(
   },
   (t) => [
     check("products_payment_options_check", sql`${t.paymentOptions} is null or (jsonb_typeof(${t.paymentOptions}) = 'object' and pg_column_size(${t.paymentOptions}) <= 4000)`),
+    check("products_download_check", sql`(${t.downloadUrl} is null or (${t.downloadUrl} ~ '^https://' and length(${t.downloadUrl}) <= 2048)) and (${t.downloadName} is null or length(${t.downloadName}) <= 120)`),
     check("products_quantity_max_check", sql`${t.quantityMax} is null or (${t.quantityMax} between 2 and 100 and ${t.billing} = 'one_time')`),
     check("products_stock_limit_check", sql`${t.stockLimit} is null or ${t.stockLimit} between 1 and 1000000`),
     foreignKey({ name: "products_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
