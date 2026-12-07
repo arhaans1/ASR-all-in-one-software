@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
+import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 
 export { buttonEventOf, cleanButtonEvents, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
+export { SOCIAL_NETWORKS, SOCIAL_NETWORK_KEYS, type SocialNetwork } from "./social-networks";
 
 /**
  * Pages are a list of typed sections that our components render (no drag-and-drop canvas).
@@ -137,6 +139,87 @@ export const countdownSection = z.object({
   ctaHref: href,
 });
 
+/** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */
+export const gallerySection = z.object({
+  type: z.literal("gallery"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  items: z.array(z.object({ imageUrl, alt: z.string(), caption: z.string().nullable() })).max(24).describe("2 to 12 pictures"),
+});
+
+/** A row of logos ("As featured in", partners, clients), shown in grey. */
+export const logosSection = z.object({
+  type: z.literal("logos"),
+  heading: z.string().nullable().describe('e.g. "As featured in"'),
+  items: z.array(z.object({ imageUrl, alt: z.string().describe("The company's name") })).max(16).describe("3 to 8 logos"),
+});
+
+/** "How it works": numbered steps, each with a title and a sentence. */
+export const stepsSection = z.object({
+  type: z.literal("steps"),
+  heading: z.string(),
+  subheading: z.string().nullable(),
+  items: z.array(z.object({ title: z.string(), description: z.string() })).describe("3 to 5 steps, in order"),
+});
+
+/** The team: a photo, name, role and a short bio per person. */
+export const teamSection = z.object({
+  type: z.literal("team"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  items: z
+    .array(z.object({ imageUrl, name: z.string(), role: z.string().nullable(), bio: z.string().nullable() }))
+    .max(24)
+    .describe("1 to 8 people"),
+});
+
+/** The business's social profiles as coloured buttons. */
+export const socialSection = z.object({
+  type: z.literal("social"),
+  heading: z.string().nullable(),
+  links: z.array(z.object({ network: z.enum(SOCIAL_NETWORK_KEYS), href })).max(8),
+});
+
+/** A Google map of the business's address (no API key: Google's public embed), with a "Get directions" link. */
+export const mapSection = z.object({
+  type: z.literal("map"),
+  heading: z.string().nullable(),
+  address: z.string().max(300).describe("The business's address or Google Maps place name"),
+  zoom: z.number().int().min(3).max(20).describe("15 shows the area, 17 the street, 12 the city"),
+});
+
+/** Google's public map embed and a directions link for an address (no key needed). Null without an address. */
+export function mapLinks(address: string, zoom: number): { embed: string; directions: string } | null {
+  const q = address.trim();
+  if (!q) return null;
+  const z = Math.min(20, Math.max(3, Math.round(zoom) || 15));
+  return {
+    embed: `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`,
+    directions: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`,
+  };
+}
+
+const menuLinks = (max: number) => z.array(z.object({ label: z.string(), href })).max(max);
+
+/** The site's menu bar: logo (or the business name), links to sections or other pages, and an optional button. */
+export const headerSection = z.object({
+  type: z.literal("header"),
+  brandName: z.string().describe("Shown when there is no logo"),
+  imageUrl: imageUrl.describe("Logo: https:// image URL, or null to show the name"),
+  links: menuLinks(8).describe("Up to 6 menu links"),
+  ctaLabel: z.string().nullable(),
+  ctaHref: href,
+  sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
+});
+
+/** The site's footer: name or tagline, contact lines and links; "© year business" is added under it. */
+export const footerSection = z.object({
+  type: z.literal("footer"),
+  heading: z.string().nullable(),
+  body: z.string().nullable().describe("Address, phone, hours; separate lines with a line break"),
+  links: menuLinks(12),
+});
+
 /**
  * Custom code (docs/CUSTOM-PAGES.md): the account's own HTML, CSS and JavaScript, shown in a sandboxed frame (its own
  * opaque origin: no access to the page, the visitor's session or cookies). The forms script runs inside, so custom
@@ -161,15 +244,30 @@ export const SECTION_SCHEMAS = [
   bookingSection,
   videoSection,
   countdownSection,
+  gallerySection,
+  logosSection,
+  stepsSection,
+  teamSection,
+  socialSection,
+  mapSection,
+  headerSection,
+  footerSection,
   codeSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
-/** What AI models fill in: every section but custom code (only people add code). */
-const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => x !== codeSection) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
+/**
+ * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
+ * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar
+ * and footer (shared across a site's pages), and the map (a real address).
+ */
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, mapSection];
+const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export const SECTION_TYPES = SECTION_SCHEMAS.map((s) => s.shape.type.value) as SectionType[];
+/** The section types the AI page builder can write (not custom code, gallery, logos, team, social links, header, footer or map). */
+export const AI_SECTION_TYPES = SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)).map((s) => s.shape.type.value) as SectionType[];
 
 export const SECTION_LABELS: Record<SectionType, string> = {
   hero: "Hero",
@@ -185,6 +283,14 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   booking: "Booking calendar",
   video: "Video",
   countdown: "Countdown",
+  gallery: "Gallery",
+  logos: "Logos",
+  steps: "Steps",
+  team: "Team",
+  social: "Social links",
+  map: "Map",
+  header: "Header menu",
+  footer: "Footer",
   code: "Custom code",
 };
 
@@ -313,6 +419,26 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
     case "countdown":
       return { type, heading: "Starts in", endsAt: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString(), expiredText: "It's started! Join now.", ctaLabel: "Save my seat", ctaHref: POPUP_HREF };
+    case "gallery":
+      return { type, heading: "Gallery", subheading: null, items: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })) };
+    case "logos":
+      return { type, heading: "As featured in", items: [1, 2, 3, 4].map((n) => ({ imageUrl: "", alt: `Company ${n}` })) };
+    case "steps":
+      return { type, heading: "How it works", subheading: null, items: [
+        { title: "Book a call", description: "Pick a time that suits you." },
+        { title: "Get your plan", description: "We work out what you need." },
+        { title: "See results", description: "We do the work and keep you posted." },
+      ] };
+    case "team":
+      return { type, heading: "Meet the team", subheading: null, items: [1, 2, 3].map((n) => ({ imageUrl: "", name: `Name ${n}`, role: "Role", bio: null })) };
+    case "social":
+      return { type, heading: "Follow us", links: [{ network: "instagram", href: "" }, { network: "facebook", href: "" }, { network: "youtube", href: "" }] };
+    case "map":
+      return { type, heading: "Find us", address: "", zoom: 15 };
+    case "header":
+      return { type, brandName: "Your business", imageUrl: null, links: [{ label: "Services", href: "#features" }, { label: "Pricing", href: "#pricing" }, { label: "FAQ", href: "#faq" }], ctaLabel: "Contact us", ctaHref: "#contact", sticky: true };
+    case "footer":
+      return { type, heading: "Your business", body: "Your address\nPhone or email", links: [{ label: "Privacy policy", href: "" }, { label: "Terms", href: "" }] };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

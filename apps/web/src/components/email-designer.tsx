@@ -1,9 +1,9 @@
 "use client";
 
 import { addDays, ymdInZone } from "@asr/core/availability";
-import { countdownLabel, emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
+import { countdownLabel, SOCIAL_NETWORKS, emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
 import { renderMarketingFooterHtml } from "@asr/core/email-footer";
-import { ArrowDown, ArrowUp, Code, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Timer, Trash2, Type, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Code, Columns2, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Share2, Timer, Trash2, Type, Upload, Video } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -12,7 +12,7 @@ import { EmailImageField } from "./email-image-field";
 import { EmailTemplateBar } from "./email-template-bar";
 
 /** "block 2 (text)": names a block for its buttons, so each row's Move and Remove say which block they act on. */
-const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type === "countdown" ? "countdown timer" : b.type})`;
+const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type === "countdown" ? "countdown timer" : b.type === "social" ? "social links" : b.type === "imagetext" ? "image and text" : b.type})`;
 
 /** Time zones offered for a countdown (plus whatever one it already has). */
 const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Kathmandu", "Asia/Dhaka", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC"];
@@ -22,8 +22,11 @@ const ADD: { type: EmailBlock["type"]; label: string; icon: typeof Type }[] = [
   { type: "text", label: "Text", icon: Type },
   { type: "button", label: "Button", icon: MousePointerClick },
   { type: "image", label: "Image", icon: ImageIcon },
+  { type: "imagetext", label: "Image + text", icon: Columns2 },
   { type: "divider", label: "Divider", icon: Minus },
   { type: "spacer", label: "Space", icon: MoveVertical },
+  { type: "video", label: "Video", icon: Video },
+  { type: "social", label: "Social links", icon: Share2 },
   { type: "countdown", label: "Countdown", icon: Timer },
 ];
 
@@ -40,10 +43,16 @@ function newBlock(type: EmailBlock["type"]): EmailBlock {
       return { id, type, label: "Learn more", url: "https://", align: "center" };
     case "image":
       return { id, type, src: "https://", alt: "", link: "", width: 100, align: "center" };
+    case "imagetext":
+      return { id, type, src: "https://", alt: "", imageSide: "left", heading: "A heading", text: "", buttonLabel: "", buttonUrl: "" };
     case "divider":
       return { id, type };
     case "spacer":
       return { id, type, height: 24 };
+    case "video":
+      return { id, type, url: "https://", thumbnail: "", caption: "▶ Watch the video", align: "center" };
+    case "social":
+      return { id, type, links: [{ network: "facebook", url: "https://" }, { network: "instagram", url: "https://" }], align: "center" };
     case "countdown":
       // Three days from today, 7 pm India time, to start with.
       return { id, type, endsAt: `${addDays(ymdInZone(new Date(), "Asia/Kolkata"), 3)}T19:00`, timeZone: "Asia/Kolkata", endedText: "This offer has ended" };
@@ -209,8 +218,8 @@ function BlockDesigner({ value, onChange: change, subject, templates }: Designer
             <li key={b.id} className={cn("rounded-lg border border-line bg-surface", open === b.id && "ring-2 ring-brand/30")}>
               <div className="flex items-center gap-2 px-3 py-2">
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>
-                  <span className="font-medium capitalize text-ink">{b.type === "spacer" ? "Space" : b.type === "countdown" ? "Countdown timer" : b.type}</span>
-                  <span className="ml-2 text-muted">{b.type === "heading" || b.type === "text" ? b.text.slice(0, 60) : b.type === "button" ? b.label : b.type === "image" ? b.alt || b.src : b.type === "countdown" ? countdownLabel(b) : ""}</span>
+                  <span className="font-medium capitalize text-ink">{b.type === "spacer" ? "Space" : b.type === "countdown" ? "Countdown timer" : b.type === "social" ? "Social links" : b.type === "imagetext" ? "Image + text" : b.type}</span>
+                  <span className="ml-2 text-muted">{b.type === "heading" || b.type === "text" ? b.text.slice(0, 60) : b.type === "button" ? b.label : b.type === "image" ? b.alt || b.src : b.type === "countdown" ? countdownLabel(b) : b.type === "video" ? b.url : b.type === "social" ? b.links.map((l) => SOCIAL_NETWORKS[l.network].label).join(", ") : b.type === "imagetext" ? b.heading || b.text.slice(0, 60) : ""}</span>
                 </button>
                 <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
                 <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} down`} disabled={i === d.blocks.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
@@ -304,9 +313,76 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
           </div>
         </>
       );
+    case "imagetext":
+      return (
+        <>
+          <EmailImageField value={b.src} onChange={(src) => set({ src })} />
+          <div className="grid grid-cols-2 gap-3">
+            <div><Label hint="for screen readers">Description</Label><Input value={b.alt} onChange={(e) => set({ alt: e.target.value })} aria-label="Image description" /></div>
+            <div>
+              <Label>Picture on the</Label>
+              <Select value={b.imageSide} onChange={(e) => set({ imageSide: e.target.value as "left" | "right" })} aria-label="Picture side">
+                <option value="left">Left</option>
+                <option value="right">Right</option>
+              </Select>
+            </div>
+          </div>
+          <Input value={b.heading} maxLength={200} onChange={(e) => set({ heading: e.target.value })} aria-label="Image and text heading" placeholder="Heading (optional)" />
+          <Textarea rows={4} value={b.text} maxLength={2000} onChange={(e) => set({ text: e.target.value })} aria-label="Image and text text" placeholder="Text (**bold**, *italic*, [label](https://…))" />
+          <div className="grid grid-cols-2 gap-3">
+            <div><Label hint="optional">Button label</Label><Input value={b.buttonLabel} maxLength={80} onChange={(e) => set({ buttonLabel: e.target.value })} aria-label="Image and text button label" /></div>
+            <div><Label hint="optional">Button link</Label><Input value={b.buttonUrl} onChange={(e) => set({ buttonUrl: e.target.value })} aria-label="Image and text button link" placeholder="https://…" /></div>
+          </div>
+          <p className="text-xs text-muted">Side by side on computers; on phones the picture goes above the text.</p>
+        </>
+      );
     case "spacer":
       return (
         <div className="w-32"><Label>Height (px)</Label><Input type="number" min={4} max={96} value={b.height} onChange={(e) => set({ height: Math.max(4, Math.min(96, Number(e.target.value) || 24)) })} /></div>
+      );
+    case "video":
+      return (
+        <>
+          <div>
+            <Label>Video link</Label>
+            <Input value={b.url} onChange={(e) => set({ url: e.target.value })} aria-label="Video link" aria-invalid={linkMissing(b.url) || undefined} placeholder="https://youtube.com/watch?v=… or any video page" />
+          </div>
+          {linkMissing(b.url) ? <p className="text-xs text-warning">Add the video&apos;s link. Until it has one, the video isn&apos;t in the email.</p> : null}
+          <div>
+            <Label hint="optional; a YouTube video's own picture is used when empty">Picture</Label>
+            <EmailImageField value={b.thumbnail} onChange={(thumbnail) => set({ thumbnail })} />
+          </div>
+          <div className="flex gap-3">
+            <div className="flex-1"><Label>Link text</Label><Input value={b.caption} maxLength={80} onChange={(e) => set({ caption: e.target.value })} aria-label="Video link text" /></div>
+            {alignField(b.align, (align) => set({ align }))}
+          </div>
+          <p className="text-xs text-muted">Emails can&apos;t play videos, so the picture and the link open it.</p>
+        </>
+      );
+    case "social":
+      return (
+        <>
+          {b.links.map((l, i) => (
+            <div key={i} className="flex items-end gap-2">
+              <div className="w-36">
+                <Label>Network</Label>
+                <Select value={l.network} onChange={(e) => set({ links: b.links.map((x, j) => (j === i ? { ...x, network: e.target.value as typeof l.network } : x)) })} aria-label={`Social link ${i + 1} network`}>
+                  {Object.entries(SOCIAL_NETWORKS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </Select>
+              </div>
+              <div className="flex-1">
+                <Label>Link</Label>
+                <Input value={l.url} onChange={(e) => set({ links: b.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })} aria-label={`Social link ${i + 1}`} aria-invalid={linkMissing(l.url) || undefined} placeholder="https://…" />
+              </div>
+              <Button type="button" size="sm" variant="ghost" className="text-danger" aria-label={`Remove social link ${i + 1}`} onClick={() => set({ links: b.links.filter((_, j) => j !== i) })}><Trash2 /></Button>
+            </div>
+          ))}
+          {b.links.some((l) => linkMissing(l.url)) ? <p className="text-xs text-warning">Links without an address aren&apos;t in the email.</p> : null}
+          <div className="flex items-end gap-3">
+            <Button type="button" size="sm" variant="secondary" disabled={b.links.length >= 8} onClick={() => set({ links: [...b.links, { network: "youtube", url: "https://" }] })}><Plus /> Add link</Button>
+            {alignField(b.align, (align) => set({ align }))}
+          </div>
+        </>
       );
     case "countdown":
       return (

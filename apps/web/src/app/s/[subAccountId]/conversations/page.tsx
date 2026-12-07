@@ -1,9 +1,10 @@
-import { canManage, canSendEmail, oneByOne, getConversation, getConversationAi, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { canManage, canSendEmail, oneByOne, getConversation, getConversationAi, listChannels, listConversations, listHostCandidates, listShareLinks, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { listTime } from "@/lib/zone-time";
 import { AutoRefresh, Thread } from "./thread";
@@ -64,11 +65,13 @@ export default async function ConversationsPage({ params, searchParams }: { para
         const ai = await getConversationAi(tx, subAccountId);
         return ai.enabled ? (ai.channels as string[]) : [];
       },
+      () => listShareLinks(tx, subAccountId),
     );
-  const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], [], []] as unknown as Awaited<ReturnType<typeof loadThread>>));
+  const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], [], [], []] as unknown as Awaited<ReturnType<typeof loadThread>>));
   const ctx = await requireModule(subAccountId, "conversations");
   const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
-  const [[list, channels], [thread, templates, team, snippets, qrNumbers, aiChannels]] = await Promise.all([listLoad(), threadLoad()]);
+  const [[list, channels], [thread, templates, team, snippets, qrNumbers, aiChannels, shareLinks]] = await Promise.all([listLoad(), threadLoad()]);
+  const origin = await requestOrigin();
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams(Object.entries({ f: filter, q, c, ...extra }).filter(([, v]) => v) as [string, string][]);
@@ -120,7 +123,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinks.map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>
