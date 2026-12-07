@@ -289,11 +289,11 @@ export async function bulkDeleteOpportunities(tx: UserTx, subAccountId: string, 
 
 /**
  * Reasons deals in the account were lost, most used first (the same reason typed in another case or with spaces counts
- * once), for the suggestions when marking a deal lost. Only deals the person can see count (RLS).
+ * once, shown as its most used spelling), for the suggestions when marking a deal lost. Only deals the person can see count (RLS).
  */
 export async function listLostReasons(tx: UserTx, subAccountId: string, limit = 20): Promise<string[]> {
   const rows = await tx.execute<{ reason: string }>(sql`
-    select min(btrim(lost_reason)) as reason
+    select mode() within group (order by btrim(lost_reason)) as reason
       from opportunities
      where sub_account_id = ${subAccountId} and status = 'lost' and nullif(btrim(lost_reason), '') is not null
      group by lower(btrim(lost_reason))
