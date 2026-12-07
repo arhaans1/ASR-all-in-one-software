@@ -35,6 +35,19 @@ worked out each time the list opens, so contacts join and leave as their tags, f
   them, **Save as new list** keeps both. "Clear filters" goes back to the list's own filters.
 - Up to 50 lists per account; names are unique per account (ignoring case), 1–80 characters.
 
+## Choose columns
+
+**Columns** (next to the filters) picks what the contacts table shows after the name, and in what order: email, phone,
+tags, company, source, owner, lead score, Do not disturb, email status, added, updated, and any contact custom field
+(shown as on the contact: dates as 30/11/2026, money in ₹, yes/no). Up to 12; **Reset** goes back to email, phone, tags
+and added.
+
+- The choice is each person's own, per account, kept in this browser (cookie `contact_cols_<account>`, one year), so it
+  needs no setting and every role can use it. A deleted custom field simply drops out.
+- The column list and how each cell reads live in `packages/core/src/contact-columns.ts`; the page fills the cells from
+  the contacts it already loaded, so extra columns add no queries.
+- Export (CSV) still has every field, whatever the table shows.
+
 ## Bulk actions
 
 Tick rows (or the header box for the page) to:

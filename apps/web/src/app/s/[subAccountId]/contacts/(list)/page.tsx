@@ -1,10 +1,14 @@
 import {
   canManage,
   cleanFilter,
+  contactCells,
+  contactColumnOptions,
+  contactColumnsCookie,
   contactDisplayName,
   decodeFilter,
   describeFilter,
   encodeFilter,
+  formatCustomValue,
   listAccountPeople,
   listContacts,
   listCustomFields,
@@ -13,9 +17,11 @@ import {
   listTags,
   listWorkflows,
   oneByOne,
+  parseContactColumns,
   visibleModules,
   type ContactFilter,
 } from "@asr/core";
+import { cookies } from "next/headers";
 import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, PageHeader } from "@/components/ui";
@@ -23,6 +29,7 @@ import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createContactAction } from "../actions";
 import { AddAnyway } from "../add-anyway";
 import { ContactFields } from "../contact-fields";
+import { ColumnsPicker } from "./columns-picker";
 import { ContactsTable } from "./contacts-table";
 import { FilterBuilder } from "./filter-builder";
 import { LiveSearch } from "./live-search";
@@ -84,6 +91,11 @@ export default async function ContactsPage({
     }),
   ]);
   const q = filter.q ?? "";
+  // "Columns": this person's choice for this account, kept in a cookie (docs/CONTACTS.md "Choose columns").
+  const columnOptions = contactColumnOptions(fields);
+  const columnKeys = parseContactColumns((await cookies()).get(contactColumnsCookie(subAccountId))?.value, columnOptions);
+  const columnLabel = new Map(columnOptions.map((o) => [o.key, o.label]));
+  const fieldDef = new Map(fields.map((f) => [f.key, f]));
 
   const base = `/s/${subAccountId}/contacts`;
   const here = contactsHref(base, { list: active?.id, filter, listFilter: active?.filter, tag });
@@ -191,6 +203,7 @@ export default async function ContactsPage({
           people={people.map((p) => ({ value: p.userId, label: p.name }))}
           pipelines={pipelines}
         />
+        <ColumnsPicker subAccountId={subAccountId} options={columnOptions} current={columnKeys} />
         <TagFilter tags={tags} current={tag} href={contactsHref(base, { list: active?.id, filter, listFilter: active?.filter })} />
         {filtered ? (
           <ButtonLink href={clearHref} variant="ghost" size="sm">
@@ -244,6 +257,7 @@ export default async function ContactsPage({
             stages={canDeals && can("opportunities.create") ? pipelines.flatMap((p) => p.stages.map((st) => ({ value: st.id, label: `${p.name} · ${st.name}` }))) : null}
             canAskReview={canAskReview}
             knownTags={tags.map((t) => t.tag)}
+            columns={columnKeys.map((key) => ({ key, label: columnLabel.get(key) ?? key }))}
             rows={result.rows.map((c) => ({
               id: c.id,
               name: contactDisplayName(c),
@@ -252,6 +266,14 @@ export default async function ContactsPage({
               phone: c.phone,
               tags: c.tags,
               added: formatDate(c.createdAt),
+              cells: contactCells(c, columnKeys, {
+                date: (d) => formatDate(d),
+                owner: (id) => personName.get(id) ?? "",
+                custom: (key, value) => {
+                  const def = fieldDef.get(key);
+                  return def ? formatCustomValue(def, value) : "";
+                },
+              }),
             }))}
           />
           <div className="mt-4 flex items-center justify-between text-sm text-muted">
