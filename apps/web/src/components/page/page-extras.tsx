@@ -10,8 +10,11 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 
-// The dialog (with the form, its theme and header rules) downloads only on pages that have a pop-up.
-const PopupDialog = dynamic(() => import("./popup-dialog").then((m) => m.PopupDialog));
+// The dialog (with the form, its theme and header rules) downloads only on pages that have a pop-up. A closed
+// pop-up renders nothing, so it isn't server-rendered: hydration (and so every button on the page) doesn't wait for
+// this chunk, which PopupProvider starts downloading as soon as the page is interactive.
+const loadPopupDialog = () => import("./popup-dialog");
+const PopupDialog = dynamic(() => loadPopupDialog().then((m) => m.PopupDialog), { ssr: false });
 
 /** Opens the page's popup form (no-op when the page has none). */
 export const PopupContext = createContext<{ open: () => void; enabled: boolean }>({ open: () => {}, enabled: false });
@@ -50,6 +53,7 @@ export function PopupProvider({
   // Plain links to "#popup" (e.g. inside text) open it too, as does arriving on "…#popup".
   useEffect(() => {
     if (!enabled) return;
+    void loadPopupDialog();
     if (window.location.hash === POPUP_HREF) setOpenState(true);
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a[href]");
