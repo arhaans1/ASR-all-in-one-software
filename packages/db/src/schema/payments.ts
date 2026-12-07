@@ -113,10 +113,17 @@ export const products = pgTable(
     stockLimit: integer("stock_limit"),
     /** Show "Only N left" on the checkout page. */
     showStockLeft: boolean("show_stock_left").notNull().default(false),
+    /**
+     * Payment options (docs/PAYMENTS.md "Payment options"): the checkout also offers other products of the account as
+     * choices, e.g. "Pay in full" (this product) or "3 monthly payments" (an instalment plan). `label` names this
+     * product's choice; each option is another product with its own label. null: no choices.
+     */
+    paymentOptions: jsonb("payment_options").$type<{ label: string; options: { productId: string; label: string }[] }>(),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },
   (t) => [
+    check("products_payment_options_check", sql`${t.paymentOptions} is null or (jsonb_typeof(${t.paymentOptions}) = 'object' and pg_column_size(${t.paymentOptions}) <= 4000)`),
     check("products_stock_limit_check", sql`${t.stockLimit} is null or ${t.stockLimit} between 1 and 1000000`),
     foreignKey({ name: "products_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("products_id_sub_account_key").on(t.id, t.subAccountId),

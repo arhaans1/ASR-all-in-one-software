@@ -48,6 +48,7 @@ import {
   setProductOffersAction,
   setProductGstAction,
   setProductSalesRoleAction,
+  setPaymentOptionsAction,
   setProductStockAction,
   setProductStatusAction,
   duplicateProductAction,
@@ -324,6 +325,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {p.gstApplicable ? <span className="block text-xs text-muted">{p.gstInclusive ? "incl." : `+ ${tax.gstRate}%`} GST</span> : null}
                     {p.trialDays ? <span className="block text-xs text-muted">{p.trialDays}-day free trial</span> : null}
                     {p.planGroup ? <span className="block text-xs text-muted">Plan group: {p.planGroup}</span> : null}
+                    {p.paymentOptions?.options.length ? (
+                      <span data-payment-options className="block text-xs text-muted">
+                        Payment options: {p.paymentOptions.options.map((o) => o.label || choiceOf.get(o.productId)?.name || "removed product").join(", ")}
+                      </span>
+                    ) : null}
                     {p.stockLimit !== null ? (
                       <span data-product-stock className={`block text-xs ${(p.stockSold ?? 0) >= p.stockLimit ? "font-medium text-red-600" : "text-muted"}`}>
                         {(p.stockSold ?? 0) >= p.stockLimit ? `Sold out (${p.stockLimit})` : `${p.stockLimit - (p.stockSold ?? 0)} of ${p.stockLimit} left`}
@@ -336,7 +342,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
                         <ProductDialogs
-                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold }}
+                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, paymentOptions: p.paymentOptions ?? null }}
                           products={productChoices}
                           courses={courseChoices}
                           communities={communityChoices}
@@ -349,6 +355,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             gst: setProductGstAction.bind(null, subAccountId, p.id),
                             salesRole: setProductSalesRoleAction.bind(null, subAccountId, p.id),
                             stock: setProductStockAction.bind(null, subAccountId, p.id),
+                            options: setPaymentOptionsAction.bind(null, subAccountId, p.id),
                             planGroup: setPlanGroupAction.bind(null, subAccountId, p.id),
                           }}
                         />

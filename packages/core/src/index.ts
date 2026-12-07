@@ -49,6 +49,7 @@ export * from "./appointment-booking";
 export * from "./appointment-view";
 export * from "./payment-providers";
 export * from "./payments";
+export * from "./payment-options";
 export * from "./offers";
 export * from "./ab-tests";
 export * from "./headless-forms";

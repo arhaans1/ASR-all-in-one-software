@@ -150,6 +150,16 @@ removes it. The database checks each offered product is one of the account's, in
 
 Replies carry `orderBump`, `upsell` and `downsell` (`productId`, `headline`, `description`, or null).
 
+### Payment options
+
+Let buyers choose how to pay on one checkout ("Pay in full" or "3 monthly payments"): each choice is another product of
+the account in the same currency (make the instalment or subscription product first). See PAYMENTS.md "Payment options".
+
+| Tool | What it does |
+|---|---|
+| `set_payment_options` | Admins. `product_id`, `label` (this product's own choice, optional), `options`: up to 3 `{ product_id, label? }` in order. An empty list removes them. Returns what's saved and the choices as buyers see them. |
+| `get_payment_options` | `product_id`: what's saved and the choices with their prices and checkout links (`/pay/<choice>?from=<main>` keeps the list). |
+
 ### Coupons
 
 With the Payments module; adding and archiving needs the payments permission (`payments.manage`), like the app.

@@ -7,7 +7,22 @@ type PublicProduct = NonNullable<Awaited<ReturnType<typeof getPublicProduct>>>;
  * The checkout card: product, price (GST, trial, instalments) and the buyer form. Used by the public
  * /pay page and by the member portal's buy page (signed-in member, comes back to the portal).
  */
-export function CheckoutCard({ p, couponParam = "", back, prefill }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string } }) {
+/** A payment option on the checkout (docs/PAYMENTS.md "Payment options"): each opens that product's own checkout. */
+export type CheckoutChoiceLink = { productId: string; label: string; price: string; current: boolean; href: string };
+
+export function CheckoutCard({
+  p,
+  couponParam = "",
+  back,
+  prefill,
+  choices = [],
+}: {
+  p: PublicProduct;
+  couponParam?: string;
+  back?: string;
+  prefill?: { name: string; email: string };
+  choices?: CheckoutChoiceLink[];
+}) {
   const color = p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5";
   const price = priceLabel(p.amount, p.currency, p.billing);
   // What each payment comes to: GST is added to exclusive prices.
@@ -42,6 +57,27 @@ export function CheckoutCard({ p, couponParam = "", back, prefill }: { p: Public
         <p className="text-sm text-black/50">{p.businessName}</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">{p.name}</h1>
         {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-black/70">{p.description}</p> : null}
+        {choices.length > 1 ? (
+          <nav data-payment-options aria-label="How to pay" className="mt-5 grid gap-2">
+            {choices.map((c) => (
+              <a
+                key={c.productId}
+                href={c.href}
+                aria-current={c.current ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-left ring-1 transition ${c.current ? "bg-black/[0.03] ring-2" : "ring-black/10 hover:ring-black/30"}`}
+                style={c.current ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}
+              >
+                <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full ring-1 ring-black/30">
+                  {c.current ? <span className="size-2 rounded-full" style={{ background: color }} /> : null}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold">{c.label}</span>
+                  <span className="block text-sm text-black/60">{c.price}</span>
+                </span>
+              </a>
+            ))}
+          </nav>
+        ) : null}
         {p.billing.billing === "subscription" && p.trialDays > 0 ? (
           <p className="mt-4 inline-block rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{p.trialDays}-day free trial</p>
         ) : null}

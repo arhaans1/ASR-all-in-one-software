@@ -15,6 +15,7 @@ import { moreTools } from "./tools-more";
 import { pageTools } from "./tools-pages";
 import { goalTools } from "./tools-goals";
 import { pipelineTools } from "./tools-pipelines";
+import { paymentOptionTools } from "./tools-payment-options";
 import { productTools } from "./tools-products";
 import { trackingTools } from "./tools-tracking";
 import { paymentGatewayTools } from "./tools-payment-gateway";
@@ -60,6 +61,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   moreTools(tool, ctx);
   lmsTools(tool, ctx);
   productTools(tool, ctx);
+  paymentOptionTools(tool, ctx);
   trackingTools(tool, ctx);
   paymentGatewayTools(tool, ctx);
   documentTools(tool, ctx);

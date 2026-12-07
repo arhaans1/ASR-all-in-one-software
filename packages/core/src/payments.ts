@@ -279,6 +279,7 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       stockLimit: products.stockLimit,
       showStockLeft: products.showStockLeft,
       stockSold: sql<number | null>`stock.sold`,
+      paymentOptions: products.paymentOptions,
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
