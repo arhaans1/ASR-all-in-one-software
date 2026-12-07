@@ -27,6 +27,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
 | Filters on deals | Opportunity pipeline, stage, status | Has / has no deal, by pipeline, stage and status (smart lists save it) |
 | Tag manager | Settings › Tags: list, rename, delete | Contacts › Tags: every tag with its contact count and where it's used; rename everywhere (merging into an existing tag) or delete from every contact, without firing tag automations (docs/CONTACTS.md "Manage tags") |
+| Log a call, pinned notes | Contact › Log a call (outcome, duration, notes); pin notes to the top | Contact page **Calls** card: outgoing or incoming, outcome, minutes, when and notes, newest first; pinned notes stay on top (docs/CONTACTS.md "Call log", "Pinned notes") |
 
 ## Custom values and merge fields
 

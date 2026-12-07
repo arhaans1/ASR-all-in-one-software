@@ -4387,6 +4387,44 @@ describe("client onboarding intake", () => {
   });
 });
 
+describe("contact call log", () => {
+  it("people with Contacts log calls for contacts they can see; only the logger or an admin changes one; others see nothing", async () => {
+    const { contactCalls, contacts } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [c] = await t.admin.insert(contacts).values({ ...base, firstName: "Caller" }).returning();
+    const call = { ...base, contactId: c!.id, outcome: "connected" };
+
+    // Logged as yourself only.
+    const [mine] = await as(ids.clientUser, (tx) => tx.insert(contactCalls).values({ ...call, loggedBy: ids.clientUser }).returning());
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactCalls).values({ ...call, loggedBy: ids.clientAdmin })))).toBe("42501");
+    const [admins] = await as(ids.clientAdmin, (tx) => tx.insert(contactCalls).values({ ...call, loggedBy: ids.clientAdmin, durationSeconds: 120 }).returning());
+    expect(await as(ids.clientUser, (tx) => tx.select().from(contactCalls))).toHaveLength(2);
+    // Someone else's call: not the member's to change; an admin changes anyone's.
+    expect(await as(ids.clientUser, (tx) => tx.update(contactCalls).set({ notes: "x" }).where(eq(contactCalls.id, admins!.id)).returning())).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(contactCalls).where(eq(contactCalls.id, admins!.id)).returning())).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.update(contactCalls).set({ notes: "Checked" }).where(eq(contactCalls.id, mine!.id)).returning())).toHaveLength(1);
+    // The database checks what a call can be.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(contactCalls).values({ ...call, loggedBy: ids.clientAdmin, outcome: "hung_up" })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(contactCalls).values({ ...call, loggedBy: ids.clientAdmin, durationSeconds: -5 })))).toBe("23514");
+    // Another agency, signed out, without the Contacts module: nothing.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(contactCalls))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(contactCalls).values({ ...call, loggedBy: ids.ownerB })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(contactCalls)))).toBe("42501");
+    await t.admin.update(subAccountMembers).set({ modules: [] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    try {
+      expect(await as(ids.clientUser, (tx) => tx.select().from(contactCalls))).toEqual([]);
+    } finally {
+      await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    }
+    // Audited.
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "contact_calls"), eq(auditLog.entityId, mine!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update"]);
+    // Deleting the contact deletes its calls.
+    await t.admin.delete(contacts).where(eq(contacts.id, c!.id));
+    expect(await t.admin.select().from(contactCalls).where(eq(contactCalls.contactId, c!.id))).toEqual([]);
+  });
+});
+
 describe("goals", () => {
   it("everyone with Reporting reads them, only admins write, nobody else sees them; changes are audited", async () => {
     const { goals, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");

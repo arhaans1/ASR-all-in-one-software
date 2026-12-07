@@ -28,6 +28,9 @@ import {
   FIELD_OPS,
   setContactDnd,
   addNote,
+  logCall,
+  listCalls,
+  CALL_OUTCOMES,
   bulkAddTag,
   bulkRemoveTag,
   createContact,
@@ -247,6 +250,31 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     const n = await ctx.as((tx) => addNote(tx, a.scope, contact_id, { body }));
     return { id: n.id };
   });
+
+  tool(
+    "log_contact_call",
+    "Log a call the team made or took on their own phone (docs/CONTACTS.md \"Call log\"): how it went, minutes, notes and when (ISO time, default now). The app places no calls itself.",
+    {
+      ...subArg,
+      contact_id: z.uuid(),
+      outcome: z.enum(Object.keys(CALL_OUTCOMES) as [keyof typeof CALL_OUTCOMES, ...(keyof typeof CALL_OUTCOMES)[]]),
+      direction: z.enum(["outbound", "inbound"]).optional(),
+      minutes: z.number().min(0).max(1440).optional(),
+      notes: z.string().max(10_000).optional(),
+      called_at: z.iso.datetime({ offset: true }).optional(),
+    },
+    async ({ sub_account_id, contact_id, outcome, direction, minutes, notes, called_at }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => logCall(tx, a.scope, contact_id, { outcome, direction, durationMinutes: minutes, notes, calledAt: called_at ? new Date(called_at) : undefined }));
+      return { id };
+    },
+  );
+
+  tool("list_contact_calls", "A contact's logged calls, newest first: direction, outcome, duration_seconds, notes, called_at, logged_by.", { ...subArg, contact_id: z.uuid() }, async ({ sub_account_id, contact_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const calls = await ctx.as((tx) => listCalls(tx, a.scope.subAccountId, contact_id));
+    return calls.map((c) => ({ id: c.id, direction: c.direction, outcome: c.outcome, duration_seconds: c.durationSeconds, notes: c.notes, called_at: c.calledAt, logged_by: c.loggedByName }));
+  }, { readOnly: true });
 
   tool(
     "set_contact_dnd",
