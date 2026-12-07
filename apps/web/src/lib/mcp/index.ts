@@ -12,6 +12,7 @@ import { mediaTools } from "./tools-media";
 import { metaAdsTools } from "./tools-meta-ads";
 import { moreTools } from "./tools-more";
 import { pageTools } from "./tools-pages";
+import { pageManageTools } from "./tools-pages-manage";
 import { goalTools } from "./tools-goals";
 import { pipelineTools } from "./tools-pipelines";
 import { productTools } from "./tools-products";
@@ -54,6 +55,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   calendarTools(tool, ctx);
   emailTools(tool, ctx);
   pageTools(tool, ctx);
+  pageManageTools(tool, ctx);
   domainTools(tool, ctx);
   mediaTools(tool, ctx);
   moreTools(tool, ctx);
