@@ -92,6 +92,13 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Templates | Document templates | Save any document as a template (lines, text, settings, due days and schedule as days after its date), start new ones from it with merge fields filled for the contact, edit or replace them (docs/DOCUMENTS.md "Templates") |
 | Recurring | Recurring invoices | An invoice template sent to a client every 1 to 12 weeks, months or years from a first date, optionally stopping after a number of invoices, made by the jobs tick and emailed automatically or left as drafts, pause / resume, paused with the reason when one can't be made (docs/DOCUMENTS.md "Recurring invoices") |
 
+## Reporting
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Attribution report | Leads, sales and revenue by source, first or last attribution | Same: new leads, paid sales and revenue and won deals by first or last touch, grouped by source, source / medium, campaign or ad, for 7, 30 or 90 days, with CSV export (docs/REPORTING.md "Attribution") |
+| Deal outcomes | Won / lost / abandoned counts and lost reasons | Deals closed in the range (won, lost, abandoned) and the top reasons deals were lost, same reasons typed differently counted once (docs/REPORTING.md "Deals closed") |
+
 ## Agency white-label
 
 | | GoHighLevel | ASR All-in-One |

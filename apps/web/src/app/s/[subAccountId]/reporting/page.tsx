@@ -1,4 +1,5 @@
 import { canManage, clientReportParallel, formatMoney, goalFilterOptions, listGoals, reportDays } from "@asr/core";
+import Link from "next/link";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
@@ -38,7 +39,11 @@ export default async function ReportingPage({ params, searchParams }: { params: 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card><CardHeader title="New leads per day" /><CardBody><DailyBars points={r.leadsByDay} format={num} label="New leads per day" /></CardBody></Card>
         <Card><CardHeader title="Revenue per day" /><CardBody><DailyBars points={r.revenueByDay} format={money} label="Revenue per day" /></CardBody></Card>
-        <Card><CardHeader title="Where leads came from" /><CardBody><RankedBars rows={r.sources.map((s) => ({ label: s.source, value: s.count }))} format={num} /></CardBody></Card>
+        <Card>
+          <CardHeader title="Where leads came from" actions={<Link href={`/s/${subAccountId}/reporting/attribution?days=${days}`} className="text-sm font-medium text-brand hover:underline">Attribution report</Link>} />
+          <CardBody><RankedBars rows={r.sources.map((s) => ({ label: s.source, value: s.count }))} format={num} />
+          </CardBody>
+        </Card>
         <Card>
           <CardHeader title="Open deals by stage" description={r.pipeline ? r.pipeline.pipeline : undefined} />
           <CardBody>

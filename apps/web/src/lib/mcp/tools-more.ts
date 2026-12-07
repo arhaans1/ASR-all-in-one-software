@@ -14,6 +14,7 @@ import {
   sendPlatformEmail,
   appRoas,
   buildAdsReport,
+  attributionReport,
   clientReport,
   combineAdsReports,
   configFromAccount,
@@ -40,6 +41,7 @@ import {
   webinarAnalytics,
 } from "@asr/core";
 import { z } from "zod";
+import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import { adAccountArg } from "./tools-meta-ads";
 
@@ -257,6 +259,37 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, days }) => {
       const a = await ctx.account(sub_account_id);
       return ctx.as((tx) => clientReport(tx, a.scope.subAccountId, reportDays(days)));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_attribution_report",
+    "Where a client account's new leads, paid sales and won deals came from (money in rupees) over 7, 30 or 90 days, by each contact's first or last tracked touch (UTM source, click id or referrer), grouped by source, source / medium, campaign or ad. Also the deals won, lost and abandoned in the range and the reasons deals were lost.",
+    {
+      ...subArg,
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      model: z.enum(["first", "last"]).default("first").describe("first: the first ad click or campaign visit seen for the contact; last: the latest one (for sales, the visit that bought)"),
+      group_by: z.enum(["source", "source_medium", "campaign", "ad"]).default("source"),
+    },
+    async ({ sub_account_id, days, model, group_by }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => attributionReport(tx, sub, reportDays(days), { model, group: group_by }));
+      const rupees = (p: number) => Math.round(p) / 100;
+      const money = <T extends { revenue?: number; wonValue?: number }>(x: T) => ({
+        ...x,
+        ...(x.revenue != null ? { revenue: rupees(x.revenue) } : {}),
+        ...(x.wonValue != null ? { wonValue: rupees(x.wonValue) } : {}),
+      });
+      return {
+        ...r,
+        rows: r.rows.map(money),
+        totals: money(r.totals),
+        outcomes: { ...r.outcomes, wonValue: rupees(r.outcomes.wonValue) },
+        url: `${ctx.origin}/s/${sub}/reporting/attribution?days=${r.days}&model=${r.model}&by=${r.group}`,
+      };
     },
     { readOnly: true },
   );
