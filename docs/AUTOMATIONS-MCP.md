@@ -192,6 +192,28 @@ JSON (an object, or a one-item array) or form fields; query parameters work too.
 
 `appointment_booked`, `order_paid`, `replied`, `tag_added` (with `tag`), `form_submitted`.
 
+### Build with AI
+
+Automations → **Build with AI** (people who can manage automations) drafts a whole automation from a sentence, for
+example "When someone fills the webinar form, send a confirmation email, a WhatsApp reminder a day before and tag them
+registered". It runs on the client account's own AI key (Pages → AI settings; one AI request from the plan, billed to
+their Claude, ChatGPT, Grok or OpenRouter account) and, like the other AI tools, the key lives under Funnels & Websites,
+so a teammate without that module is asked to go to an admin.
+
+- The AI is given the account's forms, calendars, products, webinars, courses, pipelines with their stages and the most
+  used tags (names and ids), the business facts (custom values), and the same trigger, step and exit-goal reference as
+  the MCP tools above. It writes the trigger, the steps (emails with a subject, preview text and body, WhatsApp messages,
+  waits, tags, deals, if / else) and the exit goals, with `{{contact.*}}` placeholders and `[add the link]`-style
+  placeholders for anything it doesn't know.
+- Its answer goes through the same checks as a saved automation (`checkTrigger`, `checkWorkflowSteps`,
+  `checkExitGoals`), plus: at most 20 steps, only ids that exist in the account, and never "Delete contact" or "Remove
+  opportunity". If a check fails, the problem is sent back once for a fixed answer; if that fails too, nothing is saved.
+- The result is saved as a **draft** (switched off) in the folder being viewed and opens in the builder with a short
+  summary of what it does and what to fill in. Nothing runs until someone reviews it and turns it on.
+
+Code: `packages/core/src/workflow-ai.ts` (`buildWorkflowWithAi`, `checkAiWorkflow`), the dialog in
+`apps/web/src/app/s/[subAccountId]/automations/build-with-ai.tsx`.
+
 ## WhatsApp templates (Cloud API)
 
 | Tool | What it does |

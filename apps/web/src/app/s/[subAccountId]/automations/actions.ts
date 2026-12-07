@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { buildWorkflowWithAi, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -92,4 +92,14 @@ export async function duplicateWorkflowAction(subAccountId: string, workflowId: 
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
+}
+
+/** "Build with AI": a draft automation from a description, with the account's own AI key (docs/AUTOMATIONS-MCP.md "Build with AI"). */
+export async function buildWorkflowWithAiAction(subAccountId: string, input: { description: string; folder?: string | null }): Promise<DataResult<{ id: string; name: string; summary: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "automations");
+    const out = await buildWorkflowWithAi(asUser, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input);
+    revalidatePath(base(subAccountId));
+    return out;
+  });
 }

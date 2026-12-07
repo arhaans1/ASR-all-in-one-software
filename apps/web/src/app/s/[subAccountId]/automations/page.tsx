@@ -5,6 +5,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createWorkflowAction, moveWorkflowFolderAction } from "./actions";
+import { BuildWithAi } from "./build-with-ai";
 
 export const metadata = { title: "Automations" };
 const STATUS = { active: ["success", "On"], paused: ["warning", "Paused"], draft: ["neutral", "Draft"] } as const;
@@ -56,6 +57,7 @@ export default async function AutomationsPage({ params, searchParams }: { params
             <Link href={`/s/${subAccountId}/automations/links`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
               Trigger links
             </Link>
+            {manage ? <BuildWithAi subAccountId={subAccountId} folder={current && current !== NO_FOLDER ? current : null} /> : null}
             {create}
           </div>
         }

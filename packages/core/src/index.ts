@@ -76,6 +76,7 @@ export * from "./whatsapp-onboarding";
 export * from "./automations";
 export * from "./workflow-schema";
 export * from "./workflow-check";
+export * from "./workflow-ai";
 export * from "./broadcasts";
 export * from "./broadcast-test";
 export * from "./duplicates";
