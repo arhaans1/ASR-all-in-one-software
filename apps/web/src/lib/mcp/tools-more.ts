@@ -14,7 +14,10 @@ import {
   sendPlatformEmail,
   appRoas,
   buildAdsReport,
+  appointmentReport,
   attributionReport,
+  cancelRate,
+  showRate,
   clientReport,
   combineAdsReports,
   configFromAccount,
@@ -289,6 +292,35 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         totals: money(r.totals),
         outcomes: { ...r.outcomes, wonValue: rupees(r.outcomes.wonValue) },
         url: `${ctx.origin}/s/${sub}/reporting/attribution?days=${r.days}&model=${r.model}&by=${r.group}`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_appointment_report",
+    "A client account's appointments over 7, 30 or 90 days by what happened to them: upcoming, not marked yet (the time passed but nobody marked showed or no-show), showed, no-show and cancelled, with the show rate (showed ÷ showed + no-show) and cancel rate, grouped by calendar, team member or where they were booked from (booking page or the team). Unpaid holds of paid bookings aren't counted.",
+    {
+      ...subArg,
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      date: z.enum(["scheduled", "booked"]).default("scheduled").describe("scheduled: appointments whose time falls in the range (up to the end of today); booked: appointments made in the range"),
+      group_by: z.enum(["calendar", "user", "source"]).default("calendar"),
+    },
+    async ({ sub_account_id, days, date, group_by }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => appointmentReport(tx, sub, reportDays(days), { date, group: group_by }));
+      const rates = <T extends Parameters<typeof showRate>[0]>(x: T) => {
+        const s = showRate(x);
+        const c = cancelRate(x);
+        return { ...x, showRate: s == null ? null : Math.round(s * 1000) / 1000, cancelRate: c == null ? null : Math.round(c * 1000) / 1000 };
+      };
+      return {
+        ...r,
+        rows: r.rows.map(rates),
+        totals: rates(r.totals),
+        url: `${ctx.origin}/s/${sub}/reporting/appointments?days=${r.days}&date=${r.date}&by=${r.group}`,
       };
     },
     { readOnly: true },

@@ -56,3 +56,27 @@ Below the table:
 
 Code: `attributionReport` and `attributionTable` in `packages/core/src/attribution.ts`. MCP:
 `get_attribution_report` (docs/MCP-TOOLS.md "Attribution").
+
+## Appointments
+
+**Reporting → Appointments booked** (the tile) opens the appointment report (`/s/<account>/reporting/appointments`):
+what happened to the account's bookings over the last 7, 30 or 90 days.
+
+| Column | Counts |
+|---|---|
+| Appointments | every booking in the range except unpaid holds of paid bookings ("pending payment", not a booking yet) |
+| Upcoming | still booked and starting later |
+| Not marked | still "booked" though the time has passed: nobody marked it showed or no-show (**Mark appointments** opens the appointment list) |
+| Showed / No-show / Cancelled | the appointment's status |
+| Show rate | showed ÷ (showed + no-show): of the bookings marked either way, how many came. "—" when none are marked |
+
+- **Count by**: *Appointment date* (the default) counts appointments whose time falls in the range, up to the end of
+  today; *Date booked* counts appointments made in the range, whenever they take place (so future ones show as upcoming).
+- **Group by**: calendar; team member (the person the booking went to, e.g. by round robin, else "(not assigned)");
+  or where it was booked from (the booking page, or booked by the team).
+- The tiles add up every group: appointments, show rate, cancelled (with the cancel rate) and not marked yet.
+- **Download CSV** exports the same range, date and grouping, with show and cancel rates in %.
+
+It reads as the signed-in person: without the Calendars module there is nothing to count. Code: `appointmentReport`
+and `appointmentTable` in `packages/core/src/appointment-report.ts`. MCP: `get_appointment_report`
+(docs/MCP-TOOLS.md "Appointment report").
