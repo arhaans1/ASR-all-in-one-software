@@ -16,6 +16,7 @@ import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/e
 import { InboundWebhookPanel } from "./inbound-webhook";
 import { WEEKDAYS } from "@asr/core/availability";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
+import { CustomWebhookEditor } from "./custom-webhook-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
@@ -1112,6 +1113,8 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           </p>
         </div>
       );
+    case "custom_webhook":
+      return <CustomWebhookEditor step={s} contactFields={options.contactFields} disabled={disabled} onChange={onChange} />;
     case "meta_event":
       return <MetaEventEditor step={s} datasets={options.datasets} funnel={options.funnel} triggerType={triggerType} disabled={disabled} onChange={onChange} />;
     case "if_else":

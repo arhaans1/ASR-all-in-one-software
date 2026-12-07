@@ -221,6 +221,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #357 | Formatter step | Text, number and date formats; `{{formatter.result}}` and optionally a contact field | 0333 (workflow_formatter) |
 | #359 | Email opened / clicked conditions | If / else and Wait until on whether the contact opened or clicked a link in this automation's email (any, or one Send email step), during this run | 0334 (workflow_email_engaged, workflow_check, workflow_wait_state) |
 | #360 | Course and community triggers | Lesson completed, Course started (first open), Course access granted / removed, Community access granted / removed, Signed in to the student portal | 0335 (enroll_contact, triggers on lesson_progress / course_enrollments / community_members, student_signed_in) |
-| (this PR) | Customer replied keywords + review triggers | "Customer replied" narrowed to messages with a keyword (contains one, or is exactly one: WhatsApp keyword auto-replies); new triggers "Rated us in a review request" (a star range) and "Clicked through to the review site" | 0336 (on_inbound_message, on_review_request, enroll_contact) |
+| #364 | Customer replied keywords + review triggers | "Customer replied" narrowed to messages with a keyword (contains one, or is exactly one: WhatsApp keyword auto-replies); new triggers "Rated us in a review request" (a star range) and "Clicked through to the review site" | 0336 (on_inbound_message, on_review_request, enroll_contact) |
+| (this PR) | Custom webhook step | GHL's Custom Webhook: any method, headers, JSON / form / text body with merge fields (escaped for the URL and body), the answer as `{{webhook_response.*}}` in later steps and copied into contact fields | 0337 (workflow_webhook_response) |
 
-Migration numbers used by this session: 0306–0336 (next free: 0337).
+Migration numbers used by this session: 0306–0337 (next free: 0338).

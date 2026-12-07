@@ -20,6 +20,8 @@ export type MergeContext = {
   form?: Record<string, string | undefined>;
   /** {{webhook.<field>}} in automations started by an inbound webhook: the request's fields. */
   webhook?: Record<string, string | undefined>;
+  /** {{webhook_response.<path>}} in automations: the last "Custom webhook" response of the run (flattened JSON, http_status). */
+  webhook_response?: Record<string, string | undefined>;
   /** Defaults to the current time. */
   now?: Date;
   /** The client account's time zone for {{right_now.*}} (the server runs in UTC). Defaults to India's. */
@@ -56,13 +58,17 @@ function lookup(ctx: MergeContext, path: string): string | undefined {
   return source?.[key];
 }
 
-export function renderTemplate(template: string, ctx: MergeContext): string {
+/**
+ * Fills the tags in. `escape` (optional) is applied to each filled-in value and fallback, e.g. to put them inside a
+ * JSON string or a URL; the template's own text is left as written.
+ */
+export function renderTemplate(template: string, ctx: MergeContext, escape: (value: string) => string = (v) => v): string {
   return template.replace(TAG, (_match, path: string, fallback?: string) => {
     const value = lookup(ctx, path);
-    if (value !== undefined && value !== null && String(value).trim() !== "") return String(value);
+    if (value !== undefined && value !== null && String(value).trim() !== "") return escape(String(value));
     if (fallback === undefined) return "";
     const f = fallback.trim();
-    return f.startsWith('"') && f.endsWith('"') ? f.slice(1, -1) : f;
+    return escape(f.startsWith('"') && f.endsWith('"') ? f.slice(1, -1) : f);
   });
 }
 
