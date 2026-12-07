@@ -21,6 +21,8 @@ export type ContactRow = {
   phone: string | null;
   tags: string[];
   added: string;
+  /** The chosen columns' cells (contact-columns.ts contactCells): text, or a list for tags. */
+  cells: Record<string, string | string[]>;
 };
 
 function TagDialog({
@@ -303,9 +305,12 @@ export function ContactsTable({
   stages = null,
   canAskReview = false,
   fields = [],
+  columns,
 }: {
   subAccountId: string;
   rows: ContactRow[];
+  /** The columns after the name, in order ("Columns" picker). */
+  columns: { key: string; label: string }[];
   knownTags: string[];
   canDelete: boolean;
   canEdit: boolean;
@@ -463,10 +468,11 @@ export function ContactsTable({
                 />
               </th>
               <th className={table.th}>Name</th>
-              <th className={`${table.th} hidden md:table-cell`}>Email</th>
-              <th className={`${table.th} hidden lg:table-cell`}>Phone</th>
-              <th className={`${table.th} hidden sm:table-cell`}>Tags</th>
-              <th className={`${table.th} hidden xl:table-cell`}>Added</th>
+              {columns.map((col) => (
+                <th key={col.key} className={cn(table.th, "whitespace-nowrap")}>
+                  {col.label}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -492,17 +498,23 @@ export function ContactsTable({
                     </div>
                   </div>
                 </td>
-                <td className={`${table.td} hidden text-muted md:table-cell`}>{c.email}</td>
-                <td className={`${table.td} hidden text-muted lg:table-cell`}>{c.phone}</td>
-                <td className={`${table.td} hidden sm:table-cell`}>
-                  <div className="flex flex-wrap gap-1">
-                    {c.tags.slice(0, 3).map((tag) => (
-                      <Badge key={tag}>{tag}</Badge>
-                    ))}
-                    {c.tags.length > 3 ? <Badge>+{c.tags.length - 3}</Badge> : null}
-                  </div>
-                </td>
-                <td className={`${table.td} hidden text-muted xl:table-cell`}>{c.added}</td>
+                {columns.map((col) => {
+                  const v = c.cells[col.key];
+                  return Array.isArray(v) ? (
+                    <td key={col.key} className={table.td}>
+                      <div className="flex flex-wrap gap-1">
+                        {v.slice(0, 3).map((tag) => (
+                          <Badge key={tag}>{tag}</Badge>
+                        ))}
+                        {v.length > 3 ? <Badge>+{v.length - 3}</Badge> : null}
+                      </div>
+                    </td>
+                  ) : (
+                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted")} title={v && v.length > 40 ? v : undefined}>
+                      {v}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
