@@ -7,8 +7,8 @@ import { formButtonStyle, formThemeCss, googleFontFamily, googleFontHref, hasFor
 import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { getCountryCallingCode, normalizePhone, type CountryCode } from "@asr/core/phone";
-import { createContext, useContext, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking, firePixelEvent } from "@/lib/tracker-client";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { browserTracking, firePixelEvent, sendFormEvent } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
@@ -86,7 +86,16 @@ export function PublicForm({
   // Lead validation: the last check per email/phone field (for the value it checked).
   const [checks, setChecks] = useState<Record<string, { value: string; status: "checking" | "ok" | "bad"; error?: string }>>({});
   const primary = form.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : (color ?? "#4f46e5");
+  // Form analytics (docs/FORMS.md "Analytics"): shown once per load, started at the first answer typed or picked.
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (!preview) sendFormEvent(form.id, "view");
+  }, [form.id, preview]);
   const set = (id: string, v: string | string[]) => {
+    if (!preview && !startedRef.current) {
+      startedRef.current = true;
+      sendFormEvent(form.id, "start");
+    }
     setValues((s) => ({ ...s, [id]: v }));
     setErrors((e) => (e[id] ? { ...e, [id]: "" } : e));
   };
@@ -180,6 +189,7 @@ export function PublicForm({
       });
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {
+        sendFormEvent(form.id, "submit");
         onSuccess?.();
         if (parent && window.parent !== window) {
           window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent: form.settings.metaEvent || "Lead", redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null }, "*");
@@ -230,6 +240,7 @@ export function PublicForm({
     if (!(await checkStep())) return;
     if (at === 0 && form.settings.saveFirstStep && !preview && !(await saveFirstStep())) return;
     setStep(at + 1);
+    if (!preview) sendFormEvent(form.id, "step", at + 2);
   };
   /** Two-step forms: save the lead after the first step. Only field errors stop the visitor; anything else, they carry on. */
   async function saveFirstStep() {

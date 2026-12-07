@@ -37,7 +37,7 @@ top. It uses the account's own AI key (Pages → AI settings: Claude, ChatGPT, G
   sent until you do.
 - Not offered for Custom HTML emails. Each use is one of the plan's monthly AI requests (feature `email_writer`); the
   AI key needs access to Funnels & Websites, so a teammate without it is told to ask an admin.
-- Code: `writeEmail` (`packages/core/src/ai-writer.ts`), `applyEmailDraft` (`packages/core/src/email-design.ts`),
+- Code: `writeEmail` (`packages/core/src/email-ai.ts`), `applyEmailDraft` (`packages/core/src/email-design.ts`),
   `writeEmailAction` (`apps/web/src/app/email-template-actions.ts`).
 
 ## Images
