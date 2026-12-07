@@ -40,6 +40,14 @@ const lessonShape = z.object({
     .nullable()
     .optional()
     .describe("null removes the quiz"),
+  assignment: z
+    .object({
+      prompt: z.string().min(1).max(2000).describe("What students should write"),
+      required: z.boolean().optional().describe("Completing the lesson needs the team to approve the answer"),
+    })
+    .nullable()
+    .optional()
+    .describe("A written assignment the team reviews in the course's Assignments tab; null removes it"),
 });
 const moduleShape = z.object({
   title: z.string().trim().min(1).max(200),
@@ -85,12 +93,12 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       adminUrl: `${ctx.origin}/s/${sub}/courses/${c.id}`,
       portalUrl: `${ctx.origin}/learn/${sub}/c/${c.id}`,
       group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/community/${c.group.id}`, portalUrl: `${ctx.origin}/learn/${sub}/community/${c.group.id}` } : null,
-      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz })) })),
+      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment })) })),
     };
   }
 
   async function saveLesson(tx: UserTx, sub: string, stored: { id: string; title: string; videoUrl: string | null; body: string | null; attachments: { name: string; url: string }[] }, l: Lesson) {
-    const changed = l.video_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.title !== stored.title;
+    const changed = l.video_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.assignment !== undefined || l.title !== stored.title;
     if (!changed) return;
     // Images are kept as attachments (the portal shows image links as pictures); passing images replaces only those.
     const files = l.attachments ?? stored.attachments.filter((a) => !isImage(a));
@@ -110,6 +118,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
               required: l.quiz.required ?? false,
             },
           }),
+      ...(l.assignment === undefined ? {} : { assignment: l.assignment && { prompt: l.assignment.prompt, required: l.assignment.required ?? false } }),
     });
   }
 
@@ -158,7 +167,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_course",
-    "Create a course in one call: details, cover image, modules (with drip days) and lessons (text, video link, images, attachments, quiz), and publish it. Idempotent: a course with the same title is updated instead (created: false); modules and lessons are matched by title, added if missing and updated if there. Returns course, module and lesson ids, and the admin and student portal links.",
+    "Create a course in one call: details, cover image, modules (with drip days) and lessons (text, video link, images, attachments, quiz, assignment), and publish it. Idempotent: a course with the same title is updated instead (created: false); modules and lessons are matched by title, added if missing and updated if there. Returns course, module and lesson ids, and the admin and student portal links.",
     { ...subArg, title: z.string().trim().min(1).max(200), ...courseShape },
     async ({ sub_account_id, ...args }) => {
       const a = await admin(sub_account_id, "courses");

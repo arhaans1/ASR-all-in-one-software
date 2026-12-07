@@ -63,3 +63,46 @@ describe("email video and social links blocks", () => {
     expect(emailDesignSchema.safeParse({ blocks: [{ id: "a", type: "imagetext", src: "javascript:alert(1)" }] }).success).toBe(false);
   });
 });
+
+describe("email product and coupon blocks", () => {
+  it("product: a card with picture, name, price, description and a Buy now button; merge tags filled, text escaped", () => {
+    const d = parse([
+      { id: "p", type: "product", productId: "x", src: "https://cdn.example.com/kit.jpg", name: "Smile <Kit>", price: "₹1,999", description: "For **{{contact.first_name}}**.", url: "https://app.example.com/pay/abc" },
+    ]);
+    const filled = fillDesign(d, (s) => s.replace("{{contact.first_name}}", "Asha"));
+    const html = renderEmailHtml(filled);
+    expect(html).toContain('<a href="https://app.example.com/pay/abc"><img src="https://cdn.example.com/kit.jpg" alt="Smile &lt;Kit&gt;"');
+    expect(html).toContain(">Smile &lt;Kit&gt;</h3>");
+    expect(html).toContain(">₹1,999</p>");
+    expect(html).toContain("For <strong>Asha</strong>.");
+    expect(html).toContain(">Buy now</a>");
+    expect(html).toContain("border:1px solid #e5e5ea;border-radius:12px");
+    expect(renderEmailText(filled)).toBe("Smile <Kit> - ₹1,999\nFor Asha.\nBuy now: https://app.example.com/pay/abc");
+    expect(designText(d)).toContain("{{contact.first_name}}");
+
+    // No link: no button (and the picture isn't a link); no name and no link: nothing.
+    const noLink = renderEmailHtml(parse([{ id: "p", type: "product", name: "Kit", price: "₹10" }]));
+    expect(noLink).toContain(">Kit</h3>");
+    expect(noLink).not.toContain("Buy now");
+    expect(renderEmailHtml(parse([{ id: "p", type: "product", price: "₹10" }]))).not.toContain("₹10");
+    expect(emailDesignSchema.safeParse({ blocks: [{ id: "p", type: "product", name: "x", url: "javascript:alert(1)" }] }).success).toBe(false);
+  });
+
+  it("coupon: the code in a dashed box with a heading, text and an optional button; left out without a code", () => {
+    const d = parse([{ id: "c", type: "coupon", code: "DIWALI{{custom_values.year}}", text: "20% off till Sunday.", buttonLabel: "Shop now", url: "https://smile.example.com/shop", color: "#e11d48" }]);
+    const filled = fillDesign(d, (s) => s.replace("{{custom_values.year}}", "26"));
+    const html = renderEmailHtml(filled);
+    expect(html).toContain("border:2px dashed #e11d48");
+    expect(html).toContain(">A gift for you</p>");
+    expect(html).toContain("letter-spacing:3px;color:#e11d48\">DIWALI26</p>");
+    expect(html).toContain("20% off till Sunday.");
+    expect(html).toContain('href="https://smile.example.com/shop"');
+    expect(renderEmailText(filled)).toBe("A gift for you\nCode: DIWALI26\n20% off till Sunday.\nShop now: https://smile.example.com/shop");
+    expect(designText(d)).toContain("{{custom_values.year}}");
+
+    expect(renderEmailHtml(parse([{ id: "c", type: "coupon", code: "  " }]))).not.toContain("dashed");
+    expect(renderEmailText(parse([{ id: "c", type: "coupon", code: "" }]))).toBe("");
+    // A button needs a label and a link.
+    expect(renderEmailHtml(parse([{ id: "c", type: "coupon", code: "X", url: "https://a.example.com" }]))).not.toContain('href="https://a.example.com"');
+  });
+});

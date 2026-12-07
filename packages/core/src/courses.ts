@@ -1,9 +1,10 @@
-import { communities, contacts, courseBundleItems, courseCertificates, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
+import { assignmentSubmissions, communities, contacts, courseBundleItems, courseCertificates, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
+import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, assignmentSchema, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
@@ -153,13 +154,15 @@ export const lessonInput = z.object({
   attachments: z.array(z.object({ name: z.string().trim().min(1).max(120), url: httpsUrl.refine((v) => v !== "", "Add the link") })).max(20),
   /** null removes the quiz; left out keeps it. */
   quiz: quizSchema.nullable().optional(),
+  /** null removes the assignment; left out keeps it. */
+  assignment: assignmentSchema.nullable().optional(),
 });
 
 export async function updateLesson(tx: UserTx, subAccountId: string, lessonId: string, input: z.input<typeof lessonInput>) {
   const d = lessonInput.parse(input);
   await tx
     .update(courseLessons)
-    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}) })
+    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}) })
     .where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.id, lessonId)))
     .catch(denied);
 }
@@ -295,6 +298,7 @@ export type StudentLesson = {
   attachments: { name: string; url: string }[];
   completed: boolean;
   quiz: StudentQuiz | null;
+  assignment: StudentAssignment | null;
 };
 
 /** Starts "Signed in to the student portal" automations (run withService, after the signed link was checked). */
@@ -334,6 +338,103 @@ export async function submitQuiz(tx: UserTx, subAccountId: string, contactId: st
     if ((error as { cause?: { code?: string } }).cause?.code === "54000") throw new UserFacingError("That's a lot of tries for one day. Rewatch the lesson and try again tomorrow.");
     throw error;
   }
+}
+
+/**
+ * Hands in the student's answer to a lesson's assignment (app.student_submit_assignment); again only after the team
+ * asked for changes. Returns the new status, or null when they can't open the lesson or it has no assignment.
+ */
+export async function submitAssignment(tx: UserTx, subAccountId: string, contactId: string, lessonId: string, answer: string): Promise<AssignmentStatus | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(lessonId)) return null;
+  const text = z.string().trim().min(1, "Write your answer first").max(ASSIGNMENT_ANSWER_MAX, "Keep your answer under 10,000 characters").parse(answer);
+  try {
+    const [row] = await tx.execute<{ s: AssignmentStatus | null }>(sql`select app.student_submit_assignment(${subAccountId}, ${contactId}, ${lessonId}, ${text}) as s`);
+    return row?.s ?? null;
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "55000") throw new UserFacingError("Your answer was already approved.");
+    if (code === "55006") throw new UserFacingError("Your answer is waiting for review. You can change it if the team asks for changes.");
+    throw error;
+  }
+}
+
+export type AssignmentSubmissionRow = {
+  id: string;
+  lessonId: string;
+  lessonTitle: string;
+  contactId: string;
+  name: string;
+  email: string | null;
+  answer: string;
+  status: AssignmentStatus;
+  feedback: string | null;
+  submittedAt: Date;
+  reviewedAt: Date | null;
+};
+
+/** The course's assignment answers for the team, waiting ones first (RLS: the courses module). */
+export async function courseAssignmentSubmissions(tx: UserTx, courseId: string): Promise<AssignmentSubmissionRow[]> {
+  const rows = await tx.execute<{
+    id: string;
+    lesson_id: string;
+    lesson_title: string;
+    contact_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
+    phone: string | null;
+    answer: string;
+    status: AssignmentStatus;
+    feedback: string | null;
+    submitted_at: string;
+    reviewed_at: string | null;
+  }>(sql`
+    select s.id, s.lesson_id, l.title as lesson_title, e.contact_id, c.first_name, c.last_name, c.email, c.phone,
+      s.answer, s.status, s.feedback, s.submitted_at, s.reviewed_at
+    from public.assignment_submissions s
+    join public.course_enrollments e on e.id = s.enrollment_id
+    join public.course_lessons l on l.id = s.lesson_id
+    join public.contacts c on c.id = e.contact_id
+    where e.course_id = ${courseId}
+    order by (s.status = 'submitted') desc, s.submitted_at desc
+    limit 500`);
+  return rows.map((r) => ({
+    id: r.id,
+    lessonId: r.lesson_id,
+    lessonTitle: r.lesson_title,
+    contactId: r.contact_id,
+    name: contactDisplayName({ firstName: r.first_name, lastName: r.last_name, email: r.email, phone: r.phone }),
+    email: r.email,
+    answer: r.answer,
+    status: r.status,
+    feedback: r.feedback,
+    submittedAt: new Date(r.submitted_at),
+    reviewedAt: r.reviewed_at ? new Date(r.reviewed_at) : null,
+  }));
+}
+
+/**
+ * The team's review of an answer: approve it (which completes the lesson) or ask for changes, with optional feedback
+ * the student sees. Needs "Edit courses".
+ */
+export async function reviewAssignment(tx: UserTx, subAccountId: string, submissionId: string, input: { status: "approved" | "changes"; feedback?: string | null }) {
+  const d = z
+    .object({
+      status: z.enum(["approved", "changes"]),
+      feedback: z.string().trim().max(ASSIGNMENT_FEEDBACK_MAX, "Keep feedback under 5,000 characters").nullish(),
+    })
+    .parse(input);
+  if (d.status === "changes" && !d.feedback) throw new UserFacingError("Tell the student what to change.");
+  const rows = await tx
+    .update(assignmentSubmissions)
+    .set({ status: d.status, feedback: d.feedback || null })
+    .where(and(eq(assignmentSubmissions.subAccountId, subAccountId), eq(assignmentSubmissions.id, submissionId)))
+    .returning({ id: assignmentSubmissions.id })
+    .catch((error: unknown) => {
+      if (isPermissionDenied(error)) throw new UserFacingError("You need \"Edit courses\" to review assignments.");
+      throw error;
+    });
+  if (!rows.length) throw new UserFacingError("You need \"Edit courses\" to review assignments.");
 }
 
 // ── Bundles ────────────────────────────────────────────────────────────────────────────

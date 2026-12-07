@@ -67,6 +67,25 @@ export function CustomFieldInput({ def, value }: { def: CustomFieldDef; value: u
         </fieldset>
       );
     }
+    case "list": {
+      const hint = `${id}-hint`;
+      return (
+        <div>
+          <Label htmlFor={id}>{def.label}</Label>
+          <Textarea
+            id={id}
+            name={name}
+            defaultValue={Array.isArray(value) ? value.join("\n") : text}
+            placeholder={placeholder ?? "One per line"}
+            rows={Math.min(8, Math.max(3, (Array.isArray(value) ? value.length : 0) + 1))}
+            aria-describedby={hint}
+          />
+          <p id={hint} className="mt-1 text-xs text-muted">
+            One entry per line, up to 20.
+          </p>
+        </div>
+      );
+    }
     case "textarea":
       return (
         <div>

@@ -18,6 +18,7 @@ import {
   sendReplyNotice,
   sendStudentLink,
   setLessonDone,
+  submitAssignment,
   submitQuiz,
   studentCancelSubscription,
   studentChangePlan,
@@ -76,6 +77,24 @@ export async function submitQuizAction(
     if (error instanceof UserFacingError) return { error: error.message };
     console.error("quiz submit failed", error);
     return { error: "Couldn't check your answers. Please try again." };
+  }
+}
+
+/** Hands in the signed-in student's answer to the lesson's assignment (again only after the team asked for changes). */
+export async function submitAssignmentAction(subAccountId: string, courseId: string, lessonId: string, answer: string): Promise<{ ok: true } | { error: string }> {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) redirect(`/learn/${subAccountId}`);
+  try {
+    const status = await withService(getDatabase(), (tx) => submitAssignment(tx, subAccountId, contactId, lessonId, answer));
+    if (!status) return { error: "This assignment isn't available." };
+    revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    const issue = (error as { issues?: { message: string }[] }).issues?.[0];
+    if (issue) return { error: issue.message };
+    console.error("assignment submit failed", error);
+    return { error: "Couldn't hand in your answer. Please try again." };
   }
 }
 

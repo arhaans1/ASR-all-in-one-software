@@ -1342,6 +1342,43 @@ describe("courses", () => {
     expect(audit!.n).toBeGreaterThanOrEqual(2);
   });
 
+  it("assignment answers are written only by the portal; the team reads them and changes only the review", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments, assignmentSubmissions, lessonProgress } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Assignment course", status: "published" }).returning());
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning());
+    const [l] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Assignment lesson", assignment: { prompt: "Write a plan", required: true } }).returning(),
+    );
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Asha", email: "asha.assign@example.com" }).returning());
+    const [enr] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }).returning());
+
+    const submit = (sub: string, answer: string) =>
+      service((tx) => tx.execute<{ r: string | null }>(sql`select app.student_submit_assignment(${sub}, ${stu!.id}, ${l!.id}, ${answer}) as r`)).then((r) => r[0]!.r);
+    expect(await submit(ids.subB1, "Wrong account")).toBeNull();
+    expect(await submit(ids.subA1, "My plan")).toBe("submitted");
+    const [row] = await as(ids.clientAdmin, (tx) => tx.select().from(assignmentSubmissions).where(eq(assignmentSubmissions.lessonId, l!.id)));
+    expect(row).toMatchObject({ answer: "My plan", status: "submitted", enrollmentId: enr!.id });
+    expect(await as(ids.ownerB, (tx) => tx.select().from(assignmentSubmissions))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(assignmentSubmissions)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(assignmentSubmissions).values({ ...base, enrollmentId: enr!.id, lessonId: l!.id, answer: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(assignmentSubmissions).set({ answer: "forged" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(assignmentSubmissions)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_submit_assignment(${ids.subA1}, ${stu!.id}, ${l!.id}, 'x')`)))).toBe("42501");
+    // Another agency can't review it; a review can't put it back to "waiting".
+    expect(await as(ids.ownerB, (tx) => tx.update(assignmentSubmissions).set({ status: "approved" }).returning())).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(assignmentSubmissions).set({ status: "submitted", feedback: "x" }).where(eq(assignmentSubmissions.id, row!.id))))).toBe("23514");
+    // Approving records the reviewer and completes the lesson.
+    await as(ids.clientAdmin, (tx) => tx.update(assignmentSubmissions).set({ status: "approved", feedback: "Great" }).where(eq(assignmentSubmissions.id, row!.id)));
+    const [after] = await t.admin.select().from(assignmentSubmissions).where(eq(assignmentSubmissions.id, row!.id));
+    expect(after).toMatchObject({ status: "approved", reviewedBy: ids.clientAdmin, answer: "My plan" });
+    expect(await t.admin.select().from(lessonProgress).where(eq(lessonProgress.enrollmentId, enr!.id))).toHaveLength(1);
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'assignment_submissions'`);
+    expect(audit!.n).toBeGreaterThanOrEqual(2);
+  });
+
   it("certificates are issued only by the database, read by the team, and checked publicly by code", async () => {
     const { courses, courseModules, courseLessons, courseEnrollments, courseCertificates } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
