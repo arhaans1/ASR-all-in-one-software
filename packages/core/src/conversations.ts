@@ -157,8 +157,25 @@ const contactName = sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.f
 export type ConversationFilter = "open" | "closed" | "unread" | "starred" | "mine" | "unassigned";
 
 /** Inbox list. "mine" and "unassigned" are open threads assigned to the given user / to nobody. */
-export async function listConversations(tx: UserTx, subAccountId: string, opts: { q?: string; status?: ConversationFilter; userId?: string } = {}) {
+/**
+ * The inbox's channel filter (docs/CONVERSATIONS.md "Filter by channel"): a conversation shows under a channel when any
+ * message in it (not internal notes) went that way. WhatsApp covers the official API and the QR numbers.
+ */
+export const CONVERSATION_CHANNELS = {
+  email: { label: "Email", channels: ["email"] },
+  whatsapp: { label: "WhatsApp", channels: ["whatsapp", "whatsapp_qr"] },
+  chat: { label: "Website chat", channels: ["chat"] },
+  social: { label: "Facebook / Instagram", channels: ["facebook", "instagram"] },
+} as const;
+export type ConversationChannel = keyof typeof CONVERSATION_CHANNELS;
+export const isConversationChannel = (v: unknown): v is ConversationChannel => typeof v === "string" && Object.hasOwn(CONVERSATION_CHANNELS, v);
+
+export async function listConversations(tx: UserTx, subAccountId: string, opts: { q?: string; status?: ConversationFilter; userId?: string; channel?: ConversationChannel } = {}) {
   const where = [eq(conversations.subAccountId, subAccountId)];
+  if (opts.channel && isConversationChannel(opts.channel)) {
+    const kinds = sql.join(CONVERSATION_CHANNELS[opts.channel].channels.map((c) => sql`${c}`), sql`, `);
+    where.push(sql`exists (select 1 from ${messages} m where m.conversation_id = ${conversations.id} and m.sub_account_id = ${conversations.subAccountId} and m.channel in (${kinds}))`);
+  }
   if (opts.status === "unread") where.push(sql`${conversations.unreadCount} > 0`);
   else if (opts.status === "starred") where.push(eq(conversations.starred, true));
   else if (opts.status === "mine") {
