@@ -81,6 +81,7 @@ export * from "./manual-actions";
 export * from "./workflow-versions";
 export * from "./workflow-schema";
 export * from "./workflow-check";
+export * from "./workflow-ai";
 export * from "./workflow-recipes";
 export * from "./broadcasts";
 export * from "./broadcast-test";

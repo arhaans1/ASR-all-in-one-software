@@ -2,6 +2,7 @@ import { getReviewSettings, listReviewRequests, reviewsEmbedCode, reviewStats, r
 import { Star } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { QrButton } from "@/components/qr-code";
 import { StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
 import { requestOrigin } from "@/lib/actions";
@@ -114,7 +115,11 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
 
         <div className="space-y-6">
         <Card>
-          <CardHeader title="Settings" description="Where customers post a review, and the message they get." />
+          <CardHeader
+            title="Settings"
+            description="Where customers post a review, and the message they get."
+            actions={settings.reviewUrl ? <QrButton url={settings.reviewUrl} name="review link" /> : undefined}
+          />
           <CardBody>
             <ActionForm action={saveReviewSettingsAction.bind(null, subAccountId)} className="space-y-4">
               <fieldset disabled={!can("reputation.manage")} className="space-y-4">

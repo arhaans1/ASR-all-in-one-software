@@ -309,6 +309,10 @@ One email (or approved WhatsApp template) to many contacts at once, under **Broa
 Admins create and send them; they go out in batches every minute, now or at a scheduled time.
 
 ### Who gets it
+- **Picked contacts:** **Send broadcast** on the contacts list (docs/CONTACTS.md "Bulk actions") starts a draft for
+  exactly the ticked contacts (`audience.contactIds`, up to 5,000; contacts deleted since drop out). The editor shows
+  "N contacts picked on the Contacts list", with **Send to tags or a smart list instead** to switch back. One of
+  picked contacts, a smart list or a resend at a time; tags apply on top of any of them.
 - **Smart list (optional):** pick one of the account's saved smart lists (docs/CONTACTS.md "Smart lists"). Its
   members are worked out when the broadcast is sent, as the person sending (the contacts they can see).
 - **Tags:** contacts with any of these tags, except contacts with any of the excluded tags. With a smart list or a

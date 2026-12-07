@@ -81,6 +81,7 @@ export default async function ContactsPage({
   const canMerge = canEdit && can("contacts.delete");
   const canAskReview = can("reputation.send") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
   const canDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
+  const canBroadcast = manager && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations");
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
 
   const [{ lists, active, filter, saveFilter, dirty, query, sort, result }, tags, { fields, people, workflows, pipelines, manual }] = await Promise.all([
@@ -270,6 +271,7 @@ export default async function ContactsPage({
             canAskReview={canAskReview}
             exportHref={`${base}/export?${exportParams}`}
             sort={sort}
+            canBroadcast={canBroadcast}
             fields={[
               ...BULK_BUILTIN_FIELDS.map((f) => ({ key: f.key, label: f.label, type: "text", options: [] })),
               ...fields.filter((f) => !f.readOnly).map((f) => ({ key: `cf:${f.key}`, label: f.label, type: f.type, options: f.options })),
