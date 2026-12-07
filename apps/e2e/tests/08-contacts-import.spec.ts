@@ -67,7 +67,7 @@ test("contacts: CSV import with messy rows, bulk tag, tag filter and a task", as
   await dialog.getByLabel("Task").fill("Send the price list");
   await dialog.getByRole("button", { name: "Add task" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Send the price list")).toBeVisible();
+  await expect(page.getByText("Send the price list", { exact: true })).toBeVisible(); // the Activity timeline says "Task added: …"
   await page.goto(`/s/${subAccountId}/contacts/tasks?who=all`);
   await expect(page.getByText("Send the price list")).toBeVisible();
   await page.getByLabel("Mark “Send the price list” done").click();
