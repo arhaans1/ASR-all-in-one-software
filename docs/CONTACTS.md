@@ -131,7 +131,7 @@ across daylight saving). Finished late, it skips the dates already past. A month
 February; the one after that counts from February. The list shows "Repeats every week" under the task.
 
 - Columns `repeat_every` (1–365) and `repeat_unit` (days / weeks / months / years) on `contact_tasks`, both set or
-  both empty, and a repeating task must have a due time (`contact_tasks_repeat_due_check`); migrations 0382/0383.
+  both empty, and a repeating task must have a due time (`contact_tasks_repeat_due_check`); migrations 0380/0382.
 - `app.contact_task_repeat()` (BEFORE UPDATE OF status trigger) adds the next task and records it in `next_task_id`,
   so reopening a task and finishing it again doesn't add a second one. The new task has no creator, like tasks from
   automations, so the "Task added" trigger doesn't fire for every repeat; the assignee is kept while they're still

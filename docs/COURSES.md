@@ -56,7 +56,7 @@ How it works:
 
 - The task is stored on the lesson (`course_lessons.assignment`, checked by `assignmentSchema` in
   `@asr/core/course-assignment`); answers in `assignment_submissions`, one per student and lesson (migrations
-  0384/0385).
+  0380/0383).
 - Students hand in through `app.student_submit_assignment` (portal, `withService` after the signed session), which
   checks they can open the lesson; `app.student_lesson` returns the task, their answer and the review
   (`app.student_assignment`), and `app.student_set_progress` refuses to complete a lesson whose required assignment
