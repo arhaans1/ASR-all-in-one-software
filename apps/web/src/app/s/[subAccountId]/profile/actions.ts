@@ -1,9 +1,27 @@
 "use server";
 
-import { saveTaxProfile } from "@asr/core";
+import { LOGO_MAX_BYTES, LOGO_TYPES, saveTaxProfile, setSubAccountLogo, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import { randomUUID } from "node:crypto";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireSubAccount } from "@/lib/session";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+const BUCKET = "branding";
+
+function looksLike(type: keyof typeof LOGO_TYPES, bytes: Uint8Array): boolean {
+  const hex = Buffer.from(bytes.subarray(0, 12)).toString("hex");
+  if (type === "image/png") return hex.startsWith("89504e470d0a1a0a");
+  if (type === "image/jpeg") return hex.startsWith("ffd8ff");
+  return hex.startsWith("52494646") && hex.slice(16, 24) === "57454250";
+}
+
+function storagePath(url: string | null): string | null {
+  if (!url) return null;
+  const marker = `/storage/v1/object/public/${BUCKET}/`;
+  const i = url.indexOf(marker);
+  return i === -1 ? null : decodeURIComponent(url.slice(i + marker.length));
+}
 
 export async function saveTaxProfileAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
@@ -22,5 +40,46 @@ export async function saveTaxProfileAction(subAccountId: string, _: ActionState,
     revalidatePath(`/s/${subAccountId}/profile`);
     revalidatePath(`/s/${subAccountId}/payments`);
     return { message: "Business profile saved." };
+  });
+}
+
+export async function uploadBusinessLogoAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    const file = form.get("logo");
+    if (!(file instanceof File) || file.size === 0) throw new UserFacingError("Choose an image file.");
+    if (file.size > LOGO_MAX_BYTES) throw new UserFacingError("The logo must be 1 MB or smaller.");
+    const type = file.type as keyof typeof LOGO_TYPES;
+    if (!(type in LOGO_TYPES)) throw new UserFacingError("Use a PNG, JPG or WebP image.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!looksLike(type, bytes)) throw new UserFacingError("That file doesn't look like a valid image.");
+
+    const supabase = await createSupabaseServerClient();
+    const path = `${ctx.agency.id}/${subAccountId}/logo-${randomUUID()}.${LOGO_TYPES[type]}`;
+    const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: type, cacheControl: "31536000", upsert: false });
+    if (error) {
+      console.error("business logo upload failed", error);
+      throw new UserFacingError("Upload failed. Please try again.");
+    }
+    const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
+    const previous = await asUser((tx) => setSubAccountLogo(tx, { agencyId: ctx.agency.id, subAccountId }, data.publicUrl));
+    const old = storagePath(previous);
+    if (old) await supabase.storage.from(BUCKET).remove([old]);
+    revalidatePath(`/s/${subAccountId}/profile`);
+    return { message: "Logo updated." };
+  });
+}
+
+export async function removeBusinessLogoAction(subAccountId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    const previous = await asUser((tx) => setSubAccountLogo(tx, { agencyId: ctx.agency.id, subAccountId }, null));
+    const old = storagePath(previous);
+    if (old) {
+      const supabase = await createSupabaseServerClient();
+      await supabase.storage.from(BUCKET).remove([old]);
+    }
+    revalidatePath(`/s/${subAccountId}/profile`);
+    return { message: "Logo removed." };
   });
 }

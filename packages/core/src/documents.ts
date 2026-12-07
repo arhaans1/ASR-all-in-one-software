@@ -27,6 +27,7 @@ import { GST_STATES } from "./gst-states";
 import { isValidGstin } from "./gst";
 import { createCheckout, createRazorpayPlan, createRecurringCheckout, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
 import { formatMoney } from "./payments";
+import type { EmailPresentation } from "./email-layout";
 import { appOrigin } from "./trigger-links";
 import { descNullsLast } from "./sql-order";
 
@@ -957,6 +958,15 @@ export function paidDocumentEmail(d: Pick<DueEmail, "kind" | "number" | "total" 
   return {
     subject: `${what} from ${d.business} (paid)`.slice(0, 200),
     body: `Hi ${d.first_name?.trim() || "there"},\n\nThank you for your payment of ${formatMoney(d.total, d.currency)}. Here is your ${what.charAt(0).toLowerCase()}${what.slice(1)}, marked paid:\n${link}\n\nYou can print it or save it as a PDF from that page.\n\n${d.business}`,
+    presentation: {
+      intro: `Hi ${d.first_name?.trim() || "there"},\n\nThank you for your payment.`,
+      details: [
+        { label: "Invoice no.", value: d.number },
+        { label: "Amount paid", value: formatMoney(d.total, d.currency), emphasize: true },
+      ],
+      button: { label: "View invoice", url: link },
+      signoff: "Thanks,",
+    } satisfies EmailPresentation,
   };
 }
 
@@ -976,7 +986,7 @@ export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>)
         await tx.execute(sql`select app.document_mark_emailed(${d.id})`);
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${d.sub_account_id}::uuid, ${d.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
         if (!row?.id) return "failed" as const;
-        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body }, opts.deps);
+        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
       });
       if (status === "sent") sent++;
     } catch (error) {
@@ -1021,6 +1031,16 @@ export function invoiceReminderEmail(d: Pick<DueReminder, "first_name" | "number
   return {
     subject: `${subject} (${d.business})`.slice(0, 200),
     body: `Hi ${d.first_name?.trim() || "there"},\n\n${line} You can see the invoice and pay it here:\n${link}\n\nIf you've already paid, please ignore this email or reply with the payment details.\n\n${d.business}`,
+    presentation: {
+      intro: `Hi ${d.first_name?.trim() || "there"},\n\n${d.days < 0 ? "A payment is coming up." : d.days === 0 ? "A payment is due today." : "A payment is overdue."}`,
+      details: [
+        { label: "Invoice no.", value: d.number },
+        { label: "Amount due", value: amount, emphasize: true },
+        { label: "Date", value: when },
+      ],
+      button: { label: "Pay now", url: link },
+      signoff: "Thanks,",
+    } satisfies EmailPresentation,
   };
 }
 
@@ -1042,7 +1062,7 @@ export async function runInvoiceReminders(run: <T>(fn: (tx: UserTx) => Promise<T
         if (!claim?.ok) return "skipped" as const;
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${d.sub_account_id}::uuid, ${d.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
         if (!row?.id) return "failed" as const;
-        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body }, opts.deps);
+        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
       });
       if (status === "sent") sent++;
     } catch (error) {

@@ -10,7 +10,8 @@ import type { UserTx } from "@asr/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, type Busy, type TeamMember } from "./availability";
-import { fillBooking, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
+import { fillBooking, formatBookingParts, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
+import type { EmailPresentation } from "./email-layout";
 import { pgUuidArray, type PublicCalendar } from "./calendars";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { UserFacingError } from "./errors";
@@ -87,8 +88,23 @@ export function bookingMessages(
   };
   const subject = fillBooking(confirmation ? n.confirmSubject : n.reminderSubject, fields);
   const body = fillBooking(confirmation ? n.confirmBody : n.reminderBody, fields);
+  const when = formatBookingParts(r.starts_at, r.timezone);
+  const details: EmailPresentation["details"] = [
+    { label: "Date", value: when.date },
+    { label: "Time", value: when.time },
+  ];
+  if (r.meeting_url) details.push({ label: "Join link", value: r.meeting_url });
+  else if (r.location) details.push({ label: "Location", value: r.location });
+  if (r.host_name) details.push({ label: "With", value: r.host_name });
+  const presentation: EmailPresentation = {
+    intro: confirmation ? `Hi ${fields.first_name},\n\nYou're booked for ${r.calendar_name}.` : `Hi ${fields.first_name},\n\nThis is a reminder of your ${r.calendar_name}.`,
+    details,
+    button: fields.manage_link ? { label: "View booking", url: fields.manage_link } : null,
+    secondaryLink: fields.manage_link ? { label: "Reschedule or cancel", url: fields.manage_link } : null,
+    signoff: "See you soon,",
+  };
   const out: Omit<QueuedMessage, "messageId" | "subAccountId">[] = [];
-  if (n.email && r.email && !r.unsubscribed) out.push({ channel: "email", to: r.email, subject, body });
+  if (n.email && r.email && !r.unsubscribed) out.push({ channel: "email", to: r.email, subject, body, presentation });
   const phone = r.phone && r.phone.replace(/\D/g, "").length >= 8 ? r.phone : null;
   if (phone && n.whatsapp === "qr") out.push({ channel: "whatsapp_qr", to: phone, subject: null, body, ...(r.host_user_id ? { qr: { userId: r.host_user_id } } : {}) });
   const tpl: NotificationTemplate | null = confirmation ? n.confirmTemplate : n.reminderTemplate;

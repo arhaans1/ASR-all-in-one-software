@@ -9,6 +9,7 @@ import { todayInIndia } from "./document-math";
 import { documentClientFrom, documentLink } from "./documents";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { formatMoney } from "./payments";
+import type { EmailPresentation } from "./email-layout";
 import { appOrigin } from "./trigger-links";
 
 /**
@@ -261,6 +262,16 @@ export function recurringInvoiceEmail(d: { first_name: string | null; number: st
   return {
     subject: `Invoice ${d.number} from ${d.business}`.slice(0, 200),
     body: `Hi ${d.first_name?.trim() || "there"},\n\nHere is invoice ${d.number} for ${formatMoney(d.total, d.currency)}${due}. You can see it and pay it here:\n${link}\n\nThank you,\n${d.business}`,
+    presentation: {
+      intro: `Hi ${d.first_name?.trim() || "there"},\n\nHere is your invoice.`,
+      details: [
+        { label: "Invoice no.", value: d.number },
+        { label: "Amount due", value: formatMoney(d.total, d.currency), emphasize: true },
+        ...(d.due_date ? [{ label: "Date", value: longDate(d.due_date) }] : []),
+      ],
+      button: { label: "Pay now", url: link },
+      signoff: "Thanks,",
+    } satisfies EmailPresentation,
   };
 }
 
@@ -289,7 +300,7 @@ export async function runRecurringInvoices(run: <T>(fn: (tx: UserTx) => Promise<
         const email = recurringInvoiceEmail({ ...d, first_name: r.contact.firstName, business: r.business }, documentLink(origin, d.document_id));
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}::uuid, ${r.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
         if (!row?.id) return "made" as const;
-        const status = await deliverMessage(tx, { messageId: row.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject: email.subject, body: email.body }, opts.deps);
+        const status = await deliverMessage(tx, { messageId: row.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
         return status === "sent" ? ("sent" as const) : ("made" as const);
       });
       if (result !== "skipped") made++;
