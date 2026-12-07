@@ -130,3 +130,34 @@ export function contactCells(
   }
   return cells;
 }
+
+/** Columns the table can be sorted by (a header click); custom fields aren't sortable. */
+export const SORTABLE_CONTACT_COLUMNS = ["name", "email", "phone", "company", "source", "owner", "lead_score", "added", "updated"] as const;
+export type ContactSortKey = (typeof SORTABLE_CONTACT_COLUMNS)[number];
+export type ContactSort = { key: ContactSortKey; desc: boolean };
+/** Newest first, as the list has always been. */
+export const DEFAULT_CONTACT_SORT: ContactSort = { key: "added", desc: true };
+const SORTABLE = new Set<string>(SORTABLE_CONTACT_COLUMNS);
+export const isSortableContactColumn = (key: string): key is ContactSortKey => SORTABLE.has(key);
+
+/** The cookie holding one account's sort ("-added", "name"). */
+export const contactSortCookie = (subAccountId: string) => `contact_sort_${subAccountId.replace(/[^a-zA-Z0-9-]/g, "")}`;
+
+/** Reads a saved sort: "name" is A to Z, "-name" Z to A. Anything unknown gives newest first. */
+export function parseContactSort(raw: string | undefined | null): ContactSort {
+  const v = (raw ?? "").trim();
+  const desc = v.startsWith("-");
+  const key = desc ? v.slice(1) : v;
+  return isSortableContactColumn(key) ? { key, desc } : { ...DEFAULT_CONTACT_SORT };
+}
+
+export const serializeContactSort = (s: ContactSort) => `${s.desc ? "-" : ""}${s.key}`;
+
+/**
+ * The sort after clicking a column's header: the same column flips direction; another column starts A to Z for text
+ * and newest / highest first for dates and lead score.
+ */
+export function nextContactSort(current: ContactSort, key: ContactSortKey): ContactSort {
+  if (current.key === key) return { key, desc: !current.desc };
+  return { key, desc: key === "added" || key === "updated" || key === "lead_score" };
+}

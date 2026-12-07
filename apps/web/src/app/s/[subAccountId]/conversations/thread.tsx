@@ -144,6 +144,17 @@ export function Thread({
   const fileInput = useRef<HTMLInputElement>(null);
   const bodyBox = useRef<HTMLTextAreaElement>(null);
   const [filling, setFilling] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  /** "Suggest a reply" (docs/CONVERSATIONS.md): the AI's draft goes into the box; nothing is sent. */
+  const suggest = async () => {
+    if (body.trim() && !window.confirm("Replace what you've written with a suggested reply?")) return;
+    setSuggesting(true);
+    const res = await suggestReplyAction(subAccountId, c.id, channel, "");
+    setSuggesting(false);
+    if (!res.ok) return void toast.error(res.error);
+    setBody(res.data);
+    bodyBox.current?.focus();
+  };
   /** Drops a snippet (merge fields filled for this contact) in at the cursor; its subject fills an empty email subject. */
   const insertSnippet = async (id: string) => {
     setFilling(true);
@@ -152,16 +163,6 @@ export function Thread({
     if (!r.ok) return void toast.error(r.error);
     insertText(r.data.body);
     if (channel === "email" && !subject.trim() && r.data.subject) setSubject(r.data.subject);
-  };
-  const [suggesting, setSuggesting] = useState(false);
-  /** "Suggest a reply": the AI drafts the next message; anything already typed is sent as a note on what to say, and replaced. */
-  const suggest = async () => {
-    setSuggesting(true);
-    const r = await suggestReplyAction(subAccountId, c.id, body.trim().slice(0, 500));
-    setSuggesting(false);
-    if (!r.ok) return void toast.error(r.error);
-    setBody(r.data.text);
-    requestAnimationFrame(() => bodyBox.current?.focus());
   };
   /** Puts text in at the cursor (replacing a selection) and leaves the cursor after it. */
   const insertText = (text: string) => {
@@ -529,16 +530,8 @@ export function Thread({
             </Select>
           ) : null}
           {!templateMode && channel !== "note" ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 text-xs"
-              disabled={suggesting}
-              onClick={() => void suggest()}
-              title="The AI drafts a reply from this conversation and your business details, using your own AI key. Type a note first (e.g. “offer Saturday”) to steer it. Check it before sending."
-            >
-              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} {suggesting ? "Writing…" : "Suggest reply"}
+            <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" disabled={suggesting} onClick={() => void suggest()} title="Draft a reply with your AI; check it before sending">
+              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} {suggesting ? "Writing…" : "Suggest a reply"}
             </Button>
           ) : null}
           {!templateMode && links.length ? (

@@ -1,6 +1,6 @@
 "use server";
 
-import { applyWorkflowRecipe, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { applyWorkflowRecipe, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -39,6 +39,49 @@ export async function saveWorkflowAction(subAccountId: string, workflowId: strin
     const saved = await asUser((tx) => saveWorkflow(tx, subAccountId, workflowId, data));
     revalidatePath(base(subAccountId));
     return saved;
+  });
+}
+
+/** Version history: the earlier versions kept by saves, newest first (dates as ISO strings for the client). */
+export async function listWorkflowVersionsAction(subAccountId: string, workflowId: string): Promise<DataResult<{ id: string; name: string; savedAt: string; replacedAt: string; replacedBy: string | null; trigger: string; stepCount: number; steps: string[] }[]>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const list = await asUser((tx) => listWorkflowVersions(tx, subAccountId, workflowId));
+    return list.map((v) => ({ ...v, savedAt: v.savedAt.toISOString(), replacedAt: v.replacedAt.toISOString() }));
+  });
+}
+
+/** Puts a version back; returns the workflow as it now is so the builder can show it. */
+export async function restoreWorkflowVersionAction(subAccountId: string, workflowId: string, versionId: string): Promise<DataResult<{ name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; warning: string | null }>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const out = await asUser(async (tx) => {
+      const { warning } = await restoreWorkflowVersion(tx, subAccountId, workflowId, versionId);
+      const wf = await getWorkflow(tx, subAccountId, workflowId);
+      if (!wf) throw new UserFacingError("Workflow not found.");
+      return { name: wf.name, trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn, warning };
+    });
+    revalidatePath(base(subAccountId));
+    return out;
+  });
+}
+
+/** Contacts to test with (name, email or phone), up to 8. */
+export async function findTestContactsAction(subAccountId: string, q: string): Promise<DataResult<{ id: string; name: string; detail: string }[]>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const { rows } = await asUser((tx) => listContacts(tx, subAccountId, { q: q.trim().slice(0, 200) || undefined, limit: 8 }));
+    return rows.map((c) => ({ id: c.id, name: [c.firstName, c.lastName].filter(Boolean).join(" ") || c.email || c.phone || "No name", detail: [c.email, c.phone].filter(Boolean).join(" · ") }));
+  });
+}
+
+/** Test run: the saved automation for one contact on the next tick, waits skipped (docs/AUTOMATIONS-MCP.md "Test run"). */
+export async function testWorkflowAction(subAccountId: string, workflowId: string, contactId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    await asUser((tx) => testWorkflow(tx, workflowId, contactId));
+    revalidatePath(`${base(subAccountId)}/${workflowId}`);
+    return null;
   });
 }
 

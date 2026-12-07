@@ -52,17 +52,6 @@ export function SocialComposer({
   const initialOverride = (p: SocialPlatform) => post?.targets.find((t) => t.platform === p && t.bodyOverride)?.bodyOverride ?? "";
   const [custom, setCustom] = useState(() => !!(initialOverride("facebook") || initialOverride("instagram")));
   const [platformText, setPlatformText] = useState<Record<SocialPlatform, string>>(() => ({ facebook: initialOverride("facebook"), instagram: initialOverride("instagram") }));
-  const [aiNote, setAiNote] = useState("");
-  const [writing, setWriting] = useState(false);
-  /** "Write with AI": a post from the note, or the text above improved (the note says how). */
-  const writeWithAi = async () => {
-    setWriting(true);
-    const r = await writeSocialPostAction(subAccountId, { instruction: aiNote, draft: body, platforms });
-    setWriting(false);
-    if (!r.ok) return void toast.error(r.error);
-    setBody(r.data.text);
-    setAiNote("");
-  };
   const [when, setWhen] = useState(toLocalInput(post?.scheduledAt ?? (defaultDate ? `${defaultDate}T10:00:00` : null)));
 
   const selected = accounts.filter((a) => picked.has(a.id));
@@ -149,28 +138,10 @@ export function SocialComposer({
             <div>
               <Label htmlFor="social-body">Text</Label>
               <Textarea id="social-body" rows={6} value={body} maxLength={SOCIAL_LIMITS.body} onChange={(e) => setBody(e.target.value)} placeholder="What do you want to say?" />
+              <AiWriter subAccountId={subAccountId} body={body} platform={platforms.length === 1 ? platforms[0]! : "both"} onText={setBody} />
               <p className="mt-1 text-right text-xs text-muted">
                 {body.length} / {platforms.includes("instagram") ? `${SOCIAL_LIMITS.instagramCaption} on Instagram` : SOCIAL_LIMITS.body}
               </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2" data-testid="social-ai">
-              <Input
-                aria-label="Write with AI"
-                value={aiNote}
-                maxLength={1000}
-                onChange={(e) => setAiNote(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    if (!writing && (aiNote.trim() || body.trim())) void writeWithAi();
-                  }
-                }}
-                placeholder={body.trim() ? "How should the AI change it? (optional)" : "What's the post about? e.g. Diwali offer on whitening"}
-                className="min-w-0 flex-1"
-              />
-              <Button type="button" variant="secondary" size="sm" disabled={writing || (!aiNote.trim() && !body.trim())} onClick={() => void writeWithAi()}>
-                {writing ? <Loader2 className="animate-spin" /> : <Sparkles />} {writing ? "Writing…" : body.trim() ? "Improve with AI" : "Write with AI"}
-              </Button>
             </div>
             {platforms.length > 1 || custom ? <Checkbox label="Different text for Facebook and Instagram" checked={custom} onChange={(e) => setCustom(e.target.checked)} /> : null}
             {custom
@@ -415,6 +386,42 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
             ))}
         </ul>
       </Dialog>
+    </div>
+  );
+}
+
+/** "Write with AI" (docs/SOCIAL.md): an idea becomes post text, or the current text is rewritten as asked. */
+function AiWriter({ subAccountId, body, platform, onText }: { subAccountId: string; body: string; platform: SocialPlatform | "both"; onText: (text: string) => void }) {
+  const [idea, setIdea] = useState("");
+  const [busy, setBusy] = useState(false);
+  const rewrite = !!body.trim();
+  const run = async () => {
+    setBusy(true);
+    const r = await writeSocialPostAction(subAccountId, { idea, platform, current: body });
+    setBusy(false);
+    if (!r.ok) return void toast.error(r.error);
+    onText(r.data);
+    setIdea("");
+  };
+  return (
+    <div className="mt-2 flex gap-2">
+      <Input
+        value={idea}
+        maxLength={1000}
+        onChange={(e) => setIdea(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (idea.trim() && !busy) void run();
+          }
+        }}
+        aria-label={rewrite ? "How to change the text" : "What the post is about"}
+        placeholder={rewrite ? "Ask AI to change it, e.g. shorter, more playful, add a question" : "Or describe the post and let AI write it, e.g. Diwali offer on teeth whitening"}
+        className="h-8 flex-1 text-sm"
+      />
+      <Button type="button" size="sm" variant="secondary" disabled={busy || !idea.trim()} onClick={() => void run()}>
+        {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy ? "Writing…" : rewrite ? "Rewrite with AI" : "Write with AI"}
+      </Button>
     </div>
   );
 }

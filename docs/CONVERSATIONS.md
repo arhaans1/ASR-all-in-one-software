@@ -284,20 +284,12 @@ Conversations → Channels → **AI replies** (admins).
 
 ## Suggest a reply
 
-**Suggest reply** next to the message box drafts the next message with the account's own AI key (Pages → AI settings,
-billed to the client's Claude, ChatGPT, Grok or OpenRouter account), so a team member can answer faster. Nothing is
-sent: the draft replaces the text in the box for the person to edit and send.
+**Suggest a reply** in the composer (next to Snippets) asks the account's AI to draft a reply. This matches GoHighLevel's Conversation AI "suggestive" mode. Nothing is sent: the draft goes into the message box for the person to check, change and send. If the box already has text, the person is asked before it is replaced.
 
-- It reads the conversation's last 20 messages (team notes as private context it never quotes), the contact's name,
-  the AI replies' **instructions** and **business details** (Conversations → Channels → AI replies, even when AI
-  replies are off) and the brand kit's custom values. It never invents prices, offers or links: a missing fact becomes
-  a placeholder like "[add the price]".
-- Whatever is typed in the box first (up to 500 characters) steers it, e.g. "offer Monday 6 pm" or "say sorry for the delay".
-- It writes for the channel being replied on (a short email body with a sign-off but no signature, or a chat-length
-  message on WhatsApp and website chat) and in the customer's language. Not offered for notes or templates.
-- Counts as one of the plan's monthly AI requests (`usage_events` meter `ai_requests`, feature `reply_suggestion`).
-  The AI key needs access to Funnels & Websites (`app.get_ai_credential`); a teammate without it is told to ask an admin.
-- Code: `suggestReply` in `packages/core/src/ai-writer.ts`, run as the person (RLS) with the model call outside the transaction.
+- What it uses: the last 20 messages the person can see (RLS; internal notes are left out), the contact's name, the brand kit (business name, tagline, tone of voice, facts) and the **AI replies** settings (instructions and business details) when they're filled in. It doesn't matter whether AI replies are on.
+- How it writes: on email, an email body with a greeting and a sign-off without a name (the signature is added when sending). On chat, WhatsApp, Facebook and Instagram, one to four short sentences. It replies in the customer's language. It doesn't invent prices, links or promises; where a fact is missing it writes a placeholder in square brackets, e.g. "[add the price]".
+- Not shown for internal notes or for WhatsApp template messages.
+- Cost: it uses the account's own AI key (Pages → AI settings). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
 
 ## Broadcasts
 

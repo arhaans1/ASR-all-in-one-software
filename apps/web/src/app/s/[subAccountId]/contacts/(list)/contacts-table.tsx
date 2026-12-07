@@ -1,7 +1,8 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { BellOff, Download, Kanban, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { contactSortCookie, DEFAULT_CONTACT_SORT, isSortableContactColumn, nextContactSort, serializeContactSort, type ContactSort, type ContactSortKey } from "@asr/core/contact-columns";
+import { ArrowDown, ArrowUp, BellOff, Download, Kanban, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -307,6 +308,7 @@ export function ContactsTable({
   fields = [],
   exportHref,
   columns,
+  sort = DEFAULT_CONTACT_SORT,
 }: {
   subAccountId: string;
   rows: ContactRow[];
@@ -331,6 +333,8 @@ export function ContactsTable({
   fields?: BulkField[];
   /** The filtered CSV export (used for "Export" with every matching contact selected). */
   exportHref?: string;
+  /** The table's sort (a header click changes it; saved in a cookie). */
+  sort?: ContactSort;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -352,6 +356,37 @@ export function ContactsTable({
       return next;
     });
   };
+
+  /** A header click: saves the new sort for this account (a year, like Columns) and reloads from the first page. */
+  function sortBy(key: ContactSortKey) {
+    const next = nextContactSort(sort, key);
+    document.cookie = `${contactSortCookie(subAccountId)}=${serializeContactSort(next)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+    const url = new URL(window.location.href);
+    startTransition(() => {
+      if (url.searchParams.has("page")) {
+        url.searchParams.delete("page");
+        router.replace(`${url.pathname}${url.search}`);
+      }
+      router.refresh();
+    });
+  }
+
+  const header = (key: string, label: string) => {
+    if (!isSortableContactColumn(key)) return label;
+    const on = sort.key === key;
+    return (
+      <button
+        type="button"
+        onClick={() => sortBy(key)}
+        className={cn("inline-flex items-center gap-1 hover:text-ink", on && "text-ink")}
+        title={on ? (sort.desc ? "Sorted high to low / newest first. Click to reverse." : "Sorted A to Z / oldest first. Click to reverse.") : `Sort by ${label}`}
+      >
+        {label}
+        {on ? sort.desc ? <ArrowDown className="size-3.5" /> : <ArrowUp className="size-3.5" /> : null}
+      </button>
+    );
+  };
+  const ariaSort = (key: string) => (sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined);
 
   function run(action: () => Promise<{ error?: string; message?: string } | undefined>) {
     startTransition(async () => {
@@ -483,10 +518,12 @@ export function ContactsTable({
                   className="size-4 accent-[var(--brand)]"
                 />
               </th>
-              <th className={table.th}>Name</th>
+              <th className={table.th} aria-sort={ariaSort("name")}>
+                {header("name", "Name")}
+              </th>
               {columns.map((col) => (
-                <th key={col.key} className={cn(table.th, "whitespace-nowrap")}>
-                  {col.label}
+                <th key={col.key} className={cn(table.th, "whitespace-nowrap")} aria-sort={ariaSort(col.key)}>
+                  {header(col.key, col.label)}
                 </th>
               ))}
             </tr>

@@ -1,0 +1,125 @@
+import { createAgency, createSubAccount } from "@asr/core";
+import { subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
+
+// The Docs MCP tools against a real database, as real people (row-level security applies): create from Markdown,
+// read back as Markdown, update / append with a revision check, versions, bin and restore, and who may do what.
+vi.mock("server-only", () => ({}));
+const { docTools } = await import("../src/lib/mcp/tools-docs");
+
+let t: TestDb;
+let owner: string;
+let viewer: string;
+let agencyId: string;
+let subAccountId: string;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  viewer = await t.createUser("viewer@example.com");
+  const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+  agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+  // A team member with Docs: docs.view and docs.edit (delete is sensitive). Made view-only below by a deny override.
+  await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: viewer, role: "user", modules: ["docs"] });
+});
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+function setup(userId: string, permissions: string[], level = "admin") {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId,
+    origin: "https://crm.example.test",
+    as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn),
+    service: () => Promise.reject(new Error("not used")),
+    account: async () => ({ level, modules: ["docs"], permissions, features: {}, scope: { agencyId, subAccountId, userId } }),
+  };
+  docTools(tool, ctx as never);
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP doc tools", () => {
+  it("pushes landing page copy in as an editable doc and reads it back as Markdown", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
+    const md = "# Smile Dental: new patient offer\n\nGet a **free check-up** this month.\n\n- [ ] Book online\n- [x] Call us\n\n| Plan | Price |\n| --- | --- |\n| Basic | ₹699 |";
+    const made = (await run("create_doc")({ content: md })) as Record<string, unknown>;
+    expect(made).toMatchObject({ created: true, title: "Smile Dental: new patient offer", revision: 1, source: "markdown", createdBy: "owner" });
+    expect(made.url).toBe(`https://crm.example.test/s/${subAccountId}/docs/${made.id}`);
+    const read = (await run("get_doc")({ doc_id: made.id })) as Record<string, unknown>;
+    expect(read.content).toBe(md);
+    expect(((await run("get_doc")({ doc_id: made.id, format: "html" })) as { content: string }).content).toContain('<ul data-type="taskList">');
+
+    // Same title again: the doc is updated, not duplicated; a version of the old content is kept.
+    const again = (await run("create_doc")({ title: "Smile Dental: new patient offer", content: "Updated copy." })) as Record<string, unknown>;
+    expect(again).toMatchObject({ created: false, id: made.id, revision: 2 });
+    expect(((await run("list_docs")({})) as { docs: unknown[] }).docs).toHaveLength(1);
+    expect(((await run("create_doc")({ title: "Smile Dental: new patient offer", content: "x", on_existing: "new" })) as { created: boolean }).created).toBe(true);
+  });
+
+  it("appends, refuses stale revisions, keeps and restores versions, bins and restores", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
+    const made = (await run("create_doc")({ title: "FAQ", content: "<p>Q1</p>", format: "html" })) as { id: string };
+    await run("update_doc")({ doc_id: made.id, content: "## More\n\nQ2", mode: "append" });
+    expect(((await run("get_doc")({ doc_id: made.id })) as { content: string }).content).toBe("Q1\n\n## More\n\nQ2");
+    await expect(run("update_doc")({ doc_id: made.id, content: "x", base_revision: 1 })).rejects.toThrow("Someone changed this doc since revision 1");
+    await run("save_doc_version")({ doc_id: made.id, name: "Before rewrite" });
+    await run("update_doc")({ doc_id: made.id, title: "FAQ v2", content: "All new", base_revision: 2 });
+    const versions = ((await run("list_doc_versions")({ doc_id: made.id })) as { versions: { id: string; label: string | null }[] }).versions;
+    const named = versions.find((v) => v.label === "Before rewrite")!;
+    const restored = (await run("restore_doc_version")({ doc_id: made.id, version_id: named.id })) as Record<string, unknown>;
+    expect(restored.title).toBe("FAQ");
+    expect(((await run("get_doc")({ doc_id: made.id, format: "text" })) as { content: string }).content).toBe("Q1\nMore\nQ2");
+    expect(await run("delete_doc")({ doc_id: made.id })).toEqual({ inBin: true, id: made.id });
+    expect(((await run("list_docs")({ in_bin: true })) as { docs: { id: string }[] }).docs.map((d) => d.id)).toContain(made.id);
+    expect(await run("restore_doc")({ doc_id: made.id })).toMatchObject({ inBin: false });
+    await run("delete_doc")({ doc_id: made.id });
+    expect(await run("delete_doc")({ doc_id: made.id, forever: true })).toEqual({ deleted: true, id: made.id });
+  });
+
+  it("people who can only read can't write, and only docs.delete bins", async () => {
+    const view = setup(viewer, ["docs.view"], "user");
+    await expect(view("create_doc")({ content: "x" })).rejects.toThrow("You can read docs in this client account but not write them.");
+    const editor = setup(viewer, ["docs.view", "docs.edit"], "user");
+    const made = (await editor("create_doc")({ title: "Member notes", content: "hi" })) as { id: string; createdBy: string };
+    expect(made.createdBy).toBe("viewer");
+    await expect(editor("delete_doc")({ doc_id: made.id })).rejects.toThrow("Only people who can delete docs can do that.");
+  });
+
+  it("comments: on quoted text (highlighted) or the whole doc, replies, resolve, edit, delete; survive a Markdown rewrite", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
+    const member = setup(viewer, ["docs.view", "docs.edit"], "user");
+    const doc = (await run("create_doc")({ title: "Offer copy", content: "# Offer\n\nGet a **free check-up** this month." })) as { id: string };
+    const c = (await run("add_doc_comment")({ doc_id: doc.id, body: "Free for everyone?", quote: "free check-up" })) as Record<string, unknown>;
+    expect(c).toMatchObject({ added: true, quote: "free check-up", textStillInDoc: true, by: "owner", resolved: false });
+    expect(((await run("get_doc")({ doc_id: doc.id, format: "html" })) as { content: string }).content).toContain(`<strong><span data-comment="${c.id}">free check-up</span></strong>`);
+    await expect(run("add_doc_comment")({ doc_id: doc.id, body: "x", quote: "not in the doc" })).rejects.toThrow("isn't in the doc");
+    const whole = (await member("add_doc_comment")({ doc_id: doc.id, body: "Looks good" })) as { id: string; onWholeDoc: boolean };
+    expect(whole.onWholeDoc).toBe(true);
+
+    const replied = (await member("reply_doc_comment")({ comment_id: c.id, body: "New patients only" })) as { thread: { replies: { body: string; by: string }[] } };
+    expect(replied.thread.replies).toEqual([expect.objectContaining({ body: "New patients only", by: "viewer" })]);
+    expect(((await run("resolve_doc_comment")({ comment_id: c.id })) as { thread: { resolved: boolean; resolvedBy: string } }).thread).toMatchObject({ resolved: true, resolvedBy: "owner" });
+    expect(((await run("list_doc_comments")({ doc_id: doc.id, include_resolved: false })) as { threads: { id: string }[] }).threads.map((t) => t.id)).toEqual([whole.id]);
+    await run("resolve_doc_comment")({ comment_id: c.id, resolved: false });
+    await expect(run("edit_doc_comment")({ comment_id: whole.id, body: "Hijack" })).rejects.toThrow("only edit your own");
+    expect(((await member("edit_doc_comment")({ comment_id: whole.id, body: "Looks great" })) as { thread: { body: string; edited: boolean } }).thread).toMatchObject({ body: "Looks great", edited: true });
+
+    // The copy is rewritten in Markdown (no highlights): the comment finds its text again.
+    await run("update_doc")({ doc_id: doc.id, content: "# Offer\n\nBook a free check-up today." });
+    const threads = ((await run("list_doc_comments")({ doc_id: doc.id })) as { threads: { id: string; textStillInDoc: boolean | null }[] }).threads;
+    expect(threads.find((t) => t.id === c.id)!.textStillInDoc).toBe(true);
+    // The member can't delete the owner's thread; the owner (docs.delete) deletes the member's.
+    await expect(member("delete_doc_comment")({ comment_id: c.id })).rejects.toThrow("only delete your own");
+    expect(await run("delete_doc_comment")({ comment_id: whole.id })).toMatchObject({ deleted: true, threadDeleted: true });
+    expect(await run("delete_doc_comment")({ comment_id: c.id })).toMatchObject({ deleted: true });
+    expect(((await run("get_doc")({ doc_id: doc.id, format: "html" })) as { content: string }).content).toBe("<h1>Offer</h1><p>Book a free check-up today.</p>");
+    // Comments off: nobody adds more; a member can't switch them.
+    await expect(setup(viewer, ["docs.view"], "user")("set_doc_commenting")({ doc_id: doc.id, allow: true })).rejects.toThrow("can read docs");
+    await run("set_doc_commenting")({ doc_id: doc.id, allow: false });
+    await expect(member("add_doc_comment")({ doc_id: doc.id, body: "More" })).rejects.toThrow("Comments are off");
+  });
+});

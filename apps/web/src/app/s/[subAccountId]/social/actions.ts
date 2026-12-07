@@ -1,7 +1,12 @@
 "use server";
 
 import {
+  createAiClient,
   createSocialPost,
+  prepareAiRequest,
+  recordAiUsage,
+  writeSocialPostText,
+  SOCIAL_AI_PLATFORMS,
   decideSocialPost,
   deleteSocialPost,
   publishSocialPostNow,
@@ -15,13 +20,11 @@ import {
   UserFacingError,
   saveSocialSettings,
   updateSocialPost,
-  writeSocialPost,
   type SocialImportResult,
   type SocialImportRow,
   type SocialPostInput,
   type SocialSaveAction,
 } from "@asr/core";
-import type { SocialPlatform } from "@asr/core/social-client";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { runAction, runDataAction, type DataResult } from "@/lib/actions";
@@ -144,10 +147,17 @@ export async function importSocialPostsAction(subAccountId: string, rows: Social
   }, "importSocialPosts");
 }
 
-/** "Write with AI": a post from a description, or the current text improved, with the account's own AI key (docs/SOCIAL.md "Write with AI"). */
-export async function writeSocialPostAction(subAccountId: string, input: { instruction: string; draft: string; platforms: SocialPlatform[] }): Promise<DataResult<{ text: string }>> {
+/** "Write with AI" (docs/SOCIAL.md): drafts or rewrites the post text with the account's AI; nothing is saved. */
+export async function writeSocialPostAction(subAccountId: string, input: { idea: string; platform: string; current: string }): Promise<DataResult<string>> {
   return runDataAction(async () => {
     const ctx = await requireModule(subAccountId, "social");
-    return writeSocialPost(asUser, { agencyId: ctx.agency.id, subAccountId }, input);
-  });
+    const platform = (SOCIAL_AI_PLATFORMS as readonly string[]).includes(input.platform) ? (input.platform as (typeof SOCIAL_AI_PLATFORMS)[number]) : "both";
+    if (!input.idea.trim()) throw new UserFacingError(input.current.trim() ? "Say how to change the text." : "Say what the post should be about.");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { credential, brand } = await asUser((tx) => prepareAiRequest(tx, scope));
+    const ai = createAiClient(credential);
+    const result = await writeSocialPostText(ai, brand, { idea: input.idea, platform, current: input.current });
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "social_post", ...result.usage }));
+    return result.text;
+  }, "writeSocialPost");
 }

@@ -73,15 +73,6 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 - Alerts (bell and email, `team_notifications`): `social_approval_requested` to approvers, `social_approval_decided` to
   the author, `social_post_failed` to the author (then the account's admins) when a post fails fully or partly.
 
-### Write with AI
-
-The composer's **Write with AI** box drafts a post from a short description ("Diwali offer: 20% off whitening until 5
-Nov"); with text already in the box the button reads **Improve with AI** and rewrites it (the description, if any,
-says how). It uses the account's own AI key (billed to the client) and the brand kit's custom values, never invents
-prices, dates or links (placeholders like "[add the date]" instead), keeps Instagram posts under 2,200 characters
-with a few hashtags, and only fills the text box: nothing is saved or posted until the person does it. One monthly AI
-request per use (feature `social_post`); `writeSocialPost` in `packages/core/src/ai-writer.ts`.
-
 ## Bulk upload (CSV)
 
 **Social planner → Bulk upload** (needs `social.create`) adds many posts at once, like GoHighLevel's CSV upload:
@@ -101,6 +92,14 @@ request per use (feature `social_post`); `writeSocialPost` in `packages/core/src
   file's link. Instagram needs at least one, so rows without one can only be drafts for Instagram.
 - Code: `importSocialPosts` in `packages/core/src/social-import.ts` (one savepoint per row), the page in
   `apps/web/src/app/s/[subAccountId]/social/import`.
+
+## Write with AI
+
+Under the post text, the composer has a box to **Write with AI**. Describe the post ("Diwali offer on teeth whitening") and the account's AI writes it. This matches GoHighLevel's Content AI in the social planner. Once there's text, the same box becomes **Rewrite with AI** ("shorter", "more playful", "add a question") and changes the current text.
+
+- It writes for the chosen accounts: Instagram posts end with 5 to 10 hashtags, Facebook posts have at most 3, and "both" when both kinds of account are picked. It uses the brand kit's business name, tagline, tone of voice and facts. It doesn't invent prices, offers or links; where one is needed it writes a placeholder in square brackets.
+- Nothing is saved until the person saves the post. Per-platform texts and the first comment stay as they are.
+- Cost: it uses the account's own AI key and counts one AI request against the plan's monthly AI requests (feature `social_post`). Code: `writeSocialPostText` in `packages/core/src/ai-writing.ts` and `writeSocialPostAction`.
 
 ## Media
 
