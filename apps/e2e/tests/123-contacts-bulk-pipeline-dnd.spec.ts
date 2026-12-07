@@ -34,7 +34,9 @@ test("contacts list: Add to pipeline makes a deal per ticked contact; Do not dis
   // Everyone on the page: Anil and Bina already have an open deal there, so only Chitra gets one.
   await page.getByRole("checkbox", { name: "Select all on this page" }).check();
   await page.getByRole("button", { name: "Add to pipeline" }).click();
-  await page.getByRole("dialog", { name: "Add 3 contacts to a pipeline" }).getByRole("button", { name: "Add deals" }).click();
+  const pickAll = page.getByRole("dialog", { name: "Add 3 contacts to a pipeline" });
+  await pickAll.getByRole("combobox").selectOption({ label: "Clinic leads · Booked" });
+  await pickAll.getByRole("button", { name: "Add deals" }).click();
   await expect(page.getByText("Added 1 deal. 2 contacts with an open deal in that pipeline were skipped.")).toBeVisible();
 
   // Do not disturb on for WhatsApp, for all three.

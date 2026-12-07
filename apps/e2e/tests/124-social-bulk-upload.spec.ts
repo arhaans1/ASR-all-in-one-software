@@ -13,8 +13,8 @@ test("social planner: Bulk upload turns a CSV into one post per row, reporting r
   expect((await download).suggestedFilename()).toBe("social-posts-sample.csv");
 
   // A picture in the media library, named in the Image column.
-  const [{ agency_id }] = await db`select agency_id from sub_accounts where id = ${subAccountId}`;
-  await db`insert into media_assets (agency_id, sub_account_id, folder, name, path, mime) values (${agency_id}, ${subAccountId}, 'social', 'christmas.jpg', ${`${subAccountId}/social/e2e-christmas.jpg`}, 'image/jpeg')`;
+  const [account] = await db`select agency_id from sub_accounts where id = ${subAccountId}`;
+  await db`insert into media_assets (agency_id, sub_account_id, folder, name, path, mime) values (${account!.agency_id}, ${subAccountId}, 'social', 'christmas.jpg', ${`${subAccountId}/social/e2e-christmas.jpg`}, 'image/jpeg')`;
   const csv = ["Date,Time,Text,First comment,Image", '25/12/2026,10:00,"Merry Christmas, from all of us!",Book now,christmas.jpg', ",,Idea for later,,", "31/02/2027,9 am,Bad date,,", ",,Missing picture,,nope.jpg"].join("\n");
   await page.getByLabel("CSV file").setInputFiles({ name: "posts.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await expect(page.getByText("4 posts in posts.csv")).toBeVisible();
