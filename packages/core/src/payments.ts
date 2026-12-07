@@ -181,6 +181,10 @@ export const productInput = z
   hsnSac: z.preprocess(emptyNull, z.string().trim().regex(/^[0-9]{4,8}$/, "HSN/SAC is 4 to 8 digits").nullable()).optional(),
   /** Revenue reports: what part of the sales path this is (null: worked out; undefined = leave as is). */
   salesRole: z.preprocess(emptyNull, z.enum(["l1", "course", "upsell", "bump", "subscription", "other"]).nullable()).optional(),
+  /** Limited stock / seats: how many can be sold in all (null: unlimited; undefined = leave as is). */
+  stockLimit: z.preprocess(emptyNull, z.coerce.number().int("Use a whole number").min(1, "At least 1").max(1_000_000, "At most 1,000,000").nullable()).optional(),
+  /** Show "Only N left" on the checkout page (undefined = leave as is). */
+  showStockLeft: z.boolean().optional(),
 })
   .superRefine((d, ctx) => {
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
@@ -222,6 +226,8 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   ...(d.gstInclusive !== undefined ? { gstInclusive: d.gstInclusive } : {}),
   ...(d.hsnSac !== undefined ? { hsnSac: d.hsnSac } : {}),
   ...(d.salesRole !== undefined ? { salesRole: d.salesRole } : {}),
+  ...(d.stockLimit !== undefined ? { stockLimit: d.stockLimit } : {}),
+  ...(d.showStockLeft !== undefined ? { showStockLeft: d.showStockLeft } : {}),
 });
 
 /** Most products offered in the email designer's Product block. */
@@ -270,6 +276,9 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       gstInclusive: products.gstInclusive,
       hsnSac: products.hsnSac,
       salesRole: products.salesRole,
+      stockLimit: products.stockLimit,
+      showStockLeft: products.showStockLeft,
+      stockSold: sql<number | null>`stock.sold`,
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
@@ -288,6 +297,13 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
     // One pass over the product's paid orders for both totals (each order row is checked by RLS once, not twice).
     .leftJoin(
       sql`lateral (select count(*)::int as sales, coalesce(sum(o.amount - o.refunded_amount), 0)::int as revenue from ${orders} o where o.product_id = products.id and o.status = 'paid') paid`,
+      sql`true`,
+    )
+    // Limited stock: sold the way the checkout counts it (app.product_sold), only for products with a limit.
+    .leftJoin(
+      sql`lateral (select (select count(*) from ${orders} o where o.status = 'paid' and o.subscription_id is null and (o.product_id = products.id or o.bump_product_id = products.id))::int
+        + (select count(*) from ${subscriptions} s where s.product_id = products.id and s.status <> 'pending' and (s.paid_count > 0 or s.trial_ends_at is not null))::int as sold
+        where products.stock_limit is not null) stock`,
       sql`true`,
     )
     .where(eq(products.subAccountId, subAccountId))
@@ -380,6 +396,25 @@ export const productGstInput = z.object({
 });
 
 /** Payments → product → GST: whether GST applies, whether the price includes it, and an HSN/SAC override. */
+/** Limited stock / seats (docs/PAYMENTS.md "Limited stock"): how many can be sold in all, and whether the checkout shows what's left. Admins only. */
+export async function setProductStock(tx: UserTx, subAccountId: string, productId: string, input: { stockLimit: unknown; showStockLeft: boolean }) {
+  const stockLimit = z
+    .preprocess(emptyNull, z.coerce.number().int("Use a whole number").min(1, "At least 1").max(1_000_000, "At most 1,000,000").nullable())
+    .parse(input.stockLimit);
+  let rows: { id: string }[];
+  try {
+    rows = await tx
+      .update(products)
+      .set({ stockLimit, showStockLeft: stockLimit !== null && input.showStockLeft })
+      .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
+      .returning({ id: products.id });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
+  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+}
+
 /** Revenue reports: what part of the sales path a product is (null: worked out from how it's used). Admins only. */
 export async function setProductSalesRole(tx: UserTx, subAccountId: string, productId: string, role: string | null) {
   const salesRole = z.enum(["l1", "course", "upsell", "bump", "subscription", "other"]).nullable().parse(role || null);
@@ -600,6 +635,8 @@ export type PublicProduct = {
   gst: ProductGst | null;
   /** Subscriptions: days free before the first charge (0: none). One trial per buyer. */
   trialDays: number;
+  /** Limited stock (null: no limit). */
+  stock: { limit: number; left: number; soldOut: boolean; showLeft: boolean } | null;
 };
 
 export type ProductGst = { rate: number; inclusive: boolean; charge: number; tax: number };
@@ -668,7 +705,9 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
   );
   const b = await billingRowOf(tx, productId);
   const recurring = !!b && b.billing !== "one_time";
+  const stock = await productStock(tx, productId);
   return {
+    stock,
     // Recurring products are one product per charge, at its own price.
     bump: !recurring && x?.bump_product_id ? { productId: x.bump_product_id, name: x.bump_name!, amount: x.bump_amount!, headline: x.bump_headline, description: x.bump_description } : null,
     hasCoupons: !recurring && !!x?.has_coupons,
@@ -688,6 +727,16 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
     // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved.
     ready: r.status === "active" && !!r.encrypted_secret && (!recurring || b.has_webhook_secret),
   };
+}
+
+type StockRow = { stock_limit: number; sold: number; left_count: number; show_left: boolean };
+
+/** Limited stock (docs/PAYMENTS.md "Limited stock"): null when the product has no limit (withService). */
+export async function productStock(tx: UserTx, productId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(productId)) return null;
+  const [r] = await tx.execute<StockRow>(sql`select * from app.product_stock(${productId})`);
+  if (!r) return null;
+  return { limit: r.stock_limit, left: r.left_count, soldOut: r.left_count <= 0, showLeft: r.show_left };
 }
 
 export const checkoutInput = z.object({
@@ -748,6 +797,7 @@ export async function startCheckout(
   const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "" });
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
+  if ((await productStock(tx, productId))?.soldOut) throw new UserFacingError("Sorry, this is sold out.");
   // Bought from the member portal: come back there (access is granted when the payment is confirmed).
   const back = portalReturnPath(input.back, r.sub_account_id);
   const backQuery = back ? `&back=${encodeURIComponent(back)}` : "";

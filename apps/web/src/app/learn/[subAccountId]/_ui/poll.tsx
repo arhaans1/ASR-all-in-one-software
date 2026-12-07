@@ -1,0 +1,54 @@
+import type { StudentPoll } from "@asr/core";
+import { Check } from "lucide-react";
+import { plural } from "@/lib/plural";
+import { pollVoteAction } from "../actions";
+
+/**
+ * A poll on a team post in the portal (docs/COMMUNITY.md "Polls"): each answer is a button; once the member has voted
+ * (or the poll is closed) the results show as bars, and they can change or take back their vote while it's open.
+ */
+export function PortalPoll({ sub, communityId, poll, color }: { sub: string; communityId: string; poll: StudentPoll; color: string }) {
+  const voted = poll.mine !== null;
+  const showResults = voted || poll.closed;
+  return (
+    <div className="mt-3 space-y-2" role="group" aria-label="Poll">
+      {poll.options.map((o, i) => {
+        const n = poll.counts[i] ?? 0;
+        const pct = poll.total ? Math.round((n / poll.total) * 100) : 0;
+        const mine = poll.mine === i;
+        const inner = (
+          <>
+            {showResults ? <span aria-hidden className="absolute inset-y-0 left-0 rounded-lg opacity-15" style={{ width: `${pct}%`, backgroundColor: color }} /> : null}
+            <span className="relative flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                {mine ? <Check className="size-4" style={{ color }} aria-label="Your vote" /> : null}
+                {o}
+              </span>
+              {showResults ? <span className="text-black/60 tabular-nums">{pct}%</span> : null}
+            </span>
+          </>
+        );
+        const cls = `relative block w-full overflow-hidden rounded-lg border px-3 py-2 text-left text-sm ${mine ? "border-current font-medium" : "border-black/10"}`;
+        return poll.closed || mine ? (
+          <div key={i} className={cls} style={mine ? { color } : undefined}>
+            <span className="text-black">{inner}</span>
+          </div>
+        ) : (
+          <form key={i} action={pollVoteAction.bind(null, sub, communityId, poll.post_id, i)}>
+            <button className={`${cls} hover:bg-black/[0.03]`} aria-label={`Vote ${o}`}>
+              {inner}
+            </button>
+          </form>
+        );
+      })}
+      <div className="flex items-center gap-3 text-xs text-black/50">
+        <span>{plural(poll.total, "vote")}{poll.closed ? " · Poll closed" : ""}</span>
+        {voted && !poll.closed ? (
+          <form action={pollVoteAction.bind(null, sub, communityId, poll.post_id, null)}>
+            <button className="hover:underline">Take back my vote</button>
+          </form>
+        ) : null}
+      </div>
+    </div>
+  );
+}
