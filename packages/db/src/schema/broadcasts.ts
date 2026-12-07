@@ -25,7 +25,7 @@ export const broadcasts = pgTable(
     /** Email only: the email template it started from, if any ("Email opened or link clicked" triggers can filter by it). */
     templateId: uuid("template_id"),
     /** { tags: string[] (any of; empty = everyone), excludeTags: string[] } */
-    audience: jsonb("audience").$type<{ tags: string[]; excludeTags: string[] }>().notNull().default({ tags: [], excludeTags: [] }),
+    audience: jsonb("audience").$type<{ tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null }>().notNull().default({ tags: [], excludeTags: [] }),
     status: text("status").notNull().default("draft"),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
     /** The app's address when sending started (for unsubscribe links). */

@@ -1,7 +1,8 @@
-import { broadcastRecipients, broadcasts, contacts, messagingChannels, type UserTx } from "@asr/db";
+import { broadcastRecipients, broadcasts, contacts, contactSmartLists, messagingChannels, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { textArray } from "./contacts";
+import { contactWhere, textArray } from "./contacts";
+import { cleanFilter } from "./contact-filter";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { builtinEmailReady, getEmailSettings } from "./email-service";
 import { designText, emailDesignSchema, fillDesign, renderEmailText, type EmailDesign } from "./email-design";
@@ -24,6 +25,21 @@ export const broadcastTemplate = z.object({
   header: z.string().max(500).default(""),
   urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().max(500) })).max(2).default([]),
 });
+/**
+ * Who gets a broadcast: contacts with any of `tags` and none of `excludeTags`, optionally only those in a saved smart
+ * list, or only those who didn't open (or click) an earlier email broadcast of this account (GHL's "resend to
+ * non-openers").
+ */
+export const broadcastAudience = z
+  .object({
+    tags: tagList,
+    excludeTags: tagList,
+    smartListId: z.string().uuid().nullable().default(null),
+    resend: z.object({ broadcastId: z.string().uuid(), who: z.enum(["not_opened", "not_clicked"]) }).nullable().default(null),
+  })
+  .refine((a) => !(a.smartListId && a.resend), "Pick a smart list or a resend, not both.");
+export type BroadcastAudience = z.infer<typeof broadcastAudience>;
+
 export const broadcastInput = z.object({
   name: z.string().trim().min(1, "Name the broadcast").max(120),
   /** "email", or "whatsapp": an approved template through the official API. */
@@ -35,9 +51,9 @@ export const broadcastInput = z.object({
   design: emailDesignSchema.nullable().default(null),
   /** Email: the saved email template the design started from ("Email opened or link clicked" triggers can filter by it). */
   templateId: z.string().uuid().nullable().default(null),
-  audience: z.object({ tags: tagList, excludeTags: tagList }),
+  audience: broadcastAudience,
 });
-export type BroadcastInput = z.infer<typeof broadcastInput>;
+export type BroadcastInput = z.input<typeof broadcastInput>;
 
 export async function listBroadcasts(tx: UserTx, subAccountId: string) {
   return tx
@@ -93,6 +109,37 @@ export async function createBroadcast(tx: UserTx, scope: { agencyId: string; sub
   }
 }
 
+/**
+ * GHL's "resend to non-openers": a new draft copy of a sent email broadcast (subject, design, text) for the people who
+ * didn't open it, or didn't click a link in it. Change the subject before sending, if you like. RLS applies.
+ */
+export async function createResendBroadcast(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, broadcastId: string, who: "not_opened" | "not_clicked") {
+  const [orig] = await tx.select().from(broadcasts).where(and(eq(broadcasts.subAccountId, scope.subAccountId), eq(broadcasts.id, broadcastId)));
+  if (!orig || orig.channel !== "email" || !["sending", "sent"].includes(orig.status)) throw new UserFacingError("Only a sent email broadcast can be resent.");
+  const suffix = who === "not_clicked" ? " (resend: didn't click)" : " (resend: didn't open)";
+  try {
+    const [row] = await tx
+      .insert(broadcasts)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        name: `${orig.name.slice(0, 120 - suffix.length)}${suffix}`,
+        channel: "email",
+        subject: orig.subject,
+        body: orig.body,
+        design: orig.design,
+        templateId: orig.templateId,
+        audience: { tags: [], excludeTags: [], smartListId: null, resend: { broadcastId, who } },
+        createdBy: scope.userId,
+      })
+      .returning({ id: broadcasts.id });
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can create broadcasts.");
+    throw error;
+  }
+}
+
 export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof broadcastInput>) {
   const d = broadcastInput.parse(input);
   d.design = cleanDesign(d.design);
@@ -102,8 +149,43 @@ export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string
   if (rows.length === 0) throw new UserFacingError("This broadcast can't be edited any more.");
 }
 
-/** How many contacts would receive it right now (email, not unsubscribed, matching tags). */
-export async function audienceSize(tx: UserTx, subAccountId: string, audience: { tags: string[]; excludeTags: string[] }, channel: "email" | "whatsapp" = "email") {
+/** A Postgres array literal of ids (they come from the database, so they're plain uuids). */
+const uuidList = (ids: string[]) => `{${ids.join(",")}}`;
+
+/** At most this many contacts from a smart list or a resend (the tag filters still apply on top). */
+export const BROADCAST_AUDIENCE_MAX = 200_000;
+
+/**
+ * The contacts a smart list or resend audience picks, worked out as the signed-in person (RLS), or null for a tags-only
+ * audience. A smart list that no longer exists, or a resend of a broadcast that isn't a sent email broadcast here, is an error.
+ */
+export async function audienceContactIds(tx: UserTx, subAccountId: string, input: z.input<typeof broadcastAudience>): Promise<string[] | null> {
+  const audience = broadcastAudience.parse(input);
+  if (audience.smartListId) {
+    const [list] = await tx.select({ filter: contactSmartLists.filter }).from(contactSmartLists).where(and(eq(contactSmartLists.subAccountId, subAccountId), eq(contactSmartLists.id, audience.smartListId)));
+    if (!list) throw new UserFacingError("That smart list no longer exists. Pick another audience.");
+    const rows = await tx.select({ id: contacts.id }).from(contacts).where(contactWhere(subAccountId, cleanFilter(list.filter))).limit(BROADCAST_AUDIENCE_MAX + 1);
+    if (rows.length > BROADCAST_AUDIENCE_MAX) throw new UserFacingError(`This smart list has more than ${BROADCAST_AUDIENCE_MAX.toLocaleString("en-IN")} contacts. Narrow it down first.`);
+    return rows.map((r) => r.id);
+  }
+  if (audience.resend) {
+    const [orig] = await tx.select({ channel: broadcasts.channel, status: broadcasts.status }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, audience.resend.broadcastId)));
+    if (!orig || orig.channel !== "email" || !["sending", "sent"].includes(orig.status)) throw new UserFacingError("The broadcast to resend isn't a sent email broadcast any more.");
+    const missing = audience.resend.who === "not_clicked" ? sql`m.clicked_at is null` : sql`m.opened_at is null and m.clicked_at is null`;
+    const rows = await tx.execute<{ id: string }>(sql`
+      select br.contact_id as id from public.broadcast_recipients br
+      join public.messages m on m.id = br.message_id
+      where br.broadcast_id = ${audience.resend.broadcastId} and br.sub_account_id = ${subAccountId} and br.status = 'sent' and ${missing}
+      limit ${BROADCAST_AUDIENCE_MAX}`);
+    return rows.map((r) => r.id);
+  }
+  return null;
+}
+
+/** How many contacts would receive it right now (email, not unsubscribed, matching tags, in the smart list or resend). */
+export async function audienceSize(tx: UserTx, subAccountId: string, audience: z.input<typeof broadcastAudience>, channel: "email" | "whatsapp" = "email") {
+  const ids = await audienceContactIds(tx, subAccountId, audience);
+  if (ids && ids.length === 0) return 0;
   const tags = audience.tags.map((t) => t.toLowerCase());
   const exclude = audience.excludeTags.map((t) => t.toLowerCase());
   const [row] = await tx
@@ -112,6 +194,7 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: {
     .where(
       and(
         eq(contacts.subAccountId, subAccountId),
+        ids ? sql`${contacts.id} = any(${uuidList(ids)}::uuid[])` : undefined,
         channel === "email" ? sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok'` : sql`length(regexp_replace(coalesce(${contacts.phone}, ''), '\D', '', 'g')) >= 8`,
         sql`not (${channel}::text = any(${contacts.dndChannels}))`,
         tags.length ? sql`exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(tags)}))` : undefined,
@@ -130,12 +213,15 @@ export async function assertSendingReady(tx: UserTx, subAccountId: string, kind:
 }
 
 export async function startBroadcast(tx: UserTx, subAccountId: string, id: string, origin: string, scheduledAt: Date | null) {
-  const [b] = await tx.select({ channel: broadcasts.channel }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
+  const [b] = await tx.select({ channel: broadcasts.channel, audience: broadcasts.audience }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
   const kind = b?.channel === "whatsapp" ? "whatsapp" : "email";
   await assertSendingReady(tx, subAccountId, kind);
   if (scheduledAt && scheduledAt.getTime() < Date.now() - 60_000) throw new UserFacingError("Pick a time in the future.");
+  const ids = b ? await audienceContactIds(tx, subAccountId, b.audience as z.input<typeof broadcastAudience>) : null;
   try {
-    const [row] = await tx.execute<{ n: number }>(sql`select app.start_broadcast(${id}, ${origin}, ${scheduledAt?.toISOString() ?? null}::timestamptz) as n`);
+    const [row] = await tx.execute<{ n: number }>(
+      ids ? sql`select app.start_broadcast(${id}, ${origin}, ${scheduledAt?.toISOString() ?? null}::timestamptz, ${uuidList(ids)}::uuid[]) as n` : sql`select app.start_broadcast(${id}, ${origin}, ${scheduledAt?.toISOString() ?? null}::timestamptz) as n`,
+    );
     if (!row?.n) throw new UserFacingError(kind === "email" ? "No contacts match this audience (contacts need an email and mustn't have unsubscribed)." : "No contacts match this audience (contacts need a phone number with a country code).");
     return row.n;
   } catch (error) {

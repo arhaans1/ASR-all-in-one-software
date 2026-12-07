@@ -1,5 +1,5 @@
 import { emailDesignSchema } from "@asr/core/email-design";
-import { audienceSize, broadcastEmailStats, canManage, getBroadcast, listChannels, listTags, listTemplates, templateChoice } from "@asr/core";
+import { audienceSize, broadcastEmailStats, canManage, getBroadcast, listChannels, listSmartLists, listTags, listTemplates, templateChoice } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,7 +8,7 @@ import { StatTile } from "@/components/charts";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
-import { cancelBroadcastAction } from "../actions";
+import { cancelBroadcastAction, resendBroadcastAction } from "../actions";
 import { STATUS } from "../status";
 import { BroadcastEditor } from "./broadcast-editor";
 
@@ -21,10 +21,14 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
   const load = startLoading(validId ? asUser(async (tx) => {
     const b = await getBroadcast(tx, subAccountId, broadcastId);
     if (!b) return null;
+    const draft = b.status === "draft";
+    const resendOf = b.audience.resend ? await getBroadcast(tx, subAccountId, b.audience.resend.broadcastId) : null;
     return {
       b,
+      smartLists: draft ? (await listSmartLists(tx, subAccountId, { counts: false }).catch(() => [])).map((l) => ({ id: l.id, name: l.name })) : [],
+      resendOf: resendOf?.name ?? null,
       tags: await listTags(tx, subAccountId).catch(() => []),
-      size: await audienceSize(tx, subAccountId, b.audience, b.channel === "whatsapp" ? "whatsapp" : "email"),
+      size: await audienceSize(tx, subAccountId, b.audience, b.channel === "whatsapp" ? "whatsapp" : "email").catch(() => 0),
       templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
       hasWhatsApp: (await listChannels(tx, subAccountId)).some((c) => c.kind === "whatsapp"),
       stats: b.channel === "whatsapp" || b.status === "draft" ? null : await broadcastEmailStats(tx, subAccountId, broadcastId).catch(() => null),
@@ -46,7 +50,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
     return (
       <>
         {back}
-        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, design: emailDesignSchema.safeParse(b.design).data ?? null, templateId: b.templateId ?? null, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} timeZone={ctx.subAccount.timezone} />
+        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, design: emailDesignSchema.safeParse(b.design).data ?? null, templateId: b.templateId ?? null, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} timeZone={ctx.subAccount.timezone} smartLists={data.smartLists} resendOf={data.resendOf} />
       </>
     );
   }
@@ -74,6 +78,19 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
               ) : null}
             </CardBody>
           </Card>
+          {canManage(ctx.level) && b.channel === "email" && data.stats && data.stats.sent > 0 ? (
+            <Card data-broadcast-resend-card>
+              <CardHeader title="Resend" description="A new draft of this email for the people who didn't open it, or didn't click. You can change the subject before sending." />
+              <CardBody className="flex flex-wrap gap-2">
+                <ActionForm action={resendBroadcastAction.bind(null, subAccountId, b.id, "not_opened")}>
+                  <SubmitButton variant="secondary" size="sm">Resend to non-openers</SubmitButton>
+                </ActionForm>
+                <ActionForm action={resendBroadcastAction.bind(null, subAccountId, b.id, "not_clicked")}>
+                  <SubmitButton variant="secondary" size="sm">Resend to non-clickers</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
           {b.failed.length ? (
             <Card>
               <CardHeader title="Failed" />

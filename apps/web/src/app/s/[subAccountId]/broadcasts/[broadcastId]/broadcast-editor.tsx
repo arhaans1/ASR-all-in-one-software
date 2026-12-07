@@ -14,7 +14,7 @@ import { fromLocalInput } from "@/lib/zone-time";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
 
-type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[] } };
+type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null } };
 
 function TagPicker({ label, value, onChange, all }: { label: string; value: string[]; onChange: (v: string[]) => void; all: string[] }) {
   const [draft, setDraft] = useState("");
@@ -54,7 +54,28 @@ function TagPicker({ label, value, onChange, all }: { label: string; value: stri
   );
 }
 
-export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, templates, hasWhatsApp, timeZone }: { subAccountId: string; broadcast: B; tags: string[]; initialSize: number; templates: TemplateChoice[]; hasWhatsApp: boolean; timeZone: string }) {
+export function BroadcastEditor({
+  subAccountId,
+  broadcast,
+  tags,
+  initialSize,
+  templates,
+  hasWhatsApp,
+  timeZone,
+  smartLists = [],
+  resendOf = null,
+}: {
+  subAccountId: string;
+  broadcast: B;
+  tags: string[];
+  initialSize: number;
+  templates: TemplateChoice[];
+  hasWhatsApp: boolean;
+  timeZone: string;
+  smartLists?: { id: string; name: string }[];
+  /** For a resend: the earlier broadcast's name. */
+  resendOf?: string | null;
+}) {
   const router = useRouter();
   const [b, setB] = useState(broadcast);
   const [size, setSize] = useState(initialSize);
@@ -76,9 +97,11 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
       if (res.ok) {
         setSize(res.data);
         setDirty(false);
-      }
+      } else toast.error(res.error);
     });
   };
+  const resend = b.audience.resend ?? null;
+  const narrowed = !!(b.audience.smartListId || resend);
   const setAudienceChannel = (channel: "email" | "whatsapp") => {
     const next = { ...b, channel, template: channel === "whatsapp" ? (b.template ?? emptyTemplateValue) : b.template };
     setB(next);
@@ -121,7 +144,7 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
       </div>
       <div className={b.design && b.channel === "email" ? "grid gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
         <div className="space-y-4">
-        {hasWhatsApp || b.channel === "whatsapp" ? (
+        {(hasWhatsApp || b.channel === "whatsapp") && !resend ? (
           <div className="max-w-xs">
             <Label htmlFor="bc-channel">Send as</Label>
             <Select id="bc-channel" value={b.channel} onChange={(e) => setAudienceChannel(e.target.value as "email")}>
@@ -166,14 +189,37 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
         <Card className="h-fit">
           <CardHeader title="Who gets it" />
           <CardBody className="space-y-4">
-            <TagPicker label="Contacts with any of these tags" value={b.audience.tags} onChange={(v) => setAudience({ tags: v })} all={tags} />
+            {resend ? (
+              <div data-broadcast-resend>
+                <Label htmlFor="bc-resend">Resend to</Label>
+                <Select id="bc-resend" value={resend.who} onChange={(e) => setAudience({ resend: { ...resend, who: e.target.value as "not_opened" } })}>
+                  <option value="not_opened">People who didn't open it</option>
+                  <option value="not_clicked">People who didn't click a link</option>
+                </Select>
+                <p className="mt-1 text-xs text-muted">From “{resendOf ?? "the earlier broadcast"}”. Changing the subject line often helps.</p>
+              </div>
+            ) : (
+              <div>
+                <Label htmlFor="bc-list" hint="optional">Smart list</Label>
+                <Select id="bc-list" value={b.audience.smartListId ?? ""} onChange={(e) => setAudience({ smartListId: e.target.value || null })}>
+                  <option value="">All contacts</option>
+                  {smartLists.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </Select>
+                {smartLists.length === 0 ? <p className="mt-1 text-xs text-muted">Save a filter on the Contacts page as a smart list to send to it here.</p> : null}
+              </div>
+            )}
+            <TagPicker label={narrowed ? "Only those with any of these tags" : "Contacts with any of these tags"} value={b.audience.tags} onChange={(v) => setAudience({ tags: v })} all={tags} />
             <TagPicker label="Except contacts tagged" value={b.audience.excludeTags} onChange={(v) => setAudience({ excludeTags: v })} all={tags} />
             <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink">
               <span className="text-lg font-semibold">{size}</span> {size === 1 ? "contact" : "contacts"}
               <span className="block text-xs text-muted">
                 {b.channel === "whatsapp"
-                  ? `${b.audience.tags.length ? "" : "No tags chosen: everyone with a phone number. "}Contacts without a phone number are left out.`
-                  : `${b.audience.tags.length ? "" : "No tags chosen: everyone with an email. "}Contacts without an email or who unsubscribed are left out.`}
+                  ? `${b.audience.tags.length || narrowed ? "" : "No tags chosen: everyone with a phone number. "}Contacts without a phone number are left out.`
+                  : `${b.audience.tags.length || narrowed ? "" : "No tags chosen: everyone with an email. "}Contacts without an email or who unsubscribed are left out.`}
               </span>
             </p>
           </CardBody>
