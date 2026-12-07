@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runCommunityEventReminders, prunePageVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -51,6 +51,8 @@ async function tick(request: Request) {
   // Community event reminders (a day / an hour before), from the client's own email.
   const eventReminders = await runCommunityEventReminders(run).catch((error) => (console.error("event reminders failed", error instanceof Error ? error.message : "error"), null));
   if (eventReminders) total.emails += eventReminders.sent;
+  // Scheduled community posts whose time has come.
+  const communityPosts = await runScheduledCommunityPosts(run).catch((error) => (console.error("scheduled community posts failed", error instanceof Error ? error.message : "error"), null));
   // Bookings the host moved in their own Google / Outlook calendar move here too (before reminders,
   // so the visitor's fresh confirmation carries the new time).
   const moves = await runExternalMoves(run, { limit: 15, deadline: started + 45_000 }).catch((error) => (console.error("calendar move checks failed", error), null));
@@ -101,7 +103,7 @@ async function tick(request: Request) {
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, waRegistrations, socialOutbox, socialInsights });
+  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, waRegistrations, socialOutbox, socialInsights, communityPosts });
 }
 
 export const GET = tick;

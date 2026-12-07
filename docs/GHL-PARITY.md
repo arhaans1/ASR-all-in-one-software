@@ -147,6 +147,9 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Community event reminders | Email reminders before community events | Same: per event, "A day before" and / or "An hour before", from the client's own email to members who haven't turned announcement emails off; moved events remind again (docs/COMMUNITY.md "Event reminders") |
 | Product inventory | Track a product's quantity; out of stock stops sales | Same: a product's **Limited stock** (seats, copies) with an optional "Only N left" on the checkout; sold out stops checkouts, drops the order bump and skips the upsell; refunds free a place (docs/PAYMENTS.md "Limited stock") |
 | Community chat | Members message each other privately in the community | Same, off until the team turns it on: a Chats tab and Message buttons on Members; private to the two members (the team can't read them), block, limits, and "X sent you a message" emails without the text (docs/COMMUNITY.md "Member chat") |
+| Scheduled community posts | Schedule a community post for later | Same for team posts: **Post later** with a date and time on the account's clock; the jobs tick posts it (title, image, poll); Move, Post now and Delete from the Feed; waits while Community is locked (docs/COMMUNITY.md "Scheduled posts") |
+| Community post approval | Require admin approval before members' posts appear | Same, per community or group: **Check members' posts before they go up**; members see their own waiting posts; admins and moderators approve (it goes up dated then) or decline (docs/COMMUNITY.md "Post approval") |
+| Join requests and membership questions | Members request to join a private group and answer questions; admins approve | Same for groups without a course: **Any member can ask; you approve** with up to 3 questions, or **join with one click**; requests with answers on the group's Members tab (docs/COMMUNITY.md "Joining groups") |
 
 ## Reporting
 
