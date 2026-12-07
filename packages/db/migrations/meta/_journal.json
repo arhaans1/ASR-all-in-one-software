@@ -2962,6 +2962,20 @@
       "when": 1796667169943,
       "tag": "0804_docs_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 423,
+      "version": "7",
+      "when": 1796675217676,
+      "tag": "0627_global_sections",
+      "breakpoints": true
+    },
+    {
+      "idx": 424,
+      "version": "7",
+      "when": 1796675225237,
+      "tag": "0628_global_sections_fns",
+      "breakpoints": true
     }
   ]
 }
