@@ -5,7 +5,6 @@ import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { RevenuePlans } from "@/components/revenue-sections";
 import { AppShell } from "@/components/shell/app-shell";
-import { homeSections } from "@/components/shell/home-sections";
 import { ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asSuperAdmin, asUser } from "@/lib/session";
 
@@ -32,7 +31,7 @@ export default async function PlatformRevenuePage({ searchParams }: { searchPara
   const prevLabel = `${DAY.format(range.previous.from)} – ${DAY.format(new Date(range.previous.to.getTime() - 1))}`;
 
   return (
-    <AppShell sections={homeSections(true)} current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
+    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
       <Link href="/admin" className="mb-4 inline-block text-sm text-muted hover:underline">← All agencies</Link>
       <PageHeader
         title="Platform revenue"
