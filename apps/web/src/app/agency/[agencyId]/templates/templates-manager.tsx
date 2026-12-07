@@ -1,15 +1,31 @@
 "use client";
 
-import { Camera, Download, Layers, Trash2 } from "lucide-react";
+import { Camera, Download, Layers, RefreshCw, Send, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { captureSnapshotAction, deleteSnapshotAction, loadSnapshotAction } from "@/app/permission-actions";
+import { captureSnapshotAction, deleteSnapshotAction, loadSnapshotAction, pushSnapshotAction, refreshSnapshotAction } from "@/app/permission-actions";
 import { Badge, Button, Card, Checkbox, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
-type Snapshot = { id: string; name: string; description: string | null; source_name: string | null; counts: Record<string, number>; created_at: string; plans: number };
+type Snapshot = {
+  id: string;
+  name: string;
+  description: string | null;
+  source_name: string | null;
+  source_live: boolean;
+  counts: Record<string, number>;
+  created_at: string;
+  plans: number;
+  version: number;
+  refreshed_at: string | null;
+  accounts: number;
+  /** Client accounts with copies from this template, with the version they last got. */
+  copies: { id: string; name: string; version: number }[];
+};
+type PushResult = { sub_account_id: string; name: string; added?: number; updated?: number; unchanged?: number; kept?: number; live?: number; error?: string };
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 const LABELS: Record<string, string> = {
   custom_field_definitions: "fields",
@@ -30,6 +46,9 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
   const router = useRouter();
   const [loading, setLoading] = useState<Snapshot | null>(null);
   const [target, setTarget] = useState("");
+  const [pushing, setPushing] = useState<Snapshot | null>(null);
+  const [pushTo, setPushTo] = useState<string[]>([]);
+  const [results, setResults] = useState<PushResult[] | null>(null);
 
   const create = canManage ? (
     <Button onClick={() => setOpen(true)}>
@@ -55,6 +74,11 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
                     From {s.source_name ?? "a deleted account"} · {DATE.format(new Date(s.created_at))}
                     {s.plans ? ` · loaded by ${s.plans} ${s.plans === 1 ? "plan" : "plans"}` : ""}
                   </p>
+                  <p className="text-xs text-muted" data-template-version={s.version}>
+                    Version {s.version}
+                    {s.refreshed_at ? ` · refreshed ${DATE.format(new Date(s.refreshed_at))}` : ""}
+                    {s.accounts ? ` · in ${plural(s.accounts, "account")}` : ""}
+                  </p>
                 </div>
                 {canManage ? (
                   <Button
@@ -78,10 +102,37 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
                 ) : null}
               </div>
               {s.description ? <p className="mt-2 text-sm text-muted">{s.description}</p> : null}
-              {canManage && accounts.length ? (
-                <Button size="sm" variant="secondary" className="mt-3" onClick={() => (setLoading(s), setTarget(""))}>
-                  <Download /> Load into an account
-                </Button>
+              {canManage ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {accounts.length ? (
+                    <Button size="sm" variant="secondary" onClick={() => (setLoading(s), setTarget(""))}>
+                      <Download /> Load into an account
+                    </Button>
+                  ) : null}
+                  {s.source_live ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        if (!confirm(`Refresh “${s.name}” from ${s.source_name}? It's saved again as it is there now (version ${s.version + 1}). Accounts made from it change only when you push the update.`)) return;
+                        start(async () => {
+                          const res = await refreshSnapshotAction(agencyId, s.id);
+                          if (!res.ok) return void toast.error(res.error);
+                          toast.success(`Refreshed: version ${res.data}.`);
+                          router.refresh();
+                        });
+                      }}
+                    >
+                      <RefreshCw /> Refresh from {s.source_name}
+                    </Button>
+                  ) : null}
+                  {s.copies.length ? (
+                    <Button size="sm" variant="secondary" onClick={() => (setPushing(s), setPushTo(s.copies.filter((c) => c.version < s.version).map((c) => c.id)), setResults(null))}>
+                      <Send /> Push update
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {Object.entries(LABELS)
@@ -138,6 +189,80 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
             </Button>
           </div>
         </form>
+      </Dialog>
+      <Dialog
+        open={pushing !== null}
+        onOpenChange={(o) => (o ? null : setPushing(null))}
+        title={`Push “${pushing?.name ?? ""}” version ${pushing?.version ?? ""}`}
+        description="Brings the template as it is now into the accounts you pick."
+      >
+        {results ? (
+          <div className="space-y-3" data-push-results="">
+            <ul className="divide-y divide-line text-sm">
+              {results.map((r) => (
+                <li key={r.sub_account_id} className="py-2" data-push-result={r.name}>
+                  <p className="font-medium text-ink">{r.name}</p>
+                  {r.error ? (
+                    <p className="text-danger">Not updated: {r.error}</p>
+                  ) : (
+                    <p className="text-muted">
+                      {[
+                        `${r.updated ?? 0} updated`,
+                        `${r.added ?? 0} added`,
+                        r.kept ? `${r.kept} kept (changed in the account)` : null,
+                        r.live ? `${r.live} left alone (switched on or published)` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end">
+              <Button onClick={() => setPushing(null)}>Done</Button>
+            </div>
+          </div>
+        ) : (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const snap = pushing;
+              if (!snap || !pushTo.length) return;
+              start(async () => {
+                const res = await pushSnapshotAction(agencyId, snap.id, pushTo);
+                if (!res.ok) return void toast.error(res.error);
+                setResults(res.data);
+                router.refresh();
+              });
+            }}
+          >
+            <fieldset className="space-y-2">
+              <legend className="mb-1 text-sm font-medium text-ink">Accounts made or loaded from this template</legend>
+              {pushing?.copies.map((c) => (
+                <Checkbox
+                  key={c.id}
+                  className="flex"
+                  label={`${c.name}${c.version < (pushing?.version ?? 0) ? ` · has version ${c.version}` : " · up to date"}`}
+                  checked={pushTo.includes(c.id)}
+                  onChange={(e) => setPushTo((p) => (e.target.checked ? [...p, c.id] : p.filter((id) => id !== c.id)))}
+                />
+              ))}
+            </fieldset>
+            <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
+              <li>Items nobody changed in the account are updated; ones the account changed are kept as they are.</li>
+              <li>New items in the template are added as drafts. Nothing is deleted.</li>
+              <li>Switched-on automations and published funnels aren&apos;t touched. Pages get the new draft; what visitors see changes when the page is published again.</li>
+              <li>Forms, custom fields, custom values and pipelines have no draft, so their updates show at once.</li>
+            </ul>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={busy || !pushTo.length}>
+                Push to {plural(pushTo.length, "account")}
+              </Button>
+            </div>
+          </form>
+        )}
       </Dialog>
       <Dialog open={open} onOpenChange={setOpen} title="New template" description="What to copy from the account, as it is right now. New accounts get drafts: pages unpublished, automations off.">
         <form

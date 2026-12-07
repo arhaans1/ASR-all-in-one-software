@@ -3992,3 +3992,26 @@ describe("custom menu links (docs/HIERARCHY.md \"Custom menu links\")", () => {
     await as(ids.ownerA, (tx) => tx.delete(agencyMenuLinks).where(eq(agencyMenuLinks.agencyId, ids.agencyA)));
   });
 });
+
+describe("template copies (docs/HIERARCHY.md \"Pushing updates\")", () => {
+  it("people who manage the agency's templates read them; client accounts' people, other agencies and visitors don't; nobody writes them", async () => {
+    const { snapshotCopies, forms } = await import("../src/schema");
+    await t.admin.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Copies RLS form", fields: [] });
+    const snap = (
+      await as(ids.ownerA, (tx) => tx.execute<{ id: string }>(sql`select app.capture_snapshot(${ids.agencyA}::uuid, 'Copies RLS', null, ${ids.subA1}::uuid, '{forms,pipelines}'::text[]) as id`))
+    )[0]!.id;
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.load_snapshot(${snap}::uuid, ${ids.subA2}::uuid)`));
+    const mine = await as(ids.ownerA, (tx) => tx.select().from(snapshotCopies).where(eq(snapshotCopies.snapshotId, snap)));
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every((c) => c.subAccountId === ids.subA2)).toBe(true);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(snapshotCopies))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(snapshotCopies))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(snapshotCopies)))).toBe("42501");
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA2, snapshotId: snap, kind: "forms", sourceId: mine[0]!.sourceId, copyId: mine[0]!.copyId, copyHash: "x", version: 1 };
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(snapshotCopies).values({ ...row, kind: "pipelines" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(snapshotCopies).set({ copyHash: "y" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(snapshotCopies)))).toBe("42501");
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "snapshot_copies"), eq(auditLog.entityId, mine[0]!.id)));
+    expect(audits.map((a) => a.action)).toEqual(["insert"]);
+  });
+});
