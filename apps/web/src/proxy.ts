@@ -22,6 +22,8 @@ const OPEN_PATHS = new Set([
   // Amazon SES (SNS-signed) and Supabase's send-email hook (signed).
   "/api/email/ses-events",
   "/api/email/inbound",
+  // The email countdown timer's picture: public, made only from its link (no account data).
+  "/api/email/countdown",
   "/api/auth/send-email",
   // Meta: the social planner's webhook (verify token + X-Hub-Signature-256), and the data deletion and
   // deauthorize callbacks (Meta's signed_request). /api/social/meta/start and /callback need the session.
