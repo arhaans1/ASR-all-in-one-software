@@ -2955,6 +2955,13 @@
       "when": 1796664994367,
       "tag": "0803_doc_comments_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 422,
+      "version": "7",
+      "when": 1796673867912,
+      "tag": "0811_chat_widget_hours_fns",
+      "breakpoints": true
     }
   ]
 }
