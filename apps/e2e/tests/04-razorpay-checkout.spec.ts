@@ -47,6 +47,7 @@ test("checkout with Razorpay (test mode): order paid, tags, and a GST invoice fo
   await expect(buyer.getByText(/1,180/).first()).toBeVisible();
   await buyer.getByLabel(/name/i).first().fill("Kavya Rao");
   await buyer.getByLabel(/email/i).first().fill(email);
+  await expect(buyer.locator(".asr-dial")).toHaveText("🇮🇳 +91");
   await buyer.getByLabel(/phone|whatsapp/i).first().fill("98450 12347");
   await buyer.getByRole("button", { name: /pay/i }).first().click();
 

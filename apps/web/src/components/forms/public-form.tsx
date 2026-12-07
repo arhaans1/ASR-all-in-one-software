@@ -4,12 +4,13 @@ import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/cor
 import type { FormField, FormLayout } from "@asr/core/form-schema";
 import type { PopupHeader } from "@asr/core/popup-header";
 import { formButtonStyle, formThemeCss, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme, type FormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme";
-import { CheckCircle2, ChevronDown, Loader2, Star } from "lucide-react";
+import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
-import { countryOptions, flag, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { getCountryCallingCode, normalizePhone, type CountryCode } from "@asr/core/phone";
+import { createContext, useContext, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { browserTracking, firePixelEvent } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
+import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
 
 export type PublicFormData = {
@@ -67,20 +68,7 @@ export function PublicForm({
   theme?: ResolvedFormTheme | null;
 }) {
   // Phone fields default to the visitor's country (from the hosting header), else India.
-  const [country, setCountry] = useState<CountryCode>(defaultCountry ?? "IN");
-  useEffect(() => {
-    if (defaultCountry || preview || !form.fields.some((f) => f.kind === "phone")) return;
-    let off = false;
-    fetch("/api/geo")
-      .then((r) => r.json())
-      .then((j: { country?: string }) => {
-        if (!off && isCountryCode(j.country)) setCountry(j.country as CountryCode);
-      })
-      .catch(() => {});
-    return () => {
-      off = true;
-    };
-  }, [defaultCountry, preview, form.fields]);
+  const [country, setCountry] = useVisitorCountry(defaultCountry, !preview && form.fields.some((f) => f.kind === "phone"));
   const [values, setValues] = useState<FormValues>(() => {
     const init: FormValues = {};
     if (typeof window !== "undefined") {
@@ -600,8 +588,6 @@ function FieldStatus({ id, checking, verified, text }: { id: string; checking: b
   );
 }
 
-let COUNTRIES: ReturnType<typeof countryOptions> | null = null;
-
 /** Country (flag + dial code, India first) and the number as people type it; checked as they leave the field. */
 function PhoneField({
   id,
@@ -624,9 +610,6 @@ function PhoneField({
   country: CountryCode;
   onCountry: (c: CountryCode) => void;
 }) {
-  // The full list (names from the browser's Intl) is built after mount, so server and browser HTML match.
-  const [options, setOptions] = useState<ReturnType<typeof countryOptions> | null>(null);
-  useEffect(() => setOptions((COUNTRIES ??= countryOptions())), []);
   const [hint, setHint] = useState<string | null>(null);
   const afterTap = useContext(AfterTapContext);
   const dial = `+${getCountryCallingCode(country)}`;
@@ -638,34 +621,14 @@ function PhoneField({
         {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
       </label>
       <div className="flex gap-2">
-        {/* Closed, it shows just the flag and dial code (the names don't fit on a phone); open, the full list. */}
-        <div className={cn(inputCls, "relative flex w-[6.25rem] shrink-0 items-center gap-1 px-2.5 focus-within:border-[var(--fp)] focus-within:ring-2 focus-within:ring-[var(--fp)]/25")}>
-          <span aria-hidden className="asr-dial min-w-0 flex-1 truncate">
-            {flag(country)} {dial}
-          </span>
-          <ChevronDown aria-hidden className="size-3.5 shrink-0 opacity-50" />
-        <select
-          aria-label="Country"
-          value={country}
-          onChange={(e) => {
-            onCountry(e.target.value as CountryCode);
+        <CountryPicker
+          country={country}
+          onCountry={(c) => {
+            onCountry(c);
             setHint(null);
           }}
-          className="absolute inset-0 size-full cursor-pointer appearance-none opacity-0"
-        >
-          {options ? (
-            options.map((o) => (
-              <option key={o.code} value={o.code}>
-                {o.label.split(" ")[0]} {o.dial} {o.label.slice(o.label.indexOf(" ") + 1)}
-              </option>
-            ))
-          ) : (
-            <option value={country}>
-              {country} {dial}
-            </option>
-          )}
-        </select>
-        </div>
+          className={cn(inputCls, "focus-within:border-[var(--fp)] focus-within:ring-2 focus-within:ring-[var(--fp)]/25")}
+        />
         <div className="relative min-w-0 flex-1">
           <input
             id={id}

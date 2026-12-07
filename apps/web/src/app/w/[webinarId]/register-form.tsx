@@ -3,6 +3,7 @@
 import { Loader2, Lock, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useViewerTimeZone } from "@/components/booking/viewer-time-zone";
+import { PhoneInput } from "@/components/forms/phone-input";
 import { browserTracking } from "@/lib/tracker-client";
 
 type Session = { iso: string; kind: "instant" | "jit" | "scheduled" };
@@ -69,7 +70,7 @@ export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNo
       </fieldset>
       <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cls} /></label>
       <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={cls} /></label>
-      <label className="block text-sm font-medium">WhatsApp number<input name="phone" type="tel" autoComplete="tel" className={cls} /></label>
+      <PhoneInput id="wr-phone" label="WhatsApp number" inputClassName={cls} />
       {hasPassword ? (
         <label className="block text-sm font-medium">
           <span className="inline-flex items-center gap-1"><Lock className="size-3.5" /> Webinar password</span>

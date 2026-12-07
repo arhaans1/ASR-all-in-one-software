@@ -260,7 +260,11 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
 ### Phone
 - **Number check:** `libphonenumber-js` with India as the default country (the visitor can pick
   another). Closed, the country picker shows only the flag and dial code (🇮🇳 +91), so it fits at
-  375px; opened, the browser's own list shows the country names.
+  375px; opened, the browser's own list shows the country names. The default country comes from
+  the visitor's IP (the hosting header), else India.
+  - The same picker is on booking pages, webinar registration and checkout
+    (`components/forms/phone-input.tsx`); those forms send the number as E.164 when it parses,
+    else as typed, so the server's own check still applies.
   - The number must be valid for its country.
   - Indian numbers must be mobiles (6–9 followed by 9 digits).
   - Saved as E.164.
