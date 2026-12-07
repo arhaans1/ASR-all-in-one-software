@@ -8,6 +8,7 @@ import {
   bulkAddToPipeline,
   bulkDeleteContacts,
   bulkEnroll,
+  createBroadcastForContacts,
   bulkRemoveTag,
   bulkSetDnd,
   bulkSetField,
@@ -246,6 +247,20 @@ export async function bulkPipelineAction(subAccountId: string, target: BulkTarge
     const skipped = total - n;
     return { message: `Added ${n.toLocaleString("en-IN")} ${n === 1 ? "deal" : "deals"}.${skipped > 0 ? ` ${people(skipped)} with an open deal in that pipeline were skipped.` : ""}` };
   });
+}
+
+/**
+ * GHL's bulk "Send email / WhatsApp": a draft broadcast to exactly these contacts (up to 5,000), then the broadcast
+ * editor to write the message and send or schedule it (docs/CONTACTS.md "Bulk actions").
+ */
+export async function bulkBroadcastAction(subAccountId: string, target: BulkTarget): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    id = await asUser(async (tx) => createBroadcastForContacts(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, await targetIds(tx, subAccountId, target)));
+  });
+  if (state?.error) return state;
+  redirect(`/s/${subAccountId}/broadcasts/${id}`);
 }
 
 /** Starts an active automation for the contacts. Contacts already in it are skipped. */

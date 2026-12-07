@@ -62,6 +62,12 @@ Any lesson can have a quiz (lesson editor → **Quiz**):
 - **Pass mark** (default 70%).
 - **Must pass to complete the lesson**: when on, the "Mark as complete" button is replaced by the quiz, and passing
   completes the lesson. Without it, passing also completes the lesson, but students can still mark it complete.
+- **Write questions with AI** (GoHighLevel's AI quiz generator): the account's own AI key writes 5 multiple-choice
+  questions from the lesson's title and notes, skipping ones the quiz already asks. They're added to the quiz (a blank
+  starter question is replaced) for the person to check and change before **Save lesson**; nothing is saved by the AI.
+  Each question goes through the same check as the editor, and ones that don't fit are dropped
+  (`writeQuizQuestions` in `@asr/core/quiz-ai`, `writeQuizQuestionsAction`; counts as an AI request of the plan, feature
+  `quiz_questions`).
 
 How it works:
 
