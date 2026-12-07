@@ -183,6 +183,7 @@ describe("steps the intake ticks (pure)", () => {
 
   it("checks an onboarding file's kind, type and size", () => {
     expect(checkIntakeUpload("logo", "image/png", 1000)).toEqual({ kind: "logo", folder: "brand", video: false });
+    expect(checkIntakeUpload("photo", "image/jpeg", 1000)).toEqual({ kind: "photo", folder: "coach_images", video: false }); // lands in Space › Coach images
     expect(checkIntakeUpload("testimonial", "video/mp4", 1000)).toEqual({ kind: "testimonial", folder: "testimonials", video: true });
     expect(() => checkIntakeUpload("contract", "image/png", 1000)).toThrow(UserFacingError);
     expect(() => checkIntakeUpload("logo", "video/mp4", 1000)).toThrow(/image/);

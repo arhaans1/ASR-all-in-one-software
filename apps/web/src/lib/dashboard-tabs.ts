@@ -15,7 +15,8 @@ const MEDIA_MODULES = ["project_studio", "funnels", "conversations", "automation
 export function dashboardTabs(ctx: SubAccountContext): DashboardTabKey[] {
   const keys = visibleModules(ctx.level, ctx.modules).map((m) => m.key as string);
   const workspace = keys.includes("onboarding") || keys.includes("projects");
-  return ["dashboard", ...(workspace ? (["onboarding", "project"] as const) : [])];
+  const space = keys.includes("onboarding") || keys.some((k) => MEDIA_MODULES.includes(k));
+  return ["dashboard", ...(workspace ? (["onboarding", "project"] as const) : []), ...(space ? (["space"] as const) : [])];
 }
 
 /** The client's own people see the client side (no Projects module); the agency team sees the team side. */
@@ -26,6 +27,13 @@ export const canOpenMedia = (ctx: SubAccountContext) => visibleModules(ctx.level
 export async function requireWorkspace(subAccountId: string) {
   const ctx = await requireSubAccount(subAccountId);
   if (!dashboardTabs(ctx).includes("project")) notFound();
+  return ctx;
+}
+
+/** Space: the team through the media library's modules, the client through Client onboarding; 404 otherwise. */
+export async function requireSpace(subAccountId: string) {
+  const ctx = await requireSubAccount(subAccountId);
+  if (!dashboardTabs(ctx).includes("space")) notFound();
   return ctx;
 }
 

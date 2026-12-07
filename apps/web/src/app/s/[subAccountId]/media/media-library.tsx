@@ -1,7 +1,7 @@
 "use client";
 
 import { MEDIA_FOLDER_LABELS, MEDIA_FOLDERS, type MediaItem } from "@asr/core/media-client";
-import { Archive, ArchiveRestore, Copy, Sparkles, Upload } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, FileText, Sparkles, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -75,7 +75,11 @@ function MediaCard({ subAccountId, item, }: { subAccountId: string; item: MediaI
   return (
     <li>
       <Card className="overflow-hidden">
-        {item.mime.startsWith("video/") ? (
+        {item.mime === "application/pdf" ? (
+          <a href={item.url} target="_blank" rel="noreferrer" className="flex aspect-square w-full flex-col items-center justify-center gap-1 bg-surface-muted text-muted" aria-label={`Open ${item.name}`}>
+            <FileText className="size-10" /> <span className="text-xs font-medium">PDF</span>
+          </a>
+        ) : item.mime.startsWith("video/") ? (
           <video src={item.url} controls preload="metadata" className="aspect-square w-full bg-surface-muted object-contain" aria-label={item.name} />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element

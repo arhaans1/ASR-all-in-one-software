@@ -96,24 +96,26 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 
 ## 4. Space (= media library)
 
-One system: `media_assets` stays the table; Space is its new UI, the "Media library" menu item opens it.
+One system: `media_assets` stays the table and Space (`/s/<id>/dashboard/space`) is its Drive-style view. The team's
+**Media library** page lists the same files (plus the team-only Emails, Social and Other folders and Archived).
 
-- Folders (top tabs): **Logo** (`brand`), **Coach images** (`coach_images`), **Testimonials**, **Case studies**
-  (`case_studies`), **Image ads**, **LMS banners** (`lms_banners`; the brief's "Endless banners"), **Product boxes**,
-  Emails, Social, Other, and **Intake responses** (the answers as a readable page with Download, built from
-  `client_intake`, never a stored file).
-- Nested folders: new table `media_folders` (tenant table: RLS, audit, updated_at) with `folder` (the top folder) and
-  `parent_id`. `media_assets.folder_id` puts a file in a subfolder. Storage paths don't change when files move.
-- File types: images, MP4 / MOV, plus PDF, Word, Excel, PowerPoint, text / CSV and ZIP (bucket and check widened),
-  up to 50 MB. Preview (images, video, PDF inline; others show an icon), download, rename, move, delete (archive, with
-  an Archived view to bring back), multi-file upload with drag and drop.
-- Clients (Client onboarding module, no media modules) see every folder of their own account and can upload into
-  Logo, Coach images, Testimonials, Case studies and Other, and rename / delete what they added. This replaces the
-  narrow onboarding policies of 0284 (same shape, more folders). The team keeps full access through `app.media_can`.
-- Intake uploads land in their folder: logo → Logo, photos → Coach images, testimonials → Testimonials, case studies
-  → Case studies. Migration moves earlier onboarding photos from Brand to Coach images.
-- Files are in the public `media` bucket under random names, like images today. Secrets never go in Space: logins
-  are sealed by the intake.
+- Folder tabs: **Logo & brand** (`brand`), **Coach images** (`coach_images`), **Testimonials**, **Case studies**
+  (`case_studies`), **Image ads**, **LMS banners** (`lms_banners`, the brief's "Endless banners"), **Product boxes**,
+  and **Onboarding responses** (the form's answers, read from `client_intake`, never a stored file).
+- Nested folders: table `media_folders` (tenant table: RLS, audit, updated_at) with `folder` (the library folder) and
+  `parent_id`; `media_assets.folder_id` puts a file in one. A trigger keeps a folder in its parent's library folder,
+  never inside itself, and a file in a folder of its own library folder. Storage paths don't change when files move.
+  Deleting a folder moves what was in it up a level.
+- File types: images (10 MB, checked by their bytes), MP4 / MOV (50 MB, straight from the browser) and PDF (10 MB,
+  checked for `%PDF-`). No SVG or office files: the bucket is public and those can carry scripts or macros.
+- Preview (image, video, PDF inline), download (`?download=<name>`), rename, move (to another Space folder or a folder
+  inside), delete (archive: the Media library's Archived view brings it back), multi-file upload and drag and drop.
+- Clients (Client onboarding) see every Space folder of their account, the team's deliverables included, upload into
+  any of them and rename, move or delete what they added (`app.space_can`, `app.space_folder`, `app.space_upload_can`).
+  This replaces the onboarding-only policies of 0284. The team keeps full access through `app.media_can`.
+- Onboarding uploads land in their folder: logo → Logo & brand, photos → Coach images, testimonials → Testimonials.
+  Migration 0503 moves earlier onboarding photos from Brand to Coach images.
+- Secrets never go in Space: logins are sealed by the onboarding form.
 
 ## 5. Docs
 
@@ -145,6 +147,7 @@ Each PR: unit / RLS tests, an e2e spec, typecheck, then merge.
 
 | PR | What | Migrations | State |
 |---|---|---|---|
-| 1 | Funnel types, Launch project | 0500, 0501 | merged when green (#417) |
-| 2 | Dashboard tabs, Project overview (lock, list / board / timeline, status), redirects | none | tested, PR after #417 |
+| 1 | Funnel types, Launch project | 0500, 0501 | merged (#417), applied in prod |
+| 2 | Dashboard tabs, Project overview (lock, list / board / timeline, status), redirects | none | #419 |
 | 3 | Onboarding wizard (stepper, examples, four pillar rows, Meta guide) | none | in progress |
+| 4 | Space (folders, PDFs, the client's own files, onboarding responses) | 0502, 0503 | tested |

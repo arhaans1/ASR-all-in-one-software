@@ -4105,8 +4105,8 @@ describe("client account roles (Team → Roles)", () => {
   });
 });
 
-describe("onboarding uploads (intake A3)", () => {
-  it("clients with the onboarding form add logo, photos and testimonials to the brand and testimonials folders only", async () => {
+describe("Space: the client's files (media library, docs/ONBOARDING-REVAMP.md §4)", () => {
+  it("clients with Client onboarding see the Space folders, add files there and manage only what they added", async () => {
     const { mediaAssets } = await import("../src/schema");
     const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
     const portal = await t.createUser("uploads-portal@example.com");
@@ -4115,46 +4115,98 @@ describe("onboarding uploads (intake A3)", () => {
       ...base, folder: "brand", name: f, path: `${ids.subA1}/brand/${f}.png`, mime: "image/png", sizeBytes: 10, tags: ["onboarding", "logo"], createdBy: who, ...extra,
     });
     const add = (who: string, f: string, extra: Record<string, unknown> = {}) => as(who, (tx) => tx.insert(mediaAssets).values(row(who, f, extra)).returning({ id: mediaAssets.id }));
-    const canFile = (who: string, name: string) => as(who, (tx) => tx.execute<{ ok: boolean }>(sql`select app.onboarding_upload_can(${name}) as ok`)).then((r) => r[0]!.ok);
+    const canFile = (who: string, name: string) => as(who, (tx) => tx.execute<{ ok: boolean }>(sql`select app.space_upload_can(${name}) as ok`)).then((r) => r[0]!.ok);
 
-    // The team's own library file (no onboarding tag) stays out of the client's sight.
-    await add(ids.ownerA, "team-banner", { tags: [] });
+    // The team's deliverables in Space folders are visible to the client; the team's Emails / Social / Other aren't.
+    await add(ids.ownerA, "team-banner", { tags: [], folder: "lms_banners", path: `${ids.subA1}/lms_banners/team-banner.png` });
+    await add(ids.ownerA, "team-email", { tags: [], folder: "emails", path: `${ids.subA1}/emails/team-email.png` });
     const [logo] = await add(portal, "logo-1");
-    const [proof] = await add(portal, "proof-1", { folder: "testimonials", path: `${ids.subA1}/testimonials/proof-1.png`, tags: ["onboarding", "testimonial"] });
-    expect((await as(portal, (tx) => tx.select({ name: mediaAssets.name }).from(mediaAssets))).map((r) => r.name).sort()).toEqual(["logo-1", "proof-1"]);
-    // The team sees them in the library as usual.
-    const mine = ["logo-1", "proof-1", "team-banner"];
+    const [proof] = await add(portal, "proof-1", { folder: "testimonials", path: `${ids.subA1}/testimonials/proof-1.png`, tags: [] });
+    const [study] = await add(portal, "study-1", { folder: "case_studies", path: `${ids.subA1}/case_studies/study-1.pdf`, mime: "application/pdf", tags: [] });
+    expect((await as(portal, (tx) => tx.select({ name: mediaAssets.name }).from(mediaAssets))).map((r) => r.name).sort()).toEqual(["logo-1", "proof-1", "study-1", "team-banner"]);
+    // The team sees everything in the library as usual.
+    const mine = ["logo-1", "proof-1", "study-1", "team-banner", "team-email"];
     expect((await as(ids.ownerA, (tx) => tx.select({ name: mediaAssets.name }).from(mediaAssets))).map((r) => r.name).filter((n) => mine.includes(n)).sort()).toEqual(mine);
 
-    // Only tagged onboarding files, in those two folders, in their own folder path, as themselves, plain uploads.
-    expect(await pgError(add(portal, "no-tag", { tags: ["logo"] }))).toBe("42501");
+    // Only Space folders, in their own folder path, as themselves, plain uploads.
     expect(await pgError(add(portal, "other", { folder: "other", path: `${ids.subA1}/other/x.png` }))).toBe("42501");
     expect(await pgError(add(portal, "mismatch", { folder: "testimonials" }))).toBe("42501");
     expect(await pgError(as(portal, (tx) => tx.insert(mediaAssets).values(row(ids.ownerA, "as-owner"))))).toBe("42501");
     expect(await pgError(add(portal, "gen", { generated: true }))).toBe("42501");
-    // Without the onboarding form, or from another agency: nothing.
+    expect(await pgError(add(portal, "doc", { mime: "application/msword" }))).toBe("23514");
+    // Without Client onboarding, or from another agency: nothing.
     expect(await pgError(add(ids.clientUser, "contacts-only"))).toBe("42501");
     expect(await as(ids.clientUser, (tx) => tx.select().from(mediaAssets))).toEqual([]);
     expect(await pgError(add(ids.ownerB, "other-agency"))).toBe("42501");
 
-    // They take back their own files (archived), not the team's, and can't move them elsewhere.
+    // They rename, move (between Space folders) and archive their own files; never the team's, never out of Space.
     expect(await as(portal, (tx) => tx.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, logo!.id)).returning())).toHaveLength(1);
-    expect(await pgError(as(portal, (tx) => tx.update(mediaAssets).set({ folder: "other" }).where(eq(mediaAssets.id, proof!.id))))).toBe("42501");
-    expect(await pgError(as(portal, (tx) => tx.update(mediaAssets).set({ tags: [] }).where(eq(mediaAssets.id, proof!.id))))).toBe("42501");
+    expect(await as(portal, (tx) => tx.update(mediaAssets).set({ name: "Proof", folder: "case_studies" }).where(eq(mediaAssets.id, proof!.id)).returning())).toHaveLength(1);
+    expect(await pgError(as(portal, (tx) => tx.update(mediaAssets).set({ folder: "other" }).where(eq(mediaAssets.id, study!.id))))).toBe("42501");
     expect(await pgError(as(portal, (tx) => tx.delete(mediaAssets).where(eq(mediaAssets.id, proof!.id))))).toBe("42501");
     const [teamLogo] = await add(ids.ownerA, "team-logo");
     expect(await as(portal, (tx) => tx.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, teamLogo!.id)).returning())).toEqual([]);
 
-    // The same rule for the files in the bucket: "<account>/<brand|testimonials>/<file>", nothing deeper, nowhere else.
+    // The same rule for the files in the bucket: "<account>/<Space folder>/<file>", nothing deeper, nowhere else.
     expect(await canFile(portal, `${ids.subA1}/brand/a.png`)).toBe(true);
     expect(await canFile(portal, `${ids.subA1}/testimonials/a.mp4`)).toBe(true);
+    expect(await canFile(portal, `${ids.subA1}/case_studies/a.pdf`)).toBe(true);
     expect(await canFile(portal, `${ids.subA1}/emails/a.png`)).toBe(false);
     expect(await canFile(portal, `${ids.subA1}/brand/x/a.png`)).toBe(false);
     expect(await canFile(portal, `${ids.subA1}/brand/`)).toBe(false);
     expect(await canFile(portal, `${ids.subA2}/brand/a.png`)).toBe(false);
     expect(await canFile(ids.clientUser, `${ids.subA1}/brand/a.png`)).toBe(false);
     expect(await canFile(ids.ownerB, `${ids.subA1}/brand/a.png`)).toBe(false);
-    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.onboarding_upload_can('x')`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.space_upload_can('x')`)))).toBe("42501");
+  });
+
+  it("folders inside library folders: nested, kept in their library folder, the client manages their own", async () => {
+    const { mediaAssets, mediaFolders } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const portal = await t.createUser("space-folders@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: portal, role: "user", modules: ["onboarding"] }));
+    const folder = (who: string, values: Record<string, unknown>) => as(who, (tx) => tx.insert(mediaFolders).values({ ...base, folder: "brand", name: "Shoot", createdBy: who, ...values } as typeof mediaFolders.$inferInsert).returning());
+
+    const [shoot] = await folder(portal, { name: "2025 shoot" });
+    const [picks] = await folder(portal, { name: "Picks", parentId: shoot!.id });
+    const [teamFolder] = await folder(ids.ownerA, { name: "Final logos" });
+    const [emails] = await folder(ids.ownerA, { name: "Newsletters", folder: "emails" });
+    expect((await as(portal, (tx) => tx.select({ name: mediaFolders.name }).from(mediaFolders))).map((r) => r.name).sort()).toEqual(["2025 shoot", "Final logos", "Picks"]);
+    expect(emails).toBeTruthy();
+
+    // Kept in the parent's library folder, never in itself or its own subfolder; names have no slash.
+    expect(await pgError(folder(portal, { name: "Wrong", folder: "testimonials", parentId: shoot!.id }))).toBe("23514");
+    expect(await pgError(as(portal, (tx) => tx.update(mediaFolders).set({ parentId: picks!.id }).where(eq(mediaFolders.id, shoot!.id))))).toBe("23514");
+    expect(await pgError(folder(portal, { name: "a/b" }))).toBe("23514");
+    expect(await pgError(folder(portal, { name: "Mails", folder: "emails" }))).toBe("42501");
+    // Another account's folder can't be a parent.
+    const [other] = await folder(ids.ownerA, { subAccountId: ids.subA2, name: "Elsewhere" });
+    expect(await pgError(folder(ids.ownerA, { name: "Cross", parentId: other!.id }))).toBe("23514");
+
+    // A file goes into a folder of its own library folder.
+    const file = (folderId: string, f = "brand") => as(portal, (tx) => tx.insert(mediaAssets).values({ ...base, folder: f, folderId, name: "p", path: `${ids.subA1}/${f}/${crypto.randomUUID()}.png`, mime: "image/png", sizeBytes: 1, createdBy: portal }).returning());
+    const [inPicks] = await file(picks!.id);
+    expect(inPicks).toBeTruthy();
+    expect(await pgError(file(picks!.id, "testimonials"))).toBe("23514");
+    // Moving it between folders, and out to another library folder (the team too).
+    expect(await as(portal, (tx) => tx.update(mediaAssets).set({ folderId: shoot!.id }).where(eq(mediaAssets.id, inPicks!.id)).returning())).toHaveLength(1);
+    expect(await as(ids.ownerA, (tx) => tx.update(mediaAssets).set({ folder: "coach_images", folderId: null }).where(eq(mediaAssets.id, inPicks!.id)).returning())).toHaveLength(1);
+
+    // The client renames and removes their own folders, not the team's; the team changes any.
+    expect(await as(portal, (tx) => tx.update(mediaFolders).set({ name: "Shoot 2025" }).where(eq(mediaFolders.id, shoot!.id)).returning())).toHaveLength(1);
+    expect(await as(portal, (tx) => tx.update(mediaFolders).set({ name: "Mine" }).where(eq(mediaFolders.id, teamFolder!.id)).returning())).toEqual([]);
+    expect(await as(portal, (tx) => tx.delete(mediaFolders).where(eq(mediaFolders.id, teamFolder!.id)).returning())).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(mediaFolders).set({ name: "Shoot (team)" }).where(eq(mediaFolders.id, shoot!.id)).returning())).toHaveLength(1);
+    // A folder with files or folders in it can't be removed as is (packages/core moves them up first).
+    expect(await pgError(as(portal, (tx) => tx.delete(mediaFolders).where(eq(mediaFolders.id, shoot!.id))))).toBe("23503");
+    // Nobody else sees or adds folders.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(mediaFolders))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(mediaFolders))).toEqual([]);
+    expect(await pgError(folder(ids.ownerB, { name: "Nope" }))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(mediaFolders)))).toBe("42501");
+    // Changes are audited.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'media_folders' and entity_id = ${shoot!.id}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
   });
 });
 

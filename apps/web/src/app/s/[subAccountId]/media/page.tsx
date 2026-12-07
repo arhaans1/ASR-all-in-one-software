@@ -14,7 +14,7 @@ export default async function MediaPage({ params, searchParams }: { params: Prom
   const folder = (MEDIA_FOLDERS as readonly string[]).includes(sp.folder ?? "") ? sp.folder! : null;
   const archived = sp.archived === "1";
   // Started while the access check runs (RLS applies either way); only read once the check passed.
-  const load = startLoading(asUser((tx) => listMedia(tx, subAccountId, { folder, archived, kind: "all" })));
+  const load = startLoading(asUser((tx) => listMedia(tx, subAccountId, { folder, archived, kind: "files" })));
   const ctx = await requireMediaLibrary(subAccountId);
   const items = await load();
   const studio = ctx.modules.includes("project_studio");

@@ -306,9 +306,10 @@ invented. The four standard inclusions get no box and no banner.
   Automations, whichever comes first). It's open to people with Project Studio, Pages & websites,
   Conversations, Automations, Social planner or Meta Ads in that account (`app.media_can`; Meta Ads since
   `0271`, for ad creatives); email senders use it for email images
-  (docs/EMAIL-TEMPLATES.md "Images"). Clients with only the onboarding form add their logo, photos and testimonials
-  to Brand / Testimonials through a narrower path (docs/PROJECTS.md "Files", migration 0284).
-- **Folders:** Brand, Product Boxes, LMS Banners, Image Ads, Testimonials, Emails, Other.
+  (docs/EMAIL-TEMPLATES.md "Images"). Clients with only the onboarding form see and add files in the
+  Space folders (docs/ONBOARDING-REVAMP.md §4, migration 0503).
+- **Folders:** Logo & brand, Coach images, Testimonials, Case studies, Product boxes, LMS banners, Image ads (the
+  Space folders, which can hold folders inside them), Emails, Social, Other. PDFs are allowed too (Space uploads).
 - **Each file has:** a name, tags, dimensions, a generated flag, `job_id`, a role and a quality.
 - **Uploads:** PNG, JPEG, WebP or GIF, up to 10 MB. They are written with the person's own session,
   so Storage RLS applies. People may insert only their own uploads; generated rows come only from

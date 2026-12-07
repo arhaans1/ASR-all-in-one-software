@@ -199,7 +199,38 @@ export const aiJobs = pgTable(
  * generators (generated, job_id, role such as module_box:1 or ad:2:4x5). Files live in the public
  * "media" Storage bucket under "<sub_account_id>/...". Archived, never deleted (deleted_at).
  */
-export const MEDIA_FOLDERS = ["brand", "product_boxes", "lms_banners", "image_ads", "testimonials", "other"] as const;
+const FOLDERS_SQL = "'brand', 'coach_images', 'testimonials', 'case_studies', 'product_boxes', 'lms_banners', 'image_ads', 'emails', 'social', 'other'";
+export const MEDIA_FOLDERS = ["brand", "coach_images", "testimonials", "case_studies", "product_boxes", "lms_banners", "image_ads", "emails", "social", "other"] as const;
+
+/**
+ * Folders inside the media library's folders (Space, docs/ONBOARDING-REVAMP.md §4): "Brand › 2025 shoot", nested as
+ * deep as needed. `folder` is the library folder they sit in (same as their parent's); files point at one with
+ * media_assets.folder_id. A folder is removed only after its files and folders are moved up (packages/core).
+ */
+export const mediaFolders = pgTable(
+  "media_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    folder: text("folder").notNull(),
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "media_folders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("media_folders_id_sub_key").on(t.id, t.subAccountId),
+    foreignKey({ name: "media_folders_parent_fk", columns: [t.parentId, t.subAccountId], foreignColumns: [t.id, t.subAccountId] }),
+    check("media_folders_folder_check", sql`${t.folder} in (${sql.raw(FOLDERS_SQL)})`),
+    check("media_folders_name_check", sql`length(btrim(${t.name})) between 1 and 80 and strpos(${t.name}, '/') = 0`),
+    check("media_folders_parent_check", sql`${t.parentId} is distinct from ${t.id}`),
+    index("media_folders_sub_account_idx").on(t.subAccountId, t.folder, t.parentId),
+  ],
+);
+
 export const mediaAssets = pgTable(
   "media_assets",
   {
@@ -208,6 +239,8 @@ export const mediaAssets = pgTable(
     subAccountId: uuid("sub_account_id").notNull(),
     funnelId: uuid("funnel_id"),
     folder: text("folder").notNull().default("other"),
+    /** A folder inside `folder` (Space), or none: the folder's top level. */
+    folderId: uuid("folder_id"),
     name: text("name").notNull(),
     path: text("path").notNull(),
     mime: text("mime").notNull(),
@@ -229,10 +262,12 @@ export const mediaAssets = pgTable(
   (t) => [
     foreignKey({ name: "media_assets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("media_assets_path_key").on(t.path),
-    check("media_assets_folder_check", sql`${t.folder} in ('brand', 'product_boxes', 'lms_banners', 'image_ads', 'testimonials', 'emails', 'social', 'other')`),
+    foreignKey({ name: "media_assets_folder_fk", columns: [t.folderId, t.subAccountId], foreignColumns: [mediaFolders.id, mediaFolders.subAccountId] }),
+    check("media_assets_folder_check", sql`${t.folder} in (${sql.raw(FOLDERS_SQL)})`),
     check("media_assets_path_check", sql`split_part(${t.path}, '/', 1) = ${t.subAccountId}::text`),
-    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime')`),
+    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'application/pdf')`),
     index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),
     index("media_assets_job_idx").on(t.jobId),
+    index("media_assets_folder_idx").on(t.folderId),
   ],
 );

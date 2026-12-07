@@ -54,16 +54,15 @@ to the client's answers, and **Responses & logins** shows the team's view below.
 ### Files (logo, photos, testimonials)
 
 The form's last part, **Your files**, takes the client's logo, photos of them and testimonials (images, and MP4 / MOV
-videos for testimonials) straight into the media library: logo and photos in **Brand**, testimonials in
-**Testimonials**, tagged `onboarding` plus the kind (`logo`, `photo`, `testimonial`). The first file of a kind ticks
-"Upload your logo", "Upload your photos" or "Upload testimonials & case studies".
+videos for testimonials) straight into the media library, so they show in **Space**: logo in **Logo & brand**,
+photos in **Coach images**, testimonials in **Testimonials**, tagged `onboarding` plus the kind (`logo`, `photo`,
+`testimonial`). The first file of a kind ticks "Upload your logo", "Upload your photos" or "Upload testimonials & case
+studies".
 
 - Files are stored with the person's own Supabase session (Storage RLS). Clients usually have only the Client
-  onboarding module, which doesn't open the media library, so migration 0284 adds a narrow path for them:
-  `app.onboarding_upload_can(path)` lets people with the form add files at `<account>/brand/<file>` or
-  `<account>/testimonials/<file>` only, and the `media_assets_onboarding_*` policies let them add rows tagged
-  `onboarding` in those two folders, see those rows (the team sees them too), and archive the ones they added.
-  They never see the rest of the library.
+  onboarding module, which doesn't open the media library; Space's policies (migration 0503, replacing 0284's) let
+  them add files in the Space folders (`app.space_upload_can(path)`: `<account>/<Space folder>/<file>`), see every
+  file in those folders and change or archive the ones they added. They never see Emails, Social or Other.
 - Images go through the server (type and size checked, must be a readable image, up to 10 MB); videos go straight
   from the browser to Storage on a one-time upload address (up to 50 MB), then get recorded.
 - Removing a file archives it (as everywhere in the library); a step that already ticked stays ticked.
@@ -103,8 +102,9 @@ checks them with Supabase) and then opens `next`. Code: `apps/web/src/lib/supaba
 ## Dashboard tabs
 
 docs/ONBOARDING-REVAMP.md §2. The client account's sidebar no longer lists **Client onboarding** or **Projects**; the
-Dashboard has tabs instead: **Dashboard | Onboarding | Project overview** (Space and Docs follow). The Onboarding and
-Project overview tabs show for people with Client onboarding (the client) or Projects (the team).
+Dashboard has tabs instead: **Dashboard | Onboarding | Project overview | Space** (Docs follows). The Onboarding and
+Project overview tabs show for people with Client onboarding (the client) or Projects (the team); Space for the client
+and for people who open the media library.
 
 - **Dashboard**: the project at a glance (`ProjectPulse`: onboarding or project progress, what's waiting on the
   client, updates), then the usual widgets. Only the client's own visits mark updates read.
@@ -116,6 +116,11 @@ Project overview tabs show for people with Client onboarding (the client) or Pro
   overview unlocks after onboarding" with the seven steps (form, logo, photos, testimonials, Meta, Razorpay, domain)
   and a link to each, and no tasks. The team always sees the project, with a note of what's missing; ticking a step
   by hand counts. Code: `packages/core/src/client-workspace.ts` (`getClientWorkspace`, `ONBOARDING_CHECKLIST`).
+- **Space** (`/s/<account>/dashboard/space?folder=<folder>&in=<folder id>`): the account's files, Drive style, on top
+  of the media library: folder tabs (Logo & brand, Coach images, Testimonials, Case studies, Image ads, LMS banners,
+  Product boxes, Onboarding responses), folders inside folders, upload (several at once, or drop them), preview,
+  download, rename, move and delete. docs/ONBOARDING-REVAMP.md §4. Code: `packages/core/src/media.ts`
+  (`listMediaFolders`, `createMediaFolder`, `renameMediaFolder`, `moveMediaFolder`, `deleteMediaFolder`).
 - Old addresses redirect: `/projects` and `/projects/<id>` to the Project overview (`?tab=intake` to Responses),
   `/onboarding` and `/onboarding/intake` to the Onboarding tab.
 
