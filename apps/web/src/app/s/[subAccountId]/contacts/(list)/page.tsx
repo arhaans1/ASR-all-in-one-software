@@ -19,13 +19,14 @@ import {
   listSmartLists,
   listTags,
   listWorkflows,
+  manualActionCounts,
   oneByOne,
   parseContactColumns,
   visibleModules,
   type ContactFilter,
 } from "@asr/core";
 import { cookies } from "next/headers";
-import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
+import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, PhoneCall, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -83,17 +84,18 @@ export default async function ContactsPage({
   const canBroadcast = manager && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations");
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
 
-  const [{ lists, active, filter, saveFilter, dirty, query, sort, result }, tags, { fields, people, workflows, pipelines }] = await Promise.all([
+  const [{ lists, active, filter, saveFilter, dirty, query, sort, result }, tags, { fields, people, workflows, pipelines, manual }] = await Promise.all([
     listLoad(),
     tagsLoad(),
     asUser(async (tx) => {
-      const [fields, people, workflows, pipelines] = await oneByOne(
+      const [fields, people, workflows, pipelines, manual] = await oneByOne(
         () => listCustomFields(tx, subAccountId),
         () => listAccountPeople(tx, ctx.agency.id, subAccountId),
         async () => (canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : null),
         () => (canDeals ? listPipelinesWithStages(tx, subAccountId) : Promise.resolve([])),
+        () => manualActionCounts(tx, subAccountId, ctx.userId),
       );
-      return { fields, people, workflows, pipelines };
+      return { fields, people, workflows, pipelines, manual };
     }),
   ]);
   const q = filter.q ?? "";
@@ -146,6 +148,11 @@ export default async function ContactsPage({
             <ButtonLink href={`${base}/tasks`} variant="ghost" size="md">
               <ListTodo /> Tasks
             </ButtonLink>
+            {manual.all > 0 ? (
+              <ButtonLink href={`${base}/manual-actions`} variant="ghost" size="md">
+                <PhoneCall /> Manual actions <Badge>{manual.all}</Badge>
+              </ButtonLink>
+            ) : null}
             <ButtonLink href={`${base}/companies`} variant="ghost" size="md">
               <Building2 /> Companies
             </ButtonLink>
@@ -208,6 +215,7 @@ export default async function ContactsPage({
           fields={fields.map((f) => ({ value: f.key, label: f.label, type: f.type }))}
           people={people.map((p) => ({ value: p.userId, label: p.name }))}
           pipelines={pipelines}
+          subAccountId={subAccountId}
         />
         <ColumnsPicker subAccountId={subAccountId} options={columnOptions} current={columnKeys} />
         <TagFilter tags={tags} current={tag} href={contactsHref(base, { list: active?.id, filter, listFilter: active?.filter })} />

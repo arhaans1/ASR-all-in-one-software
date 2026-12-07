@@ -331,6 +331,11 @@ export const isReservedHeader = (name: string) => RESERVED_HEADERS.has(name.trim
 export const CONVERSATION_ACTIONS = { read: "Mark as read", unread: "Mark as unread", star: "Star", unstar: "Remove the star", close: "Close", open: "Reopen" } as const;
 export type ConversationAction = keyof typeof CONVERSATION_ACTIONS;
 
+/** What a "Manual action" step asks the team to do (docs/AUTOMATIONS-MCP.md "Manual actions"). */
+export const MANUAL_ACTION_KINDS = ["call", "whatsapp", "email", "other"] as const;
+export type ManualActionKind = (typeof MANUAL_ACTION_KINDS)[number];
+export const MANUAL_ACTION_LABELS: Record<ManualActionKind, string> = { call: "Manual call", whatsapp: "Manual WhatsApp", email: "Manual email", other: "Manual action" };
+
 export const STEP_TYPES = {
   wait: "Wait",
   wait_event: "Wait until event time",
@@ -360,6 +365,7 @@ export const STEP_TYPES = {
   set_dnd: "Set Do not disturb",
   add_note: "Add note",
   create_task: "Create task",
+  manual_action: "Manual action (call, WhatsApp, email): wait for the team",
   notify_team: "Notify team",
   grant_course: "Give course access",
   grant_community: "Give community access",
@@ -641,6 +647,20 @@ const simpleSteps = [
     assignTo: z.enum(["owner", "user", "none"]).default("owner"),
     userId: z.string().trim().max(40).default(""),
   }),
+  /**
+   * Manual action (docs/AUTOMATIONS-MCP.md "Manual actions"; GHL's Manual Actions): asks the team to call, WhatsApp or
+   * email the contact by hand (Contacts → Manual actions) and waits until someone marks it done or skips it. Given to
+   * the contact's owner, a teammate (`userId`) or anyone. Title and instructions take merge fields.
+   */
+  z.object({
+    id,
+    type: z.literal("manual_action"),
+    kind: z.enum(MANUAL_ACTION_KINDS).default("call"),
+    title: z.string().trim().min(1, "Say what to do").max(200),
+    instructions: z.string().max(5000).default(""),
+    assignTo: z.enum(["owner", "user", "none"]).default("owner"),
+    userId: z.string().trim().max(40).default(""),
+  }),
   /** Adds a note to the contact (merge fields work). */
   z.object({ id, type: z.literal("add_note"), body: z.string().trim().min(1, "Write the note").max(5000) }),
   /** Emails the account's admins (or listed addresses) with merge fields, e.g. "New hot lead". */
@@ -914,6 +934,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, body: "Automation: {{contact.name}} " };
     case "create_task":
       return { id: stepId, type, title: "Call {{contact.first_name | the lead}}", body: "", dueAmount: 1, dueUnit: "days", assignTo: "owner", userId: "" };
+    case "manual_action":
+      return { id: stepId, type, kind: "call", title: "Call {{contact.first_name | the lead}}", instructions: "", assignTo: "owner", userId: "" };
     case "notify_team":
       return { id: stepId, type, to: "admins", emails: "", subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
     case "grant_course":
@@ -1065,6 +1087,8 @@ export function describeStep(s: WorkflowStep): string {
       return `Add note: ${s.body.slice(0, 60)}`;
     case "create_task":
       return `Create task: ${s.title.slice(0, 60)}`;
+    case "manual_action":
+      return `${MANUAL_ACTION_LABELS[s.kind]}: ${s.title.slice(0, 60)}`;
     case "register_webinar":
       return "Register for the webinar";
     case "notify_team":
