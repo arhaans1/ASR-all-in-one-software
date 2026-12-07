@@ -308,8 +308,8 @@ export function ContactsTable({
   fields = [],
   exportHref,
   columns,
-  canBroadcast = false,
   sort = DEFAULT_CONTACT_SORT,
+  canBroadcast = false,
 }: {
   subAccountId: string;
   rows: ContactRow[];
@@ -332,12 +332,12 @@ export function ContactsTable({
   canAskReview?: boolean;
   /** Fields "Update field" offers (shown to people who can edit contacts). */
   fields?: BulkField[];
-  /** May create broadcasts (admins, with Conversations on): "Send broadcast" to the ticked contacts. */
-  canBroadcast?: boolean;
   /** The filtered CSV export (used for "Export" with every matching contact selected). */
   exportHref?: string;
   /** The table's sort (a header click changes it; saved in a cookie). */
   sort?: ContactSort;
+  /** May create broadcasts (admins, with Conversations on): "Send broadcast" to the ticked contacts. */
+  canBroadcast?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());

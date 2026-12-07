@@ -35,29 +35,6 @@ worked out each time the list opens, so contacts join and leave as their tags, f
   them, **Save as new list** keeps both. "Clear filters" goes back to the list's own filters.
 - Up to 50 lists per account; names are unique per account (ignoring case), 1–80 characters.
 
-## Sort
-
-Click a column's header to sort the table by it; click again to reverse. Name, email, phone, company, source, owner,
-lead score, added and updated can be sorted (custom field columns can't). Text sorts A to Z ignoring case; added, updated
-and lead score start newest / highest first. Contacts with nothing in that column always come last, and ties keep the
-newest first. The header shows an arrow and `aria-sort`. The sort is each person's own per account, kept in a cookie
-(`contact_sort_<account>`, one year) like **Columns**, so it stays while filters and smart lists change; sorting goes
-back to page 1. Default: newest first. `listContacts({ sort })`, `parseContactSort` / `nextContactSort`
-(packages/core/src/contact-columns.ts).
-
-## Choose columns
-
-**Columns** (next to the filters) picks what the contacts table shows after the name, and in what order: email, phone,
-tags, company, source, owner, lead score, Do not disturb, email status, added, updated, and any contact custom field
-(shown as on the contact: dates as 30/11/2026, money in ₹, yes/no). Up to 12; **Reset** goes back to email, phone, tags
-and added.
-
-- The choice is each person's own, per account, kept in this browser (cookie `contact_cols_<account>`, one year), so it
-  needs no setting and every role can use it. A deleted custom field simply drops out.
-- The column list and how each cell reads live in `packages/core/src/contact-columns.ts`; the page fills the cells from
-  the contacts it already loaded, so extra columns add no queries.
-- Export (CSV) still has every field, whatever the table shows.
-
 ## Bulk actions
 
 Tick rows (or the header box for the page) to:
@@ -86,9 +63,6 @@ Tick rows (or the header box for the page) to:
   alone; each changed contact gets a note saying what changed, like the switch on its page. `bulkSetDnd`.
 - **Ask for a review** (Reputation on, `reputation.send`): sends review requests to up to 200 contacts at a time, skipping
   those asked in the last week or with no address on the channel (docs/REPUTATION.md "Bulk requests").
-- **Export**: downloads the ticked contacts as the same CSV as the list's **Export** button (a form POST to
-  `contacts/export` with their ids, up to 5,000, read as the person). With every match selected it's the filtered
-  export.
 - **Merge** (2–10 ticked contacts, with Edit and Delete contacts): see Duplicates below
 - **Delete** (admins). The contact's active automation runs are cancelled and broadcast messages not sent yet are
   skipped (trigger `contact_deleted`); orders, bookings and form submissions stay.
@@ -337,7 +311,26 @@ on screen, as a table: deal, contact (with email or phone), stage, value, owner,
 - **Bulk bar**: tick deals, or tick the heading box for every deal the search shows, then:
   - **Move to stage** (a stage of this pipeline);
   - **Set status** (open, won, lost or abandoned). Deals that leave the status on screen leave the list;
+  - **Assign owner**: someone on the account's team (its own members or agency-wide staff), or **No owner** to clear
+    it. Deals that already have that owner are left alone;
+  - **Tag contacts**: add a tag to, or remove it from, each deal's contact (a contact with several of the deals counts
+    once). Needs permission to edit contacts; "Tag added" automations run as usual;
+  - **Add to automation** (people who can edit automations): starts an active automation for each deal's contact,
+    once per contact; contacts already in it are skipped;
   - **Delete**, after a confirmation.
 - Up to 500 deals at a time. Changes run as the signed-in person (RLS), so deals they can't change or delete are
   refused. Automations for stage and status changes run as they do on the board. Logic in
-  `bulkUpdateOpportunities` / `bulkDeleteOpportunities` (`packages/core/src/opportunities.ts`).
+  `bulkUpdateOpportunities` / `bulkDeleteOpportunities` (`packages/core/src/opportunities.ts`), `bulkAssignDealOwner` /
+  `bulkTagDealContacts` / `bulkEnrollDealContacts` (`packages/core/src/deal-bulk.ts`).
+
+## Deal filters
+Like GoHighLevel's opportunity filters: **Filters** above the board and the list opens a row of filters that narrow
+the deals on screen (the pipeline and status chosen):
+- **Owner** (or **No owner**), the contact's **tag** (any case) and **source** (or **No source**), offered from the
+  deals on screen;
+- **Added** in the last 7, 30 or 90 days or the last year;
+- **Value** from / to (₹, either end can be empty).
+
+The stage totals, the count and total in the header and the list's bulk bar follow the filters ("Filters (2)" shows
+how many are set; **Clear filters** removes them). They're kept while you stay on the page. Browser-safe logic in
+`packages/core/src/deal-filter.ts`.
