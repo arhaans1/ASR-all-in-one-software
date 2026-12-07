@@ -22,6 +22,12 @@ import {
   contactBilling,
   billingDetailsLink,
   contactDocuments,
+  contactCourses,
+  contactCommunities,
+  listCourses,
+  listCommunities,
+  listOrders,
+  listSubscriptions,
   oneByOne,
 } from "@asr/core";
 import { requestOrigin } from "@/lib/actions";
@@ -46,6 +52,7 @@ import { ContactFields } from "../contact-fields";
 import { BillingCard } from "./billing-card";
 import { DocumentsCard } from "./documents-card";
 import { ReviewsCard } from "./reviews-card";
+import { AccessCard, PaymentsCard } from "./access-cards";
 import { FormDialog } from "@/components/form-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SelectField } from "@/components/ui";
@@ -87,6 +94,8 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   const canSeeAppointments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
   const canSeeReviews = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
   const canSeePayments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "payments");
+  const canSeeCourses = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "courses");
+  const canSeeCommunity = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "community");
   const canBook = canSeeAppointments && (ctx.level === "platform_admin" || ctx.permissions.includes("calendars.book"));
 
   // The role-dependent cards, in two more transactions that run alongside (RLS applies to each).
@@ -103,6 +112,12 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
         () => (canSeePayments ? contactDocuments(tx, subAccountId, contactId) : Promise.resolve(null)),
         () => (canBook ? teamBookingCalendars(tx, subAccountId) : Promise.resolve([])),
         () => (canBook ? listHostCandidates(tx, subAccountId) : Promise.resolve([])),
+        () => (canSeePayments ? listOrders(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
+        () => (canSeePayments ? listSubscriptions(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
+        () => (canSeeCourses ? contactCourses(tx, subAccountId, contactId) : Promise.resolve([])),
+        () => (canSeeCommunity ? contactCommunities(tx, subAccountId, contactId) : Promise.resolve([])),
+        () => (canSeeCourses ? listCourses(tx, subAccountId) : Promise.resolve([])),
+        () => (canSeeCommunity ? listCommunities(tx, subAccountId) : Promise.resolve([])),
       ),
     ),
     asUser((tx) =>
@@ -118,7 +133,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   ]);
   if (!base) notFound();
   const { contact: c, notes, tasks, fields, groups, records, billing } = base;
-  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts] = cards;
+  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, courseAccess, communityAccess, courseChoices, communityChoices] = cards;
   const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
   const recordGroups: [string, typeof recordChoices][] = [];
@@ -367,6 +382,19 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             </Card>
           ) : null}
 
+          {canSeePayments ? <PaymentsCard subAccountId={subAccountId} timeZone={ctx.subAccount.timezone} orders={orders} subscriptions={subscriptions} /> : null}
+          {canSeeCourses || canSeeCommunity ? (
+            <AccessCard
+              subAccountId={subAccountId}
+              contactId={contactId}
+              courses={courseAccess}
+              communities={communityAccess}
+              courseChoices={courseChoices}
+              communityChoices={communityChoices}
+              canCourses={canSeeCourses}
+              canCommunity={canSeeCommunity}
+            />
+          ) : null}
           {canSeeReviews ? (
             <ReviewsCard
               subAccountId={subAccountId}

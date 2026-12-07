@@ -2560,7 +2560,42 @@
     {
       "idx": 365,
       "version": "7",
-      "when": 1796638802325,
+      "when": 1796634102653,
+      "tag": "0379_profile_email_signature",
+      "breakpoints": true
+    },
+    {
+      "idx": 366,
+      "version": "7",
+      "when": 1796636084921,
+      "tag": "0380_list_folders_tasks_assignments",
+      "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1796636097220,
+      "tag": "0381_workflow_delete_contact",
+      "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "7",
+      "when": 1796636103543,
+      "tag": "0382_task_repeat_fn",
+      "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1796636109281,
+      "tag": "0383_course_assignments_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1796640332133,
       "tag": "0396_note_mentions",
       "breakpoints": true
     }

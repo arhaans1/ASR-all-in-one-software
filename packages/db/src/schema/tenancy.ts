@@ -65,8 +65,10 @@ export const profiles = pgTable("profiles", {
   fullName: text("full_name"),
   /** "staff" logs in to the app; "customer" is an end customer with a portal account only (no memberships). */
   kind: text("kind").notNull().default("staff"),
+  /** Added under the person's emails from the inbox when they tick "Add my signature" (docs/CONVERSATIONS.md "Email signature"). */
+  emailSignature: text("email_signature"),
   ...timestamps,
-});
+}, (t) => [check("profiles_email_signature_check", sql`${t.emailSignature} IS NULL OR char_length(${t.emailSignature}) <= 1000`)]);
 
 export const agencyMembers = pgTable(
   "agency_members",

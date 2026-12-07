@@ -1,6 +1,6 @@
 "use server";
 
-import type { Quiz } from "@asr/core";
+import type { Assignment, Quiz } from "@asr/core";
 import {
   addLesson,
   addModule,
@@ -12,6 +12,7 @@ import {
   enrollByEmail,
   moveItem,
   replyToLessonComment,
+  reviewAssignment,
   setBundleCourses,
   setEnrollmentStatus,
   updateCourse,
@@ -73,7 +74,7 @@ type Op =
   | { op: "deleteModule"; id: string }
   | { op: "move"; kind: "module" | "lesson"; id: string; direction: -1 | 1 }
   | { op: "addLesson"; moduleId: string; title: string }
-  | { op: "updateLesson"; id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz?: Quiz | null }
+  | { op: "updateLesson"; id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz?: Quiz | null; assignment?: Assignment | null }
   | { op: "deleteLesson"; id: string };
 
 /** All content edits from the course builder. */
@@ -152,5 +153,15 @@ export async function setBundleAction(sub: string, courseId: string, _: ActionSt
     revalidatePath(path(sub, courseId));
     revalidatePath(path(sub));
     return { message: ids.length ? "Bundle saved. Its students have the included courses now." : "This is a normal course again." };
+  });
+}
+
+/** The team's review of a student's assignment answer: approve (completes the lesson) or ask for changes. */
+export async function reviewAssignmentAction(sub: string, courseId: string, submissionId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(sub, "courses");
+    const status = formText(form, "status") === "approved" ? "approved" : "changes";
+    await asUser((tx) => reviewAssignment(tx, sub, submissionId, { status, feedback: formText(form, "feedback") }));
+    revalidatePath(path(sub, courseId));
   });
 }

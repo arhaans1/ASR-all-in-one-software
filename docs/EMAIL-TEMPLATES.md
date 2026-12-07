@@ -72,6 +72,22 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
   `<img src="https://<app address>/api/email/countdown?to=1800018000&c=4f46e5&x=Doors+closed" width="480" height="100" alt="Ends 15 Jan 2027, 6:30 pm">`.
 - MCP: `countdown { endsAt 'YYYY-MM-DDTHH:mm', timeZone, color?, endedText }` in a block design.
 
+## Product and coupon
+
+- A **Product** block is a card: a picture (optional), the name, the price, a line or two about it and a **Buy now**
+  button to its checkout. "Pick a product" lists the account's active products (read as the person, so people without
+  Payments see none and type the details) and fills the name, price as shown at checkout (`₹499.00 / month` for a
+  subscription), description and checkout link (`/pay/<product>` on the app's address). The card keeps those details:
+  change the price text for an offer, and pick the product again if its price changes. Without a name or a link it
+  isn't in the email; without a link it has no button.
+- A **Coupon** block shows a code in a dashed box (the brand colour, or its own) with a heading ("A gift for you" to
+  start with), a line of text and an optional button. Without a code it isn't in the email. The plain-text version
+  says "Code: DIWALI20". Coupons themselves are set up per product under Payments (docs/PAYMENTS.md).
+- Code: `listProductsForEmail` (`packages/core/src/payments.ts`), `emailProductsAction`
+  (`apps/web/src/app/email-actions.ts`), `ProductFields` (`apps/web/src/components/email-product-fields.tsx`).
+- MCP: `product { productId?, src?, name, price, description, buttonLabel, url }` and
+  `coupon { heading, code, text, buttonLabel?, url?, color? }` in a block design.
+
 ## Custom HTML
 
 Every email designer (templates, designed broadcasts and an automation's "Send email" step) has two modes: **Blocks**

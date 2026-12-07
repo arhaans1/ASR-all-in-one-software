@@ -1,6 +1,6 @@
 import { markNotificationsRead, notificationHref, studentNotifications, type StudentNotification } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import { AtSign, Bell, CalendarDays, GraduationCap, Megaphone, MessageCircle } from "lucide-react";
+import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, Megaphone, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
@@ -8,7 +8,7 @@ import { PortalShell } from "../_ui/shell";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Notifications", robots: { index: false } };
 
-const ICON = { comment: MessageCircle, lesson_reply: GraduationCap, team_post: Megaphone, event: CalendarDays, mention: AtSign } as const;
+const ICON = { comment: MessageCircle, lesson_reply: GraduationCap, team_post: Megaphone, event: CalendarDays, mention: AtSign, assignment: ClipboardPen } as const;
 
 function line(n: StudentNotification) {
   switch (n.kind) {
@@ -22,6 +22,8 @@ function line(n: StudentNotification) {
       return <>New event in {n.space}: <b>{n.title}</b></>;
     case "mention":
       return <><b>{n.by}</b> mentioned you in <b>{n.title}</b></>;
+    case "assignment":
+      return n.status === "approved" ? <>Your assignment on <b>{n.title}</b> was approved</> : <>Your assignment on <b>{n.title}</b> needs changes</>;
   }
 }
 
@@ -49,7 +51,7 @@ export default async function Notifications({ params }: { params: Promise<{ subA
         {list.items.length === 0 ? (
           <div className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">
             <Bell className="mx-auto mb-2 size-7 text-black/30" aria-hidden="true" />
-            Nothing yet. Replies to your posts and questions, team posts and new events show here.
+            Nothing yet. Replies to your posts and questions, team posts, new events and assignment reviews show here.
           </div>
         ) : (
           <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">

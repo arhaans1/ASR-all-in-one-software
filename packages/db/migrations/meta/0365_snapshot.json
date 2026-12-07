@@ -1,5 +1,5 @@
 {
-  "id": "4bf9f819-881b-45c6-805b-b0de3af5c9e6",
+  "id": "b9469703-9812-436d-8539-18d52c5c006f",
   "prevId": "c29d2d22-4414-4ffc-b03b-093662645ba1",
   "version": "7",
   "dialect": "postgresql",
@@ -898,6 +898,12 @@
           "notNull": true,
           "default": "'staff'"
         },
+        "email_signature": {
+          "name": "email_signature",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -933,7 +939,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "profiles_email_signature_check": {
+          "name": "profiles_email_signature_check",
+          "value": "\"profiles\".\"email_signature\" IS NULL OR char_length(\"profiles\".\"email_signature\") <= 1000"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.sub_account_members": {
@@ -26532,7 +26543,7 @@
       "checkConstraints": {
         "team_notifications_kind_check": {
           "name": "team_notifications_kind_check",
-          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention')"
+          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided')"
         },
         "team_notifications_link_check": {
           "name": "team_notifications_link_check",

@@ -58,6 +58,7 @@ export function Thread({
   team = [],
   snippets = [],
   links = [],
+  signature = null,
   meId,
   timezone = "Asia/Kolkata",
   canManage = false,
@@ -74,6 +75,8 @@ export function Thread({
   snippets?: { id: string; name: string }[];
   /** The account's public links (docs/CONVERSATIONS.md "Insert a link"): checkout, booking, form, page and webinar addresses. */
   links?: { kind: ShareLinkKind; name: string; url: string }[];
+  /** The person's own email signature (docs/CONVERSATIONS.md "Email signature"), or null. */
+  signature?: string | null;
   meId?: string;
   /** The account's time zone: "Send later" times are in it. */
   timezone?: string;
@@ -120,6 +123,7 @@ export function Thread({
   const stickyQr = qrNumbers.find((n) => n.id === c.whatsappQrChannelId);
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
+  const [addSignature, setAddSignature] = useState(true);
   // null until the person ticks or unticks it: then it follows the window, so a reply that arrives while the
   // thread is open switches the composer to free-form instead of staying on "template needed".
   const [templateChoice, setUseTemplate] = useState<boolean | null>(null);
@@ -215,7 +219,7 @@ export function Thread({
           ? { channel: dmIdentity.platform, body, social: { kind: "dm", accountId: dmIdentity.accountId } }
           : templateMode && chosen
           ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons }, sendAt: scheduling ? sendAt : undefined }
-          : { channel: channel as Exclude<Send, `dm:${string}`>, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
+          : { channel: channel as Exclude<Send, `dm:${string}`>, body, subject: channel === "email" ? subject : undefined, signature: channel === "email" && !!signature && addSignature, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
       );
       if (!res.ok) return void toast.error(res.error);
       if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
@@ -541,6 +545,18 @@ export function Thread({
             <span className="inline-flex items-center gap-1 text-xs text-muted">
               <MessageCircle className="size-3.5" /> Sent through Meta straight away
             </span>
+          ) : null}
+          {channel === "email" ? (
+            signature ? (
+              <label className="flex items-center gap-1.5 text-xs text-muted" title={signature}>
+                <input type="checkbox" checked={addSignature} onChange={(e) => setAddSignature(e.target.checked)} />
+                Add my signature
+              </label>
+            ) : (
+              <Link href="/account/signature" className="text-xs text-muted hover:text-ink hover:underline">
+                Add an email signature
+              </Link>
+            )
           ) : null}
           {channel !== "note" && channel !== "chat" && !social ? (
             <label className="flex items-center gap-1.5 text-xs text-muted">

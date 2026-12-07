@@ -40,6 +40,7 @@ import {
   listMetaEventLog,
   listSubmissions,
   listWorkflows,
+  moveWorkflowsToFolder,
   openConversation,
   queueMessage,
   listWhatsAppQrNumbers,
@@ -369,6 +370,16 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => setWorkflowStatus(tx, a.scope.subAccountId, workflow_id, status));
     return { ok: true };
   });
+  tool(
+    "move_workflows_to_folder",
+    "Put automations in a folder on the Automations page (list_workflows shows each one's folder). An empty folder takes them out of their folder. Admins only.",
+    { ...subArg, workflow_ids: z.array(z.uuid()).min(1).max(200), folder: z.string().max(40).describe('Folder name, e.g. "Webinar"; "" for no folder') },
+    async ({ sub_account_id, workflow_ids, folder }) => {
+      const a = await ctx.account(sub_account_id);
+      const moved = await ctx.as((tx) => moveWorkflowsToFolder(tx, a.scope.subAccountId, workflow_ids, folder));
+      return { ok: true, moved };
+    },
+  );
 
   // ── Meta datasets ──
   tool(
