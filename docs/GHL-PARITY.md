@@ -134,6 +134,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | --- | --- | --- |
 | Clone / duplicate | Clone workflows, forms, campaigns and email templates | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one) and email templates (docs/DUPLICATE.md) |
 | Folders | Folders for workflows | Automations in folders: pick one when creating or with **Move**, filter chips (All, each folder, No folder); MCP `move_workflows_to_folder` (docs/AUTOMATIONS-MCP.md "Folders") |
+| Recurring tasks | Tasks that repeat daily, weekly, monthly or yearly | Same: a task's **Repeat** (every day, week, 2 weeks, month, 3 or 6 months, year; any "every N days / weeks / months / years" through the AI connector). Marking it done adds the next one, due that much later at the same time in the account's time zone (docs/CONTACTS.md "Recurring tasks") |
 
 ## Reporting
 

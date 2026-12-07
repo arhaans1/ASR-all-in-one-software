@@ -122,6 +122,23 @@ account with views (all open, overdue, due today, upcoming, no due date, done) a
 - MCP connector: `list_tasks` (view, assignee "me" / "unassigned" / id, contact), `create_task`, `update_task`
   (fields, or `done: true/false`), `delete_task`, and `list_account_people` for assignee ids.
 
+### Recurring tasks
+
+A task can **Repeat** (every day, week, 2 weeks, month, 3 months, 6 months or year). It needs a due time. When it's
+marked done, the next one is added on the same contact with the same title, notes, assignee and repeat, due one step
+after the old due time, at the same time of day in the account's time zone (so a weekly 10 am call stays at 10 am
+across daylight saving). Finished late, it skips the dates already past. A month after 31 January is 28 (or 29)
+February; the one after that counts from February. The list shows "Repeats every week" under the task.
+
+- Columns `repeat_every` (1–365) and `repeat_unit` (days / weeks / months / years) on `contact_tasks`, both set or
+  both empty, and a repeating task must have a due time (`contact_tasks_repeat_due_check`); migrations 0382/0383.
+- `app.contact_task_repeat()` (BEFORE UPDATE OF status trigger) adds the next task and records it in `next_task_id`,
+  so reopening a task and finishing it again doesn't add a second one. The new task has no creator, like tasks from
+  automations, so the "Task added" trigger doesn't fire for every repeat; the assignee is kept while they're still
+  on the team. Stop a task repeating by setting **Repeat** to "Doesn't repeat" before finishing it.
+- MCP connector: `create_task` / `update_task` take `repeat` as `"<every>:<unit>"` (e.g. `"1:weeks"`, `"3:months"`;
+  `""` or null to stop), and `list_tasks` returns it.
+
 ## Lead score
 
 Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for

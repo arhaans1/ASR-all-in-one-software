@@ -471,6 +471,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     completed_at: t.completedAt?.toISOString() ?? undefined,
     contact: t.contactName === null ? { id: t.contactId, hidden: true } : { id: t.contactId, name: t.contactName, url: contactUrl(sub, t.contactId) },
     assigned_to: t.assignedUserId ? { id: t.assignedUserId, name: t.assigneeName } : null,
+    repeat: t.repeatEvery && t.repeatUnit ? `${t.repeatEvery}:${t.repeatUnit}` : undefined,
   });
   const dueArg = z
     .string()
@@ -479,6 +480,12 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     .optional()
     .describe("2026-12-05 15:30 (the account's local time), 2026-12-05 (end of that day), an ISO time with a zone, or null for no due date");
   const assigneeArg = z.string().max(40).nullable().optional().describe('A user id from list_account_people, "me", or null for nobody');
+  const repeatArg = z
+    .string()
+    .max(20)
+    .nullable()
+    .optional()
+    .describe('How often it repeats: "<every>:<unit>" with unit days, weeks, months or years (e.g. "1:weeks", "3:months"), "" or null for never. Needs a due time; marking it done adds the next one, due that much later.');
   const whoId = (v: string | null | undefined) => (v === undefined ? undefined : v === "me" ? ctx.userId : v || null);
 
   tool("list_account_people", "The people who can open this client account (ids for task assignees and contact owners).", { ...subArg }, async ({ sub_account_id }) => {
@@ -511,23 +518,23 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_task",
     "Add a follow-up task to a contact, optionally with a due time and someone to do it (shows on the contact and on Contacts → Tasks).",
-    { ...subArg, contact_id: z.uuid(), title: z.string().min(1).max(200), notes: z.string().max(5000).optional(), due_at: dueArg, assignee: assigneeArg },
-    async ({ sub_account_id, contact_id, title, notes, due_at, assignee }) => {
+    { ...subArg, contact_id: z.uuid(), title: z.string().min(1).max(200), notes: z.string().max(5000).optional(), due_at: dueArg, assignee: assigneeArg, repeat: repeatArg },
+    async ({ sub_account_id, contact_id, title, notes, due_at, assignee, repeat }) => {
       const a = await ctx.account(sub_account_id);
-      const id = await ctx.as((tx) => createTask(tx, a.scope, contact_id, { title, body: notes, dueAt: due_at ?? null, assignedUserId: whoId(assignee) ?? null }));
+      const id = await ctx.as((tx) => createTask(tx, a.scope, contact_id, { title, body: notes, dueAt: due_at ?? null, assignedUserId: whoId(assignee) ?? null, repeat }));
       return { id, url: contactUrl(a.scope.subAccountId, contact_id) };
     },
   );
 
   tool(
     "update_task",
-    "Change a task's title, notes, due time or assignee, or mark it done (done: true) or open again (done: false). Only the fields given change.",
-    { ...subArg, task_id: z.uuid(), title: z.string().min(1).max(200).optional(), notes: z.string().max(5000).optional(), due_at: dueArg, assignee: assigneeArg, done: z.boolean().optional() },
-    async ({ sub_account_id, task_id, title, notes, due_at, assignee, done }) => {
+    "Change a task's title, notes, due time, assignee or repeat, or mark it done (done: true) or open again (done: false). Marking a repeating task done adds the next one. Only the fields given change.",
+    { ...subArg, task_id: z.uuid(), title: z.string().min(1).max(200).optional(), notes: z.string().max(5000).optional(), due_at: dueArg, assignee: assigneeArg, repeat: repeatArg, done: z.boolean().optional() },
+    async ({ sub_account_id, task_id, title, notes, due_at, assignee, repeat, done }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       await ctx.as(async (tx) => {
-        await updateTask(tx, sub, task_id, { title, body: notes, dueAt: due_at, assignedUserId: whoId(assignee) });
+        await updateTask(tx, sub, task_id, { title, body: notes, dueAt: due_at, assignedUserId: whoId(assignee), repeat });
         if (done !== undefined) await setTaskDone(tx, sub, task_id, done);
       });
       return { ok: true };
