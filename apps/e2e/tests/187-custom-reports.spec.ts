@@ -3,7 +3,7 @@ import { db, newWorkspace } from "./helpers";
 
 test("custom reports: build one with a live preview, save it, change it, download it and delete it", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "CustomReports");
-  for (const [first, source] of [["Asha", "Instagram"], ["Ravi", "Instagram"], ["Meera", "Google"]]) {
+  for (const [first, source] of [["Asha", "Instagram"], ["Ravi", "Instagram"], ["Meera", "Google"]] as const) {
     await db`insert into contacts (agency_id, sub_account_id, first_name, source) values (${agencyId}, ${subAccountId}, ${first}, ${source})`;
   }
 
