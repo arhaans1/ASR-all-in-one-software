@@ -49,7 +49,7 @@ export const COACHING_LIBRARY_FOLDERS: LibraryTemplateFolder[] = [
   },
   { key: "high_ticket_training", name: "07 High Ticket Sales Training" },
   { key: "nurture", name: "08 Nurture", files: ["emails"] },
-  { key: "onboarding", name: "09 Onboarding" },
+  { key: "onboarding", name: "09 Onboarding", responses: true },
 ];
 
 export const starterLibraryFolders = (starter: DeliveryStarter): LibraryTemplateFolder[] => (starter === "coaching_funnels" ? COACHING_LIBRARY_FOLDERS : []);

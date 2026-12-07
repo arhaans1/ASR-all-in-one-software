@@ -352,6 +352,41 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION app.library_auto_folder(uuid, text, uuid) FROM public, anon, authenticated;
 --> statement-breakpoint
+-- The category for a file a person puts in this folder (the template's first "files" entry for its fixed key, else
+-- "other"), so a logo uploaded into Logos is found by the logo pickers.
+CREATE FUNCTION app.library_folder_category(p_folder_id uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce((
+    SELECT m.files->>0 FROM public.media_folders f
+    JOIN public.agency_delivery d ON d.agency_id = f.agency_id
+    CROSS JOIN LATERAL (
+      SELECT t->>'key' AS k, t->'files' AS files FROM jsonb_array_elements(d.library_folders) t
+      UNION ALL
+      SELECT (t->>'key') || '/' || (c->>'key'), c->'files' FROM jsonb_array_elements(d.library_folders) t, jsonb_array_elements(coalesce(t->'children', '[]')) c
+    ) m
+    WHERE f.id = p_folder_id AND m.k = f.system_key AND app.library_can(f.sub_account_id) AND jsonb_array_length(coalesce(m.files, '[]')) > 0
+  ), 'other');
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.library_folder_category(uuid) FROM public, anon;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.library_folder_category(uuid) TO authenticated;
+--> statement-breakpoint
+-- The account's folder that shows the onboarding answers (the template's "responses" tab), or null.
+CREATE FUNCTION app.library_responses_folder(p_sub_account_id uuid) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT f.id FROM public.media_folders f
+  JOIN public.agency_delivery d ON d.agency_id = f.agency_id
+  CROSS JOIN LATERAL jsonb_array_elements(d.library_folders) t
+  WHERE f.sub_account_id = p_sub_account_id AND f.parent_id IS NULL AND f.system_key = t->>'key'
+    AND (t->>'responses')::boolean IS TRUE AND app.library_can(p_sub_account_id)
+  LIMIT 1;
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.library_responses_folder(uuid) FROM public, anon;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.library_responses_folder(uuid) TO authenticated;
+--> statement-breakpoint
 CREATE FUNCTION app.media_assets_auto_folder() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
@@ -425,7 +460,7 @@ DROP FUNCTION app.onboarding_upload_can(text);
 -- Every existing agency starts from the built-in "Coaching funnels agency" starter (packages/core/src/delivery-starter.ts),
 -- so its accounts keep today's behaviour.
 INSERT INTO public.agency_delivery (agency_id, starter, library_folders)
-SELECT a.id, 'coaching_funnels', '[{"key":"ads","name":"01 Ads","children":[{"key":"image_ads","name":"Image Ads","files":["image_ads"]},{"key":"video_ads","name":"Video Ads"},{"key":"ad_copy","name":"Ad Copy"}]},{"key":"client_assets","name":"02 Client Assets","children":[{"key":"logos","name":"Logos","files":["brand"]},{"key":"coach_images","name":"Coach Images","files":["coach_images"]},{"key":"testimonials","name":"Testimonials","files":["testimonials"]},{"key":"case_studies","name":"Case Studies","files":["case_studies"]}]},{"key":"funnel","name":"03 Funnel","funnels":true},{"key":"community_assets","name":"04 Community Assets","children":[{"key":"lms_banners","name":"LMS Banners","files":["lms_banners"]},{"key":"product_boxes","name":"Product Boxes","files":["product_boxes"]}]},{"key":"strategy_copy","name":"05 Strategy and Copy"},{"key":"low_ticket_course","name":"06 Low Ticket Course","children":[{"key":"modules","name":"Modules"},{"key":"bonuses","name":"Bonuses"}]},{"key":"high_ticket_training","name":"07 High Ticket Sales Training"},{"key":"nurture","name":"08 Nurture","files":["emails"]},{"key":"onboarding","name":"09 Onboarding"}]'::jsonb FROM public.agencies a
+SELECT a.id, 'coaching_funnels', '[{"key":"ads","name":"01 Ads","children":[{"key":"image_ads","name":"Image Ads","files":["image_ads"]},{"key":"video_ads","name":"Video Ads"},{"key":"ad_copy","name":"Ad Copy"}]},{"key":"client_assets","name":"02 Client Assets","children":[{"key":"logos","name":"Logos","files":["brand"]},{"key":"coach_images","name":"Coach Images","files":["coach_images"]},{"key":"testimonials","name":"Testimonials","files":["testimonials"]},{"key":"case_studies","name":"Case Studies","files":["case_studies"]}]},{"key":"funnel","name":"03 Funnel","funnels":true},{"key":"community_assets","name":"04 Community Assets","children":[{"key":"lms_banners","name":"LMS Banners","files":["lms_banners"]},{"key":"product_boxes","name":"Product Boxes","files":["product_boxes"]}]},{"key":"strategy_copy","name":"05 Strategy and Copy"},{"key":"low_ticket_course","name":"06 Low Ticket Course","children":[{"key":"modules","name":"Modules"},{"key":"bonuses","name":"Bonuses"}]},{"key":"high_ticket_training","name":"07 High Ticket Sales Training"},{"key":"nurture","name":"08 Nurture","files":["emails"]},{"key":"onboarding","name":"09 Onboarding","responses":true}]'::jsonb FROM public.agencies a
 ON CONFLICT (agency_id) DO NOTHING;
 --> statement-breakpoint
 SELECT app.library_apply_template(id) FROM public.sub_accounts;

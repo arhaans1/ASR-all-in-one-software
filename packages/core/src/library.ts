@@ -1,0 +1,284 @@
+import { mediaAssets, mediaFolders, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { mediaPublicUrl } from "./ai-gen/images";
+import { UserFacingError } from "./errors";
+import { childFolders, folderTrail, isLibraryDocMime, LIBRARY_DOC_MAX_BYTES, LIBRARY_DOC_MIMES, type LibraryDocMime, type LibraryFile, type LibraryFolder } from "./library-client";
+
+export * from "./library-client";
+
+/**
+ * The Library (docs/ONBOARDING-REVAMP.md §4): one drive per client account. Folders are `media_folders` (top-level
+ * rows are the tabs); files are `media_assets` with a `folder_id`. Everything runs as the signed-in person: RLS
+ * (app.library_can) decides who may see and change what, and the database guards the agency's fixed folders.
+ */
+
+export const LIBRARY_BUCKET = "library";
+
+const pgCode = (error: unknown) => (error as { cause?: { code?: string }; code?: string }).cause?.code ?? (error as { code?: string }).code;
+const pgMessage = (error: unknown) => String((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message ?? "");
+
+/** Turns the database's refusals into messages people can act on. */
+async function guarded<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    const code = pgCode(error);
+    const msg = pgMessage(error);
+    if (code === "23505") throw new UserFacingError("There's already a folder with that name here.");
+    if (code === "42501" || code === "23503" || code === "23514" || code === "22023") {
+      const clean = msg.replace(/^[a-z]/, (c) => c.toUpperCase());
+      throw new UserFacingError(/permission denied|row-level security/i.test(clean) ? "You can't change that in this Library." : `${clean}.`);
+    }
+    throw error;
+  }
+}
+
+const folderName = z
+  .string()
+  .trim()
+  .min(1, "Give the folder a name")
+  .max(80, "Folder names can be up to 80 characters")
+  .refine((n) => !n.includes("/"), "Folder names can't contain /");
+
+const toFolder = (r: typeof mediaFolders.$inferSelect): LibraryFolder => ({ id: r.id, parentId: r.parentId, name: r.name, systemKey: r.systemKey, funnelId: r.funnelId, position: r.position, hidden: r.hidden });
+
+/** Every folder of the account (one query; the tree is built in the browser). */
+export async function listLibraryFolders(tx: UserTx, subAccountId: string): Promise<LibraryFolder[]> {
+  const rows = await tx.select().from(mediaFolders).where(eq(mediaFolders.subAccountId, subAccountId)).orderBy(asc(mediaFolders.position), asc(mediaFolders.name));
+  return rows.map(toFolder);
+}
+
+export function toLibraryFile(r: typeof mediaAssets.$inferSelect): LibraryFile {
+  return {
+    id: r.id,
+    name: r.name,
+    category: r.folder,
+    folderId: r.folderId,
+    bucket: r.bucket === "library" ? "library" : "media",
+    path: r.path,
+    url: r.bucket === "library" ? null : mediaPublicUrl(r.path),
+    mime: r.mime,
+    sizeBytes: r.sizeBytes,
+    width: r.width,
+    height: r.height,
+    generated: r.generated,
+    archived: !!r.deletedAt,
+    createdBy: r.createdBy,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
+/** Files in one folder (`null`: Unfiled), newest first; or the archived ones of the whole account. */
+export async function listLibraryFiles(tx: UserTx, subAccountId: string, opts: { folderId: string | null; archived?: boolean }): Promise<LibraryFile[]> {
+  const where = [eq(mediaAssets.subAccountId, subAccountId)];
+  if (opts.archived) where.push(isNotNull(mediaAssets.deletedAt));
+  else where.push(isNull(mediaAssets.deletedAt), opts.folderId ? eq(mediaAssets.folderId, opts.folderId) : isNull(mediaAssets.folderId));
+  const rows = await tx.select().from(mediaAssets).where(and(...where)).orderBy(desc(mediaAssets.createdAt)).limit(1000);
+  return rows.map(toLibraryFile);
+}
+
+/** How many live files sit in no folder (the Unfiled tab shows only while there are some). */
+export async function countUnfiled(tx: UserTx, subAccountId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.folderId), isNull(mediaAssets.deletedAt)));
+  return row?.n ?? 0;
+}
+
+export async function getLibraryFile(tx: UserTx, subAccountId: string, id: string): Promise<LibraryFile | null> {
+  const [row] = await tx.select().from(mediaAssets).where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId))).limit(1);
+  return row ? toLibraryFile(row) : null;
+}
+
+export async function createLibraryFolder(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: { parentId: string | null; name: string }): Promise<LibraryFolder> {
+  const name = folderName.parse(input.name);
+  const parentId = input.parentId ? z.string().uuid().parse(input.parentId) : null;
+  const position = parentId ? 1000 : 2000;
+  const [row] = await guarded(() =>
+    tx.insert(mediaFolders).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, parentId, name, position, createdBy: scope.userId }).returning(),
+  );
+  return toFolder(row!);
+}
+
+/** Rename, move (to another parent, or `null` for a top tab) or hide / show (agency people) a folder. */
+export async function updateLibraryFolder(tx: UserTx, subAccountId: string, id: string, input: { name?: string; parentId?: string | null; hidden?: boolean }) {
+  const set: Partial<typeof mediaFolders.$inferInsert> = {};
+  if (input.name !== undefined) set.name = folderName.parse(input.name);
+  if (input.parentId !== undefined) set.parentId = input.parentId ? z.string().uuid().parse(input.parentId) : null;
+  if (input.hidden !== undefined) set.hidden = input.hidden;
+  if (!Object.keys(set).length) return;
+  const rows = await guarded(() =>
+    tx.update(mediaFolders).set(set).where(and(eq(mediaFolders.id, id), eq(mediaFolders.subAccountId, subAccountId))).returning({ id: mediaFolders.id }),
+  );
+  if (!rows.length) throw new UserFacingError("That folder isn't in this Library.");
+}
+
+/** Deletes an empty custom folder (the database refuses fixed or non-empty ones). */
+export async function deleteLibraryFolder(tx: UserTx, subAccountId: string, id: string) {
+  const [folder] = await tx.select({ systemKey: mediaFolders.systemKey }).from(mediaFolders).where(and(eq(mediaFolders.id, id), eq(mediaFolders.subAccountId, subAccountId))).limit(1);
+  if (!folder) throw new UserFacingError("That folder isn't in this Library.");
+  if (folder.systemKey) throw new UserFacingError("This is one of the agency's fixed folders, so it can't be deleted.");
+  const rows = await guarded(() => tx.delete(mediaFolders).where(and(eq(mediaFolders.id, id), eq(mediaFolders.subAccountId, subAccountId))).returning({ id: mediaFolders.id }));
+  if (!rows.length) throw new UserFacingError("You can't delete that folder.");
+}
+
+/** Moves files into a folder (`null`: Unfiled). */
+export async function moveLibraryFiles(tx: UserTx, subAccountId: string, ids: string[], folderId: string | null) {
+  const list = z.array(z.string().uuid()).min(1).max(500).parse(ids);
+  const rows = await guarded(() =>
+    tx
+      .update(mediaAssets)
+      .set({ folderId: folderId ? z.string().uuid().parse(folderId) : null })
+      .where(and(eq(mediaAssets.subAccountId, subAccountId), inArray(mediaAssets.id, list)))
+      .returning({ id: mediaAssets.id }),
+  );
+  if (rows.length !== list.length) throw new UserFacingError("Some of those files couldn't be moved.");
+}
+
+export async function renameLibraryFile(tx: UserTx, subAccountId: string, id: string, name: string) {
+  const clean = z.string().trim().min(1, "Give the file a name").max(200).parse(name);
+  const rows = await guarded(() => tx.update(mediaAssets).set({ name: clean }).where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId))).returning({ id: mediaAssets.id }));
+  if (!rows.length) throw new UserFacingError("You can't change that file.");
+}
+
+/** The category a file put in this folder gets (so a logo uploaded into Logos is found by the logo pickers). */
+export async function folderCategory(tx: UserTx, folderId: string | null): Promise<string> {
+  if (!folderId) return "other";
+  const [row] = await tx.execute<{ c: string }>(sql`select app.library_folder_category(${folderId}::uuid) as c`);
+  return row?.c ?? "other";
+}
+
+// ── Paths ("05 Strategy and Copy/Landing page copy") ─────────────────────────────────────────────────────────────
+
+export function splitLibraryPath(path: string): string[] {
+  return path
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+/** The folder a path names (names compare case-insensitively), or null. An empty path is the root (null too). */
+export function findLibraryFolder(folders: LibraryFolder[], path: string): LibraryFolder | null {
+  let parentId: string | null = null;
+  let hit: LibraryFolder | null = null;
+  for (const part of splitLibraryPath(path)) {
+    hit = childFolders(folders, parentId).find((f) => f.name.toLowerCase() === part.toLowerCase()) ?? null;
+    if (!hit) return null;
+    parentId = hit.id;
+  }
+  return hit;
+}
+
+/** The folder a path names, making the missing ones (as the person, so RLS applies). Returns null for an empty path. */
+export async function ensureLibraryPath(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, path: string): Promise<LibraryFolder | null> {
+  const parts = splitLibraryPath(path);
+  if (parts.length > 12) throw new UserFacingError("Folder paths can be up to 12 levels deep.");
+  const folders = await listLibraryFolders(tx, scope.subAccountId);
+  let parentId: string | null = null;
+  let hit: LibraryFolder | null = null;
+  for (const part of parts) {
+    hit = childFolders(folders, parentId).find((f) => f.name.toLowerCase() === part.toLowerCase()) ?? null;
+    if (!hit) {
+      hit = await createLibraryFolder(tx, scope, { parentId, name: part });
+      folders.push(hit);
+    }
+    parentId = hit.id;
+  }
+  return hit;
+}
+
+/** "02 Client Assets/Logos" for each folder id. */
+export function libraryPaths(folders: LibraryFolder[]): Map<string, string> {
+  return new Map(folders.map((f) => [f.id, folderTrail(folders, f.id).map((x) => x.name).join("/")]));
+}
+
+// ── Documents (private "library" bucket) ─────────────────────────────────────────────────────────────────────────
+
+/** A safe Storage path for a new document: "<account>/docs/<random>.<ext>". */
+export function libraryDocPath(subAccountId: string, mime: LibraryDocMime) {
+  return `${subAccountId}/docs/${crypto.randomUUID()}.${LIBRARY_DOC_MIMES[mime].ext}`;
+}
+
+/** Names of the entries in a ZIP file, from its central directory (enough to tell an Office file and spot macros). */
+export function zipEntryNames(bytes: Uint8Array): string[] | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // End of central directory: signature 0x06054b50 within the last 64 KB + 22 bytes.
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65_557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+  const count = view.getUint16(eocd + 10, true);
+  let at = view.getUint32(eocd + 16, true);
+  const names: string[] = [];
+  const decoder = new TextDecoder();
+  for (let n = 0; n < count; n++) {
+    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) return null;
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    names.push(decoder.decode(bytes.subarray(at + 46, at + 46 + nameLen)));
+    at += 46 + nameLen + extraLen + commentLen;
+  }
+  return names;
+}
+
+const OFFICE_MAIN_PART: Partial<Record<LibraryDocMime, string>> = {
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word/document.xml",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "ppt/presentation.xml",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xl/workbook.xml",
+};
+
+/**
+ * Checks a document's bytes match its type: PDF "%PDF-", PPT the OLE header, DOCX / PPTX / XLSX a ZIP with
+ * [Content_Types].xml and the right main part and no macros (vbaProject.bin). Returns an error message or null.
+ */
+export function checkLibraryDocument(bytes: Uint8Array, mime: string): string | null {
+  if (!isLibraryDocMime(mime)) return "Use a PDF, Word (DOCX), PowerPoint (PPTX or PPT) or Excel (XLSX) file.";
+  if (bytes.length === 0) return "That file is empty.";
+  if (bytes.length > LIBRARY_DOC_MAX_BYTES) return "Documents can be up to 50 MB.";
+  const head = (n: number) => Array.from(bytes.subarray(0, n));
+  if (mime === "application/pdf") return new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-" ? null : "That file isn't a readable PDF.";
+  if (mime === "application/vnd.ms-powerpoint") {
+    return head(8).join(",") === [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].join(",") ? null : "That file isn't a readable PowerPoint (PPT) file.";
+  }
+  if (head(4).join(",") !== [0x50, 0x4b, 0x03, 0x04].join(",")) return `That file isn't a readable ${LIBRARY_DOC_MIMES[mime].label} file.`;
+  const names = zipEntryNames(bytes);
+  if (!names || !names.includes("[Content_Types].xml") || !names.includes(OFFICE_MAIN_PART[mime]!)) return `That file isn't a readable ${LIBRARY_DOC_MIMES[mime].label} file.`;
+  if (names.some((n) => /vbaProject\.bin$/i.test(n) || /^(word|ppt|xl)\/activeX\//i.test(n))) return "Files with macros can't be added. Save it without macros (DOCX, PPTX or XLSX) and try again.";
+  return null;
+}
+
+export const libraryDocInput = z.object({
+  path: z.string().min(40).max(300),
+  name: z.string().trim().min(1).max(200),
+  mime: z.string().refine(isLibraryDocMime, "Use a PDF, Word, PowerPoint or Excel file."),
+  sizeBytes: z.number().int().min(1).max(LIBRARY_DOC_MAX_BYTES),
+  folderId: z.string().uuid().nullable(),
+  tags: z.array(z.string()).max(20).default([]),
+});
+
+/** Records a document uploaded to the private bucket (after its bytes were checked). */
+export async function registerLibraryDocument(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof libraryDocInput>): Promise<string> {
+  const d = libraryDocInput.parse(input);
+  if (!d.path.startsWith(`${scope.subAccountId}/docs/`) || d.path.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
+  const category = await folderCategory(tx, d.folderId);
+  const [row] = await guarded(() =>
+    tx
+      .insert(mediaAssets)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder: category as "other", folderId: d.folderId, name: d.name, bucket: LIBRARY_BUCKET, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, tags: d.tags, createdBy: scope.userId })
+      .returning({ id: mediaAssets.id }),
+  );
+  return row!.id;
+}
+
+/** The folder that shows the onboarding answers (the agency template's "responses" tab), or null. */
+export async function libraryResponsesFolder(tx: UserTx, subAccountId: string): Promise<string | null> {
+  const [row] = await tx.execute<{ id: string | null }>(sql`select app.library_responses_folder(${subAccountId}::uuid) as id`);
+  return row?.id ?? null;
+}

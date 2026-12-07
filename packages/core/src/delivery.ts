@@ -1,0 +1,101 @@
+import { agencyDelivery, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { starterLibraryFolders, type DeliveryStarter, DELIVERY_STARTERS } from "./delivery-starter";
+import { UserFacingError } from "./errors";
+import type { LibraryTemplateFolder } from "./library-client";
+import { MEDIA_FOLDERS } from "./media-client";
+
+/**
+ * Client delivery (docs/ONBOARDING-REVAMP.md §9): how an agency delivers to its managed client accounts. This part
+ * holds the Library folder template; the database applies it to new accounts (app.library_apply_template) and checks
+ * its shape again. Agency members read it; `client_delivery.manage` changes it (RLS).
+ */
+
+export type AgencyDelivery = { exists: boolean; starter: DeliveryStarter | null; libraryFolders: LibraryTemplateFolder[]; updatedAt: string | null };
+
+const key = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9_]{1,40}$/, "Folder keys use lower-case letters, digits and _");
+const name = z
+  .string()
+  .trim()
+  .min(1, "Give every folder a name")
+  .max(80, "Folder names can be up to 80 characters")
+  .refine((n) => !n.includes("/"), "Folder names can't contain /");
+const files = z.array(z.enum(MEDIA_FOLDERS)).max(10).optional();
+
+const uniqueBy = <T>(list: T[], by: (x: T) => string) => new Set(list.map(by)).size === list.length;
+
+const childFolder = z.object({ key, name, files });
+const tabFolder = z.object({ key, name, files, funnels: z.boolean().optional(), responses: z.boolean().optional(), children: z.array(childFolder).max(30).optional() });
+
+export const libraryTemplateInput = z
+  .array(tabFolder)
+  .max(30, "Up to 30 top-level folders")
+  .refine((tabs) => uniqueBy(tabs, (t) => t.key) && uniqueBy(tabs, (t) => t.name.toLowerCase()), "Two top-level folders share a name")
+  .refine((tabs) => tabs.every((t) => uniqueBy(t.children ?? [], (c) => c.key) && uniqueBy(t.children ?? [], (c) => c.name.toLowerCase())), "Two folders in the same place share a name")
+  .refine((tabs) => tabs.filter((t) => t.funnels).length <= 1, "Only one folder can hold the funnels")
+  .refine((tabs) => tabs.filter((t) => t.responses).length <= 1, "Only one folder can show the onboarding answers");
+
+/** Drops empty optional fields so the stored JSON stays small and stable. */
+function clean(folders: z.output<typeof libraryTemplateInput>): LibraryTemplateFolder[] {
+  return folders.map((t) => ({
+    key: t.key,
+    name: t.name,
+    ...(t.files?.length ? { files: t.files } : {}),
+    ...(t.funnels ? { funnels: true } : {}),
+    ...(t.responses ? { responses: true } : {}),
+    ...(t.children?.length ? { children: t.children.map((c) => ({ key: c.key, name: c.name, ...(c.files?.length ? { files: c.files } : {}) })) } : {}),
+  }));
+}
+
+export async function getAgencyDelivery(tx: UserTx, agencyId: string): Promise<AgencyDelivery> {
+  const [row] = await tx.select().from(agencyDelivery).where(eq(agencyDelivery.agencyId, agencyId)).limit(1);
+  if (!row) return { exists: false, starter: null, libraryFolders: [], updatedAt: null };
+  return { exists: true, starter: row.starter && row.starter in DELIVERY_STARTERS ? (row.starter as DeliveryStarter) : null, libraryFolders: row.libraryFolders ?? [], updatedAt: row.updatedAt.toISOString() };
+}
+
+async function guarded<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    const msg = String((error as { cause?: { message?: string } }).cause?.message ?? "");
+    if (code === "42501") throw new UserFacingError("You don't have permission to change client delivery.");
+    if (code === "22023") throw new UserFacingError(`${msg.replace(/^[a-z]/, (c) => c.toUpperCase())}.`);
+    throw error;
+  }
+}
+
+/** Starts the agency's setup from a built-in starter (a copy it then owns) or blank. Replaces what was there. */
+export async function startAgencyDelivery(tx: UserTx, agencyId: string, starter: DeliveryStarter | null) {
+  const folders = starter ? starterLibraryFolders(starter) : [];
+  await guarded(() =>
+    tx
+      .insert(agencyDelivery)
+      .values({ agencyId, starter, libraryFolders: folders })
+      .onConflictDoUpdate({ target: agencyDelivery.agencyId, set: { starter, libraryFolders: folders } }),
+  );
+}
+
+/** Saves the Library folder template. New managed accounts get it; existing ones only through "Apply". */
+export async function saveLibraryTemplate(tx: UserTx, agencyId: string, input: unknown): Promise<LibraryTemplateFolder[]> {
+  const parsed = libraryTemplateInput.safeParse(input);
+  if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the folders.");
+  const folders = clean(parsed.data);
+  await guarded(() =>
+    tx
+      .insert(agencyDelivery)
+      .values({ agencyId, libraryFolders: folders })
+      .onConflictDoUpdate({ target: agencyDelivery.agencyId, set: { libraryFolders: folders } }),
+  );
+  return folders;
+}
+
+/** Adds the template's missing folders to every live client account of the agency (never removes or renames). */
+export async function applyLibraryTemplate(tx: UserTx, agencyId: string): Promise<number> {
+  const rows = await guarded(() => tx.execute<{ n: number }>(sql`select app.library_apply_template_all(${agencyId}::uuid) as n`));
+  return Number(rows[0]?.n ?? 0);
+}

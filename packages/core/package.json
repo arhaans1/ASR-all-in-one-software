@@ -18,6 +18,8 @@
     "./ai-providers": "./src/ai-providers.ts",
     "./ai-gen/catalog": "./src/ai-gen/catalog.ts",
     "./media-client": "./src/media-client.ts",
+    "./library-client": "./src/library-client.ts",
+    "./delivery-starter": "./src/delivery-starter.ts",
     "./social-client": "./src/social-client.ts",
     "./meta-ads-launch-spec": "./src/meta-ads-launch-spec.ts",
     "./domains": "./src/domains.ts",

@@ -11,6 +11,8 @@ export type LibraryTemplateFolder = {
   files?: string[];
   /** Top-level only: the funnels' home (a folder per funnel inside it). */
   funnels?: boolean;
+  /** Top-level only: shows the onboarding form's answers (a read-only page, not a stored file). */
+  responses?: boolean;
   children?: LibraryTemplateFolder[];
 };
 

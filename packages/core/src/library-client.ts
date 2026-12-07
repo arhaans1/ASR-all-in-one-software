@@ -9,6 +9,8 @@ export type LibraryTemplateFolder = {
   files?: string[];
   /** Top-level only: the funnels' home (a folder per funnel inside it). */
   funnels?: boolean;
+  /** Top-level only: shows the onboarding form's answers (a read-only page, not a stored file). */
+  responses?: boolean;
   children?: LibraryTemplateFolder[];
 };
 
@@ -98,4 +100,19 @@ export function moveTargets(folders: LibraryFolder[], id: string): LibraryFolder
     for (const f of folders) if (f.parentId && blocked.has(f.parentId) && !blocked.has(f.id)) (blocked.add(f.id), (grew = true));
   }
   return folders.filter((f) => !blocked.has(f.id));
+}
+
+/** Turns a name into a template key ("05 Strategy and Copy" → "strategy_and_copy"), unique among `taken`. */
+export function templateKey(folderName: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  const base =
+    folderName
+      .toLowerCase()
+      .replace(/^[0-9]+\s+/, "")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 34) || "folder";
+  let k = base;
+  for (let n = 2; used.has(k); n++) k = `${base}_${n}`;
+  return k;
 }
