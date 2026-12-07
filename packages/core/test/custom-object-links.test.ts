@@ -20,7 +20,9 @@ import {
   linkableObjectRecords,
   linkedObjectRecords,
   linkRecordTo,
+  listContacts,
   listObjectRecords,
+  describeFilter,
   recordLinkChoices,
   recordMergeFields,
   saveWorkflow,
@@ -136,6 +138,16 @@ describe("custom object links to deals and companies", () => {
     expect(rows.find((x) => x.name === "POL-5")!.contacts).toBe(0);
     expect((await as(owner, (tx) => contactObjectRecords(tx, subAccountId, asha))).map((x) => x.name)).toEqual(["POL-1"]);
     expect((await as(owner, (tx) => contactObjectRecords(tx, subAccountId, ravi))).map((x) => x.name)).toEqual(["POL-3"]);
+
+    // The contacts list filter: has (or hasn't) a record of the object, optionally with a field value.
+    const names = async (record: Parameters<typeof describeFilter>[0]["record"]) =>
+      (await as(owner, (tx) => listContacts(tx, subAccountId, { record }))).rows.map((c) => c.firstName).filter((n) => n === "Asha" || n === "Ravi").sort();
+    expect(await names({ objectId })).toEqual(["Asha", "Ravi"]);
+    expect(await names({ objectId, key: "plan", value: "health" })).toEqual(["Asha"]);
+    expect(await names({ objectId, key: "$name", value: "pol-3" })).toEqual(["Ravi"]);
+    expect(await names({ objectId, key: "premium", value: "8000" })).toEqual(["Ravi"]);
+    expect(await names({ objectId, none: true, key: "plan", value: "Health" })).toEqual(["Ravi"]);
+    expect(describeFilter({ record: { objectId, key: "plan", value: "Health" } }, { object: () => "Policy", objectField: () => "Plan" })).toEqual(['Has a Policy record with Plan "Health"']);
 
     // Export: the same columns read back (first linked contact's email / phone), newest first.
     const out = await as(owner, (tx) => exportObjectRecords(tx, subAccountId, objectId));
