@@ -294,7 +294,8 @@ export async function docToDocx(title: string, html: string, deps: { download?: 
 
 /**
  * pdfmake 0.2 (its pdfkit fork is CommonJS throughout; pdfmake 0.3's pdfkit require()s ESM-only packages, which the
- * Vercel runtime refuses). Loaded on the first PDF only, so a problem here can't break other routes. Fonts are
+ * Vercel runtime refuses). Loaded on the first PDF only, never when @asr/core is imported: loading it at start took
+ * down every route that uses @asr/core when the server couldn't load it (7 Dec 2026). Fonts are
  * pdfmake's embedded Roboto (nothing is read from disk: the built-in PDF fonts would read .afm files), and images are
  * data: URLs embedded before (pdfmake reads any other image string as a file path).
  */
