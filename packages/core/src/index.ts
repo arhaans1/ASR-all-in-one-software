@@ -17,6 +17,7 @@ export * from "./one-by-one";
 export * from "./custom-fields";
 export * from "./custom-field-groups";
 export * from "./contact-import";
+export * from "./opportunity-csv";
 export * from "./custom-values";
 export * from "./plans";
 export * from "./audit";

@@ -1,7 +1,7 @@
-import { canManage, contactDisplayName, contactPickList, getPreferences, listCustomFields, listPipelineSummaries, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
-import { KanbanSquare, SlidersHorizontal } from "lucide-react";
+import { canExportDeals, canManage, contactDisplayName, contactPickList, getPreferences, listCustomFields, listPipelineSummaries, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { Download, KanbanSquare, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
-import { ButtonLink, cn, EmptyState, PageHeader } from "@/components/ui";
+import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { Board } from "./board";
 import { BoardTotals, BoardTotalsProvider } from "./board-totals";
@@ -35,19 +35,20 @@ export default async function OpportunitiesPage({
         () => listPipelineSummaries(tx, subAccountId),
         () => listCustomFields(tx, subAccountId, "opportunity"),
         () => getPreferences(tx, user.sub),
+        () => canExportDeals(tx, subAccountId),
       ),
     ),
   );
   const guessLoad = startLoading(asUser((tx) => loadBoard(tx, subAccountId, pipelineParam, status)).catch(() => null));
   const boardData = startLoading(
     (async () => {
-      const [[pipelines, dealFields, prefs], guess] = await Promise.all([listsLoad(), guessLoad()]);
+      const [[pipelines, dealFields, prefs, canExport], guess] = await Promise.all([listsLoad(), guessLoad()]);
       const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
       if (!pipeline) return null;
       const loaded = guess?.pipelineId === pipeline.id ? guess : await asUser((tx) => loadBoard(tx, subAccountId, pipeline.id, status));
       if (!loaded) return null;
       const { board, openBoard } = loaded;
-      return { pipelines, pipeline, board, openBoard, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
+      return { pipelines, pipeline, board, openBoard, dealFields, canExport, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
     })(),
   );
   // The contact picker is checked row by row by RLS, so it loads in its own transaction alongside the board and the
@@ -66,7 +67,7 @@ export default async function OpportunitiesPage({
   if (!data) {
     return <EmptyState icon={KanbanSquare} title="No pipelines yet">An admin can create one.</EmptyState>;
   }
-  const { pipelines, pipeline, board, openBoard, contacts, dealFields, cardFields } = data;
+  const { pipelines, pipeline, board, openBoard, contacts, dealFields, cardFields, canExport } = data;
   const total = board.reduce((sum, s) => sum + s.total, 0);
   const count = board.reduce((n, s) => n + s.opportunities.length, 0);
   const contactOptions = contacts
@@ -87,6 +88,19 @@ export default async function OpportunitiesPage({
               <ButtonLink href={`/s/${subAccountId}/contacts/fields?object=opportunity`} variant="ghost">
                 <SlidersHorizontal /> Deal fields
               </ButtonLink>
+            ) : null}
+            <ButtonLink href={`/s/${subAccountId}/opportunities/import?pipeline=${pipeline.id}`} variant="ghost">
+              <Upload /> Import
+            </ButtonLink>
+            {canExport ? (
+              <a
+                href={`/s/${subAccountId}/opportunities/export?${new URLSearchParams({ pipeline: pipeline.id, status })}`}
+                className={buttonClass("ghost")}
+                title={`Download the ${STATUSES.find((s) => s.key === status)!.label.toLowerCase()} deals of ${pipeline.name} as a CSV file`}
+                data-deal-export
+              >
+                <Download /> Export
+              </a>
             ) : null}
             <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} canManage={manager} />
             {manager ? (

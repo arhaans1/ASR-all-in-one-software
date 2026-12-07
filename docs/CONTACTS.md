@@ -190,3 +190,36 @@ fits, e.g. "Address") and the object's own fields, and links to any number of co
 - MCP connector: `list_custom_objects`, `create_custom_object`, `set_custom_object_fields`, `delete_custom_object`,
   `list_object_records`, `get_object_record`, `create_object_record`, `update_object_record`,
   `link_object_record_contacts`, `delete_object_record`. Objects can be named by id or key (e.g. `property`).
+
+## Import and export deals
+Opportunities has **Import** and **Export** buttons next to the pipeline picker.
+
+**Import** (`/s/<account>/opportunities/import`) takes a CSV with one deal per row, up to 20,000 rows, sent in batches
+of 500.
+- Columns are matched by their names, and each can be changed or skipped:
+  - deal name, stage, status, value, currency and lost reason;
+  - the contact's name (or first and last name), email, phone and company;
+  - deal fields.
+  - Pipeline, Owner, Created and Updated columns of an export are left out.
+- Pick the pipeline the deals go into. The stage is matched by name, ignoring case. A row with no stage goes to the
+  first stage. A stage the pipeline doesn't have is a problem row.
+- Status: open (the default), won, lost or abandoned. Value can be written like `₹1,25,000`.
+- The contact is found by email, then by phone. Matching uses the same digits, so `98100 11111` finds `+91 98100 11111`.
+- If no contact is found, the row adds one, tagged as you choose, with source "Deal import". This needs the
+  "Import contacts" permission and counts against the plan's contact limit. You can turn this off. A row without a
+  deal name is named after the contact.
+- Same deal again (same contact, same name, same pipeline): skip the row, or update the deal. An update changes the
+  stage, status, value, currency and fields to what the file says; empty cells change nothing.
+- Bad rows are listed with their row number and can be downloaded with the original columns. The other rows still import.
+- Each deal is added the same way as one added by hand, so automations for new deals and status changes run.
+
+**Export** downloads the deals shown on the board as a CSV (`/s/<account>/opportunities/export?pipeline=&status=`):
+- the pipeline and status on screen;
+- deal name, pipeline, stage, status, value, currency and lost reason;
+- the contact's name, email, phone and company, and the owner;
+- deal fields;
+- created and updated days, in the account's time zone.
+
+The file opens in Excel and Google Sheets and imports back. Rows carry contact details, so it needs the
+"Export contacts" permission; without it the button is hidden and the link answers 403. It reads as the signed-in
+person (RLS). Logic in `packages/core/src/opportunity-csv.ts`.
