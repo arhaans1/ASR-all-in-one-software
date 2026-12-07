@@ -207,6 +207,9 @@ importers:
       mailparser:
         specifier: 3.15.0
         version: 3.15.0
+      marked:
+        specifier: 18.3.0
+        version: 18.3.0
       nodemailer:
         specifier: 10.6.1
         version: 10.6.1
@@ -2835,9 +2838,9 @@ packages:
     resolution: {integrity: sha512-24oL5vCMpFd6lGLbD3vPrmcAEGFScDPX9eARY8TXsRVBSde93xP2iG7+8pg5M56Yiu9Uy14hCVN1E+yj5LMtyQ==}
     engines: {node: '>=20.0.0'}
 
-  libsignal@git+https://git@github.com:whiskeysockets/libsignal-node.git#bcea72df9ec34d9d9140ab30619cf479c7c144c7:
-    resolution: {commit: bcea72df9ec34d9d9140ab30619cf479c7c144c7, repo: git@github.com:whiskeysockets/libsignal-node.git, type: git}
-    version: 6.0.0
+  libsignal@git+https://git@github.com:whiskeysockets/libsignal-node.git#64345d0e30ca6adba46d76a90f9546270002fe7d:
+    resolution: {commit: 64345d0e30ca6adba46d76a90f9546270002fe7d, repo: git@github.com:whiskeysockets/libsignal-node.git, type: git}
+    version: 6.0.1
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -2945,6 +2948,11 @@ packages:
   mailparser@3.15.0:
     resolution: {integrity: sha512-vGKvLx7Hp9GEl0u+C/7V0v+ryYqwUksZSfNTvIqB8MM39AzQ5jrFgSxGXbpU9rVcDkt4hgRDVGneIme9oxLe3A==}
     engines: {node: '>=20.0.0'}
+
+  marked@18.3.0:
+    resolution: {integrity: sha512-ed8zmPXlBb3UfGXN5iHMQyMhFpdqLgoV5umUXx/Q1R+FW3q8VpqpyoKUwlENL9appo2UMvNLURDVaT3AMOryGA==}
+    engines: {node: '>= 20'}
+    hasBin: true
 
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
@@ -5104,7 +5112,7 @@ snapshots:
       '@hapi/boom': 9.1.4
       async-mutex: 0.5.0
       axios: 1.21.1
-      libsignal: git+https://git@github.com:whiskeysockets/libsignal-node.git#bcea72df9ec34d9d9140ab30619cf479c7c144c7
+      libsignal: git+https://git@github.com:whiskeysockets/libsignal-node.git#64345d0e30ca6adba46d76a90f9546270002fe7d
       music-metadata: 11.16.1
       pino: 9.14.0
       protobufjs: 7.6.6
@@ -5763,7 +5771,7 @@ snapshots:
 
   libqp@3.0.2: {}
 
-  libsignal@git+https://git@github.com:whiskeysockets/libsignal-node.git#bcea72df9ec34d9d9140ab30619cf479c7c144c7:
+  libsignal@git+https://git@github.com:whiskeysockets/libsignal-node.git#64345d0e30ca6adba46d76a90f9546270002fe7d:
     dependencies:
       curve25519-js: 0.0.4
       protobufjs: 7.6.6
@@ -5853,6 +5861,8 @@ snapshots:
       nodemailer: 10.6.1
       punycode.js: 2.3.1
       tlds: 1.261.0
+
+  marked@18.3.0: {}
 
   math-intrinsics@1.1.0: {}
 

@@ -110,6 +110,15 @@ export async function proxy(request: NextRequest) {
     const site = await lookupDomain(host);
     if (site) {
       const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
+      // The blog (docs/BLOG.md): /blog, /blog/<post> and /blog/rss.xml. A published page with the address "blog"
+      // (or one that used to have it) keeps /blog itself.
+      const blog = /^\/blog(?:\/(rss\.xml|[a-z0-9][a-z0-9-]{0,99}))?$/.exec(path);
+      if (blog && (blog[1] || ((await pageKind(site.subAccountId, "blog")) === null && !(await movedTo(site.subAccountId, "blog"))))) {
+        const url = request.nextUrl.clone();
+        url.pathname = `/b/${site.subAccountId}${blog[1] ? `/${blog[1]}` : ""}`;
+        const visit = pageVisit(request, host);
+        return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+      }
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       const url = request.nextUrl.clone();
       const valid = !!slug && /^[a-z0-9-]{1,64}$/.test(slug);
@@ -148,7 +157,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/hooks|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  if (/^\/(p|b|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/hooks|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

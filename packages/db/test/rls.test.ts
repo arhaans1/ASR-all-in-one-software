@@ -377,7 +377,7 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "get_certificate", "get_public_calendar", "get_public_form",
+      "blog_index", "blog_post_public", "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "get_certificate", "get_public_calendar", "get_public_form",
       "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
@@ -3929,6 +3929,68 @@ describe("goals", () => {
     expect(+o!.wonAt!).toBeGreaterThan(Date.now() - 60_000);
     const [lost] = await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ status: "lost" }).where(eq(opportunities.id, o!.id)).returning());
     expect(lost!.wonAt).toBeNull();
+  });
+});
+
+describe("blog posts (docs/BLOG.md)", () => {
+  it("Pages & websites reads them, writing needs funnels.edit, publishing funnels.publish; visitors read live posts only", async () => {
+    const { blogPosts, memberships } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const writer = await t.createUser("blog-writer@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: writer, role: "user", modules: ["funnels"] }));
+    const [m] = await t.admin.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, writer), eq(memberships.subAccountId, ids.subA1)));
+    await t.admin.execute(sql`insert into public.membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'funnels.publish', 'deny')
+      on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    const post = { ...base, title: "Hello", slug: "hello-rls", body: "# Hi" };
+
+    // A team member with Pages & websites writes drafts but can't publish without funnels.publish (or delete).
+    const [draft] = await as(writer, (tx) => tx.insert(blogPosts).values({ ...post, createdBy: writer }).returning());
+    expect(await pgError(as(writer, (tx) => tx.insert(blogPosts).values({ ...post, slug: "live-rls", status: "published", publishedAt: new Date() })))).toBe("42501");
+    expect(await pgError(as(writer, (tx) => tx.update(blogPosts).set({ status: "published", publishedAt: new Date() }).where(eq(blogPosts.id, draft!.id))))).toBe("42501");
+    expect(await as(writer, (tx) => tx.update(blogPosts).set({ title: "Hello again" }).where(eq(blogPosts.id, draft!.id)).returning())).toHaveLength(1);
+    expect(await as(writer, (tx) => tx.delete(blogPosts).where(eq(blogPosts.id, draft!.id)).returning())).toEqual([]);
+    // Admins publish; then the writer can't change the live post or take it down.
+    await as(ids.clientAdmin, (tx) => tx.update(blogPosts).set({ status: "published", publishedAt: new Date(Date.now() - 60_000) }).where(eq(blogPosts.id, draft!.id)));
+    expect(await pgError(as(writer, (tx) => tx.update(blogPosts).set({ title: "Sneaky" }).where(eq(blogPosts.id, draft!.id))))).toBe("42501");
+    expect(await pgError(as(writer, (tx) => tx.update(blogPosts).set({ status: "draft" }).where(eq(blogPosts.id, draft!.id))))).toBe("42501");
+    // Without the module, from another agency, signed out: nothing.
+    const reporter = await t.createUser("blog-reporter@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: reporter, role: "user", modules: ["reporting"] }));
+    expect(await as(reporter, (tx) => tx.select().from(blogPosts))).toEqual([]);
+    expect(await pgError(as(reporter, (tx) => tx.insert(blogPosts).values({ ...post, slug: "x-rls" })))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(blogPosts))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(blogPosts).values({ ...post, slug: "b-rls" })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(blogPosts)))).toBe("42501");
+    // The database checks what a post can be.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(blogPosts).values({ ...post, slug: "Bad Slug" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(blogPosts).values({ ...post, slug: "no-date", status: "published" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(blogPosts).values({ ...post, slug: "http-cover", coverImageUrl: "http://x.test/a.png" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(blogPosts).values(post)))).toBe("23505");
+
+    // Visitors: live posts only (not drafts, not scheduled), through the two functions.
+    await as(ids.ownerA, (tx) => tx.insert(blogPosts).values([
+      { ...post, slug: "scheduled-rls", title: "Later", status: "published", publishedAt: new Date(Date.now() + 86_400_000), categories: ["Hidden"] },
+      { ...post, slug: "draft-rls", title: "Draft" },
+      { ...post, slug: "second-rls", title: "Second", status: "published", publishedAt: new Date(), categories: ["Tips", "News"] },
+    ]));
+    const index = async (category = "", page = 1) =>
+      (await withAnon(t.admin, (tx) => tx.execute<{ j: { total: number; categories: string[]; posts: { slug: string }[] } | null }>(sql`select app.blog_index(${ids.subA1}::uuid, ${category}, ${page}) as j`)))[0]!.j;
+    const one = async (slug: string) => (await withAnon(t.admin, (tx) => tx.execute<{ j: { post: { body: string }; more: { slug: string }[] } | null }>(sql`select app.blog_post_public(${ids.subA1}::uuid, ${slug}) as j`)))[0]!.j;
+    const all = await index();
+    expect(all!.posts.map((p) => p.slug)).toEqual(["second-rls", "hello-rls"]);
+    expect(all!.total).toBe(2);
+    expect(all!.categories).toEqual(["News", "Tips"]);
+    expect((await index("tips"))!.posts.map((p) => p.slug)).toEqual(["second-rls"]);
+    expect((await index("", 2))!.posts).toEqual([]);
+    expect((await one("hello-rls"))!.post.body).toBe("# Hi");
+    expect((await one("hello-rls"))!.more.map((p) => p.slug)).toEqual(["second-rls"]);
+    expect(await one("scheduled-rls")).toBeNull();
+    expect(await one("draft-rls")).toBeNull();
+    expect((await withAnon(t.admin, (tx) => tx.execute<{ j: unknown }>(sql`select app.blog_index(${ids.subB1}::uuid, '', 1) as j`)))[0]!.j).toBeNull();
+
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "blog_posts"), eq(auditLog.entityId, draft!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update", "update"]);
+    await t.admin.delete(blogPosts).where(eq(blogPosts.subAccountId, ids.subA1));
   });
 });
 

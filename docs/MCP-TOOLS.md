@@ -240,6 +240,22 @@ websites, Conversations, Automations, the social planner or Meta Ads). MCP reque
 after that check the file is stored with the server key (a CLAUDE.md exception) and the library row is added as
 the person (RLS, audit). If the row is refused, the file is removed again.
 
+## Blog
+
+Pages & websites (docs/BLOG.md). Writing needs Edit pages, publishing (or changing a live or scheduled post)
+Publish pages, deleting Delete pages, the same as in the app.
+
+| Tool | What it does |
+|---|---|
+| `list_blog_posts` | Posts, newest first, with `state` (draft, scheduled, live), date, categories, `url` and `editorUrl`; `blogUrl` is the blog's address. |
+| `get_blog_post` | One post with its Markdown `body` and settings. |
+| `create_blog_post` | `title` and optional `body` (Markdown), `slug`, `excerpt`, `cover_image_url`, `author_name`, `categories` (up to 10), `seo_title`, `seo_description`. A draft unless `publish: "now"` or `publish_at` (an ISO time with offset; a later time schedules it). |
+| `update_blog_post` | `post_id` and only what changes; `publish: "now"`, `publish_at` or `publish: "draft"` (offline again). A live post's changes go live. |
+| `delete_blog_post` | Deletes it for good. |
+
+Links use the account's first connected domain (`https://<domain>/blog/<slug>`), else the app's address
+(`/b/<account>/<slug>`). Images: `upload_media` returns an https link for `cover_image_url` or `![alt](…)` in the body.
+
 ## Goals
 
 Reading needs Reporting; changes are admin-only (the same as the Goals card on the Reporting page, docs/GOALS.md).

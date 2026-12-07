@@ -1,5 +1,5 @@
 import { canManage, listAiCredentials, listPages } from "@asr/core";
-import { Activity, ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
+import { Activity, ExternalLink, FileText, Globe, KeyRound, Newspaper } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { QrButton } from "@/components/qr-code";
@@ -70,6 +70,9 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
         description="Landing pages and websites. Write them with AI, then click any text to edit it."
         actions={
           <div className="flex flex-wrap gap-2">
+            <ButtonLink href={`/s/${subAccountId}/pages/blog`} variant="secondary">
+              <Newspaper /> Blog
+            </ButtonLink>
             {keys !== null ? (
               <>
                 <ButtonLink href={`/s/${subAccountId}/pages/domains`} variant="secondary">
