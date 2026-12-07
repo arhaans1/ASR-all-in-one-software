@@ -14,7 +14,7 @@ test("recurring tasks: a weekly task shows its repeat, and marking it done adds 
   // Without a due date it's refused, inline.
   await dialog.getByRole("button", { name: "Add task" }).click();
   await expect(dialog.getByText("A repeating task needs a due date")).toBeVisible();
-  await dialog.getByLabel("Due").fill("2027-01-04T10:00");
+  await dialog.getByRole("textbox", { name: /^Due/ }).fill("2027-01-04T10:00");
   await dialog.getByRole("button", { name: "Add task" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Repeats every week")).toBeVisible();

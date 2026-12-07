@@ -25,7 +25,7 @@ test("contact page: payments, and giving / removing course and community access"
   await dialog.getByRole("button", { name: "Give access" }).click();
   await expect(dialog).toBeHidden();
   const access = page.getByRole("list", { name: "Course and community access" });
-  await expect(access.getByRole("link", { name: "Fertility Basics" })).toBeVisible();
+  await expect(access.locator(`a[href*="/courses/"]`, { hasText: "Fertility Basics" })).toBeVisible();
   await expect(access.getByText(/given by hand/)).toBeVisible();
   // Every course is given, so the button goes away.
   await expect(page.getByRole("button", { name: "Give course" })).toHaveCount(0);
@@ -36,12 +36,13 @@ test("contact page: payments, and giving / removing course and community access"
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(access.getByRole("link", { name: "Mums Circle" })).toBeVisible();
-  await expect(access.getByText("Member", { exact: true })).toBeVisible();
+  await expect(access.getByRole("listitem").filter({ hasText: "Mums Circle" }).getByText("Member", { exact: true })).toBeVisible();
 
   // Remove the course (progress kept), then give it back on the same record.
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Remove access to Fertility Basics" }).click();
-  await expect(access.getByText("Removed", { exact: true })).toBeVisible();
+  const courseRow = access.getByRole("listitem").filter({ has: page.locator(`a[href*="/courses/"]`) });
+  await expect(courseRow.getByText("Removed", { exact: true })).toBeVisible();
   const [enrollment] = await db`select id, status from course_enrollments where contact_id = ${contact!.id}`;
   expect(enrollment).toMatchObject({ status: "revoked" });
   await page.getByRole("button", { name: "Give back access to Fertility Basics" }).click();
@@ -52,6 +53,6 @@ test("contact page: payments, and giving / removing course and community access"
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Remove from Mums Circle" }).click();
   await expect(page.getByRole("button", { name: "Add back to Mums Circle" })).toBeVisible();
-  const [member] = await db`select status from community_members where contact_id = ${contact!.id}`;
+  const [member] = await db`select m.status from community_members m join communities c on c.id = m.community_id where m.contact_id = ${contact!.id} and c.name = 'Mums Circle'`;
   expect(member).toMatchObject({ status: "removed" });
 });

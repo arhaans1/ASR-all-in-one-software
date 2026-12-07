@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
 test("Custom fields: a text-box list keeps one entry per line on the contact and in the CSV export", async ({ page }) => {
-  const { subAccountId } = await newWorkspace(page, "Field lists");
+  const { subAccountId } = await newWorkspace(page, "Fieldlist");
   await page.goto(`/s/${subAccountId}/contacts/fields`);
   await page.getByRole("button", { name: "Add field" }).first().click();
   const add = page.getByRole("dialog");
