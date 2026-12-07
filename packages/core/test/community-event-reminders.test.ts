@@ -1,0 +1,121 @@
+import { randomBytes } from "node:crypto";
+import { withService, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  connectEmailChannel,
+  createAgency,
+  createCourse,
+  createSubAccount,
+  enrollByEmail,
+  eventInputValue,
+  eventReminderEmail,
+  getCourse,
+  runCommunityEventReminders,
+  saveCommunityEvent,
+  updateCourse,
+  type MailMessage,
+  type TransportFactory,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+
+let t: TestDb;
+let owner: string;
+let agencyId: string;
+let subAccountId: string;
+let groupId: string;
+let priya: string;
+const as = <T>(fn: (tx: UserTx) => Promise<T>, user = owner) => withUser(t.admin, { sub: user }, fn);
+const server = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+const scope = () => ({ agencyId, subAccountId, userId: owner });
+const inMinutes = (m: number) => eventInputValue(new Date(Date.now() + m * 60_000), "Asia/Kolkata");
+const mails: MailMessage[] = [];
+const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: `<m${mails.length}@test>` }) });
+const due = () => server((tx) => tx.execute<{ event_id: string; contact_id: string; kind: string; email: string }>(sql`select * from app.community_event_reminders_due(100)`));
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Lets Conceive" }));
+  await as((tx) => connectEmailChannel(tx, scope(), { address: "hi@lc.in", displayName: null, host: "smtp.test", port: 465, user: "u", password: "p" }, transport));
+  const courseId = await as((tx) => createCourse(tx, scope(), "Bootcamp"));
+  await as((tx) => updateCourse(tx, subAccountId, courseId, { title: "Bootcamp", description: "", coverImageUrl: "", status: "published" }));
+  groupId = (await as((tx) => getCourse(tx, subAccountId, courseId)))!.group!.id;
+  await t.admin.execute(sql`update communities set status = 'published' where id = ${groupId}`);
+  priya = await as((tx) => enrollByEmail(tx, scope(), courseId, { email: "priya@example.com", name: "Priya Sharma" }));
+  const ravi = await as((tx) => enrollByEmail(tx, scope(), courseId, { email: "ravi@example.com", name: "Ravi" }));
+  const meera = await as((tx) => enrollByEmail(tx, scope(), courseId, { email: "meera@example.com", name: "Meera" }));
+  // Ravi unsubscribed; Meera turned announcement emails off.
+  await t.admin.execute(sql`update contacts set unsubscribed_at = now() where id = ${ravi}`);
+  await t.admin.execute(sql`insert into member_profiles (agency_id, sub_account_id, contact_id, notify_announcements) values (${agencyId}, ${subAccountId}, ${meera}, false)`);
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("community event reminders", () => {
+  it("email each member once, in the right window, and again after the event moves", async () => {
+    const soon = await as((tx) => saveCommunityEvent(tx, scope(), groupId, { title: "Live Q&A", startsAt: inMinutes(30), durationMinutes: 60, location: "https://meet.example.com/abc", reminders: ["1h", "1d"], origin: "https://app.example.com" }));
+    const tomorrow = await as((tx) => saveCommunityEvent(tx, scope(), groupId, { title: "Office hours", startsAt: inMinutes(20 * 60), durationMinutes: 30, reminders: ["1d", "1h"] }));
+    await as((tx) => saveCommunityEvent(tx, scope(), groupId, { title: "No reminders", startsAt: inMinutes(30), durationMinutes: 30 }));
+    await as((tx) => saveCommunityEvent(tx, scope(), groupId, { title: "Too far", startsAt: inMinutes(30 * 60), durationMinutes: 30, reminders: ["1d"] }));
+
+    const [stored] = await t.admin.execute<{ reminders: string[]; origin: string | null }>(sql`select reminders, origin from community_events where id = ${soon}`);
+    expect(stored).toEqual({ reminders: ["1d", "1h"], origin: "https://app.example.com" });
+
+    // Only Priya: Ravi unsubscribed and Meera turned announcements off. "1d" isn't sent in the last 3 hours.
+    const rows = await due();
+    expect(rows.map((r) => [r.event_id, r.contact_id, r.kind, r.email])).toEqual([
+      [soon, priya, "1h", "priya@example.com"],
+      [tomorrow, priya, "1d", "priya@example.com"],
+    ]);
+
+    expect(await runCommunityEventReminders(server, { transport })).toEqual({ due: 2, sent: 2 });
+    expect(mails.map((m) => [m.to, m.subject])).toEqual([
+      ["priya@example.com", "Starting soon: Live Q&A"],
+      ["priya@example.com", "Reminder: Office hours is coming up"],
+    ]);
+    expect(String(mails[0]!.text)).toContain("Join here: https://meet.example.com/abc");
+    expect(String(mails[0]!.text)).toContain(`https://app.example.com/learn/${subAccountId}/calendar`);
+    const [queued] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from messages m join conversations c on c.id = m.conversation_id where c.contact_id = ${priya} and m.channel = 'email' and m.status = 'sent'`);
+    expect(queued!.n).toBe(2);
+
+    // Not twice.
+    expect(await runCommunityEventReminders(server, { transport })).toEqual({ due: 0, sent: 0 });
+    expect(await server((tx) => tx.execute<{ ok: boolean }>(sql`select app.community_event_mark_reminder(${soon}, ${priya}, '1h') as ok`))).toEqual([{ ok: false }]);
+
+    // Moving the event reminds again for the new time; editing other details doesn't.
+    const [cur] = await t.admin.execute<{ starts_at: Date }>(sql`select starts_at from community_events where id = ${soon}`);
+    await as((tx) => saveCommunityEvent(tx, scope(), groupId, { id: soon, title: "Live Q&A (new link)", startsAt: eventInputValue(new Date(cur!.starts_at), "Asia/Kolkata"), durationMinutes: 60, reminders: ["1h", "1d"] }));
+    const [kept] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from community_event_reminders where event_id = ${soon}`);
+    expect(kept!.n).toBe(1);
+    await as((tx) => saveCommunityEvent(tx, scope(), groupId, { id: soon, title: "Live Q&A", startsAt: inMinutes(45), durationMinutes: 60, reminders: ["1h"] }));
+    const [moved] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from community_event_reminders where event_id = ${soon}`);
+    expect(moved!.n).toBe(0);
+    expect((await due()).map((r) => [r.event_id, r.kind])).toEqual([[soon, "1h"]]);
+
+    // Turning reminders off stops them.
+    await as((tx) => saveCommunityEvent(tx, scope(), groupId, { id: soon, title: "Live Q&A", startsAt: inMinutes(45), durationMinutes: 60, reminders: [] }));
+    expect(await due()).toEqual([]);
+  });
+
+  it("are for the jobs runner only, and the team can read who was reminded", async () => {
+    for (const q of [sql`select * from app.community_event_reminders_due(10)`, sql`select app.community_event_mark_reminder(gen_random_uuid(), gen_random_uuid(), '1h')`]) {
+      await expect(as((tx) => tx.execute(q))).rejects.toMatchObject({ cause: { code: "42501" } });
+    }
+    const seen = await as((tx) => tx.execute<{ kind: string }>(sql`select kind from community_event_reminders order by kind`));
+    expect(seen.map((r) => r.kind)).toEqual(["1d"]);
+    await expect(as((tx) => tx.execute(sql`delete from community_event_reminders`))).rejects.toMatchObject({ cause: { code: "42501" } });
+  });
+
+  it("word the email on the account's clock", () => {
+    const base = { sub_account_id: "s1", first_name: " ", title: "Live Q&A", starts_at: "2030-01-15T13:30:00Z", duration_minutes: 60, location: "Taj, Mumbai", origin: null, community_name: "VIP circle", business_name: "Lets Conceive", timezone: "Asia/Kolkata" };
+    const day = eventReminderEmail({ ...base, kind: "1d" });
+    expect(day.subject).toBe("Reminder: Live Q&A is coming up");
+    expect(day.body).toBe("Hi there,\n\nLive Q&A in VIP circle is on Tuesday, 15 January at 7:00 pm.\n\nWhere: Taj, Mumbai\n\nLets Conceive");
+  });
+});

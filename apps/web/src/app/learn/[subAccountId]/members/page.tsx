@@ -1,4 +1,5 @@
 import { safeHref, studentMembers } from "@asr/core";
+import Link from "next/link";
 import { getDatabase, withService } from "@asr/db";
 import { Search } from "lucide-react";
 import { requirePortal } from "../_ui/load";
@@ -16,6 +17,8 @@ export default async function Members({ params, searchParams }: { params: Promis
   const portal = await requirePortal(sub);
   const q = typeof (await searchParams).q === "string" ? (await searchParams).q!.trim().slice(0, 60) : "";
   const dir = await withService(getDatabase(), (tx) => studentMembers(tx, sub, portal.contactId, q || null));
+  // Member chat is on: each member gets a Message button.
+  const chatOn = portal.home.unread_chats != null;
   return (
     <PortalShell sub={sub} tab="members" home={portal.home}>
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">
@@ -45,6 +48,11 @@ export default async function Members({ params, searchParams }: { params: Promis
                     {m.joined_at ? ` · joined ${MONTH.format(new Date(m.joined_at))}` : ""}
                   </p>
                   {m.bio ? <p className="mt-1.5 line-clamp-3 text-sm whitespace-pre-wrap text-black/75">{m.bio}</p> : null}
+                  {chatOn && !m.me ? (
+                    <Link href={`/learn/${sub}/chats/${m.contact_id}`} className="mt-1.5 inline-block rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]" style={{ color: portal.color }}>
+                      Message
+                    </Link>
+                  ) : null}
                   {link ? (
                     <a href={link} target="_blank" rel="noopener noreferrer nofollow ugc" className="mt-1 block truncate text-sm hover:underline" style={{ color: portal.color }}>
                       {link.replace(/^https?:\/\//, "").replace(/\/$/, "")}

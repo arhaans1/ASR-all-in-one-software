@@ -30,8 +30,10 @@ test("community: a live group with a team post and an event; a member posts, lik
   const tomorrow = new Date(Date.now() + 86_400_000);
   await page.getByLabel("Starts").fill(`${tomorrow.toISOString().slice(0, 10)}T18:30`);
   await page.getByLabel("Meeting link or place").fill("https://meet.google.com/abc-defg-hij");
+  await page.getByRole("group", { name: "Email members a reminder" }).getByLabel("An hour before").check();
   await page.getByRole("button", { name: "Add event" }).click();
   await expect(page.getByText("Weekly live Q&A").first()).toBeVisible();
+  await expect(page.getByText("Reminder emails: an hour before")).toBeVisible();
 
   // A member, added by hand.
   const email = `${unique("member")}@gmail.com`;
