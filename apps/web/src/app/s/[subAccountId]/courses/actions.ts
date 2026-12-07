@@ -2,6 +2,11 @@
 
 import type { Assignment, Quiz } from "@asr/core";
 import {
+  createAiClient,
+  prepareAiRequest,
+  recordAiUsage,
+  writeQuizQuestions,
+  type QuizQuestion,
   addLesson,
   addModule,
   buildCourseWithAi,
@@ -30,6 +35,18 @@ const path = (sub: string, id?: string) => `/s/${sub}/courses${id ? `/${id}` : "
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "courses");
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
+}
+
+/** "Write questions with AI" (docs/COURSES.md "Quizzes"): questions from the lesson's title and notes; nothing is saved here. */
+export async function writeQuizQuestionsAction(sub: string, input: { title: string; notes: string; existing: string[] }): Promise<DataResult<QuizQuestion[]>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const { credential } = await asUser((tx) => prepareAiRequest(tx, s));
+    const ai = createAiClient(credential);
+    const r = await writeQuizQuestions(ai, { title: String(input.title).slice(0, 300), notes: String(input.notes).slice(0, 20_000), count: 5, existing: input.existing.map(String).slice(0, 30) });
+    await asUser((tx) => recordAiUsage(tx, s, { provider: ai.provider, model: ai.model, feature: "quiz_questions", ...r.usage }));
+    return r.questions;
+  }, "writeQuizQuestions");
 }
 
 export async function createCourseAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {

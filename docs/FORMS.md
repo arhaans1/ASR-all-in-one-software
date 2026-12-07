@@ -414,3 +414,23 @@ published yet. Those submissions save the contact, but no deal is created and no
 the form is on, the form builder and the funnel page say so (with links to each automation), and the
 connector's `create_form` (with `funnel_id`) and `add_form_to_funnel` replies add a `warning` and
 `inactive_automations` (`idleFormAutomations` in `@asr/core`).
+
+## Analytics
+
+Each form has an **Analytics** page (next to Submissions in the form builder; GHL's form analytics): for the last 7, 30
+or 90 days, how many people **saw** the form, how many **started** it (typed or picked a first answer), how many
+**submissions** it got and the **conversion** (submissions out of people who saw it), a chart per day of people and
+submissions, and for multi-step forms a **Step by step** list: how many people reached each step and how many sent it.
+
+The public form (hosted link, embed, page section and pop-up; never the builder's preview) sends a small beacon to
+`/api/forms/<id>/track` when it's shown, on the first answer, on each Next and after a successful submit. A person is
+the page tracker's first-party visitor id when the page has one, else a random id kept in the browser
+(`asr_form_vid`); no IP address or answers are stored. Rows are one per form, person and day in `form_visits`
+(written only by the server through `app.record_form_event`, `app_service`), readable by people with the Funnels
+module. Paused forms aren't counted, robots are skipped, and each address can send 60 events a minute (a form 1,200).
+Visits older than 100 days are removed by the jobs tick (`app.form_visits_prune`); submissions themselves are kept.
+Submission counts come from the submissions, so they include those made before analytics existed; views start when
+this shipped.
+
+The connector's `get_form_stats` returns the same numbers (with a link to the page).
+

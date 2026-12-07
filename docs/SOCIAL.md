@@ -93,6 +93,14 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 - Code: `importSocialPosts` in `packages/core/src/social-import.ts` (one savepoint per row), the page in
   `apps/web/src/app/s/[subAccountId]/social/import`.
 
+## Write with AI
+
+Under the post text, the composer has a box to **Write with AI**. Describe the post ("Diwali offer on teeth whitening") and the account's AI writes it. This matches GoHighLevel's Content AI in the social planner. Once there's text, the same box becomes **Rewrite with AI** ("shorter", "more playful", "add a question") and changes the current text.
+
+- It writes for the chosen accounts: Instagram posts end with 5 to 10 hashtags, Facebook posts have at most 3, and "both" when both kinds of account are picked. It uses the brand kit's business name, tagline, tone of voice and facts. It doesn't invent prices, offers or links; where one is needed it writes a placeholder in square brackets.
+- Nothing is saved until the person saves the post. Per-platform texts and the first comment stay as they are.
+- Cost: it uses the account's own AI key and counts one AI request against the plan's monthly AI requests (feature `social_post`). Code: `writeSocialPostText` in `packages/core/src/ai-writing.ts` and `writeSocialPostAction`.
+
 ## Media
 
 The media library now holds videos too (MP4 / MOV up to 50 MB; images up to 15 MB) in a **Social** folder. Videos go

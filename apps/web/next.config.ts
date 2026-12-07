@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source; Next compiles them.
   transpilePackages: ["@asr/core", "@asr/db"],
+  // Docs' PDF export (@asr/core doc-export): pdfkit reads its own files at run time, so it isn't bundled.
+  serverExternalPackages: ["pdfmake", "pdfkit"],
   poweredByHeader: false,
   experimental: {
     // Logo (1 MB) and conversation attachment (10 MB) uploads go through server actions.
