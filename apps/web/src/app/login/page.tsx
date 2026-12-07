@@ -8,7 +8,9 @@ import { cn, Field } from "@/components/ui";
 import { sendPasswordReset, sendSignInLinkAction, signIn, signInWithGoogle, signUp } from "./actions";
 import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
+
+export const viewport = appViewport;
 
 /** On an agency's own app domain (white-label), the sign-in page carries its name, logo and colour. */
 async function agencyBrand(): Promise<AppDomainBrand | null> {

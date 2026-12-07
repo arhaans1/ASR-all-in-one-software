@@ -13,7 +13,9 @@ import {
   createPage,
   deleteAiCredential,
   deletePage,
+  duplicatePage,
   emptyPage,
+  getAccountBrandKit,
   generatePage,
   getPage,
   prepareAiRequest,
@@ -43,7 +45,7 @@ const base = (subAccountId: string) => `/s/${subAccountId}/pages`;
 
 async function scopeFor(subAccountId: string) {
   const ctx = await requireModule(subAccountId, "funnels");
-  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId, brandColor: ctx.agency.branding.primaryColor as string | undefined };
+  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
 }
 
 /**
@@ -73,9 +75,11 @@ export async function createPageAction(subAccountId: string, _: ActionState, for
     const scope = await scopeFor(subAccountId);
     const mode = formText(form, "mode");
     if (mode === "blank") {
-      const created = await asUser((tx) =>
-        createPage(tx, scope, { title: formText(form, "title") || "Untitled page", slug: formText(form, "slug") || undefined, content: emptyPage(scope.brandColor) }),
-      );
+      const created = await asUser(async (tx) => {
+        // Blank pages start in the brand kit's main colour and font (docs/BRAND-KIT.md).
+        const kit = await getAccountBrandKit(tx, subAccountId);
+        return createPage(tx, scope, { title: formText(form, "title") || "Untitled page", slug: formText(form, "slug") || undefined, content: emptyPage(kit.primaryColor ?? undefined, kit.font) });
+      });
       pageId = created.id;
       return;
     }
@@ -175,6 +179,16 @@ export async function updatePageDetailsAction(subAccountId: string, pageId: stri
     await scopeFor(subAccountId);
     await asUser((tx) => updatePageDetails(tx, subAccountId, pageId, { title: formText(form, "title"), slug: formText(form, "slug") }));
     revalidatePath(`${base(subAccountId)}/${pageId}`);
+  });
+}
+
+/** "Duplicate" (docs/DUPLICATE.md): a draft copy of the saved page; the editor opens it. */
+export async function duplicatePageAction(subAccountId: string, pageId: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const copy = await asUser((tx) => duplicatePage(tx, scope, pageId));
+    revalidatePath(base(subAccountId));
+    return copy.id;
   });
 }
 

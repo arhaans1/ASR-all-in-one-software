@@ -57,6 +57,7 @@ export const TRIGGER_TYPES = {
   webinar_reached_pitch: "Stayed to the webinar pitch",
   webinar_left_before_pitch: "Left a webinar before the pitch",
   trigger_link_clicked: "Clicked a trigger link",
+  page_visited: "Visited a page",
   website_form_submitted: "Website form submitted (HTML pages)",
   date_reminder: "Date reminder (birthday, renewal…)",
   schedule: "Scheduler (every day, week or month at a set time)",
@@ -205,6 +206,7 @@ export const triggerSchema = z.discriminatedUnion("type", [
   /** Watched, then left before the pitch moment (checked a few minutes after they stop watching). */
   z.object({ type: z.literal("webinar_left_before_pitch"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("trigger_link_clicked"), linkId: z.string().nullable() }),
+  z.object({ type: z.literal("page_visited"), pageId: z.string().nullable() }),
   z.object({ type: z.literal("website_form_submitted") }),
   /** Another app posts to this workflow's own URL (/api/hooks/workflows/<key>, made when the trigger is saved). */
   z.object({ type: z.literal("inbound_webhook") }),
