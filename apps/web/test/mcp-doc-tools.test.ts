@@ -1,6 +1,7 @@
 import { createAgency, createSubAccount } from "@asr/core";
 import { subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { comment, docx, para, run as wordRun } from "../../../packages/core/test/docx-fixture";
 import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
 
 // The Docs MCP tools against a real database, as real people (row-level security applies): create from Markdown,
@@ -28,7 +29,7 @@ afterAll(async () => {
   await t?.cleanup();
 });
 
-function setup(userId: string, permissions: string[], level = "admin") {
+function setup(userId: string, permissions: string[], level = "admin", deps: Parameters<typeof docTools>[2] = { storage: () => null }) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
   const ctx = {
@@ -38,7 +39,7 @@ function setup(userId: string, permissions: string[], level = "admin") {
     service: () => Promise.reject(new Error("not used")),
     account: async () => ({ level, modules: ["docs"], permissions, features: {}, scope: { agencyId, subAccountId, userId } }),
   };
-  docTools(tool, ctx as never);
+  docTools(tool, ctx as never, deps);
   return (name: string) => tools.get(name)!;
 }
 
@@ -121,5 +122,54 @@ describe("MCP doc tools", () => {
     await expect(setup(viewer, ["docs.view"], "user")("set_doc_commenting")({ doc_id: doc.id, allow: true })).rejects.toThrow("can read docs");
     await run("set_doc_commenting")({ doc_id: doc.id, allow: false });
     await expect(member("add_doc_comment")({ doc_id: doc.id, body: "More" })).rejects.toThrow("Comments are off");
+  });
+
+  it("imports Word files and Google Docs (link or base64) with their comments, keeps the file, and deletes it with the doc", async () => {
+    const files = new Map<string, Buffer>();
+    const storage = () => ({ put: async (path: string, data: Buffer) => void files.set(path, data), remove: async (path: string) => void files.delete(path) });
+    const downloads: string[] = [];
+    const file = await docx({
+      title: "Launch plan",
+      body: para(wordRun("Week 1", "<w:b/>")) + para(`<w:commentRangeStart w:id="0"/>${wordRun("Run the webinar")}<w:commentRangeEnd w:id="0"/>`),
+      comments: comment("0", "Asha", "Which date?", "C0"),
+    });
+    const download = async (url: string) => (downloads.push(url), { data: file, name: "Launch plan.docx" });
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"], "admin", { storage, download });
+
+    const fromGoogle = (await run("import_docx")({ url: "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit" })) as Record<string, unknown>;
+    expect(downloads).toEqual(["https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/export?format=docx"]);
+    expect(fromGoogle).toMatchObject({ created: true, title: "Launch plan", source: "google_doc", commentsImported: 1, warnings: [] });
+    const kept = fromGoogle.originalFile as { name: string; downloadUrl: string };
+    expect(kept).toEqual({ name: "Launch plan.docx", downloadUrl: `https://crm.example.test/s/${subAccountId}/docs/${fromGoogle.id}/original` });
+    expect([...files.keys()]).toEqual([expect.stringMatching(new RegExp(`^${subAccountId}/[0-9a-f-]{36}/Launch-plan\\.docx$`))]);
+    expect(((await run("get_doc")({ doc_id: fromGoogle.id })) as { content: string }).content).toBe("**Week 1**\n\nRun the webinar");
+    const comments = (await run("list_doc_comments")({ doc_id: fromGoogle.id })) as { threads: { body: string; quote: string; textStillInDoc: boolean }[] };
+    expect(comments.threads).toMatchObject([{ body: "Asha (Google Docs): Which date?", quote: "Run the webinar", textStillInDoc: true }]);
+
+    // base64 with a title; without file storage the doc still comes in (with a warning).
+    const plain = setup(owner, ["docs.view", "docs.edit"]);
+    const b64 = (await plain("import_docx")({ base64: file.toString("base64"), title: "Plan copy", file_name: "plan.docx" })) as Record<string, unknown>;
+    expect(b64).toMatchObject({ title: "Plan copy", source: "docx", originalFile: null, warnings: ["The Word file wasn't kept (file storage isn't set up on this server)."] });
+    await expect(plain("import_docx")({ base64: Buffer.from("not a doc").toString("base64") })).rejects.toThrow("isn't a Word document");
+    await expect(plain("import_docx")({})).rejects.toThrow("either url or base64");
+    await expect(setup(viewer, ["docs.view"], "user")("import_docx")({ base64: file.toString("base64") })).rejects.toThrow("can read docs");
+
+    // Deleting the doc for good removes the kept file.
+    await run("delete_doc")({ doc_id: fromGoogle.id });
+    await run("delete_doc")({ doc_id: fromGoogle.id, forever: true });
+    expect(files.size).toBe(0);
+  });
+
+  it("exports a doc as Word, PDF or Markdown", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit"], "admin", { storage: () => null, download: () => Promise.reject(new Error("offline")) });
+    const doc = (await run("create_doc")({ title: "Export me", content: "# Export me\n\nPrice: **₹699**" })) as { id: string };
+    const word = (await run("export_doc")({ doc_id: doc.id, format: "docx" })) as Record<string, string | number>;
+    expect(word).toMatchObject({ fileName: "Export me.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", downloadUrl: `https://crm.example.test/s/${subAccountId}/docs/${doc.id}/export?format=docx` });
+    expect(Buffer.from(word.base64 as string, "base64").subarray(0, 2).toString()).toBe("PK");
+    const pdf = (await run("export_doc")({ doc_id: doc.id, format: "pdf" })) as Record<string, string | number>;
+    expect([pdf.fileName, Buffer.from(pdf.base64 as string, "base64").subarray(0, 5).toString()]).toEqual(["Export me.pdf", "%PDF-"]);
+    expect(((await run("export_doc")({ doc_id: doc.id, format: "markdown" })) as { content: string }).content).toBe("# Export me\n\nPrice: **₹699**");
+    // Anyone who can read the doc can export it.
+    expect(((await setup(viewer, ["docs.view"], "user")("export_doc")({ doc_id: doc.id, format: "pdf" })) as { fileName: string }).fileName).toBe("Export me.pdf");
   });
 });

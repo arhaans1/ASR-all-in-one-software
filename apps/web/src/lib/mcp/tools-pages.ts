@@ -42,6 +42,7 @@ import {
   unpublishPage,
   UserFacingError,
   withIds,
+  listGlobalSections,
   type PageContent,
 } from "@asr/core";
 import { requireModuleAccess } from "./access";
@@ -141,7 +142,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_popup",
-    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up.',
+    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up. auto_open makes it open by itself (after auto_delay_seconds, after scrolling auto_scroll_percent of the page, or on exit intent on computers), auto_repeat how often (once per visit by default); never again for someone who sent the form.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -152,8 +153,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       kicker: z.string().max(120).nullable().optional().describe('Line above the offer; "Take your next step" when empty'),
       price: z.string().max(40).nullable().optional().describe('e.g. "1999" (shown as ₹1,999)'),
       offer: z.string().max(160).nullable().optional().describe('Instead of "Get <heading> for ₹<price>"'),
+      auto_open: z.enum(["off", "delay", "scroll", "exit"]).optional().describe("Open by itself: off (only from buttons), delay, scroll or exit (exit intent, computers only)"),
+      auto_delay_seconds: z.number().int().min(1).max(300).optional().describe("For delay: seconds on the page (default 10)"),
+      auto_scroll_percent: z.number().int().min(10).max(100).optional().describe("For scroll: how far down the page, in % (default 50)"),
+      auto_repeat: z.enum(["visit", "week", "always"]).optional().describe("How often it opens by itself: once per visit (default), once a week, or every page view"),
     },
-    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer }) => {
+    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer, auto_open, auto_delay_seconds, auto_scroll_percent, auto_repeat }) => {
       const a = await ctx.account(sub_account_id);
       if (image_url && !cleanPopupImage(image_url)) throw new UserFacingError("image_url must be an https:// link to an image.");
       const popup = await ctx.as(async (tx) => {
@@ -173,6 +178,10 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
               kicker: keep(kicker, was?.kicker),
               price: keep(price, was?.price),
               offer: keep(offer, was?.offer),
+              ...((auto_open ?? was?.autoOpen) ? { autoOpen: auto_open ?? was?.autoOpen } : {}),
+              ...((auto_delay_seconds ?? was?.autoDelay) ? { autoDelay: auto_delay_seconds ?? was?.autoDelay } : {}),
+              ...((auto_scroll_percent ?? was?.autoScroll) ? { autoScroll: auto_scroll_percent ?? was?.autoScroll } : {}),
+              ...((auto_repeat ?? was?.autoRepeat) ? { autoRepeat: auto_repeat ?? was?.autoRepeat } : {}),
             }
           : null;
         // The page's own tracking code is left alone (savePageContent keeps it when it isn't sent).
@@ -184,7 +193,19 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes.", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
+  tool(
+    "list_global_sections",
+    "The account's global sections (docs/FUNNELS.md \"Global sections\"): sections saved once and used on several pages, such as a header menu or footer, with how many pages use each. Insert one with update_section's global_section_id; on pages they carry a globalId.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const list = await ctx.as((tx) => listGlobalSections(tx, a.scope.subAccountId));
+      return list.map((g) => ({ id: g.id, name: g.name, type: g.type, pageCount: g.pageCount, section: g.section }));
+    },
+  );
+
+  tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes. Sections given here are the page's own: links to global sections are dropped (use update_section to keep them).", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
     const a = await ctx.account(sub_account_id);
     await ctx.as(async (tx) => {
       const current = await getPage(tx, a.scope.subAccountId, page_id);
@@ -215,9 +236,16 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_section",
-    "Replace one section of a page's draft, or insert a new one. Use get_page to find section ids.",
-    { ...subArg, page_id: z.uuid(), section_id: z.string().optional().describe("Section to replace; omit to insert"), position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"), section: sectionSchema },
-    async ({ sub_account_id, page_id, section_id, position, section }) => {
+    "Replace one section of a page's draft, or insert a new one. Use get_page to find section ids. A section with a globalId is a global section (list_global_sections): replacing it changes it on every page that uses it (their drafts now, live pages when this page is published). To insert a global section, pass global_section_id instead of section.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      section_id: z.string().optional().describe("Section to replace; omit to insert"),
+      position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"),
+      section: sectionSchema.optional().describe("The section (required unless global_section_id is given)"),
+      global_section_id: z.uuid().optional().describe("Insert this global section (from list_global_sections) instead of a new section"),
+    },
+    async ({ sub_account_id, page_id, section_id, position, section: given, global_section_id }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
@@ -226,12 +254,21 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         if (page.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
         const sections = [...page.content.sections];
         let id = section_id;
-        if (section_id) {
+        if (global_section_id) {
+          if (section_id) throw new UserFacingError("global_section_id inserts a section: leave section_id out.");
+          const g = (await listGlobalSections(tx, sub)).find((x) => x.id === global_section_id);
+          if (!g) throw new UserFacingError("No global section with that id (see list_global_sections).");
+          const [added] = withIds([g.section]);
+          id = added!.id;
+          sections.splice(position ?? sections.length, 0, { ...added!, globalId: g.id });
+        } else if (!given) {
+          throw new UserFacingError("Give the section, or a global_section_id to insert.");
+        } else if (section_id) {
           const i = sections.findIndex((s) => s.id === section_id);
           if (i < 0) throw new UserFacingError("No section with that id on this page.");
-          sections[i] = { ...section, id: section_id };
+          sections[i] = { ...given, id: section_id, ...(sections[i]!.globalId ? { globalId: sections[i]!.globalId } : {}), ...(sections[i]!.hideOn ? { hideOn: sections[i]!.hideOn } : {}), ...(sections[i]!.tone ? { tone: sections[i]!.tone } : {}) };
         } else {
-          const [added] = withIds([section]);
+          const [added] = withIds([given]);
           id = added!.id;
           sections.splice(position ?? sections.length, 0, added!);
         }

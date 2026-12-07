@@ -1,6 +1,6 @@
 "use server";
 
-import { applyWorkflowRecipe, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { applyWorkflowRecipe, buildWorkflowWithAi, canManage, createAiClient, loadWorkflowCatalog, prepareAiRequest, recordAiUsage, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -22,6 +22,33 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
+}
+
+/**
+ * "Build with AI" (docs/AUTOMATIONS-MCP.md "Build with AI"): the account's AI writes the automation from a description;
+ * it's checked like MCP create_workflow and saved as a draft. The model call runs outside any database transaction.
+ */
+export async function buildWorkflowWithAiAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let target = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "automations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can build automations.");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const description = formText(form, "description");
+    if (description.trim().length < 10) throw new UserFacingError("Describe the automation in a sentence or two: what starts it and what should happen.");
+    const { catalog, credential, brand } = await asUser(async (tx) => ({ catalog: await loadWorkflowCatalog(tx, subAccountId), ...(await prepareAiRequest(tx, scope)) }));
+    const ai = createAiClient(credential);
+    const { workflow, usage } = await buildWorkflowWithAi(ai, brand, catalog, description);
+    const id = await asUser(async (tx) => {
+      await recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "workflow_builder", ...usage });
+      const wid = await createWorkflow(tx, scope, workflow.name, formText(form, "folder"));
+      await saveWorkflow(tx, subAccountId, wid, { name: workflow.name, trigger: workflow.trigger, steps: workflow.steps, exitOn: workflow.exitOn });
+      return wid;
+    });
+    target = `${base(subAccountId)}/${id}?ai=${encodeURIComponent(workflow.summary.slice(0, 400))}`;
+  });
+  if (state?.error) return state;
+  redirect(target);
 }
 
 /** "Move to folder" on the Automations page (an empty folder takes it out of its folder). */

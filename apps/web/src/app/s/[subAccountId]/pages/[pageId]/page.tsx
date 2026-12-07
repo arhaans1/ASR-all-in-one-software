@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, productChoices, siteFormPath, visibleModules, type BrandKit } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, productChoices, siteFormPath, visibleModules, type BrandKit, type GlobalSection } from "@asr/core";
 import { loadPageCheckouts, loadPageProducts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
@@ -30,8 +30,14 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   // person may see them; row-level security applies to both.
   const choicesLoad = startLoading(
     validId
-      ? asUser(async (tx) => ({ formList: await formChoices(tx, subAccountId), calendarList: await calendarChoices(tx, subAccountId), productList: await productChoices(tx, subAccountId), kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null }))
-      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null }),
+      ? asUser(async (tx) => ({
+          formList: await formChoices(tx, subAccountId),
+          calendarList: await calendarChoices(tx, subAccountId),
+          productList: await productChoices(tx, subAccountId),
+          kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null,
+          globals: await listGlobalSections(tx, subAccountId),
+        }))
+      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null, globals: [] as GlobalSection[] }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -100,6 +106,7 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         products={products}
         productOptions={productList}
         brandColors={choices.kit?.colors ?? []}
+        globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
       />
     </>
   );
