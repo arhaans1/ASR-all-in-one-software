@@ -2,7 +2,7 @@
 
 AI apps connected to the MCP endpoint (`/api/mcp`) can set up a client account end to end, without anyone
 clicking through the app. This page lists the setup tools (pipelines, calendars, courses, products,
-payments, domains, media). Automations and WhatsApp templates are in `AUTOMATIONS-MCP.md`.
+payments, domains, media). Automations and WhatsApp templates are in `AUTOMATIONS-MCP.md`; docs (native documents) in `DOCS.md`.
 
 ## Rules every tool follows
 

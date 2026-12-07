@@ -96,6 +96,7 @@ export default async function SubAccountLayout({
                   onboarding: "onboarding",
                   meta_ads: "meta_ads",
                   project_studio: "project_studio",
+                  docs: "docs",
                 } as Record<string, NavIcon>
               )[m.key] ?? ("opportunities" as NavIcon),
           }]),

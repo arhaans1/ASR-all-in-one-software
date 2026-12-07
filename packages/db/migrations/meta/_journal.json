@@ -2931,14 +2931,28 @@
     {
       "idx": 418,
       "version": "7",
-      "when": 1796658848197,
-      "tag": "0627_global_sections",
+      "when": 1796663567935,
+      "tag": "0800_docs",
       "breakpoints": true
     },
     {
       "idx": 419,
       "version": "7",
-      "when": 1796658859975,
+      "when": 1796663577666,
+      "tag": "0801_docs_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1796667033529,
+      "tag": "0627_global_sections",
+      "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1796667046195,
       "tag": "0628_global_sections_fns",
       "breakpoints": true
     }
