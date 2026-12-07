@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import { CopyText } from "@/components/copy-text";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, EmptyState, Field, formatDate, inputClass, PageHeader, SelectField, table } from "@/components/ui";
+import { Badge, buttonClass, Card, CardBody, EmptyState, Field, formatDate, inputClass, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { addDomainAction, checkDomainAction, removeDomainAction, setHomePageAction } from "./actions";
 
@@ -76,7 +76,10 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                       </a>
                       <Badge tone={status.tone}>{status.label}</Badge>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href={`/s/${subAccountId}/pages/domains/${d.id}`} className={buttonClass("secondary", "sm")} aria-label={`Redirects and SEO for ${d.hostname}`}>
+                        Redirects &amp; SEO
+                      </Link>
                       <ActionForm action={checkDomainAction.bind(null, subAccountId, d.id)}>
                         <SubmitButton size="sm" variant="secondary" aria-label={`Check ${d.hostname} now`}>Check now</SubmitButton>
                       </ActionForm>

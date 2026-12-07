@@ -19,6 +19,7 @@
     "./social-client": "./src/social-client.ts",
     "./meta-ads-launch-spec": "./src/meta-ads-launch-spec.ts",
     "./domains": "./src/domains.ts",
+    "./site-redirects": "./src/site-redirects.ts",
     "./two-factor": "./src/two-factor.ts",
     "./form-schema": "./src/form-schema.ts",
     "./form-theme": "./src/form-theme.ts",

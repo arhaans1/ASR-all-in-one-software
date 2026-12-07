@@ -1,4 +1,5 @@
 import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
+import { domainRedirect, redirectLocation } from "@asr/core/site-redirects";
 import { mfaRequired } from "@asr/core/two-factor";
 import { getDatabase, withAnon, withUser, type UserClaims } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
@@ -72,6 +73,17 @@ async function movedTo(subAccountId: string, slug: string) {
   movedCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
+// The domain's own redirects (Pages → Domains → Redirects), looked up only when no page is live at the address.
+const redirectCache = new Map<string, { value: Awaited<ReturnType<typeof domainRedirect>>; expires: number }>();
+async function domainRedirectFor(host: string, path: string) {
+  const key = `${host}${path}`;
+  const hit = redirectCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => domainRedirect(tx, host, path)).catch(() => null);
+  if (redirectCache.size > 5000) redirectCache.clear();
+  redirectCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
 /** A 308 to `pathname`, keeping the query string (UTMs, fbclid). */
 function moved(request: NextRequest, pathname: string) {
   const url = request.nextUrl.clone();
@@ -111,6 +123,13 @@ export async function proxy(request: NextRequest) {
     if (site) {
       const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
       const slug = path === "/" ? site.homeSlug : path.slice(1);
+      // Search engines' files for the domain (docs/FUNNELS.md "Sitemap, robots.txt and redirects").
+      if (path === "/robots.txt" || path === "/sitemap.xml") {
+        const files = request.nextUrl.clone();
+        files.pathname = `/site-files${path}`;
+        files.search = "";
+        return NextResponse.rewrite(files);
+      }
       const url = request.nextUrl.clone();
       const valid = !!slug && /^[a-z0-9-]{1,64}$/.test(slug);
       url.pathname = valid ? `/p/${site.subAccountId}/${slug}` : "/p/none/none";
@@ -119,6 +138,10 @@ export async function proxy(request: NextRequest) {
       if (valid && kind === null && path !== "/") {
         const to = await movedTo(site.subAccountId, slug!);
         if (to) return moved(request, `/${to}`);
+      }
+      if (kind === null && path !== "/" && path.length <= 600) {
+        const redirect = await domainRedirectFor(host, path);
+        if (redirect) return NextResponse.redirect(redirectLocation(redirect.target, request.nextUrl.origin, request.nextUrl.search), redirect.permanent ? 301 : 302);
       }
       const visit = pageVisit(request, host);
       return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);

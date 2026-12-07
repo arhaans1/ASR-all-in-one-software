@@ -28,6 +28,7 @@ export * from "./page-schema";
 export * from "./pages";
 export * from "./api-tokens";
 export * from "./domains";
+export * from "./site-redirects";
 export * from "./vercel-domains";
 export * from "./agency-domain";
 export * from "./form-schema";

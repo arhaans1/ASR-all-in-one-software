@@ -7,7 +7,10 @@ import {
   listDomains,
   removeDomain,
   removeDomainFromVercel,
+  removeRedirect,
+  saveRedirect,
   setDomainHomePage,
+  setRobotsTxt,
   setDomainStatus,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
@@ -55,5 +58,33 @@ export async function removeDomainAction(subAccountId: string, domainId: string,
     const removed = await asUser((tx) => removeDomain(tx, subAccountId, domainId));
     if (removed) await removeDomainFromVercel(removed.hostname);
     revalidatePath(path(subAccountId));
+  });
+}
+
+const domainPath = (subAccountId: string, domainId: string) => `${path(subAccountId)}/${domainId}`;
+
+export async function saveRedirectAction(subAccountId: string, domainId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    await asUser((tx, user) =>
+      saveRedirect(tx, { agencyId: ctx.agency.id, subAccountId, userId: user.sub }, { domainId, path: formText(form, "path"), target: formText(form, "target"), permanent: form.get("temporary") !== "1" }),
+    );
+    revalidatePath(domainPath(subAccountId, domainId));
+  });
+}
+
+export async function removeRedirectAction(subAccountId: string, domainId: string, redirectId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => removeRedirect(tx, subAccountId, redirectId));
+    revalidatePath(domainPath(subAccountId, domainId));
+  });
+}
+
+export async function saveRobotsAction(subAccountId: string, domainId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => setRobotsTxt(tx, subAccountId, domainId, String(form.get("robots") ?? "")));
+    revalidatePath(domainPath(subAccountId, domainId));
   });
 }

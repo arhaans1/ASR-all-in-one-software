@@ -99,6 +99,13 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Templates | Document templates | Save any document as a template (lines, text, settings, due days and schedule as days after its date), start new ones from it with merge fields filled for the contact, edit or replace them (docs/DOCUMENTS.md "Templates") |
 | Recurring | Recurring invoices | An invoice template sent to a client every 1 to 12 weeks, months or years from a first date, optionally stopping after a number of invoices, made by the jobs tick and emailed automatically or left as drafts, pause / resume, paused with the reason when one can't be made (docs/DOCUMENTS.md "Recurring invoices") |
 
+## Sites
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| URL redirects | Domain redirects (301 / 302) from a path to a page or URL | Same per connected domain, the visitor's query string kept; a live page at the address wins (docs/FUNNELS.md "Sitemap, robots.txt and redirects") |
+| Sitemap and robots.txt | Generated sitemap, editable robots.txt | Same: `/sitemap.xml` lists every published page, `/robots.txt` is the domain's own text or "allow all", with the sitemap line added |
+
 ## Reporting
 
 | | GoHighLevel | ASR All-in-One |
