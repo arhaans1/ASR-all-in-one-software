@@ -2591,6 +2591,13 @@
       "when": 1796636109281,
       "tag": "0383_course_assignments_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1796640078110,
+      "tag": "0389_branding_account_policy_fix",
+      "breakpoints": true
     }
   ]
 }
