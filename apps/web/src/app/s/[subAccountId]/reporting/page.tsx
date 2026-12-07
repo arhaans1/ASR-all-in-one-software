@@ -28,7 +28,9 @@ export default async function ReportingPage({ params, searchParams }: { params: 
       <GoalsCard subAccountId={subAccountId} goals={goals} canEdit={canEdit} options={options} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="New leads" value={num(k.newContacts)} current={k.newContacts} previous={r.previous.newContacts} />
-        <StatTile label="Appointments booked" value={num(k.appointmentsBooked)} hint={k.appointmentsCompleted + k.noShows ? `${pct(k.noShows, k.appointmentsCompleted + k.noShows)} no-shows` : undefined} />
+        <Link href={`/s/${subAccountId}/reporting/appointments?days=${days}`} className="block rounded-xl hover:ring-2 hover:ring-brand/30" data-appointment-report-link="">
+          <StatTile label="Appointments booked" value={num(k.appointmentsBooked)} hint={k.appointmentsCompleted + k.noShows ? `${pct(k.noShows, k.appointmentsCompleted + k.noShows)} no-shows` : "Appointment report →"} />
+        </Link>
         <StatTile label="Sales" value={num(k.ordersPaid)} current={k.ordersPaid} previous={r.previous.ordersPaid} />
         <StatTile label="Revenue" value={money(k.revenue?.amount ?? 0)} current={k.revenue?.amount ?? 0} previous={r.previous.revenue} />
         <StatTile label="Form submissions" value={num(k.formSubmissions)} />

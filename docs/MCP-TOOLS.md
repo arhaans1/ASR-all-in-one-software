@@ -260,3 +260,11 @@ Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md)
 | Tool | What it does |
 |---|---|
 | `get_attribution_report` | New leads, paid sales, revenue and won deals by where contacts came from. `days` 7, 30 (default) or 90, `model` `first` (default) or `last`, `group_by` `source` (default), `source_medium`, `campaign` or `ad`. Returns `rows`, `totals`, `outcomes` (deals won, lost and abandoned, lost reasons) and `url`. Money is in rupees. |
+
+## Appointment report
+
+Read-only; needs Reporting, and counts only what the person can see in Calendars (docs/REPORTING.md "Appointments").
+
+| Tool | What it does |
+|---|---|
+| `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
