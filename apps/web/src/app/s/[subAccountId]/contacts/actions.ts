@@ -5,9 +5,11 @@ import {
   setContactDnd,
   setLeadScore,
   bulkAddTag,
+  bulkAddToPipeline,
   bulkDeleteContacts,
   bulkEnroll,
   bulkRemoveTag,
+  bulkSetDnd,
   bulkSetOwner,
   canManage,
   cleanFilter,
@@ -200,6 +202,34 @@ export async function bulkOwnerAction(subAccountId: string, target: BulkTarget, 
     });
     revalidatePath(listPath(subAccountId));
     return { message: userId ? `Assigned ${people(n)}.` : `Removed the owner from ${people(n)}.` };
+  });
+}
+
+/** Turns Do not disturb on or off on email, WhatsApp or both. */
+export async function bulkDndAction(subAccountId: string, target: BulkTarget, channels: ("email" | "whatsapp")[], on: boolean): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    const { n, total } = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return { n: ids.length ? await bulkSetDnd(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, ids, channels, on) : 0, total: ids.length };
+    });
+    revalidatePath(listPath(subAccountId));
+    const same = total - n;
+    return { message: `Do not disturb turned ${on ? "on" : "off"} for ${people(n)}.${same > 0 ? ` ${people(same)} already ${same === 1 ? "was" : "were"} like that.` : ""}` };
+  });
+}
+
+/** A new open deal in a stage for each contact; contacts with an open deal in that pipeline are skipped. */
+export async function bulkPipelineAction(subAccountId: string, target: BulkTarget, stageId: string): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "opportunities");
+    const { n, total } = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return { n: ids.length ? await bulkAddToPipeline(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, ids, stageId) : 0, total: ids.length };
+    });
+    revalidatePath(listPath(subAccountId));
+    const skipped = total - n;
+    return { message: `Added ${n.toLocaleString("en-IN")} ${n === 1 ? "deal" : "deals"}.${skipped > 0 ? ` ${people(skipped)} with an open deal in that pipeline were skipped.` : ""}` };
   });
 }
 

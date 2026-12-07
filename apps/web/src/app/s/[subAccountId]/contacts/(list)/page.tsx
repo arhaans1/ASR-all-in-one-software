@@ -236,6 +236,7 @@ export default async function ContactsPage({
             query={query}
             people={people.map((p) => ({ value: p.userId, label: p.name }))}
             workflows={workflows ? workflows.map((w) => ({ value: w.id, label: w.name })) : null}
+            stages={canDeals && can("opportunities.create") ? pipelines.flatMap((p) => p.stages.map((st) => ({ value: st.id, label: `${p.name} · ${st.name}` }))) : null}
             canAskReview={canAskReview}
             knownTags={tags.map((t) => t.tag)}
             rows={result.rows.map((c) => ({

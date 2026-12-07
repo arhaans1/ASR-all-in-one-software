@@ -1,7 +1,7 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { Merge, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { BellOff, Kanban, Merge, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
 import { Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
-import { bulkDeleteAction, bulkEnrollAction, bulkOwnerAction, bulkTagAction, type BulkTarget } from "../actions";
+import { bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
 import { MergePicker } from "../duplicates/merge-group";
 import { bulkReviewRequestAction } from "../../reputation/actions";
 
@@ -150,10 +150,19 @@ const REVIEW_CHANNEL_OPTIONS: Option[] = [
   { value: "email", label: "Email" },
   { value: "whatsapp", label: "WhatsApp API (only within 24 hours of their last message)" },
 ];
+/** "Do not disturb": what to turn on or off ("on:email,whatsapp"). */
+const DND_OPTIONS: Option[] = [
+  { value: "on:email,whatsapp", label: "Turn on for email and WhatsApp" },
+  { value: "on:email", label: "Turn on for email" },
+  { value: "on:whatsapp", label: "Turn on for WhatsApp" },
+  { value: "off:email,whatsapp", label: "Turn off for email and WhatsApp" },
+  { value: "off:email", label: "Turn off for email" },
+  { value: "off:whatsapp", label: "Turn off for WhatsApp" },
+];
 const plural = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
 
 /**
- * Contacts table with row selection and bulk actions (tag, untag, owner, automation, delete). With every row on the
+ * Contacts table with row selection and bulk actions (tag, untag, owner, automation, pipeline, Do not disturb, delete). With every row on the
  * page ticked, "Select all matching" applies the action to every contact matching the filters (up to 5,000).
  */
 export function ContactsTable({
@@ -167,6 +176,7 @@ export function ContactsTable({
   query,
   people,
   workflows,
+  stages = null,
   canAskReview = false,
 }: {
   subAccountId: string;
@@ -182,13 +192,15 @@ export function ContactsTable({
   people: Option[];
   /** Active automations people can add contacts to (empty without "Edit automations"). */
   workflows: Option[] | null;
+  /** Pipeline stages to add contacts to as deals ("Pipeline · Stage"); null without "Add deals". */
+  stages?: Option[] | null;
   /** Reputation is on and the person has "Send review requests". */
   canAskReview?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
@@ -240,6 +252,16 @@ export function ContactsTable({
           {workflows ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog("enroll")} disabled={pending}>
               <Workflow /> Add to automation
+            </Button>
+          ) : null}
+          {stages ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("pipeline")} disabled={pending}>
+              <Kanban /> Add to pipeline
+            </Button>
+          ) : null}
+          {canEdit ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("dnd")} disabled={pending}>
+              <BellOff /> Do not disturb
             </Button>
           ) : null}
           {canAskReview ? (
@@ -413,6 +435,34 @@ export function ContactsTable({
           submitLabel="Send requests"
           pending={pending}
           onSubmit={(channel) => run(() => bulkReviewRequestAction(subAccountId, target(), channel as "email"))}
+        />
+      ) : null}
+      {dialog === "pipeline" && stages ? (
+        <PickDialog
+          open
+          onOpenChange={(o) => !o && setDialog(null)}
+          title={`Add ${plural(count)} to a pipeline`}
+          description="Each contact gets a new open deal in the stage, named after them, with their owner. Contacts that already have an open deal in that pipeline are skipped."
+          options={stages}
+          empty="There are no pipelines yet. Add one under Opportunities first."
+          submitLabel="Add deals"
+          pending={pending}
+          onSubmit={(stageId) => run(() => bulkPipelineAction(subAccountId, target(), stageId))}
+        />
+      ) : null}
+      {dialog === "dnd" ? (
+        <PickDialog
+          open
+          onOpenChange={(o) => !o && setDialog(null)}
+          title={`Do not disturb for ${plural(count)}`}
+          description="While it's on, nothing is sent to them on that channel: messages, automations and broadcasts alike. Each change is noted on the contact."
+          options={DND_OPTIONS}
+          submitLabel="Save"
+          pending={pending}
+          onSubmit={(v) => {
+            const [mode, list] = v.split(":");
+            run(() => bulkDndAction(subAccountId, target(), (list ?? "").split(",") as ("email" | "whatsapp")[], mode === "on"));
+          }}
         />
       ) : null}
       {dialog === "enroll" && workflows ? (
