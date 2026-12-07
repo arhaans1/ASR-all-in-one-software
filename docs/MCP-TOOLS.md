@@ -81,6 +81,7 @@ Admin-only, with the Courses or Community module (the same as the course builder
 |---|---|
 | `create_course` | `title` and any of the course settings below, in one call. A course with the same title (any case) is updated instead (`created: false`). |
 | `update_course` | `course_id` and only what changes. |
+| `duplicate_course` | `course_id`: a draft copy with every module and lesson (docs/DUPLICATE.md), returned like `create_course`. |
 | `list_courses`, `get_course`, `enroll_student` | Unchanged. |
 | `create_community` | `name`, `description`, `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
 | `update_community` | `community_id` and only what changes. |
@@ -101,9 +102,11 @@ gets its own discussion group; its students join it), and `modules`:
 
 Modules and lessons are matched by title: missing ones are added, existing ones updated (only the fields passed),
 and nothing is deleted, so the same build can run again. A new course's empty "Module 1" becomes the first
-module. `drip_days` opens a module that many days after enrolling. Lesson text is plain text (line breaks kept);
+module. `drip_days` opens a module that many days after enrolling; `drip_on: "YYYY-MM-DD"` opens it on a date
+instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
-adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it.
+adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
+signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview").
 
 Channels are matched by name (missing ones added, `team_only` updated). `course_id` makes the community that
 course's group (null unlinks). To sell access, link a product with `set_product_access` (Products below).
@@ -127,8 +130,9 @@ Settings: `price` (in rupees, e.g. 699; per period for subscriptions, per instal
 `currency` (default INR), `billing` (one_time / subscription / instalments), `interval` (week / month / year),
 `interval_count`, `instalment_count`, `trial_days`, `end_revokes_access`, `plan_group`, `provider` (default: the
 connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e.g. a funnel's thank-you page),
-`course_id`, `community_id`, `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `status` (archived stops
-new sales).
+`course_id`, `community_id`, `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
+be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
+checkout), `status` (archived stops new sales).
 
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.
@@ -227,6 +231,15 @@ the domain itself), `value`, and `fqdn` (the full name). A subdomain gets a CNAM
 domain an A record to `76.76.21.21`, plus a TXT record when the host asks for proof of ownership. The domain is
 registered with the hosting project for automatic HTTPS, and the jobs tick keeps checking it, so it turns active
 on its own once DNS is in place (`automaticChecks: false` means the hosting settings are missing).
+
+## Brand kit
+
+| Tool | What it does |
+|---|---|
+| `get_brand_kit` | Business name, `brandColor` (the main colour: the kit's first, else the agency's), `colors`, `font` (`sans` / `serif`), `tagline`, `voice` (tone of voice: write like this), `logoUrl` and the facts from custom values. Read-only; old page-only keys keep it. |
+| `update_brand_kit` | Optional `colors` (up to 8 `#rrggbb`, main first; replaces the list), `font`, `tagline`, `voice` (null clears). Only what's passed changes. Needs permission to change the account's settings. |
+
+See docs/BRAND-KIT.md.
 
 ## Media
 

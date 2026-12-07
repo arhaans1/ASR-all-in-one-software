@@ -2,7 +2,7 @@
  * Web app manifests, so people can "Add to Home Screen" / install the app on a phone or desktop.
  * The team app opens at "/"; each client's student portal opens on its own course page.
  */
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 
 /**
  * Install + icon tags for the team app (sign-in, agency and client-account screens). Not on the root
@@ -12,6 +12,18 @@ export const appMetadata: Metadata = {
   manifest: "/app.webmanifest",
   icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "ASR", statusBarStyle: "default" },
+};
+
+/**
+ * The team app's viewport: edge to edge (viewport-fit=cover) so the installed app can use the whole screen; the
+ * shell pads for the notch and home indicator with env(safe-area-inset-*) in standalone mode (globals.css).
+ */
+export const appViewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f7f8" },
+    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+  ],
 };
 
 const icons = (prefix: string) => [

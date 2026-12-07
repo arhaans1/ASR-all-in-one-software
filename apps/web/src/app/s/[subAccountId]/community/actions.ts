@@ -3,10 +3,20 @@
 import {
   addMemberByEmail,
   addTeamComment,
+  approveJoinRequest,
+  approvePendingPost,
+  declineJoinRequest,
+  declinePendingPost,
+  setJoinSettings,
+  setPostApproval,
   announcePost,
   createCommunity,
   createCourseGroup,
   createTeamPost,
+  deleteScheduledPost,
+  postScheduledNow,
+  rescheduleTeamPost,
+  scheduleTeamPost,
   deleteChannel,
   deleteComment,
   deleteCommunity,
@@ -16,10 +26,12 @@ import {
   removePostImage,
   linkGroupToCourse,
   sendReplyNotice,
+  setMemberChat,
   saveChannel,
   saveCommunityEvent,
   setProductAccess,
   setMemberStatus,
+  setPollClosed,
   setPostPinned,
   updateCommunity,
   UserFacingError,
@@ -83,7 +95,14 @@ export async function deleteChannelAction(sub: string, id: string, channelId: st
 export async function teamPostAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl") }));
+    const publishAt = formText(form, "publishAt");
+    if (publishAt) {
+      const input = { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? ""), publishAt };
+      await asUser((tx) => scheduleTeamPost(tx, s, id, input));
+      revalidatePath(path(sub, id));
+      return { message: form.get("emailMembers") === "on" ? "Scheduled. Scheduled posts aren't emailed: once it's live, use Email members on the post." : "Scheduled. It goes live at that time." };
+    }
+    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? "") }));
     revalidatePath(path(sub, id));
     if (form.get("emailMembers") !== "on") return { message: "Posted." };
     // The post stays even if the email can't go out; it can be emailed later from the post's card.
@@ -96,6 +115,33 @@ export async function teamPostAction(sub: string, id: string, _: ActionState, fo
       if (error instanceof UserFacingError) return { error: `Posted, but not emailed: ${error.message}` };
       throw error;
     }
+  });
+}
+
+export async function postScheduledNowAction(sub: string, id: string, scheduledId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => postScheduledNow(tx, s, scheduledId));
+    revalidatePath(path(sub, id));
+    return { message: "Posted." };
+  });
+}
+
+export async function deleteScheduledAction(sub: string, id: string, scheduledId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => deleteScheduledPost(tx, sub, scheduledId));
+    revalidatePath(path(sub, id));
+    return { message: "Deleted." };
+  });
+}
+
+export async function rescheduleAction(sub: string, id: string, scheduledId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => rescheduleTeamPost(tx, sub, scheduledId, formText(form, "publishAt")));
+    revalidatePath(path(sub, id));
+    return { message: "Moved." };
   });
 }
 
@@ -138,6 +184,15 @@ export async function pinAction(sub: string, id: string, postId: string, pinned:
     await scope(sub);
     await asUser((tx) => setPostPinned(tx, sub, postId, pinned));
     revalidatePath(path(sub, id));
+  });
+}
+
+export async function pollClosedAction(sub: string, id: string, postId: string, closed: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => setPollClosed(tx, sub, postId, closed));
+    revalidatePath(path(sub, id));
+    return { message: closed ? "Poll closed." : "Poll open again." };
   });
 }
 
@@ -201,6 +256,75 @@ export async function setMemberAction(sub: string, id: string, memberId: string,
   });
 }
 
+export async function memberChatAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const on = form.get("memberChat") === "on";
+    await asUser((tx) => setMemberChat(tx, sub, on));
+    revalidatePath(path(sub, id));
+    return { message: on ? "Members can message each other." : "Member chat is off." };
+  });
+}
+
+/** "Check members' posts first" (docs/COMMUNITY.md "Post approval"), per community or group. */
+export async function postApprovalAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const on = form.get("postApproval") === "on";
+    await asUser((tx) => setPostApproval(tx, sub, id, on));
+    revalidatePath(path(sub, id));
+    return { message: on ? "Members' new posts now wait for approval." : "Members' posts go up straight away. Posts already waiting still need a decision." };
+  });
+}
+
+export async function approvePostAction(sub: string, id: string, pendingId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => approvePendingPost(tx, sub, pendingId));
+    revalidatePath(path(sub, id));
+    return { message: "Approved. It's in the feed now." };
+  });
+}
+
+export async function declinePostAction(sub: string, id: string, pendingId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    // A member's uploaded image goes too (removed with the server key once RLS allowed the delete).
+    await removeCommunityImage(await asUser((tx) => declinePendingPost(tx, sub, pendingId)), sub);
+    revalidatePath(path(sub, id));
+    return { message: "Declined." };
+  });
+}
+
+/** Who can join a group from the portal, and the questions they answer (docs/COMMUNITY.md "Joining groups"). */
+export async function joinSettingsAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const mode = formText(form, "joinMode");
+    await asUser((tx) => setJoinSettings(tx, sub, id, { mode, questions: String(form.get("joinQuestions") ?? "") }));
+    revalidatePath(path(sub, id));
+    return { message: mode === "open" ? "Members can join this group themselves." : mode === "request" ? "Members can ask to join; you approve them on Members." : "Only people you add, or who buy it, can join." };
+  });
+}
+
+export async function approveJoinAction(sub: string, id: string, requestId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => approveJoinRequest(tx, sub, requestId));
+    revalidatePath(path(sub, id));
+    return { message: "Approved. They're a member now." };
+  });
+}
+
+export async function declineJoinAction(sub: string, id: string, requestId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => declineJoinRequest(tx, sub, requestId));
+    revalidatePath(path(sub, id));
+    return { message: "Declined." };
+  });
+}
+
 export async function linkGroupAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
@@ -225,6 +349,8 @@ export async function createCourseGroupAction(sub: string, courseId: string, _: 
 export async function saveEventAction(sub: string, communityId: string, eventId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
+    // The link in reminder emails points back here (scheme and host only).
+    const origin = new URL(await requestOrigin()).origin;
     await asUser((tx) =>
       saveCommunityEvent(tx, s, communityId, {
         id: eventId ?? undefined,
@@ -233,6 +359,8 @@ export async function saveEventAction(sub: string, communityId: string, eventId:
         startsAt: formText(form, "startsAt"),
         durationMinutes: Number(formText(form, "durationMinutes")),
         location: formText(form, "location"),
+        reminders: form.getAll("reminders").map(String).filter((v): v is "1d" | "1h" => v === "1d" || v === "1h"),
+        origin,
       }),
     );
     revalidatePath(path(sub, communityId));

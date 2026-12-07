@@ -1,5 +1,9 @@
 import {
+  buildUpdates,
   clientReportParallel,
+  countUnread,
+  markUpdatesRead,
+  updatesReadAt,
   dashboardAppointments,
   dashboardConversations,
   dashboardDeals,
@@ -14,14 +18,15 @@ import { LayoutDashboard } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StatTile } from "@/components/charts";
+import { ProjectPulse } from "@/components/dashboard/project-pulse";
 import {
   Badge,
   Card,
   CardBody,
   CardHeader,
   EmptyState,
-  PageHeader,
 } from "@/components/ui";
+import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs";
 import { asUser, getShellData, requireSubAccount } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { CustomizeDashboard } from "./customize";
@@ -48,6 +53,26 @@ export default async function DashboardPage({
   const shown = new Set(slots.filter((s) => s.shown).map((s) => s.key));
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const base = `/s/${subAccountId}`;
+  // The project at a glance (docs/ONBOARDING-REVAMP.md §2), for people with Client onboarding or Projects.
+  const ws = dashboardTabs(ctx).includes("project")
+    ? await loadWorkspace(subAccountId)
+    : null;
+  const client = isClientView(ctx);
+  const updates = ws?.project
+    ? buildUpdates(ws.project.phases, { createdAt: ws.project.createdAt })
+    : [];
+  const readAt = ws?.project
+    ? await asUser((tx) => updatesReadAt(tx, ws.project!.id, ctx.userId))
+    : null;
+  // Only the client's own visits mark updates read (the team can look without changing that).
+  if (ws?.project && client && countUnread(updates, readAt) > 0)
+    await asUser((tx) =>
+      markUpdatesRead(
+        tx,
+        { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId },
+        ws.project!.id,
+      ),
+    );
   const when = <T,>(key: DashboardWidget, load: () => Promise<T>) =>
     shown.has(key) ? load() : Promise.resolve(null);
   // Each widget is its own read as the signed-in person (row-level security), side by side.
@@ -300,16 +325,24 @@ export default async function DashboardPage({
 
   return (
     <>
-      <PageHeader
-        title="Dashboard"
-        description={`Today in ${ctx.subAccount.name}.`}
-        actions={
-          slots.length ? (
-            <CustomizeDashboard subAccountId={subAccountId} slots={slots} />
-          ) : null
-        }
-      />
-      {shown.size === 0 ? (
+      {ws ? (
+        <ProjectPulse
+          ws={ws}
+          base={base}
+          updates={updates}
+          readAt={readAt ? new Date(readAt) : null}
+          client={client}
+        />
+      ) : null}
+      {slots.length ? (
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink">
+            Today in {ctx.subAccount.name}
+          </h2>
+          <CustomizeDashboard subAccountId={subAccountId} slots={slots} />
+        </div>
+      ) : null}
+      {shown.size === 0 && ws ? null : shown.size === 0 ? (
         <EmptyState
           icon={LayoutDashboard}
           title={

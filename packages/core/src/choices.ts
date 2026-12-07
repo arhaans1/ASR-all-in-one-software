@@ -1,5 +1,5 @@
-import { calendars, communities, courses, forms, pipelineStages, pipelines, products, webinars, workflows, type UserTx } from "@asr/db";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { calendars, communities, courses, forms, pages, pipelineStages, pipelines, products, webinars, workflows, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { oneByOne } from "./one-by-one";
 
 /*
@@ -40,6 +40,15 @@ export async function workflowChoices(tx: UserTx, subAccountId: string) {
 
 export async function webinarChoices(tx: UserTx, subAccountId: string) {
   return tx.select({ id: webinars.id, title: webinars.title }).from(webinars).where(eq(webinars.subAccountId, subAccountId)).orderBy(desc(webinars.createdAt));
+}
+
+/** Published funnel and website pages (by title), for the "Visited a page" trigger. */
+export async function pageChoices(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({ id: pages.id, title: pages.title, slug: pages.slug })
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), isNotNull(pages.publishedAt)))
+    .orderBy(asc(pages.title), asc(pages.slug));
 }
 
 /** Pipelines (oldest first) with their stages in board order: two queries instead of one per pipeline. */

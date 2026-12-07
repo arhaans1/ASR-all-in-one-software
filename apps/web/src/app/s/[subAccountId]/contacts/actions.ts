@@ -10,6 +10,7 @@ import {
   bulkEnroll,
   bulkRemoveTag,
   bulkSetDnd,
+  bulkSetField,
   bulkSetOwner,
   canManage,
   cleanFilter,
@@ -216,6 +217,20 @@ export async function bulkDndAction(subAccountId: string, target: BulkTarget, ch
     revalidatePath(listPath(subAccountId));
     const same = total - n;
     return { message: `Do not disturb turned ${on ? "on" : "off"} for ${people(n)}.${same > 0 ? ` ${people(same)} already ${same === 1 ? "was" : "were"} like that.` : ""}` };
+  });
+}
+
+/** "Update field": sets one field (Company, Source or a custom field) to a value on the contacts, or clears it with null. */
+export async function bulkFieldAction(subAccountId: string, target: BulkTarget, field: string, value: string | null): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const { n, total } = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return { n: ids.length ? await bulkSetField(tx, subAccountId, ids, field, value) : 0, total: ids.length };
+    });
+    revalidatePath(listPath(subAccountId));
+    const same = total - n;
+    return { message: `${value === null ? "Cleared the field on" : "Updated"} ${people(n)}.${same > 0 ? ` ${people(same)} already ${same === 1 ? "was" : "were"} like that.` : ""}` };
   });
 }
 

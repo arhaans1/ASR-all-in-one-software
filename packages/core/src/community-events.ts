@@ -2,7 +2,9 @@ import { communityEvents, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
+import { deliverMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import type { TransportFactory } from "./messaging-providers";
 
 // Community events (docs/COMMUNITY.md "Events"): live calls and meet-ups in a community or group, on the portal's
 // Calendar tab. The team manages them with "Moderate the community".
@@ -23,6 +25,10 @@ const eventInput = z.object({
     .optional()
     .default("")
     .refine((v) => !/^\s*(javascript|data|vbscript):/i.test(v), "Use a normal link or a place"),
+  /** Reminder emails to members: a day before and / or an hour before (docs/COMMUNITY.md "Event reminders"). */
+  reminders: z.array(z.enum(["1d", "1h"])).max(2).optional(),
+  /** The app's address (scheme and host), for the link in reminder emails. */
+  origin: z.string().regex(/^https?:\/\/[^/]+$/).max(200).optional(),
 });
 export type CommunityEventInput = z.input<typeof eventInput>;
 
@@ -62,7 +68,15 @@ export async function saveCommunityEvent(tx: UserTx, scope: Scope, communityId: 
   const [ymd, hhmm] = v.startsAt.split("T") as [string, string];
   const startsAt = zonedTimeToUtc(ymd, hhmm, tz);
   if (Number.isNaN(startsAt.getTime())) throw new UserFacingError("Pick the date and time");
-  const values = { title: v.title, description: v.description || null, startsAt, durationMinutes: v.durationMinutes, location: v.location || null };
+  const values = {
+    title: v.title,
+    description: v.description || null,
+    startsAt,
+    durationMinutes: v.durationMinutes,
+    location: v.location || null,
+    ...(v.reminders === undefined ? {} : { reminders: [...new Set(v.reminders)].sort() }),
+    ...(v.origin === undefined ? {} : { origin: v.origin }),
+  };
   try {
     if (v.id) {
       const [row] = await tx
@@ -112,6 +126,78 @@ export type StudentEvent = {
 export async function studentEvents(tx: UserTx, subAccountId: string, contactId: string): Promise<{ timezone: string; events: StudentEvent[] }> {
   const [row] = await tx.execute<{ e: { timezone: string | null; events: StudentEvent[] } }>(sql`select app.student_events(${subAccountId}, ${contactId}) as e`);
   return { timezone: row?.e.timezone ?? "Asia/Kolkata", events: row?.e.events ?? [] };
+}
+
+// ── Reminder emails (jobs tick) ─────────────────────────────────────────────────────────────
+
+type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+type DueReminder = {
+  event_id: string;
+  sub_account_id: string;
+  contact_id: string;
+  email: string;
+  first_name: string | null;
+  kind: "1d" | "1h";
+  title: string;
+  starts_at: string | Date;
+  duration_minutes: number;
+  location: string | null;
+  origin: string | null;
+  community_name: string;
+  business_name: string;
+  timezone: string;
+};
+
+function eventWhen(at: string | Date, timezone: string) {
+  let zone = timezone;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    zone = "Asia/Kolkata";
+  }
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hour12: true, timeZone: zone })
+      .formatToParts(new Date(at))
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.weekday}, ${p.day} ${p.month} at ${p.hour}:${p.minute} ${String(p.dayPeriod ?? "").toLowerCase()}`;
+}
+
+/** The reminder email for one member (docs/COMMUNITY.md "Event reminders"). */
+export function eventReminderEmail(r: Omit<DueReminder, "event_id" | "contact_id" | "email">) {
+  const when = eventWhen(r.starts_at, r.timezone);
+  const subject = r.kind === "1h" ? `Starting soon: ${r.title}` : `Reminder: ${r.title} is coming up`;
+  const where = r.location ? (/^https?:\/\//i.test(r.location) ? `Join here: ${r.location}` : `Where: ${r.location}`) : null;
+  const calendar = r.origin ? `${r.origin}/learn/${r.sub_account_id}/calendar` : null;
+  const body = [
+    `Hi ${r.first_name?.trim() || "there"},`,
+    r.kind === "1h" ? `${r.title} in ${r.community_name} starts within the hour: ${when}.` : `${r.title} in ${r.community_name} is on ${when}.`,
+    where,
+    calendar ? `See it on the community calendar: ${calendar}` : null,
+    r.business_name,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return { subject: subject.slice(0, 200), body };
+}
+
+/** Sends due event reminders from the client's own email account; each member gets each reminder once. */
+export async function runCommunityEventReminders(run: Runner, deps: { transport?: TransportFactory } = {}) {
+  const due = await run((tx) => tx.execute<DueReminder>(sql`select * from app.community_event_reminders_due(200)`));
+  let sent = 0;
+  for (const r of due) {
+    const { subject, body } = eventReminderEmail(r);
+    await run(async (tx) => {
+      const [mark] = await tx.execute<{ ok: boolean }>(sql`select app.community_event_mark_reminder(${r.event_id}, ${r.contact_id}, ${r.kind}) as ok`);
+      if (!mark?.ok) return;
+      const [m] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}, ${r.contact_id}, ${subject}, ${body}) as id`);
+      if (m?.id) {
+        await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body }, deps);
+        sent += 1;
+      }
+    });
+  }
+  return { due: due.length, sent };
 }
 
 // ── Calendar files and links ───────────────────────────────────────────────────────────────

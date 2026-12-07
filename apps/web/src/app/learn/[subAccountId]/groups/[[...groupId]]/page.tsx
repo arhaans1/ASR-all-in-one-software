@@ -1,9 +1,10 @@
-import { communityFeed } from "@asr/core";
+import { communityFeed, studentJoinInfo } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { Lock, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Feed } from "../../_ui/feed";
+import { JoinGroup } from "../../_ui/join";
 import { requirePortal } from "../../_ui/load";
 import { LOCKED_GROUP, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
@@ -26,6 +27,8 @@ export default async function Groups({ params, searchParams }: { params: Promise
   if (path?.[0] && !selected) notFound();
   const ch = typeof sp.ch === "string" ? sp.ch : null;
   const feed = selected?.access ? await withService(getDatabase(), (tx) => communityFeed(tx, sub, portal.contactId, selected.id, ch)) : null;
+  // A locked group without anything to buy may still be joinable (docs/COMMUNITY.md "Joining groups").
+  const join = selected && !selected.access ? await withService(getDatabase(), (tx) => studentJoinInfo(tx, sub, portal.contactId, selected.id)) : null;
   const href = (id: string) => `/learn/${sub}/groups/${id}`;
 
   return (
@@ -66,7 +69,9 @@ export default async function Groups({ params, searchParams }: { params: Promise
                 </p>
               </div>
               {selected.access && feed ? (
-                <Feed sub={sub} feed={feed} base={href(selected.id)} channel={ch} color={color} />
+                <Feed sub={sub} contactId={portal.contactId} feed={feed} base={href(selected.id)} channel={ch} color={color} />
+              ) : join && !join.removed ? (
+                <JoinGroup sub={sub} communityId={selected.id} info={join} />
               ) : (
                 <Locked sub={sub} message={LOCKED_GROUP} offers={selected.offers} from={href(selected.id)} color={color} business={home.business_name} />
               )}

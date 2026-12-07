@@ -1,6 +1,8 @@
 "use server";
 
 import {
+  bulkUpdateConversations,
+  parseConversationBulkAction,
   saveChatWidget,
   saveConversationAi,
   setConversationAi,
@@ -57,6 +59,9 @@ export async function sendMessageAction(
     /** Facebook / Instagram: a public reply or private reply to a comment, or a DM inside the 24-hour window. */
     social?: { kind: "comment_reply" | "private_reply" | "dm"; commentId?: string; accountId?: string };
     subject?: string;
+    /** Email: Cc / Bcc as typed ("a@x.com, b@y.com"). */
+    cc?: string;
+    bcc?: string;
     body: string;
     template?: { id: string; params: string[]; header?: string; urlButtons?: { index: number; param: string }[] };
     attachments?: MessageAttachment[];
@@ -410,4 +415,18 @@ export async function setConversationAiAction(subAccountId: string, conversation
     revalidatePath(path(subAccountId));
     return null;
   }, "setConversationAi");
+}
+
+/** Bulk actions on the ticked conversations (docs/CONVERSATIONS.md "Bulk actions"). */
+export async function bulkConversationsAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    const action = parseConversationBulkAction(formText(form, "action"));
+    if (!action) throw new UserFacingError("Choose an action.");
+    const ids = form.getAll("ids").map(String);
+    const n = await asUser((tx) => bulkUpdateConversations(tx, subAccountId, ids, action));
+    return { message: n === 1 ? "1 conversation updated." : `${n} conversations updated.` };
+  });
+  if (result?.ok) revalidatePath(path(subAccountId));
+  return result;
 }

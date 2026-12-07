@@ -1,15 +1,16 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { BellOff, Kanban, Merge, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { contactSortCookie, DEFAULT_CONTACT_SORT, isSortableContactColumn, nextContactSort, serializeContactSort, type ContactSort, type ContactSortKey } from "@asr/core/contact-columns";
+import { ArrowDown, ArrowUp, BellOff, Download, Kanban, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
-import { Select } from "@/components/ui/form";
+import { Avatar, Badge, Button, buttonClass, cn, Input, table } from "@/components/ui";
+import { Select, Textarea } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
-import { bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
+import { bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkFieldAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
 import { MergePicker } from "../duplicates/merge-group";
 import { bulkReviewRequestAction } from "../../reputation/actions";
 
@@ -21,6 +22,8 @@ export type ContactRow = {
   phone: string | null;
   tags: string[];
   added: string;
+  /** The chosen columns' cells (contact-columns.ts contactCells): text, or a list for tags. */
+  cells: Record<string, string | string[]>;
 };
 
 function TagDialog({
@@ -141,6 +144,130 @@ function PickDialog({
   );
 }
 
+/** A field "Update field" can change: Company, Source, or a contact custom field ("cf:<key>") with its type and choices. */
+export type BulkField = { key: string; label: string; type: string; options: string[] };
+
+/** The value box for a field's type; the server checks the value the same way as on a contact's page. */
+function FieldValue({ field, value, onChange }: { field: BulkField; value: string; onChange: (v: string) => void }) {
+  const label = `New ${field.label}`;
+  switch (field.type) {
+    case "select":
+    case "radio":
+      return (
+        <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="w-full">
+          <option value="">Pick one…</option>
+          {field.options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </Select>
+      );
+    case "multi_select": {
+      const picked = value ? value.split("\n") : [];
+      return (
+        <fieldset aria-label={label} className="space-y-1.5">
+          {field.options.map((o) => (
+            <label key={o} className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={picked.includes(o)}
+                onChange={(e) => onChange((e.target.checked ? [...picked, o] : picked.filter((p) => p !== o)).join("\n"))}
+              />
+              {o}
+            </label>
+          ))}
+        </fieldset>
+      );
+    }
+    case "checkbox":
+      return (
+        <Select aria-label={label} value={value || "yes"} onChange={(e) => onChange(e.target.value)} className="w-full">
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </Select>
+      );
+    case "textarea":
+    case "list":
+      return <Textarea aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} rows={3} placeholder={field.type === "list" ? "One entry per line" : undefined} />;
+    case "date":
+    case "time":
+      return <Input aria-label={label} type={field.type} value={value} onChange={(e) => onChange(e.target.value)} />;
+    case "datetime":
+      return <Input aria-label={label} type="datetime-local" value={value} onChange={(e) => onChange(e.target.value)} />;
+    case "number":
+    case "monetary":
+      return <Input aria-label={label} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} />;
+    default:
+      return <Input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />;
+  }
+}
+
+function FieldDialog({
+  count,
+  fields,
+  pending,
+  onClose,
+  onSubmit,
+}: {
+  count: number;
+  fields: BulkField[];
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (field: string, value: string | null) => void;
+}) {
+  const [key, setKey] = useState(fields[0]?.key ?? "");
+  const [value, setValue] = useState("");
+  const [clear, setClear] = useState(false);
+  const field = fields.find((f) => f.key === key);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Update a field on ${plural(count)}`}
+      description="Sets the same value on every selected contact, or clears it. Contacts that already have it are left alone; “Contact changed” automations start for the rest."
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (field) onSubmit(field.key, clear ? null : field.type === "checkbox" ? value || "yes" : value);
+        }}
+      >
+        <Select
+          autoFocus
+          aria-label="Field"
+          value={key}
+          onChange={(e) => {
+            setKey(e.target.value);
+            setValue("");
+          }}
+          className="w-full"
+        >
+          {fields.map((f) => (
+            <option key={f.key} value={f.key}>
+              {f.label}
+            </option>
+          ))}
+        </Select>
+        {field && !clear ? <FieldValue key={field.key} field={field} value={value} onChange={setValue} /> : null}
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} />
+          Clear this field instead
+        </label>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending || !field || (!clear && field.type !== "checkbox" && !value.trim())}>
+            {clear ? "Clear field" : "Update"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** Same as BULK_LIMIT in @asr/core (the server checks it). */
 const BULK_MAX = 5000;
 /** Same as REVIEW_BULK_LIMIT in @asr/core. */
@@ -162,7 +289,7 @@ const DND_OPTIONS: Option[] = [
 const plural = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
 
 /**
- * Contacts table with row selection and bulk actions (tag, untag, owner, automation, pipeline, Do not disturb, delete). With every row on the
+ * Contacts table with row selection and bulk actions (tag, untag, owner, update field, automation, pipeline, Do not disturb, delete). With every row on the
  * page ticked, "Select all matching" applies the action to every contact matching the filters (up to 5,000).
  */
 export function ContactsTable({
@@ -178,9 +305,15 @@ export function ContactsTable({
   workflows,
   stages = null,
   canAskReview = false,
+  fields = [],
+  exportHref,
+  columns,
+  sort = DEFAULT_CONTACT_SORT,
 }: {
   subAccountId: string;
   rows: ContactRow[];
+  /** The columns after the name, in order ("Columns" picker). */
+  columns: { key: string; label: string }[];
   knownTags: string[];
   canDelete: boolean;
   canEdit: boolean;
@@ -196,11 +329,17 @@ export function ContactsTable({
   stages?: Option[] | null;
   /** Reputation is on and the person has "Send review requests". */
   canAskReview?: boolean;
+  /** Fields "Update field" offers (shown to people who can edit contacts). */
+  fields?: BulkField[];
+  /** The filtered CSV export (used for "Export" with every matching contact selected). */
+  exportHref?: string;
+  /** The table's sort (a header click changes it; saved in a cookie). */
+  sort?: ContactSort;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
@@ -217,6 +356,37 @@ export function ContactsTable({
       return next;
     });
   };
+
+  /** A header click: saves the new sort for this account (a year, like Columns) and reloads from the first page. */
+  function sortBy(key: ContactSortKey) {
+    const next = nextContactSort(sort, key);
+    document.cookie = `${contactSortCookie(subAccountId)}=${serializeContactSort(next)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+    const url = new URL(window.location.href);
+    startTransition(() => {
+      if (url.searchParams.has("page")) {
+        url.searchParams.delete("page");
+        router.replace(`${url.pathname}${url.search}`);
+      }
+      router.refresh();
+    });
+  }
+
+  const header = (key: string, label: string) => {
+    if (!isSortableContactColumn(key)) return label;
+    const on = sort.key === key;
+    return (
+      <button
+        type="button"
+        onClick={() => sortBy(key)}
+        className={cn("inline-flex items-center gap-1 hover:text-ink", on && "text-ink")}
+        title={on ? (sort.desc ? "Sorted high to low / newest first. Click to reverse." : "Sorted A to Z / oldest first. Click to reverse.") : `Sort by ${label}`}
+      >
+        {label}
+        {on ? sort.desc ? <ArrowDown className="size-3.5" /> : <ArrowUp className="size-3.5" /> : null}
+      </button>
+    );
+  };
+  const ariaSort = (key: string) => (sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined);
 
   function run(action: () => Promise<{ error?: string; message?: string } | undefined>) {
     startTransition(async () => {
@@ -249,6 +419,11 @@ export function ContactsTable({
               <UserRound /> Assign owner
             </Button>
           ) : null}
+          {canEdit && fields.length ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("field")} disabled={pending}>
+              <PenLine /> Update field
+            </Button>
+          ) : null}
           {workflows ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog("enroll")} disabled={pending}>
               <Workflow /> Add to automation
@@ -274,6 +449,19 @@ export function ContactsTable({
               <Merge /> Merge
             </Button>
           ) : null}
+          {allMatching && exportHref ? (
+            <a href={exportHref} download className={buttonClass("secondary", "sm")}>
+              <Download /> Export
+            </a>
+          ) : (
+            // A form POST so thousands of ticked ids fit; the CSV downloads and the page stays put.
+            <form method="post" action={`/s/${subAccountId}/contacts/export`}>
+              <input type="hidden" name="ids" value={[...selected].join(",")} />
+              <Button size="sm" variant="secondary" type="submit" disabled={pending}>
+                <Download /> Export
+              </Button>
+            </form>
+          )}
           {canDelete ? (
             <Button size="sm" variant="danger" onClick={() => setDialog("delete")} disabled={pending}>
               <Trash2 /> Delete
@@ -330,11 +518,14 @@ export function ContactsTable({
                   className="size-4 accent-[var(--brand)]"
                 />
               </th>
-              <th className={table.th}>Name</th>
-              <th className={`${table.th} hidden md:table-cell`}>Email</th>
-              <th className={`${table.th} hidden lg:table-cell`}>Phone</th>
-              <th className={`${table.th} hidden sm:table-cell`}>Tags</th>
-              <th className={`${table.th} hidden xl:table-cell`}>Added</th>
+              <th className={table.th} aria-sort={ariaSort("name")}>
+                {header("name", "Name")}
+              </th>
+              {columns.map((col) => (
+                <th key={col.key} className={cn(table.th, "whitespace-nowrap")} aria-sort={ariaSort(col.key)}>
+                  {header(col.key, col.label)}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -360,17 +551,23 @@ export function ContactsTable({
                     </div>
                   </div>
                 </td>
-                <td className={`${table.td} hidden text-muted md:table-cell`}>{c.email}</td>
-                <td className={`${table.td} hidden text-muted lg:table-cell`}>{c.phone}</td>
-                <td className={`${table.td} hidden sm:table-cell`}>
-                  <div className="flex flex-wrap gap-1">
-                    {c.tags.slice(0, 3).map((tag) => (
-                      <Badge key={tag}>{tag}</Badge>
-                    ))}
-                    {c.tags.length > 3 ? <Badge>+{c.tags.length - 3}</Badge> : null}
-                  </div>
-                </td>
-                <td className={`${table.td} hidden text-muted xl:table-cell`}>{c.added}</td>
+                {columns.map((col) => {
+                  const v = c.cells[col.key];
+                  return Array.isArray(v) ? (
+                    <td key={col.key} className={table.td}>
+                      <div className="flex flex-wrap gap-1">
+                        {v.slice(0, 3).map((tag) => (
+                          <Badge key={tag}>{tag}</Badge>
+                        ))}
+                        {v.length > 3 ? <Badge>+{v.length - 3}</Badge> : null}
+                      </div>
+                    </td>
+                  ) : (
+                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted")} title={v && v.length > 40 ? v : undefined}>
+                      {v}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -448,6 +645,15 @@ export function ContactsTable({
           submitLabel="Add deals"
           pending={pending}
           onSubmit={(stageId) => run(() => bulkPipelineAction(subAccountId, target(), stageId))}
+        />
+      ) : null}
+      {dialog === "field" ? (
+        <FieldDialog
+          count={count}
+          fields={fields}
+          pending={pending}
+          onClose={() => setDialog(null)}
+          onSubmit={(field, value) => run(() => bulkFieldAction(subAccountId, target(), field, value))}
         />
       ) : null}
       {dialog === "dnd" ? (

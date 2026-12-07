@@ -57,6 +57,11 @@ export type DocumentLine = {
 /** One part of an invoice's payment schedule: a share of the total (percent) due by a date. */
 export type PaymentScheduleItem = { percent: number; dueDate: string; label?: string | null };
 
+/** A field the client fills in when they accept or sign (docs/DOCUMENTS.md "Fields for the client"). */
+export type DocumentField = { id: string; label: string; type: "text" | "long_text" | "date" | "number" | "checkbox" | "initials"; required: boolean };
+/** The client's answers, by field id: text, a date (YYYY-MM-DD), a number as text, or true for a ticked box. */
+export type DocumentFieldValues = Record<string, string | boolean>;
+
 /**
  * An account's settings for proposals, estimates, contracts and invoices (docs/DOCUMENTS.md): bank details shown when
  * the client pays by bank transfer, default terms and contract text, and the number series (prefix and next number)
@@ -94,6 +99,12 @@ export const billingSettings = pgTable(
     remindersEnabled: boolean("reminders_enabled").notNull().default(false),
     /** Days from the due date to remind on: -3 is three days before, 0 the due date, 7 a week after. */
     reminderDays: integer("reminder_days").array().notNull().default(sql`'{-3,0,3,7}'::int[]`),
+    /** Email whoever hasn't answered a proposal, estimate or contract yet (docs/DOCUMENTS.md "Reminders to sign"). */
+    signRemindersEnabled: boolean("sign_reminders_enabled").notNull().default(false),
+    /** Days between reminders (the first that many days after it was sent). */
+    signReminderEvery: integer("sign_reminder_every").notNull().default(3),
+    /** Reminders per person at most. */
+    signReminderMax: integer("sign_reminder_max").notNull().default(3),
     ...timestamps,
   },
   (t) => [
@@ -111,6 +122,7 @@ export const billingSettings = pgTable(
       "billing_settings_reminder_days_check",
       sql`cardinality(${t.reminderDays}) between 1 and 9 and ${t.reminderDays} <@ '{-7,-3,-1,0,1,3,7,14,30}'::int[]`,
     ),
+    check("billing_settings_sign_reminders_check", sql`${t.signReminderEvery} between 1 and 14 and ${t.signReminderMax} between 1 and 5`),
     check("billing_settings_ifsc_check", sql`${t.bankIfsc} is null or ${t.bankIfsc} ~ '^[A-Z]{4}0[A-Z0-9]{6}$'`),
     check(
       "billing_settings_lengths_check",
@@ -163,6 +175,15 @@ export const billingDocuments = pgTable(
     paymentLink: boolean("payment_link").notNull().default(false),
     /** The client must sign (contracts always do). */
     requiresSignature: boolean("requires_signature").notNull().default(false),
+    /** Fields the client fills in when answering, and their answers (docs/DOCUMENTS.md "Fields for the client"). */
+    fields: jsonb("fields").$type<DocumentField[]>().notNull().default([]),
+    fieldValues: jsonb("field_values").$type<DocumentFieldValues>().notNull().default({}),
+    /** The account signs it too (docs/DOCUMENTS.md "More signers and countersigning"). */
+    countersign: boolean("countersign").notNull().default(false),
+    countersignedBy: uuid("countersigned_by").references(() => profiles.id, { onDelete: "set null" }),
+    countersignerName: text("countersigner_name"),
+    countersignature: text("countersignature"),
+    countersignedAt: timestamp("countersigned_at", { withTimezone: true }),
     sourceDocumentId: uuid("source_document_id"),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     viewedAt: timestamp("viewed_at", { withTimezone: true }),
@@ -219,6 +240,43 @@ export const billingDocuments = pgTable(
       "billing_documents_lengths_check",
       sql`length(${t.title}) <= 200 and length(${t.body}) <= 50000 and length(${t.notes}) <= 5000 and length(${t.terms}) <= 20000 and length(${t.signerName}) <= 120 and length(${t.signature}) <= 5000 and length(${t.declineReason}) <= 1000 and length(${t.paymentReference}) <= 200`,
     ),
+    check("billing_documents_countersign_check", sql`length(${t.countersignerName}) <= 120 and length(${t.countersignature}) <= 5000`),
+    check(
+      "billing_documents_fields_check",
+      sql`jsonb_typeof(${t.fields}) = 'array' and jsonb_array_length(${t.fields}) <= 20 and jsonb_typeof(${t.fieldValues}) = 'object'`,
+    ),
+  ],
+);
+
+/**
+ * More people who sign a document besides its client (docs/DOCUMENTS.md "More signers and countersigning"): contacts of
+ * the account, each with their own link. The team adds and removes them; only the server's link functions sign.
+ */
+export const billingDocumentSigners = pgTable(
+  "billing_document_signers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    documentId: uuid("document_id").notNull(),
+    /** Cleared (only this column) if the contact is deleted; the key is in the custom migration. */
+    contactId: uuid("contact_id"),
+    /** The name shown on the document (from the contact when added). */
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    signedAt: timestamp("signed_at", { withTimezone: true }),
+    signerName: text("signer_name"),
+    /** "signature:v1:" and an SVG path (as on forms). */
+    signature: text("signature"),
+    signerIp: text("signer_ip"),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "billing_document_signers_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "billing_document_signers_document_fk", columns: [t.documentId, t.subAccountId], foreignColumns: [billingDocuments.id, billingDocuments.subAccountId] }).onDelete("cascade"),
+    unique("billing_document_signers_contact_key").on(t.documentId, t.contactId),
+    index("billing_document_signers_document_idx").on(t.documentId, t.position),
+    index("billing_document_signers_contact_idx").on(t.contactId),
+    check("billing_document_signers_lengths_check", sql`length(btrim(${t.name})) between 1 and 120 and length(${t.signerName}) <= 120 and length(${t.signature}) <= 5000 and length(${t.signerIp}) <= 64`),
   ],
 );
 
@@ -279,6 +337,32 @@ export const billingDocumentReminders = pgTable(
   ],
 );
 
+/**
+ * Reminders to sign emailed for a proposal, estimate or contract (docs/DOCUMENTS.md "Reminders to sign"): one per person
+ * (the client, or another signer), round (when it was sent) and number, so none goes twice. Added by the jobs tick only.
+ */
+export const billingDocumentSignReminders = pgTable(
+  "billing_document_sign_reminders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    documentId: uuid("document_id").notNull(),
+    /** The other signer reminded (null: the client). */
+    signerId: uuid("signer_id").references(() => billingDocumentSigners.id, { onDelete: "cascade" }),
+    /** When the document was sent (sending it again after a decline starts a new round). */
+    round: timestamp("round", { withTimezone: true }).notNull(),
+    /** 1 for the first reminder. */
+    n: integer("n").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "billing_document_sign_reminders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "billing_document_sign_reminders_document_fk", columns: [t.documentId, t.subAccountId], foreignColumns: [billingDocuments.id, billingDocuments.subAccountId] }).onDelete("cascade"),
+    unique("billing_document_sign_reminders_key").on(t.documentId, t.signerId, t.round, t.n).nullsNotDistinct(),
+    check("billing_document_sign_reminders_n_check", sql`${t.n} between 1 and 5`),
+  ],
+);
+
 /** A template's schedule part: a share of the total due a number of days after the document's date. */
 export type TemplateScheduleItem = { percent: number; days: number; label?: string | null };
 
@@ -297,6 +381,7 @@ export const billingDocumentTemplates = pgTable(
     title: text("title"),
     gstMode: text("gst_mode").notNull().default("gst"),
     lines: jsonb("lines").$type<DocumentLine[]>().notNull().default([]),
+    fields: jsonb("fields").$type<DocumentField[]>().notNull().default([]),
     body: text("body"),
     notes: text("notes"),
     terms: text("terms"),
@@ -318,6 +403,7 @@ export const billingDocumentTemplates = pgTable(
     check("billing_document_templates_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
     check("billing_document_templates_due_days_check", sql`${t.dueDays} is null or ${t.dueDays} between 0 and 365`),
     check("billing_document_templates_lines_check", sql`jsonb_typeof(${t.lines}) = 'array' and jsonb_array_length(${t.lines}) <= 100`),
+    check("billing_document_templates_fields_check", sql`jsonb_typeof(${t.fields}) = 'array' and jsonb_array_length(${t.fields}) <= 20`),
     check(
       "billing_document_templates_schedule_check",
       sql`${t.paymentSchedule} is null or (${t.kind} = 'invoice' and jsonb_typeof(${t.paymentSchedule}) = 'array' and jsonb_array_length(${t.paymentSchedule}) between 2 and 12)`,

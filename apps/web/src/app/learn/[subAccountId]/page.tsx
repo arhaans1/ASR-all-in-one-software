@@ -80,7 +80,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                 <h1 className="text-xl font-bold">{feed.community.name}</h1>
                 {feed.community.description ? <p className="mt-0.5 text-sm text-black/60">{feed.community.description}</p> : null}
               </div>
-              <Feed sub={subAccountId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} />
+              <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} />
             </>
           ) : (
             <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-8">
