@@ -3,16 +3,20 @@
 import { addDays, ymdInZone } from "@asr/core/availability";
 import { countdownLabel, SOCIAL_NETWORKS, emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
 import { renderMarketingFooterHtml } from "@asr/core/email-footer";
-import { ArrowDown, ArrowUp, Code, Columns2, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Share2, Timer, Trash2, Type, Upload, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, Code, Columns2, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Share2, ShoppingBag, Ticket, Timer, Trash2, Type, Upload, Video } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { EmailImageField } from "./email-image-field";
+import { ProductFields } from "./email-product-fields";
 import { EmailTemplateBar } from "./email-template-bar";
 
 /** "block 2 (text)": names a block for its buttons, so each row's Move and Remove say which block they act on. */
 const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type === "countdown" ? "countdown timer" : b.type === "social" ? "social links" : b.type === "imagetext" ? "image and text" : b.type})`;
+
+/** What each block type is called in the designer. */
+const TYPE_LABEL: Partial<Record<EmailBlock["type"], string>> = { spacer: "Space", countdown: "Countdown timer", social: "Social links", imagetext: "Image + text" };
 
 /** Time zones offered for a countdown (plus whatever one it already has). */
 const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Kathmandu", "Asia/Dhaka", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC"];
@@ -28,6 +32,8 @@ const ADD: { type: EmailBlock["type"]; label: string; icon: typeof Type }[] = [
   { type: "video", label: "Video", icon: Video },
   { type: "social", label: "Social links", icon: Share2 },
   { type: "countdown", label: "Countdown", icon: Timer },
+  { type: "product", label: "Product", icon: ShoppingBag },
+  { type: "coupon", label: "Coupon", icon: Ticket },
 ];
 
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -56,6 +62,10 @@ function newBlock(type: EmailBlock["type"]): EmailBlock {
     case "countdown":
       // Three days from today, 7 pm India time, to start with.
       return { id, type, endsAt: `${addDays(ymdInZone(new Date(), "Asia/Kolkata"), 3)}T19:00`, timeZone: "Asia/Kolkata", endedText: "This offer has ended" };
+    case "product":
+      return { id, type, productId: "", src: "", name: "", price: "", description: "", buttonLabel: "Buy now", url: "" };
+    case "coupon":
+      return { id, type, heading: "A gift for you", code: "", text: "Use this code at checkout.", buttonLabel: "", url: "" };
   }
 }
 
@@ -218,8 +228,8 @@ function BlockDesigner({ value, onChange: change, subject, templates }: Designer
             <li key={b.id} className={cn("rounded-lg border border-line bg-surface", open === b.id && "ring-2 ring-brand/30")}>
               <div className="flex items-center gap-2 px-3 py-2">
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>
-                  <span className="font-medium capitalize text-ink">{b.type === "spacer" ? "Space" : b.type === "countdown" ? "Countdown timer" : b.type === "social" ? "Social links" : b.type === "imagetext" ? "Image + text" : b.type}</span>
-                  <span className="ml-2 text-muted">{b.type === "heading" || b.type === "text" ? b.text.slice(0, 60) : b.type === "button" ? b.label : b.type === "image" ? b.alt || b.src : b.type === "countdown" ? countdownLabel(b) : b.type === "video" ? b.url : b.type === "social" ? b.links.map((l) => SOCIAL_NETWORKS[l.network].label).join(", ") : b.type === "imagetext" ? b.heading || b.text.slice(0, 60) : ""}</span>
+                  <span className="font-medium capitalize text-ink">{TYPE_LABEL[b.type] ?? b.type}</span>
+                  <span className="ml-2 text-muted">{b.type === "heading" || b.type === "text" ? b.text.slice(0, 60) : b.type === "button" ? b.label : b.type === "image" ? b.alt || b.src : b.type === "countdown" ? countdownLabel(b) : b.type === "video" ? b.url : b.type === "social" ? b.links.map((l) => SOCIAL_NETWORKS[l.network].label).join(", ") : b.type === "imagetext" ? b.heading || b.text.slice(0, 60) : b.type === "product" ? [b.name, b.price].filter(Boolean).join(" · ") : b.type === "coupon" ? b.code : ""}</span>
                 </button>
                 <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
                 <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} down`} disabled={i === d.blocks.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
@@ -411,6 +421,25 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
             </div>
           </div>
           <p className="text-xs text-muted">Days, hours, minutes and seconds left, worked out each time the email is opened. Some inboxes keep the first picture they load, so it can show the time from when it was first opened.</p>
+        </>
+      );
+    case "product":
+      return <ProductFields b={b} set={set} />;
+    case "coupon":
+      return (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <div><Label>Code</Label><Input value={b.code} maxLength={40} onChange={(e) => set({ code: e.target.value })} aria-label="Coupon code" aria-invalid={!b.code.trim() || undefined} placeholder="DIWALI20" /></div>
+            <div><Label hint="optional">Heading</Label><Input value={b.heading} maxLength={120} onChange={(e) => set({ heading: e.target.value })} aria-label="Coupon heading" /></div>
+          </div>
+          {!b.code.trim() ? <p className="text-xs text-warning">Add the code. Until it has one, the coupon isn&apos;t in the email.</p> : null}
+          <Input value={b.text} maxLength={500} onChange={(e) => set({ text: e.target.value })} aria-label="Coupon text" placeholder="20% off till Sunday. Use it at checkout." />
+          <div className="grid grid-cols-2 gap-3">
+            <div><Label hint="optional">Button label</Label><Input value={b.buttonLabel} maxLength={80} onChange={(e) => set({ buttonLabel: e.target.value })} aria-label="Coupon button label" /></div>
+            <div><Label hint="optional">Button link</Label><Input value={b.url} onChange={(e) => set({ url: e.target.value })} aria-label="Coupon button link" placeholder="https://…" /></div>
+          </div>
+          <div className="w-24"><Label hint="optional">Colour</Label><Input type="color" value={b.color ?? "#4f46e5"} onChange={(e) => set({ color: e.target.value })} aria-label="Coupon colour" className="h-9 w-20 p-1" /></div>
+          <p className="text-xs text-muted">Coupons are set up per product under Payments; this shows the code to the reader.</p>
         </>
       );
     default:

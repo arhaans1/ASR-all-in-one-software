@@ -87,6 +87,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Video and social | Video element (thumbnail linking to the video), social icons | Same: a Video block (a YouTube video's own picture, or yours, with a "Watch" link) and Social links (up to 8 networks as coloured buttons that show even with images off) (docs/EMAIL-TEMPLATES.md "Video and social links") |
 | Columns | Multi-column rows (image beside text) | Image + text block: a picture on the left or right of a heading, text and button, side by side on computers and stacked on phones, also in Outlook (docs/EMAIL-TEMPLATES.md "Image + text") |
 | Countdown timer | Countdown timer element in emails | Same: a Countdown block (date, time zone, colour, message once it's over), a live picture worked out each time the email is opened, also usable in Custom HTML (docs/EMAIL-TEMPLATES.md "Countdown timer") |
+| Product and coupon | Product element (picture, price, buy button) and coupon element | Same: a Product block filled from one of the account's products (name, price as at checkout, description, "Buy now" to its checkout link) and a Coupon block (the code in a dashed box, text and an optional button) (docs/EMAIL-TEMPLATES.md "Product and coupon") |
 
 ## Calendars
 
