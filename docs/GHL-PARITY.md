@@ -83,6 +83,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Internal comments | @mention a teammate in an internal note; they get a notification | Same: "@Name" in an internal note alerts them in the app and by email, with a link to the note (docs/CONVERSATIONS.md "Mention a teammate in a note") |
 | Inbox filters | Filter by channel, status, assignment | Open, mine, unassigned, unread, starred, closed, plus a channel row (email, WhatsApp, website chat, Facebook / Instagram) with search (docs/CONVERSATIONS.md "Filter by channel") |
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
+| AI contact summary | Conversation AI summary of a contact's history | **AI summary** card on the contact: a short summary of their messages, notes, deals, bookings, tasks and orders plus a suggested next step, on the client's own AI key; save it as a note (docs/CONTACTS.md "Summarise with AI") |
 
 ## Email builder
 

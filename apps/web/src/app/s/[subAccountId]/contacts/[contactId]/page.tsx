@@ -52,6 +52,7 @@ import { ContactFields } from "../contact-fields";
 import { BillingCard } from "./billing-card";
 import { DocumentsCard } from "./documents-card";
 import { ReviewsCard } from "./reviews-card";
+import { AiSummaryCard } from "./ai-summary-card";
 import { AccessCard, PaymentsCard } from "./access-cards";
 import { FormDialog } from "@/components/form-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -282,6 +283,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
         </div>
 
         <div className="space-y-6">
+          <AiSummaryCard subAccountId={subAccountId} contactId={contactId} />
           {canSeeDeals ? (
             <Card>
               <CardHeader title="Deals" description={deals.length ? `${deals.length} in pipelines` : undefined} />
