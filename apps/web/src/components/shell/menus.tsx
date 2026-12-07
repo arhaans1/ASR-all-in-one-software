@@ -100,8 +100,11 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
 }
 
 /** The signed-in user at the bottom of the sidebar, with sign out. */
+const SIGN_OUT_FORM = "sign-out-form";
+
 export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: string; email: string; superAdmin: boolean; theme?: ThemeChoice }) {
   return (
+    <>
     <DropdownMenu
       align="start"
       className="w-60"
@@ -150,13 +153,13 @@ export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: 
       <DropdownSeparator />
       <ThemeMenuItems saved={theme} />
       <DropdownSeparator />
-      <form action="/auth/signout" method="post">
-        <DropdownItem asChild danger>
-          <button type="submit" className="w-full">
-            <LogOut className="!text-danger" /> Sign out
-          </button>
-        </DropdownItem>
-      </form>
+      {/* The form lives outside the menu: choosing an item closes (unmounts) the menu, and a form removed from the
+          page mid-click is never submitted, so "Sign out" used to do nothing. */}
+      <DropdownItem danger onSelect={() => (document.getElementById(SIGN_OUT_FORM) as HTMLFormElement | null)?.requestSubmit()}>
+        <LogOut className="!text-danger" /> Sign out
+      </DropdownItem>
     </DropdownMenu>
+    <form id={SIGN_OUT_FORM} action="/auth/signout" method="post" hidden />
+    </>
   );
 }

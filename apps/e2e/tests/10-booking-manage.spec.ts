@@ -1,5 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { db, newWorkspace, unique, openBooking } from "./helpers";
+
+/**
+ * Picks a day chip: the given one, or the second listed. Today (the first chip) can have only a slot or two left late in
+ * the day, and another day can show the same times, which made this test fail depending on the hour it ran.
+ */
+async function pickDay(p: Page, label?: string): Promise<string> {
+  const chips = p.locator("button[aria-pressed]");
+  const chip = label ? chips.filter({ hasText: label }).first() : chips.nth(1);
+  const text = (await chip.textContent())!.trim();
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  return text;
+}
 
 test("booking: an existing contact books (no duplicate), reschedules and cancels from their link; a taken slot can't be booked twice", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Manage");
@@ -24,6 +37,7 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
   // She books with her email and the number typed differently: matched to her contact by phone.
   const visitor = await browser.newPage();
   await openBooking(visitor, calendarId);
+  const bookedDay = await pickDay(visitor);
   const slots = visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
   const firstSlot = (await slots.nth(0).textContent())!.trim();
   await slots.nth(0).click();
@@ -40,6 +54,7 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
   // Someone else tries the same time from a page opened before her booking: refused, nothing created.
   const late = await browser.newPage();
   await openBooking(late, calendarId);
+  await pickDay(late, bookedDay);
   await expect(late.getByRole("button", { name: firstSlot, exact: true })).toHaveCount(0);
   const res = await late.request.post(`/api/book/${calendarId}`, {
     data: { startsAt: new Date(appt!.starts_at).toISOString(), name: "Late Comer", email: `${unique("late")}@gmail.com`, phone: "98450 66666", notes: "" },
@@ -51,6 +66,7 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
   await visitor.getByRole("link", { name: /Reschedule or cancel/ }).click();
   await expect(visitor.getByRole("heading", { name: "Your booking" })).toBeVisible();
   await visitor.getByRole("button", { name: "Reschedule" }).click();
+  await pickDay(visitor, bookedDay);
   await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).nth(2).click();
   await visitor.getByRole("button", { name: /Confirm|Reschedule|Move/ }).last().click();
   await expect.poll(async () => +(await db`select starts_at from appointments where id = ${appt!.id}`)[0]!.starts_at).not.toBe(+appt!.starts_at);
