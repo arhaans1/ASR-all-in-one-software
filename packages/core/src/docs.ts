@@ -179,7 +179,8 @@ export async function createDoc(tx: UserTx, scope: Scope, input: CreateDocInput 
 }
 
 async function addVersion(tx: UserTx, scope: Scope, docId: string, revision: number, title: string, html: string, label: string | null) {
-  await tx.insert(docVersions).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, docId, revision, title, html, label, createdBy: scope.userId });
+  // The clock, not the transaction's start: a restore adds two versions in one transaction, and they must sort in order.
+  await tx.insert(docVersions).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, docId, revision, title, html, label, createdBy: scope.userId, createdAt: sql`clock_timestamp()` });
 }
 
 /** The newest snapshot follows this person's edits for 10 minutes; after that (or after someone else), a new one. */
@@ -216,7 +217,7 @@ export type SaveDocInput = {
  * Saves the title and/or body. With `baseRevision`, a doc saved by someone else in between is refused
  * (DocConflictError, nothing changes). Returns the new revision and time.
  */
-export async function saveDoc(tx: UserTx, scope: Scope, docId: string, input: SaveDocInput): Promise<{ revision: number; updatedAt: Date; title: string }> {
+export async function saveDoc(tx: UserTx, scope: Scope, docId: string, input: SaveDocInput, opts: { snapshot?: boolean } = {}): Promise<{ revision: number; updatedAt: Date; title: string }> {
   const current = await requireDoc(tx, scope.subAccountId, docId);
   if (current.archivedAt) throw new UserFacingError("This doc is in the bin. Restore it first.");
   if (input.baseRevision !== undefined && input.baseRevision !== current.revision) throw new DocConflictError(current.revision);
@@ -239,7 +240,7 @@ export async function saveDoc(tx: UserTx, scope: Scope, docId: string, input: Sa
     if (again && again.revision !== current.revision) throw new DocConflictError(again.revision);
     throw new UserFacingError("You can view this doc but not edit it.");
   }
-  await snapshot(tx, scope, docId, row.revision, title, html);
+  if (opts.snapshot !== false) await snapshot(tx, scope, docId, row.revision, title, html);
   return { ...row, title };
 }
 
@@ -324,7 +325,7 @@ export async function restoreDocVersion(tx: UserTx, scope: Scope, docId: string,
   } catch (error) {
     denied(error, "You can view this doc but not edit it.");
   }
-  const saved = await saveDoc(tx, scope, docId, { title: version.title, html: version.html, baseRevision: current.revision });
+  const saved = await saveDoc(tx, scope, docId, { title: version.title, html: version.html, baseRevision: current.revision }, { snapshot: false });
   // Start a fresh snapshot after the restore, so the next edits don't overwrite the restored version.
   await addVersion(tx, scope, docId, saved.revision, version.title, version.html, `Restored from ${version.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`);
   return saved;
