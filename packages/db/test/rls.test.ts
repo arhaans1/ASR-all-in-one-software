@@ -4621,3 +4621,35 @@ describe("brand kits", () => {
     expect(await withAnon(t.admin, (tx) => tx.select().from(brandKits)).catch(() => [])).toEqual([]);
   });
 });
+
+describe("workflow versions", () => {
+  it("a save that changes the workflow keeps the old version; only the database writes them; 50 kept; other agencies see nothing", async () => {
+    const { workflows, workflowVersions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [wf] = await as(ids.clientAdmin, (tx) => tx.insert(workflows).values({ ...base, name: "Versioned v1", steps: [{ id: "a", type: "add_tag", tag: "one" }] }).returning());
+    // A change that touches none of name / trigger / steps / goals keeps nothing.
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ folder: "Sales" }).where(eq(workflows.id, wf!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ name: "Versioned v1" }).where(eq(workflows.id, wf!.id)));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id)))).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ name: "Versioned v2", steps: [{ id: "b", type: "add_tag", tag: "two" }] }).where(eq(workflows.id, wf!.id)));
+    const [v] = await as(ids.clientAdmin, (tx) => tx.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id)));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(workflowVersions))).toEqual([]); // no automations module
+    expect(v).toMatchObject({ name: "Versioned v1", steps: [{ id: "a", type: "add_tag", tag: "one" }], replacedBy: ids.clientAdmin, subAccountId: ids.subA1 });
+    // Nobody writes versions directly.
+    const row = { ...base, workflowId: wf!.id, name: "fake", trigger: {}, steps: [], exitOn: [], savedAt: new Date() };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(workflowVersions).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(workflowVersions).set({ name: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(workflowVersions)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(workflowVersions))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(workflowVersions)).catch(() => [])).toEqual([]);
+    // Newest 50 per workflow.
+    for (let i = 3; i <= 55; i++) await t.admin.update(workflows).set({ name: `Versioned v${i}` }).where(eq(workflows.id, wf!.id));
+    const kept = await t.admin.select({ name: workflowVersions.name }).from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id));
+    expect(kept).toHaveLength(50);
+    expect(kept.map((k) => k.name)).not.toContain("Versioned v1");
+    expect(kept.map((k) => k.name)).toContain("Versioned v54");
+    // Deleting the workflow removes its history.
+    await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
+    expect(await t.admin.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id))).toEqual([]);
+  });
+});

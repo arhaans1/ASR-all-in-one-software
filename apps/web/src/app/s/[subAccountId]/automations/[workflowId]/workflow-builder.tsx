@@ -21,6 +21,7 @@ import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-acti
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
 import { cancelEnrollmentAction, deleteWorkflowAction, duplicateWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 import { DuplicateButton } from "@/components/duplicate-button";
+import { VersionHistory } from "./version-history";
 
 type Opt = { id: string; name: string };
 /** A contact custom field an "Update contact field" step can set (read-only ones are left out). */
@@ -317,6 +318,21 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         {canEdit ? (
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
+            <VersionHistory
+              subAccountId={subAccountId}
+              workflowId={workflow.id}
+              timeZone={timeZone}
+              dirty={dirty}
+              canEdit={canEdit}
+              onRestored={(wf) => {
+                setName(wf.name);
+                setTrigger(wf.trigger);
+                setSteps(wf.steps);
+                setExitOn(wf.exitOn);
+                setDirty(false);
+                setSavedTick((n) => n + 1);
+              }}
+            />
             <DuplicateButton action={duplicateWorkflowAction.bind(null, subAccountId, workflow.id)} dirty={dirty} />
             <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}</Button>
             <Button size="sm" onClick={toggle} disabled={pending}><Zap /> {status === "active" ? "Pause" : "Turn on"}</Button>

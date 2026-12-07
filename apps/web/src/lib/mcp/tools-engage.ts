@@ -41,6 +41,8 @@ import {
   listSubmissions,
   listWorkflows,
   moveWorkflowsToFolder,
+  listWorkflowVersions,
+  restoreWorkflowVersion,
   openConversation,
   queueMessage,
   listWhatsAppQrNumbers,
@@ -380,6 +382,31 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const moved = await ctx.as((tx) => moveWorkflowsToFolder(tx, a.scope.subAccountId, workflow_ids, folder));
       return { ok: true, moved };
+    },
+  );
+
+  tool(
+    "list_workflow_versions",
+    "An automation's version history: the versions earlier saves replaced (newest first, up to 50), each with its name, when it was saved and replaced, who replaced it, its trigger and a line per step. Restore one with restore_workflow_version.",
+    { ...subArg, workflow_id: z.uuid(), limit: z.number().int().min(1).max(50).default(20) },
+    async ({ sub_account_id, workflow_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const list = await ctx.as((tx) => listWorkflowVersions(tx, a.scope.subAccountId, workflow_id, limit));
+      return {
+        versions: list.map((v) => ({ id: v.id, name: v.name, saved_at: iso(v.savedAt), replaced_at: iso(v.replacedAt), replaced_by: v.replacedBy, trigger: v.trigger, step_count: v.stepCount, steps: v.steps })),
+        url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}`,
+      };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "restore_workflow_version",
+    "Put an earlier version of an automation back (from list_workflow_versions). It's a save: the current version is kept in the history, so this can be undone. Contacts already in it carry on from the same step number. Admins only.",
+    { ...subArg, workflow_id: z.uuid(), version_id: z.uuid() },
+    async ({ sub_account_id, workflow_id, version_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const { name, warning } = await ctx.as((tx) => restoreWorkflowVersion(tx, a.scope.subAccountId, workflow_id, version_id));
+      return { ok: true, name, warning, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
     },
   );
 
