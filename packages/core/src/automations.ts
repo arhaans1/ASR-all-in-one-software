@@ -16,7 +16,7 @@ import { newInboundKey } from "./inbound-webhook";
 import { planOf, queueLimit } from "./plans";
 import { createAiClient, decryptSecret, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
-import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
+import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, MANUAL_ACTION_LABELS } from "./workflow-schema";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -459,7 +459,7 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
 const MAX_STEPS_PER_RUN = 25;
 
 /** Steps that only wait: a test run goes straight past them (docs/AUTOMATIONS-MCP.md "Test run"). */
-const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait_window"]);
+const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait_window", "manual_action"]);
 
 /** Runs one claimed enrollment until it waits, finishes or fails. A test run skips the waits. */
 async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false): Promise<"waiting" | "completed" | "failed"> {
@@ -843,6 +843,25 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const r = row?.r ?? "none";
           if (r === "none") kind = "skipped";
           detail = `${describeStep(step)}: ${r.startsWith("to:") ? `assigned to ${r.slice(3)}` : r === "kept" ? "they already have an owner" : "nobody on the team to assign"}`;
+          break;
+        }
+        case "manual_action": {
+          // Waits in Contacts → Manual actions until someone marks it done or skips it (that wakes the run at once).
+          skipMessages = false;
+          const userId = step.assignTo === "user" && UUID.test(step.userId) ? step.userId : null;
+          const title = render(step.title).trim() || MANUAL_ACTION_LABELS[step.kind];
+          const [row] = await run((tx) =>
+            tx.execute<{ r: { status: "created" | "pending" | "done" | "skipped"; by?: string | null; note?: string } | null }>(
+              sql`select app.workflow_manual_action(${e.id}, ${i}, ${step.kind}, ${title}, ${render(step.instructions).trim()}, ${userId}::uuid, ${step.assignTo === "owner"}, ${`${MANUAL_ACTION_LABELS[step.kind]}: ${title.slice(0, 60)} (waiting for the team)`}) as r`,
+            ),
+          );
+          const r = row?.r;
+          if (!r) return "waiting"; // the run was stopped meanwhile
+          if (r.status === "created" || r.status === "pending") return "waiting";
+          const by = r.by ? ` by ${r.by}` : "";
+          const note = r.note ? `: “${r.note.slice(0, 200)}”` : "";
+          detail = `${MANUAL_ACTION_LABELS[step.kind]} ${r.status === "done" ? "done" : "skipped"}${by}${note}`;
+          if (r.status === "skipped") kind = "skipped";
           break;
         }
         case "create_task": {

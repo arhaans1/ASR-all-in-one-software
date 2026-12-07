@@ -440,6 +440,28 @@ change, remove). The AI page builder can write and rewrite this section (with no
 The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
 `update_page`.
 
+## Tabs, image slider and dividers
+
+- **Tabs:** an optional heading and up to 6 tabs, each a label and its text ("Who it's for", "What you get", "How it
+  works"). Visitors click a tab, or use the arrow keys, Home and End once a tab has focus; screen readers hear real
+  tabs. The AI page builder can write this section.
+- **Image slider:** an optional heading and up to 12 pictures (link, description for screen readers, optional
+  caption), one at a time with previous and next arrows and a dot per picture. **Move to the next picture every 5 seconds**
+  turns on autoplay; it pauses while the pointer or keyboard focus is on the slider, and is off for visitors who ask
+  their device for less motion and inside the editor. Pictures without a link are left out of the live page. Not for
+  the AI builder (it needs real pictures).
+- **Divider / space:** **Show** a thin line, three dots or just space, with **Space** small, medium or large, to
+  separate sections. Not for the AI builder.
+
+## Reviews section
+
+**Reviews** shows the account's own reviews on the page: the newest ones the team chose to show in Reputation (**Show on
+website**), each allowed by the customer on their rating page (docs/REPUTATION.md "Reviews widget"). Settings: a
+heading and **How many reviews** (1 to 24). Cards have the stars, the customer's words, first name and last initial,
+and the month. The live page leaves the section out until there's a review to show (or while Reputation is off); the
+editor says what to do instead. Read signed out through `app.public_reviews` (`loadPageReviews` in
+`apps/web/src/lib/page-forms.ts`). Not for the AI builder (real customers' words only).
+
 ## Section backgrounds
 
 Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
