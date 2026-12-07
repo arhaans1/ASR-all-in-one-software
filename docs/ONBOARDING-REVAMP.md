@@ -263,6 +263,10 @@ accounts ignore all of it.
   lists, onboarding steps, intake wizard, folders, BM ID). A new agency picks "Copy the starter" or "Start blank".
   Every existing agency is migrated to the starter's values, so nothing changes for ASR Media Pro.
 - MCP: read and update funnel types, task templates, the intake form, the folder template and the BM ID.
+- Funnel type keys (agreed with S1, PR #442): types an agency creates get `agency_<slug>` keys (`isAgencyFunnelKey`
+  from `@asr/core/funnel-settings`) and name a funnel-builder type (`builderType`, one of `FUNNEL_KINDS`) for "Create
+  funnel". Types copied from the starter keep the built-in keys, because existing projects and accounts hold them. Built-in
+  keys (`RESERVED_FUNNEL_KEYS`) can't be used for new types, and renaming a type only changes its label.
 
 ## Data kept
 
