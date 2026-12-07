@@ -8,14 +8,14 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 
 1. **Funnel type first.** A new client account gets a funnel type, not a project. The agency launches the project
    when it's ready; the project is named after the type and uses that type's template.
-2. **One place.** The Dashboard page gets tabs: **Dashboard | Onboarding | Project overview | Space | Docs**. The
+2. **One place.** The Dashboard page gets tabs: **Dashboard | Onboarding | Project overview | Library | Docs**. The
    separate "Client onboarding" and "Projects" menu items go away (their old addresses redirect).
 3. **The intake is the onboarding.** The Onboarding tab is the intake form as a horizontal stepper wizard. The old
    "Your onboarding steps" list, the welcome / guide video steps and the Drive / assets / worksheet / Start here links
    are gone: everything is built in.
 4. **Project overview is gated.** Visible but locked for the client until onboarding is complete.
-5. **Space** is a Drive-like file area, and it *is* the media library (one system, one table).
-6. **Docs** lists every client document grouped on the left, with the viewer / editor on the right.
+5. **Library** is a Drive-like file area, and it *is* the media library (one system, one table).
+6. **Docs** lists the account's native docs (they live in Library folders) and opens the editor.
 
 ## 1. Funnel types
 
@@ -55,15 +55,14 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 | Dashboard | `/s/<id>/dashboard` | everyone with a module (widgets follow modules, as before). Clients also get a project card: progress, what's waiting on them, updates |
 | Onboarding | `/s/<id>/dashboard/onboarding` | Client onboarding or Projects module |
 | Project overview | `/s/<id>/dashboard/project` | Client onboarding or Projects module |
-| Space | `/s/<id>/dashboard/space` | the media library's modules, or Client onboarding |
-| Docs | `/s/<id>/dashboard/docs` | Project Studio, or Client onboarding (shared docs only) |
+| Library | `/s/<id>/dashboard/library` | Library access (§4) |
+| Docs | `/s/<id>/dashboard/docs` | Library access (§4); the Library's native docs (§5) |
 
 - Sidebar: "Client onboarding" and "Projects" are no longer listed (the modules and permissions stay: they decide
-  who sees the tabs, and RLS still uses `onboarding` / `projects`). "Media library" stays in the sidebar and opens
-  Space.
+  who sees the tabs, and RLS still uses `onboarding` / `projects`). The sidebar item is now "Library".
 - Redirects: `/onboarding` and `/onboarding/intake` → Onboarding tab; `/projects` → Project overview;
   `/projects/<id>` → Project overview for that project (`?tab=intake` → the team's intake view);
-  `/media` → Space. MCP links and emails point at the new addresses.
+  `/dashboard/space` → Library. MCP links and emails point at the new addresses.
 
 ### Project overview
 
@@ -92,37 +91,147 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 - Pillars: four rows open by default, each with placeholders; more can be added (up to 12).
 - Meta step: **Open Meta Business settings** (outbound link to business.facebook.com/settings/partners) and
   **Show me the process**: a dialog with the worksheet's steps, each with an illustration of the screen.
-- Files step: the Space upload widgets for Logo, Coach images, Testimonials and Case studies.
+- Files step: the Library upload widgets for Logo, Coach images, Testimonials and Case studies.
 
-## 4. Space (= media library)
+## 4. Library (one drive per client account)
 
-One system: `media_assets` stays the table; Space is its new UI, the "Media library" menu item opens it.
+"Library" is the only name in the UI: the sidebar item, the Dashboard tab, the page title, the client's view, MCP
+tools and these docs. It replaces both the old "Media library" page and the "Space" tab; `/dashboard/space` and any
+other Space address redirect to it. `/s/<id>/media` stays the page's address (pickers link there); the Dashboard tab
+`/s/<id>/dashboard/library` shows the same Library inside the Dashboard frame.
 
-- Folders (top tabs): **Logo** (`brand`), **Coach images** (`coach_images`), **Testimonials**, **Case studies**
-  (`case_studies`), **Image ads**, **LMS banners** (`lms_banners`; the brief's "Endless banners"), **Product boxes**,
-  Emails, Social, Other, and **Intake responses** (the answers as a readable page with Download, built from
-  `client_intake`, never a stored file).
-- Nested folders: new table `media_folders` (tenant table: RLS, audit, updated_at) with `folder` (the top folder) and
-  `parent_id`. `media_assets.folder_id` puts a file in a subfolder. Storage paths don't change when files move.
-- File types: images, MP4 / MOV, plus PDF, Word, Excel, PowerPoint, text / CSV and ZIP (bucket and check widened),
-  up to 50 MB. Preview (images, video, PDF inline; others show an icon), download, rename, move, delete (archive, with
-  an Archived view to bring back), multi-file upload with drag and drop.
-- Clients (Client onboarding module, no media modules) see every folder of their own account and can upload into
-  Logo, Coach images, Testimonials, Case studies and Other, and rename / delete what they added. This replaces the
-  narrow onboarding policies of 0284 (same shape, more folders). The team keeps full access through `app.media_can`.
-- Intake uploads land in their folder: logo → Logo, photos → Coach images, testimonials → Testimonials, case studies
-  → Case studies. Migration moves earlier onboarding photos from Brand to Coach images.
-- Files are in the public `media` bucket under random names, like images today. Secrets never go in Space: logins
-  are sealed by the intake.
+### Layout
 
-## 5. Docs
+Google Drive style. **Top tabs** are the top-level folders. Clicking a tab shows its inner folders as a **tree in a
+left sidebar** (any depth). On the right: the current folder's sub-folders, files and docs, with a **grid / list
+toggle**, breadcrumbs, multi-file drag-and-drop upload, "New folder", "New doc", and per item: preview, download,
+rename, move, delete (archive; an Archived view brings things back). The Dashboard frame and the full page render the
+same `LibraryBrowser` component.
 
-- Built on Project Studio items (`studio_items`); no second document store.
-- New columns: `doc_group` (`funnel`, `ads`, `emails`, `assets`, `strategy`, `other`; defaulted from the item type)
-  and `client_visible` (shared with the client).
-- Left: groups with their documents, search, "New doc" (team). Right: the document, editable by the team (title,
-  text blocks, autosave), status badge, "Share with client" switch, link to the Project Studio review page.
-- Clients see shared docs read-only (policy for the Client onboarding module on `client_visible` rows).
+### Fixed structure (managed accounts)
+
+Seeded for every managed account (all existing accounts, and new ones at creation), mirroring the agency's Google Drive
+"Master Folder":
+
+| Tab | Inner folders |
+|---|---|
+| 01 Ads | Image Ads, Video Ads, Ad Copy |
+| 02 Client Assets | Logos, Coach Images, Testimonials, Case Studies |
+| 03 Funnel | one folder per funnel (made when the funnel is made) |
+| 04 Community Assets | LMS Banners, Product Boxes |
+| 05 Strategy and Copy | |
+| 06 Low Ticket Course | Modules, Bonuses |
+| 07 High Ticket Sales Training | |
+| 08 Nurture | |
+| 09 Onboarding | (plus a read-only "Onboarding responses" item: the intake answers page, not a stored file) |
+
+Fixed folders carry a `system_key` (`ads`, `ads/image_ads`, ...). They can't be deleted or moved. Only agency people
+(agency members, or platform staff on a support grant) can rename or hide them; a hidden folder is still there and its
+files keep their place, it just doesn't show as a tab for the client. Everyone else sees them as fixed.
+
+### Custom folders
+
+Anyone with Library access can add top-level tabs and sub-folders at any depth, rename them, move them and delete
+them (delete only when empty, so nothing is lost by accident). Sibling names are unique (case-insensitive), so a
+path like `05 Strategy and Copy/Landing page copy` always means one folder (MCP addresses folders this way).
+
+### Who has Library access
+
+`app.library_can(sub)`: everyone the media library opened before (`app.media_can`: Project Studio, Pages & websites,
+Conversations, Automations, Social, Meta Ads), people with the Media permission (`media.view`: account owners and
+admins, agency owner / admin / manager / staff), and the client's people with Client onboarding. Inside it, everyone
+can view, upload, make docs and manage folders; fixed folders keep the rules above. RLS on `media_folders`,
+`media_assets` and `library_docs` uses the same function. This replaces the narrow onboarding-only policies of 0284.
+
+### Files
+
+- Images (PNG, JPEG, WebP, GIF, 15 MB) and videos (MP4, MOV, 50 MB) stay in the public `media` bucket, because pages,
+  emails and posts link them.
+- Documents go to a new **private** `library` bucket (50 MB): PDF, DOCX, PPTX, PPT, XLSX. They're read through
+  short-lived signed links made with the person's session (Storage RLS: `app.library_can`). Macro-enabled types
+  (DOCM, PPTM, XLSM) are refused. After the browser uploads one, the server reads its first bytes as the person and
+  checks them (PDF `%PDF-`; DOCX / PPTX / XLSX: a ZIP holding `[Content_Types].xml` with the right main part and no
+  `vbaProject.bin`; PPT: the OLE header). A file that fails the check is removed again.
+- `media_assets.folder_id` places a file in a folder (null = Unfiled). `media_assets.folder` stays as the file's
+  category, because the generators, pickers and MCP use it. Storage paths never change when files move.
+
+### Auto-filing
+
+A trigger files new library rows that have no folder: `brand` → Client Assets/Logos, `coach_images` → Coach Images,
+`testimonials` → Testimonials, `case_studies` → Case Studies, `product_boxes` → Community Assets/Product Boxes,
+`lms_banners` → LMS Banners, `image_ads` → Ads/Image Ads, `emails` → Nurture; anything else with a funnel → 03
+Funnel/<funnel>. The intake's photos now use the new `coach_images` category (so they land in Coach Images), the logo
+`brand` (Logos). The migration files all existing assets the same way (earlier intake photos move from `brand` to
+`coach_images`). Anything that maps nowhere shows under an **Unfiled** tab, which appears only while it has files.
+Nothing is lost: every existing file stays and is listed.
+
+## 5. Native docs
+
+- New tenant table `library_docs`: `folder_id`, `title`, `html` (sanitised on the server with sanitize-html: headings,
+  paragraphs, bold / italic / underline / strike, lists, quotes, code, tables, links, images from our own media
+  bucket, horizontal rules), `source` (`editor`, `docx`, `google`, `mcp`, `drive`), `source_asset_id` (the original
+  DOCX, kept for download), `drive_file_id` (re-import de-dupe), `created_by`, `updated_by` (set by a trigger),
+  `deleted_at`. RLS with `app.library_can`, audit and updated_at triggers.
+- Docs show up in folders next to files. The editor is TipTap: clean, minimalist typography (a narrow reading column,
+  serif-free, generous line height), title field, toolbar, autosave (debounced), "Last edited by <name>, <time>".
+  Rich paste keeps headings, bold, lists, tables and links (TipTap's paste plus the same sanitiser on save).
+- The Dashboard "Docs" tab lists the account's docs (all folders, newest first, search) and opens the same editor.
+  The earlier studio-based Docs tab draft is dropped.
+- **DOCX in**: uploading a DOCX keeps the original file and makes a native doc from it (mammoth → HTML → sanitiser),
+  linked by `source_asset_id`. **Export**: DOCX (html-to-docx, on the server) and PDF (a print view; the browser's
+  "Save as PDF").
+- **Google Docs in**: by link (a Doc shared "Anyone with the link" is exported as DOCX from Google and converted), or
+  by picking it in Google's Picker (drive.file; the browser exports it with the person's short-lived token).
+
+## 6. Account types
+
+- `sub_accounts.management`: `managed` (Managed by agency, the default, so every existing account, including Yash Get
+  Paid Clients, is managed) or `self` (Self-managed by client). Chosen when the account is created; the agency
+  (people who can create client accounts) can change it later in the account's settings.
+- Managed: funnel type, onboarding wizard, project tracker and its lock, and the fixed Library structure.
+- Self-managed: no Onboarding / Project overview tabs or menu items and no fixed structure: just the Library with their
+  own folders and docs, and a Dashboard without those tabs. Switching to self-managed turns the fixed folders into
+  ordinary folders (nothing is deleted); switching back re-adds the fixed structure (adopting same-named folders).
+- MCP: `create_client_account` and `update_client_account` take `management`.
+
+## 7. Import from Google Drive
+
+Scopes: no restricted scope. `drive.readonly` would need Google's yearly CASA assessment, so the import uses only
+the Picker with `drive.file` (non-sensitive) and public share links.
+
+- Research result: picking a **folder** in the Picker with `drive.file` grants access to that folder only, not its
+  contents (listing its children comes back empty). So the import offers two ways:
+  1. **Pick files** (Picker, `drive.file`, multi-select with folder navigation, Shift-click / select-all in a folder).
+     Picked files import into the current Library folder. Picked folders are tried too: if Google returns their
+     contents they're imported with their tree, otherwise they're flagged with a hint to open the folder and select
+     its files, or use 2. The person's token never leaves the browser; the browser runs the import.
+  2. **Paste a folder link** shared "Anyone with the link can view": the server lists it recursively with an API key
+     (no sign-in, no scopes), keeping the sub-folder tree, and imports in the background (the jobs tick), resumable.
+     The MCP tool `import_drive_folder` uses this route.
+- Both create a `library_imports` job with `library_import_items` (one per Drive file: status pending / done /
+  skipped / failed, the reason), so the panel shows progress, a re-run resumes, and items already imported (same
+  `drive_file_id` in the account) are skipped.
+- Conversions: Google Docs → DOCX export → native doc; DOCX → native doc (original kept); Sheets → XLSX; Slides →
+  PPTX (Google's export limit is 10 MB; bigger ones are flagged); images, videos, PDFs as files. Unsupported types
+  and files over the limits (images 15 MB, videos and documents 50 MB) are skipped and listed with the reason.
+- Background writes have no user session, so the jobs tick uses `SUPABASE_SECRET_KEY` for Storage and
+  SECURITY DEFINER functions (`withService`) for rows, both scoped to the job's account and target folder.
+- Google Cloud console (existing OAuth client): enable the Google Picker API and Google Drive API; keep the Picker API
+  key (HTTP referrer restricted to the app's domains, API restriction Picker + Drive); add the `drive.file` scope on
+  the OAuth consent screen; set `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY`, `NEXT_PUBLIC_GOOGLE_PICKER_CLIENT_ID`,
+  `NEXT_PUBLIC_GOOGLE_PICKER_APP_ID` (the project number). For links, a second key `GOOGLE_DRIVE_API_KEY` with no
+  referrer restriction, API restriction Drive API only.
+
+## 8. MCP tools (by path)
+
+Paths are `/`-joined folder names from the top tab, e.g. `05 Strategy and Copy/Landing page copy`.
+
+- `list_library` (folders as a tree, or one folder's folders, files and docs), `create_library_folder` (makes missing
+  parents too), `create_library_doc` (Markdown or HTML), `get_library_doc`, `update_library_doc`,
+  `upload_library_file` (DOCX is converted to a doc and kept; PDF / PPTX / XLSX / images / videos stored; public
+  https link or base64), `move_library_item`, and `upload_media` gains `folder_path`.
+- Same checks as the app: the access key's person must pass `app.library_can`; rows are written as them (RLS); files
+  go through the same byte checks; storage uses the secret key only after the check, as `upload_media` does.
 
 ## Data kept
 
@@ -136,15 +245,20 @@ One system: `media_assets` stays the table; Space is its new UI, the "Media libr
 1. Plan + funnel types, no auto project, Launch project, Ready to launch. Migrations 0500, 0501.
 2. Dashboard tabs, sidebar, redirects, Project overview (locked, list / board / timeline).
 3. Intake wizard.
-4. Space (migrations 0502, 0503).
-5. Docs (migration 0504).
+4. Library: folders, fixed structure, custom folders, documents bucket, auto-filing (replaces the flat Space #428).
+5. Account types (managed / self-managed).
+6. Native docs, DOCX / Google Docs in, DOCX / PDF out, Docs tab.
+7. MCP Library tools.
+8. Import from Google Drive.
 
-Each PR: unit / RLS tests, an e2e spec, typecheck, then merge.
+Each PR: unit / RLS tests, an e2e spec, typecheck, then merge after its migrations are applied in prod. Migration
+numbers are picked when each PR is opened (the next free number across main and open PRs).
 
 ## Status
 
 | PR | What | Migrations | State |
 |---|---|---|---|
-| 1 | Funnel types, Launch project | 0500, 0501 | merged when green (#417) |
-| 2 | Dashboard tabs, Project overview (lock, list / board / timeline, status), redirects | none | tested, PR after #417 |
-| 3 | Onboarding wizard (stepper, examples, four pillar rows, Meta guide) | none | in progress |
+| 1 | Funnel types, Launch project | 0500, 0501 | merged (#417) |
+| 2 | Dashboard tabs, Project overview, redirects | none | merged (#419) |
+| 3 | Onboarding wizard | none | merged (#425) |
+| 4 | Library | see the PR | in progress |
