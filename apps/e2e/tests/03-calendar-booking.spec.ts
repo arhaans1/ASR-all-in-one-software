@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique, openBooking, pickDay } from "./helpers";
+import { db, newWorkspace, unique, openBooking, pickSlot } from "./helpers";
 
 /** "2026-12-07" and "10:30" for an instant in a time zone. */
 const inZone = (at: Date, tz: string) => {
@@ -18,13 +18,12 @@ test("a visitor books; the appointment shows in the Calendar view and Appointmen
   const calendarId = /calendars\/([0-9a-f-]{36})/.exec(page.url())![1]!;
   await expect(page.getByLabel("Booking link", { exact: true })).toHaveValue(new RegExp(`/book/${calendarId}$`));
 
-  // The public booking page: second open day (today may have a slot or none left), second slot, then the visitor's details.
+  // The public booking page: the second time of the first day that has two, then the visitor's details.
   const visitor = await browser.newPage();
   const email = `${unique("meera")}@gmail.com`;
   await openBooking(visitor, calendarId);
   await expect(visitor.getByRole("heading", { name: "Free consultation" })).toBeVisible();
-  await pickDay(visitor);
-  await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).nth(1).click();
+  await pickSlot(visitor, 1);
   await visitor.getByLabel("Your name").fill("Meera Iyer");
   await visitor.getByLabel("Email").fill(email);
   // The country box shows only the flag and dial code; the number is sent in international format.

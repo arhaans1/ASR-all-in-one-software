@@ -48,6 +48,7 @@ export async function duplicateWorkflow(tx: UserTx, scope: Scope, workflowId: st
         trigger: orig.trigger,
         steps: orig.steps,
         exitOn: orig.exitOn,
+        folder: orig.folder,
         inboundKey: inbound ? newInboundKey() : null,
         createdBy: scope.userId,
       })
