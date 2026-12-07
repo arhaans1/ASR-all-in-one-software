@@ -49,7 +49,7 @@ export default async function ReportingPage({ params, searchParams }: { params: 
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Open deals by stage" description={r.pipeline ? r.pipeline.pipeline : undefined} />
+          <CardHeader title="Open deals by stage" description={r.pipeline ? r.pipeline.pipeline : undefined} actions={<Link href={`/s/${subAccountId}/reporting/pipeline?days=${days}`} className="text-sm font-medium text-brand hover:underline" data-pipeline-report-link="">Pipeline report</Link>} />
           <CardBody>
             <RankedBars rows={(r.pipeline?.stages ?? []).map((s) => ({ label: s.stage, value: s.value, note: `${s.deals} ${s.deals === 1 ? "deal" : "deals"}` }))} format={(v) => formatMoney(v * 100, "INR")} />
           </CardBody>

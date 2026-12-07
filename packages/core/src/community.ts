@@ -1,8 +1,9 @@
-import { communities, communityChannels, communityComments, communityMembers, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
+import { communities, communityChannels, communityComments, communityMembers, communityPollVotes, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
+import { parsePollOptions } from "./community-polls";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
 import { descNullsLast } from "./sql-order";
@@ -163,6 +164,10 @@ export async function listPosts(tx: UserTx, communityId: string, channelId?: str
       commentCount: communityPosts.commentCount,
       likeCount: communityPosts.likeCount,
       broadcastId: communityPosts.broadcastId,
+      pollOptions: communityPosts.pollOptions,
+      pollClosedAt: communityPosts.pollClosedAt,
+      /** Votes per answer (RLS: the community module), null without a poll. */
+      pollCounts: sql<number[] | null>`case when ${communityPosts.pollOptions} is null then null else (select array_agg((select count(*)::int from ${communityPollVotes} v where v.post_id = ${communityPosts.id} and v.choice = i - 1) order by i) from generate_series(1, cardinality(${communityPosts.pollOptions})) i) end`,
       createdAt: communityPosts.createdAt,
       authorContactId: communityPosts.authorContactId,
       authorIsTeam: sql<boolean>`${communityPosts.authorUserId} is not null`,
@@ -197,11 +202,12 @@ export function postImageUrl(value: string | null | undefined): string | null {
   return url;
 }
 
-export async function createTeamPost(tx: UserTx, scope: Scope, communityId: string, input: { channelId: string; title: string; body: string; imageUrl?: string | null }) {
+export async function createTeamPost(tx: UserTx, scope: Scope, communityId: string, input: { channelId: string; title: string; body: string; imageUrl?: string | null; pollOptions?: string | null }) {
   const imageUrl = postImageUrl(input.imageUrl);
+  const pollOptions = parsePollOptions(input.pollOptions);
   const [row] = await tx
     .insert(communityPosts)
-    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body), imageUrl })
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body), imageUrl, pollOptions })
     .returning({ id: communityPosts.id });
   return row!.id;
 }

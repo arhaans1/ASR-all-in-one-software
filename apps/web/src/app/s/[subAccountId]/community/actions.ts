@@ -16,10 +16,12 @@ import {
   removePostImage,
   linkGroupToCourse,
   sendReplyNotice,
+  setMemberChat,
   saveChannel,
   saveCommunityEvent,
   setProductAccess,
   setMemberStatus,
+  setPollClosed,
   setPostPinned,
   updateCommunity,
   UserFacingError,
@@ -83,7 +85,7 @@ export async function deleteChannelAction(sub: string, id: string, channelId: st
 export async function teamPostAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl") }));
+    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? "") }));
     revalidatePath(path(sub, id));
     if (form.get("emailMembers") !== "on") return { message: "Posted." };
     // The post stays even if the email can't go out; it can be emailed later from the post's card.
@@ -138,6 +140,15 @@ export async function pinAction(sub: string, id: string, postId: string, pinned:
     await scope(sub);
     await asUser((tx) => setPostPinned(tx, sub, postId, pinned));
     revalidatePath(path(sub, id));
+  });
+}
+
+export async function pollClosedAction(sub: string, id: string, postId: string, closed: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => setPollClosed(tx, sub, postId, closed));
+    revalidatePath(path(sub, id));
+    return { message: closed ? "Poll closed." : "Poll open again." };
   });
 }
 
@@ -201,6 +212,16 @@ export async function setMemberAction(sub: string, id: string, memberId: string,
   });
 }
 
+export async function memberChatAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const on = form.get("memberChat") === "on";
+    await asUser((tx) => setMemberChat(tx, sub, on));
+    revalidatePath(path(sub, id));
+    return { message: on ? "Members can message each other." : "Member chat is off." };
+  });
+}
+
 export async function linkGroupAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
@@ -225,6 +246,8 @@ export async function createCourseGroupAction(sub: string, courseId: string, _: 
 export async function saveEventAction(sub: string, communityId: string, eventId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
+    // The link in reminder emails points back here (scheme and host only).
+    const origin = new URL(await requestOrigin()).origin;
     await asUser((tx) =>
       saveCommunityEvent(tx, s, communityId, {
         id: eventId ?? undefined,
@@ -233,6 +256,8 @@ export async function saveEventAction(sub: string, communityId: string, eventId:
         startsAt: formText(form, "startsAt"),
         durationMinutes: Number(formText(form, "durationMinutes")),
         location: formText(form, "location"),
+        reminders: form.getAll("reminders").map(String).filter((v): v is "1d" | "1h" => v === "1d" || v === "1h"),
+        origin,
       }),
     );
     revalidatePath(path(sub, communityId));

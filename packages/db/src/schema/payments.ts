@@ -109,10 +109,15 @@ export const products = pgTable(
     hsnSac: text("hsn_sac"),
     /** Revenue reports: l1 | course | upsell | bump | subscription | other (null: worked out from how it's used). */
     salesRole: text("sales_role"),
+    /** Limited stock / seats (docs/PAYMENTS.md "Limited stock"): how many can be sold in all; null is unlimited. */
+    stockLimit: integer("stock_limit"),
+    /** Show "Only N left" on the checkout page. */
+    showStockLeft: boolean("show_stock_left").notNull().default(false),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },
   (t) => [
+    check("products_stock_limit_check", sql`${t.stockLimit} is null or ${t.stockLimit} between 1 and 1000000`),
     foreignKey({ name: "products_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("products_id_sub_account_key").on(t.id, t.subAccountId),
     // The bump is always a product of the same client account.

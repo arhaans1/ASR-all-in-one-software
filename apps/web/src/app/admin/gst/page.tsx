@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
-import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, CardBody, CardHeader, Field, formatDate, Label, PageHeader, table, Textarea } from "@/components/ui";
 import { asSuperAdmin } from "@/lib/session";
 import { savePlatformTaxAction } from "../actions";
@@ -20,7 +19,7 @@ export default async function PlatformGstPage() {
   const { profile, invoices } = data;
 
   return (
-    <AppShell sections={homeSections(true)} current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
+    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
       <Link href="/admin" className="mb-4 inline-block text-sm text-muted hover:underline">← All agencies</Link>
       <PageHeader title="GST invoices to agencies" description="ASR issues a tax invoice for every plan payment, billed to the agency with the state and GSTIN it gave at checkout." />
       <Card className="mb-6 max-w-3xl">

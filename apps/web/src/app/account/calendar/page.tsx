@@ -1,7 +1,6 @@
-import { getMyCalendarConnection, getMyZoomConnection, isPlatformAdmin, oauthApp, SYNC_PROVIDERS, zoomConfigured, type SyncProvider } from "@asr/core";
+import { getMyCalendarConnection, getMyZoomConnection, oauthApp, SYNC_PROVIDERS, zoomConfigured, type SyncProvider } from "@asr/core";
 import { CalendarDays, CheckCircle2, TriangleAlert, Video } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { homeSections } from "@/components/shell/home-sections";
 import { AppShell } from "@/components/shell/app-shell";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireUser } from "@/lib/session";
@@ -26,10 +25,10 @@ const NOTICES: Record<string, string> = {
 export default async function YourCalendarPage({ searchParams }: { searchParams: Promise<{ sync?: string; zoom?: string }> }) {
   const user = await requireUser();
   const { sync, zoom: zoomNotice } = await searchParams;
-  const [conn, zoom, superAdmin] = await asUser(async (tx) => [await getMyCalendarConnection(tx, user.sub), await getMyZoomConnection(tx, user.sub), await isPlatformAdmin(tx)] as const);
+  const [conn, zoom] = await asUser(async (tx) => [await getMyCalendarConnection(tx, user.sub), await getMyZoomConnection(tx, user.sub)] as const);
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
   return (
-    <AppShell sections={homeSections(superAdmin)} current={{ name: "ASR All-in-One", subtitle: "Your account" }}>
+    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Your account" }}>
       <PageHeader title="Your calendar" description="Connect your own calendar once. It's used for every booking calendar you host, including round-robin teams." />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card className="h-fit">
