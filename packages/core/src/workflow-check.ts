@@ -123,7 +123,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "document_status_changed", kind: "invoice", status: "paid" },
   { type: "task_completed", assignedUserId: null },
   { type: "task_added", assignedUserId: null },
-  { type: "task_due", assignedUserId: "<user id or null>", minutesBefore: 60 },
+  { type: "task_due", assignedUserId: null, minutesBefore: 60 },
   { type: "dnd_changed", channel: "whatsapp", to: "on" },
   { type: "note_added", keyword: "callback" },
   { type: "contact_changed", field: "source", value: "Referral" },
