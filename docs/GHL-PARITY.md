@@ -21,6 +21,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | On the contact | Sections per folder | "Contact details" card, then one collapsible section per group (remembered per person), "Hide empty fields" and a search box |
 | System fields | Attribution fields | "Qualifying details" and "Tracking details" groups in every account; read-only system fields (tracking fills them) |
 | Bulk import | CSV with mapping | CSV with auto-mapping, duplicate handling, problem report |
+| Contact bulk actions | Tags, owner, workflow, add to pipeline (opportunity), DND, review requests, merge, delete | Same on the contacts list, including **Add to pipeline** (a deal per contact in a stage, skipping open ones) and **Do not disturb** on / off per channel, for ticked contacts or every match up to 5,000 (docs/CONTACTS.md "Bulk actions") |
 | Deal import / export | Opportunities CSV import and export | CSV import into a pipeline (contacts found by email or phone, or added; stage by name; skip or update the same deal; problem report) and CSV export of a pipeline's deals by status (docs/CONTACTS.md "Import and export deals") |
 | Deal views | Board (kanban) and list views, bulk actions | Board and list (`?view=list`): search, sort by any column, open a deal, bulk move to a stage, set status or delete (docs/CONTACTS.md "Deals list view") |
 | Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
@@ -77,6 +78,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Links in messages | Payment link and calendar link buttons in the composer | A **Links** menu in the composer: payment (checkout), booking, form, page and webinar links, put in at the cursor (docs/CONVERSATIONS.md "Insert a link") |
 | Email campaigns | Audience by smart list or tags, resend to non-openers, A/B tests, campaign stats, test email | Same: a smart list and / or tags (with exclusions), "Resend to non-openers / non-clickers" as a new draft, A/B tests of two subject lines (and messages) on 10-50% of the audience with the winner by opens or clicks sent to the rest, sent / delivered / opened / clicked / bounced / unsubscribed per broadcast, and "Send test" to you or your team (docs/CONVERSATIONS.md "Broadcasts") |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
+| Inbox filters | Filter by channel, status, assignment | Open, mine, unassigned, unread, starred, closed, plus a channel row (email, WhatsApp, website chat, Facebook / Instagram) with search (docs/CONVERSATIONS.md "Filter by channel") |
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
 
 ## Email builder
@@ -140,6 +142,12 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Appointment report | Booked, confirmed, showed, no-show and cancelled by calendar and user, by appointment date or date added | Same: upcoming, not marked yet, showed, no-show and cancelled with show and cancel rates, by calendar, team member or where it was booked from, by appointment date or date booked, with CSV export (docs/REPORTING.md "Appointments") |
 | Conversation report | Messages by channel and user, response times | Received / sent, reply rate and median first reply by channel or sender (team member, AI, automations, broadcasts), CSV, MCP (docs/REPORTING.md "Conversations") |
 | Funnel stats | Page views, unique views, opt-ins, opt-in rate and sales per funnel step, by date range | Same on each funnel's Stats tab for 7, 30 or 90 days: views and unique visitors from the published pages, opt-ins made on the page, sales by its visitors and revenue after refunds; checkout steps count the product's paid orders (docs/FUNNELS.md "Stats") |
+
+## Social planner
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Bulk scheduling (CSV) | Upload a CSV of posts with dates and times; review, then schedule | Same for Facebook Pages and Instagram: up to 100 posts per file (date, time, text, first comment, pictures or videos from the media library), added as drafts, sent for approval or scheduled in the account's time zone; rows with problems are listed by row number and the rest are added (docs/SOCIAL.md "Bulk upload (CSV)") |
 
 ## Agency white-label
 

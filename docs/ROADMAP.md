@@ -79,6 +79,7 @@ Five phases; each ends with a real client using it end to end before the next st
 
 ### Phase 3 (in progress, in this order)
 - [x] Conversations inbox: one thread per contact; clients connect their own email (SMTP) and WhatsApp Business (Cloud API) accounts; incoming WhatsApp via signed webhooks (new contacts created by phone), replies within the 24-hour window, delivery/read ticks, email from the contact page, internal notes; usage counted against the plan
+- [x] Inbox: filter conversations by channel (email, WhatsApp, website chat, Facebook / Instagram) (docs/CONVERSATIONS.md "Filter by channel")
 - [x] Automations: workflows with triggers (form submitted, appointment booked, appointment no-show, appointment completed, course module completed, payment received, contact created, tag added) and steps (wait, email, WhatsApp text or approved template, add/remove tag, create deal) with merge tags; enrollments in Postgres (who is on which step, history, stop per contact); runner at /api/jobs/tick called every minute by Supabase pg_cron + pg_net (free)
 - [x] Automation folders: file automations in folders (move, rename, merge, remove), search by name and filter by status on the Automations list (docs/AUTOMATIONS-MCP.md "Folders")
 - [x] Automations: a trigger can name several forms, calendars, products or webinars (none picked = any). Contacts from forms, bookings, checkouts, webinars and messages are matched by email, then by phone digits (the last 10), so "+91 98765 43210" and "098765-43210" are the same person
