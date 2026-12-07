@@ -43,12 +43,55 @@ export const snapshotInput = z.object({
 });
 
 export async function listSnapshots(tx: UserTx, agencyId: string) {
-  return tx.execute<{ id: string; name: string; description: string | null; source_name: string | null; counts: Record<string, number>; created_at: string; plans: number }>(sql`
-    select s.id, s.name, s.description, sa.name as source_name, s.counts, s.created_at,
-      (select count(*)::int from public.plans p where p.snapshot_id = s.id) as plans
+  return tx.execute<{
+    id: string;
+    name: string;
+    description: string | null;
+    source_name: string | null;
+    /** The source account still exists, so the template can be refreshed from it. */
+    source_live: boolean;
+    counts: Record<string, number>;
+    created_at: string;
+    plans: number;
+    version: number;
+    refreshed_at: string | null;
+    /** Client accounts with copies from this template (made or loaded from it). */
+    accounts: number;
+  }>(sql`
+    select s.id, s.name, s.description, sa.name as source_name, (sa.id is not null and sa.deleted_at is null) as source_live, s.counts, s.created_at,
+      (select count(*)::int from public.plans p where p.snapshot_id = s.id) as plans, s.version, s.refreshed_at,
+      (select count(distinct c.sub_account_id)::int from public.snapshot_copies c join public.sub_accounts x on x.id = c.sub_account_id and x.deleted_at is null
+        where c.snapshot_id = s.id) as accounts
     from public.snapshots s left join public.sub_accounts sa on sa.id = s.source_sub_account_id
     where s.agency_id = ${agencyId}::uuid and s.deleted_at is null order by s.created_at desc`);
 }
+
+/**
+ * Captures a template again from its source account, the same kinds of items as before, as its next version
+ * (docs/HIERARCHY.md "Pushing updates"). Accounts already made from it change only when it's pushed to them.
+ */
+export const refreshSnapshot = (tx: UserTx, snapshotId: string) =>
+  templateGuarded(async () => Number((await tx.execute<{ version: number }>(sql`select app.refresh_snapshot(${snapshotId}::uuid) as version`))[0]!.version));
+
+/** The client accounts that have copies from a template, with the version they last got. */
+export const snapshotAccounts = (tx: UserTx, snapshotId: string) =>
+  tx.execute<{ sub_account_id: string; name: string; version: number; copied_at: string }>(sql`select * from app.snapshot_accounts(${snapshotId}::uuid)`);
+
+export type PushResult = { sub_account_id: string; name: string; added?: number; updated?: number; unchanged?: number; kept?: number; live?: number; error?: string };
+export const pushSnapshotInput = z.object({ subAccountIds: z.array(z.uuid()).min(1, "Pick at least one client account").max(100, "Push to up to 100 accounts at a time") });
+
+/**
+ * Pushes a template's current version into client accounts: copies nobody changed in the account are updated, new
+ * items are added as drafts, and copies changed in the account, switched-on automations and published funnels are left
+ * alone. Nothing is deleted. One result per account; an account that fails doesn't stop the others.
+ */
+export const pushSnapshot = (tx: UserTx, snapshotId: string, input: z.input<typeof pushSnapshotInput>) => {
+  const d = pushSnapshotInput.parse(input);
+  return templateGuarded(async () => {
+    const [row] = await tx.execute<{ result: PushResult[] }>(sql`select app.push_snapshot(${snapshotId}::uuid, ${`{${d.subAccountIds.join(",")}}`}::uuid[]) as result`);
+    return (row?.result ?? []).map((r) => (r.error ? { ...r, error: r.error.replace(/snapshot/g, "template") } : r));
+  });
+};
 
 export const captureSnapshot = (tx: UserTx, agencyId: string, input: z.input<typeof snapshotInput>) => {
   const d = snapshotInput.parse(input);

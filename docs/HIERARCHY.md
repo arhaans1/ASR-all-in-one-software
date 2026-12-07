@@ -392,8 +392,32 @@ custom fields and custom values whose key the account already has keep the accou
 gets `-2`, `-3`…; a taken funnel name gets `(2)`, `(3)`…. Loading twice adds a second copy. Automations with an inbound
 webhook get a new key in every copy (keys are unique everywhere), in new accounts too.
 
+### Pushing updates
+
+Every copy a template makes (in a new account, or with "Load into an account") is remembered in `snapshot_copies`:
+which template row it came from, the template's version, and a hash of the copy's content. Accounts made before this
+existed have no copies on record; load the template into them once to start.
+
+- **Refresh** (Templates → "Refresh from <account>", `app.refresh_snapshot`): saves the template again from its source
+  account, the same kinds of items as before, as the next version. Nothing in other accounts changes yet.
+- **Push update** (Templates → "Push update", `app.push_snapshot`, people with `snapshots.manage`, up to 100 accounts
+  at a time, never the template's own account): brings the current version into the picked accounts. Each account is
+  done on its own; one that fails is reported and the rest carry on.
+  - A copy **nobody changed in the account** (its content still matches the hash) is updated from the template.
+    References follow: an automation that uses the template's form points at the account's copy of that form.
+  - A copy **changed in the account** is kept as it is ("kept").
+  - **Switched-on or paused automations** and **published funnels** aren't touched, and a published funnel gets no new
+    steps ("left alone").
+  - **Pages** get the new draft. A published page keeps its address, title and published content, so visitors see the
+    change only when someone publishes it again.
+  - **Forms, custom fields, custom values and pipelines** have no draft: their updates show at once.
+  - New template items are added as drafts, the same as loading. A copy the account deleted is added again.
+  - Nothing is ever deleted, and keys, addresses, funnel names, statuses, checklists and webhook keys are never
+    overwritten (`app.snapshot_fixed_columns`).
+
+`snapshot_copies` is read by people who manage the agency's templates (RLS); only the template functions write it.
+
 **v1 gaps:**
-- Push-updates to accounts made from a template aren't supported.
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
   WhatsApp message templates and assigned users.

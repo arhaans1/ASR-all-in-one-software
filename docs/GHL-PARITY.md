@@ -106,4 +106,4 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
 | Custom menu links | Links in sub-account menus, per account or all, opened in a new tab or inside the app | Same, with `{{account.id}}` / `{{account.name}}` in the link and up / down ordering (docs/HIERARCHY.md "Custom menu links") |
-| Snapshots | Save an account's setup; load it into a new or existing sub-account | Templates: same, loading into new accounts (or by plan) and into existing ones as drafts, nothing in the account changed (docs/HIERARCHY.md "Templates"). Push updates to accounts already made: not yet |
+| Snapshots | Save an account's setup; load it into a new or existing sub-account | Templates: same, loading into new accounts (or by plan) and into existing ones as drafts, nothing in the account changed (docs/HIERARCHY.md "Templates"). Push updates: refresh a template from its account, then push it to accounts made from it; copies the account changed, switched-on automations and published funnels are left alone (docs/HIERARCHY.md "Pushing updates") |

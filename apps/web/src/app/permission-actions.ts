@@ -5,6 +5,9 @@ import {
   captureSnapshot,
   deleteSnapshot,
   loadSnapshot,
+  pushSnapshot,
+  refreshSnapshot,
+  type PushResult,
   requestUpgrade,
   resolveOnboarding,
   resolveUpgradeRequest,
@@ -247,6 +250,25 @@ export async function loadSnapshotAction(agencyId: string, snapshotId: string, s
     await asUser((tx) => loadSnapshot(tx, snapshotId, subAccountId));
     revalidatePath(`/s/${subAccountId}`, "layout");
     return null;
+  });
+}
+
+export async function refreshSnapshotAction(agencyId: string, snapshotId: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const version = await asUser((tx) => refreshSnapshot(tx, snapshotId));
+    revalidatePath(`/agency/${agencyId}/templates`);
+    return version;
+  });
+}
+
+export async function pushSnapshotAction(agencyId: string, snapshotId: string, subAccountIds: string[]): Promise<DataResult<PushResult[]>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const results = await asUser((tx) => pushSnapshot(tx, snapshotId, { subAccountIds }));
+    revalidatePath(`/agency/${agencyId}/templates`);
+    for (const r of results) if (!r.error) revalidatePath(`/s/${r.sub_account_id}`, "layout");
+    return results;
   });
 }
 

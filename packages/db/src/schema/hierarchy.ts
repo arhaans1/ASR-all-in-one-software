@@ -306,11 +306,51 @@ export const snapshots = pgTable(
     counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
     /** Deleting is a soft delete (app.delete_snapshot). */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** Goes up by one each time the template is refreshed from its source account (app.refresh_snapshot). */
+    version: integer("version").notNull().default(1),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique("snapshots_name_key").on(t.agencyId, t.name), index("snapshots_agency_idx").on(t.agencyId)],
+);
+
+/**
+ * Which rows in a client account were copied from which template rows (docs/HIERARCHY.md "Pushing updates"), so a
+ * template can push updates to the accounts made or loaded from it. copy_hash is the copy's content when it was copied
+ * or last updated by a push: a copy whose content no longer matches was changed in the account and is left alone.
+ * Written only by the template functions (app.sync_snapshot_internal); read by people who manage templates.
+ */
+export const snapshotCopies = pgTable(
+  "snapshot_copies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    snapshotId: uuid("snapshot_id")
+      .notNull()
+      .references(() => snapshots.id, { onDelete: "cascade" }),
+    /** The table: custom_field_definitions, custom_values, pipelines, pipeline_stages, forms, pages, workflows, funnels or funnel_steps. */
+    kind: text("kind").notNull(),
+    /** The row's id in the template (the source account's row). */
+    sourceId: uuid("source_id").notNull(),
+    /** The copy's id in this account. */
+    copyId: uuid("copy_id").notNull(),
+    copyHash: text("copy_hash").notNull(),
+    /** The template's version when this copy was made or last updated. */
+    version: integer("version").notNull(),
+    copiedAt: timestamp("copied_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "snapshot_copies_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("snapshot_copies_source_key").on(t.subAccountId, t.snapshotId, t.kind, t.sourceId),
+    index("snapshot_copies_snapshot_idx").on(t.snapshotId),
+    check(
+      "snapshot_copies_kind_check",
+      sql`${t.kind} in ('custom_field_definitions', 'custom_values', 'pipelines', 'pipeline_stages', 'forms', 'pages', 'workflows', 'funnels', 'funnel_steps')`,
+    ),
+  ],
 );
 
 /**
