@@ -139,6 +139,12 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Appointment report | Booked, confirmed, showed, no-show and cancelled by calendar and user, by appointment date or date added | Same: upcoming, not marked yet, showed, no-show and cancelled with show and cancel rates, by calendar, team member or where it was booked from, by appointment date or date booked, with CSV export (docs/REPORTING.md "Appointments") |
 | Funnel stats | Page views, unique views, opt-ins, opt-in rate and sales per funnel step, by date range | Same on each funnel's Stats tab for 7, 30 or 90 days: views and unique visitors from the published pages, opt-ins made on the page, sales by its visitors and revenue after refunds; checkout steps count the product's paid orders (docs/FUNNELS.md "Stats") |
 
+## Social planner
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Bulk scheduling (CSV) | Upload a CSV of posts with dates and times; review, then schedule | Same for Facebook Pages and Instagram: up to 100 posts per file (date, time, text, first comment), added as drafts, sent for approval or scheduled in the account's time zone; rows with problems are listed by row number and the rest are added (docs/SOCIAL.md "Bulk upload (CSV)") |
+
 ## Agency white-label
 
 | | GoHighLevel | ASR All-in-One |
