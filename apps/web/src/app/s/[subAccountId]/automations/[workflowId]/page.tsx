@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomValues, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
+import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomValues, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pageChoices, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -48,6 +48,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
             () => workflowChoices(tx, subAccountId).catch(() => []),
             () => workflowEmailChoices(tx, subAccountId).catch(() => []),
             () => listEmailTemplates(tx, subAccountId).catch(() => []),
+            () => pageChoices(tx, subAccountId).catch(() => []),
           ),
         )
       : Promise.resolve(null),
@@ -55,7 +56,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
   const ctx = await requireModule(subAccountId, "automations");
   if (!validId) notFound();
   const [main, lists, people] = await Promise.all([workflow(), pickers(), asUser((tx) => listAccountPeople(tx, ctx.agency.id, subAccountId)).catch(() => [])]);
-  const [forms, calendars, products, courses, communities, webinars, pipelines, otherWorkflows, workflowEmails, emailTemplates] = lists ?? [[], [], [], [], [], [], [], [], [], []];
+  const [forms, calendars, products, courses, communities, webinars, pipelines, otherWorkflows, workflowEmails, emailTemplates, sitePages] = lists ?? [[], [], [], [], [], [], [], [], [], [], []];
   const data = main
     ? {
         ...main,
@@ -65,6 +66,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
         courses,
         communities,
         webinars,
+        sitePages,
         pipelines,
         otherWorkflows,
         workflowEmails,
@@ -96,6 +98,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
           courses: data.courses.map((c) => ({ id: c.id, name: c.title })),
           communities: data.communities.map((c) => ({ id: c.id, name: c.name })),
           webinars: data.webinars.map((w) => ({ id: w.id, name: w.title })),
+          pages: data.sitePages.map((p) => ({ id: p.id, name: `${p.title || "Untitled"} (/${p.slug})` })),
           workflows: data.otherWorkflows.filter((w) => w.id !== workflowId).map((w) => ({ id: w.id, name: w.status === "active" ? w.name : `${w.name} (${w.status})` })),
           links: data.links.map((l) => ({ id: l.id, name: `${l.name} ({{trigger_link.${l.slug}}})` })),
           dateFields: data.dateFields.map((f) => ({ id: f.key, name: f.label })),

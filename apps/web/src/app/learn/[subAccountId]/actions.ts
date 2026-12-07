@@ -20,6 +20,7 @@ import {
   sendReplyNotice,
   sendStudentChat,
   sendStudentLink,
+  saveVideoPosition,
   setLessonDone,
   submitAssignment,
   submitMemberPost,
@@ -65,6 +66,13 @@ export async function setLessonDoneAction(subAccountId: string, courseId: string
   if (!contactId) redirect(`/learn/${subAccountId}`);
   await withService(getDatabase(), (tx) => setLessonDone(tx, subAccountId, contactId, lessonId, done));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
+}
+
+/** Saves where the signed-in student is in a lesson's video, so it picks up there next time. */
+export async function saveVideoPositionAction(subAccountId: string, lessonId: string, position: number, duration: number | null): Promise<void> {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) return;
+  await withService(getDatabase(), (tx) => saveVideoPosition(tx, subAccountId, contactId, lessonId, position, duration));
 }
 
 /** Grades the lesson's quiz for the signed-in student; passing completes the lesson. */
