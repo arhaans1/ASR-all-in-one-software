@@ -345,6 +345,7 @@ export const STEP_TYPES = {
   move_opportunity: "Move deal to stage",
   set_opportunity_status: "Set deal status",
   update_opportunity: "Update deal (name, value, owner)",
+  remove_opportunity: "Remove deal",
   update_appointment: "Update appointment status (showed, no-show, cancelled)",
   update_field: "Update contact field",
   number_math: "Math operation (number field)",
@@ -395,6 +396,8 @@ export const BRANCH_CONDITIONS = {
   dnd_on: "Do not disturb is on",
   in_stage: "they have an open deal in a stage",
   has_course: "they have access to a course",
+  has_community: "they're in a community",
+  deal_status: "they have a deal that's open, won, lost or abandoned",
   opened_email: "they opened this automation's email",
   clicked_email: "they clicked a link in this automation's email",
   random: "a random split (A/B test)",
@@ -525,6 +528,14 @@ const simpleSteps = [
     stageId: z.string().min(1, "Choose a stage"),
     createIfMissing: z.boolean().default(true),
     title: z.string().trim().max(200).default("{{contact.name}}"),
+  }),
+  /** Deletes the contact's latest deal in a pipeline ("" = any), or all of them (up to 50); `openOnly` = open deals only. */
+  z.object({
+    id,
+    type: z.literal("remove_opportunity"),
+    pipelineId: z.union([z.literal(""), z.string().uuid()]).default(""),
+    all: z.boolean().default(false),
+    openOnly: z.boolean().default(false),
   }),
   /** Marks the contact's latest deal in a pipeline ("" = any pipeline) open, won, lost or abandoned. */
   z.object({
@@ -871,6 +882,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
     case "set_opportunity_status":
       return { id: stepId, type, pipelineId: "", status: "won", lostReason: "" };
+    case "remove_opportunity":
+      return { id: stepId, type, pipelineId: "", all: false, openOnly: false };
     case "update_opportunity":
       return { id: stepId, type, pipelineId: "", openOnly: true, title: "", value: "", valueMode: "set", owner: "keep", userId: "" };
     case "update_field":
@@ -1005,6 +1018,8 @@ export function describeStep(s: WorkflowStep): string {
       return "Move deal to a stage";
     case "set_opportunity_status":
       return `Mark deal ${OPPORTUNITY_STATUS_WORDS[s.status]}`;
+    case "remove_opportunity":
+      return `Remove ${s.all ? "all their" : "their latest"}${s.openOnly ? " open" : ""} deal${s.all ? "s" : ""}`;
     case "update_opportunity": {
       const parts = [
         s.title ? `name “${s.title.slice(0, 30)}”` : "",
@@ -1100,6 +1115,10 @@ export function describeStep(s: WorkflowStep): string {
                 ? "they have an open deal in the stage"
               : s.condition === "has_course"
                 ? "they have access to the course"
+              : s.condition === "has_community"
+                ? "they're in the community"
+              : s.condition === "deal_status"
+                ? `they have a${s.value === "open" ? "n" : ""} ${(OPPORTUNITY_STATUS_WORDS as Record<string, string>)[s.value] ?? "?"} deal${s.field ? " in the pipeline" : ""}`
               : (s.condition === "opened_email" || s.condition === "clicked_email") && s.field
                 ? `${s.condition === "opened_email" ? "they opened" : "they clicked a link in"} the chosen email`
                 : s.condition === "random"
