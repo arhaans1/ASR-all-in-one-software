@@ -1,0 +1,57 @@
+import { buildTrackingParts, getPublishedPageForVisitor, pageEventToken, publishedPageTracking, thankYouPixelEvent, usesFormsScript, type BrowserPixelEvent } from "@asr/core";
+import { getDatabase, withAnon, withService } from "@asr/db";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import Script from "next/script";
+import { PageRenderer } from "@/components/page/page-renderer";
+import { TrackerScript } from "@/components/tracker-script";
+import { isOwnClientDomain, requestHost } from "@/lib/hosts";
+import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
+
+type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVisitor>>>;
+
+/** A published page built from sections, as visitors see it: the tracker, the sections, forms, calendars and tracking code. */
+export async function PublishedPageBody({ subAccountId, page, thankYou }: { subAccountId: string; page: PublishedPage; thankYou: string | null }) {
+  const [forms, calendars, tracking] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadTracking(subAccountId, page.id, page.content, thankYou)]);
+  return (
+    <>
+      <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} />
+      {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
+      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} />
+      {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
+      {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
+      {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
+    </>
+  );
+}
+
+/**
+ * The Meta Pixel and head / body code run only on the client's own verified domain. On the app's
+ * addresses (where people are signed in) built pages run no custom code: see docs/FUNNELS.md "Tracking".
+ * A thank-you page reached after a payment (?asr_ty=<signed reference>) also fires the browser
+ * Purchase / Subscribe / StartTrial with the server event's id, so Meta counts it once.
+ */
+async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null) {
+  const none: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
+  if (!(await isOwnClientDomain(requestHost(await headers()), subAccountId))) return none;
+  const [t, paid] = await Promise.all([
+    withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null),
+    thankYou ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null) : null,
+  ]);
+  const events: BrowserPixelEvent[] = paid ? [paid] : [];
+  return { ...buildTrackingParts(t, content, events), lead: t?.lead !== false, names: t?.names };
+}
+
+/** Search and share details (docs/FUNNELS.md "Site settings"); on a client's domain the tab icon is the domain's favicon. */
+export function pageMetadata(page: { title: string; businessName: string; content: { seo: { title: string; description: string; image?: string; noindex?: boolean } } }, appHost: boolean): Metadata {
+  const { seo } = page.content;
+  const image = seo.image?.trim() || undefined;
+  return {
+    title: { absolute: seo.title || `${page.title} · ${page.businessName}` },
+    description: seo.description || undefined,
+    openGraph: { title: seo.title || page.title, description: seo.description || undefined, ...(image ? { images: [image] } : {}) },
+    ...(image ? { twitter: { card: "summary_large_image", images: [image] } } : {}),
+    ...(seo.noindex ? { robots: { index: false, follow: true } } : {}),
+    ...(appHost ? {} : { icons: { icon: "/site-icon" } }),
+  };
+}

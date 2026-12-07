@@ -112,6 +112,8 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | --- | --- | --- |
 | URL redirects | Domain redirects (301 / 302) from a path to a page or URL | Same per connected domain, the visitor's query string kept; a live page at the address wins (docs/FUNNELS.md "Sitemap, robots.txt and redirects") |
 | Sitemap and robots.txt | Generated sitemap, editable robots.txt | Same: `/sitemap.xml` lists every published page, `/robots.txt` is the domain's own text or "allow all", with the sitemap line added |
+| Page SEO | Title, description, social image, "hide from search engines" per page | Same: share image for WhatsApp / Facebook / LinkedIn previews and a noindex switch that also leaves the page out of the sitemap (docs/FUNNELS.md "Site settings") |
+| Favicon and 404 page | Favicon and a custom 404 page per site | Per connected domain: an https favicon on every page, and one of the account's pages shown at missing addresses, still answering 404 |
 
 ## Reporting
 

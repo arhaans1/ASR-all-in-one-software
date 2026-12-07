@@ -196,6 +196,19 @@ export const themeSchema = z.object({
 
 const seoSchema = z.object({ title: z.string(), description: z.string() });
 
+/**
+ * Stored search details: the AI's title and description plus a share image (og:image, an https link) and
+ * "hide from search engines" (noindex, also left out of the domain's sitemap). docs/FUNNELS.md "Site settings".
+ */
+const storedSeoSchema = seoSchema.extend({
+  image: z
+    .string()
+    .max(1000)
+    .refine((v) => v.trim() === "" || cleanPopupImage(v) !== null, "Use an https:// image link for the share image")
+    .optional(),
+  noindex: z.boolean().optional(),
+});
+
 /** What an AI model returns for a whole page. */
 export const aiPageSchema = z.object({
   title: z.string().describe("Internal page name"),
@@ -234,7 +247,7 @@ export type PagePopup = z.infer<typeof popupSchema>;
 
 export type PageContent = {
   theme: z.infer<typeof themeSchema>;
-  seo: z.infer<typeof seoSchema>;
+  seo: z.infer<typeof storedSeoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
   /** A whole HTML document (a website page, e.g. built by an AI): served as-is in a sandbox, sections unused. */
@@ -255,7 +268,7 @@ export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeo
 
 export const pageContentSchema = z.object({
   theme: themeSchema,
-  seo: seoSchema,
+  seo: storedSeoSchema,
   sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional() }))).max(40),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),

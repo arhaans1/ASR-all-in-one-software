@@ -234,10 +234,15 @@ export const domains = pgTable(
     checkedAt: timestamp("checked_at", { withTimezone: true }),
     /** The domain's own robots.txt (docs/FUNNELS.md "Sitemap, robots.txt and redirects"); null = allow all. */
     robotsTxt: text("robots_txt"),
+    /** Shown at addresses with nothing on them, with status 404 (docs/FUNNELS.md "Site settings"). */
+    notFoundPageId: uuid("not_found_page_id").references(() => pages.id, { onDelete: "set null" }),
+    /** The browser tab icon for pages on this domain: an https image link. */
+    faviconUrl: text("favicon_url"),
     ...timestamps,
   },
   (t) => [
     check("domains_robots_txt_check", sql`${t.robotsTxt} is null or length(${t.robotsTxt}) <= 10000`),
+    check("domains_favicon_url_check", sql`${t.faviconUrl} is null or (length(${t.faviconUrl}) <= 1000 and ${t.faviconUrl} ~ '^https://[^[:space:]/?#][^[:space:]]*$')`),
     foreignKey({
       name: "domains_sub_account_fk",
       columns: [t.subAccountId, t.agencyId],
