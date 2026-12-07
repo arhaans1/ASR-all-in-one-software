@@ -4,6 +4,7 @@ import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
 import { calendarTools } from "./tools-calendars";
 import { crmTools } from "./tools-crm";
 import { documentTools } from "./tools-documents";
+import { docTools } from "./tools-docs";
 import { domainTools } from "./tools-domains";
 import { emailTools } from "./tools-email";
 import { engageTools } from "./tools-engage";
@@ -64,6 +65,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   trackingTools(tool, ctx);
   paymentGatewayTools(tool, ctx);
   documentTools(tool, ctx);
+  docTools(tool, ctx);
   projectTools(tool, ctx);
   studioTools(tool, ctx);
   whatsappTools(tool, ctx);

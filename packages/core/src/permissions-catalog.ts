@@ -53,6 +53,7 @@ export const SUB_ACCOUNT_MODULES = {
   onboarding: "Client onboarding",
   projects: "Projects",
   media: "Library",
+  docs: "Docs",
   settings: "Settings",
   users: "Users",
   project_studio: "Project Studio",
@@ -119,6 +120,9 @@ export const PERMISSIONS: PermissionDef[] = [
   sub("media", "view", "Open the Library"),
   sub("media", "upload", "Upload to the Library"),
   sub("media", "delete", "Delete from the Library", { sensitive: true }),
+  sub("docs", "view", "Open docs"),
+  sub("docs", "edit", "Write and edit docs"),
+  sub("docs", "delete", "Delete docs", { sensitive: true }),
   sub("settings", "view", "Open settings"),
   sub("settings", "edit", "Change settings, custom fields and values"),
   sub("settings", "integrations", "Connect integrations and keys", { sensitive: true }),
@@ -228,6 +232,7 @@ export const FEATURES: FeatureDef[] = [
   { key: "onboarding", label: "Client onboarding", gates: "onboarding", defaultState: "enabled" },
   { key: "projects", label: "Projects", gates: "projects", defaultState: "enabled" },
   { key: "media", label: "Media", gates: "media", defaultState: "enabled" },
+  { key: "docs", label: "Docs", gates: "docs", defaultState: "enabled" },
   { key: "project_studio", label: "Project Studio", gates: "project_studio", defaultState: "enabled" },
 ];
 export const FEATURE_KEYS = new Set(FEATURES.map((f) => f.key));
