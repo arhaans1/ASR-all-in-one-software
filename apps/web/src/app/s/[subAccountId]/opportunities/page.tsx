@@ -1,5 +1,5 @@
 import { canExportDeals, canManage, contactDisplayName, contactPickList, getPreferences, listCustomFields, listPipelineSummaries, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
-import { Download, KanbanSquare, SlidersHorizontal, Upload } from "lucide-react";
+import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -21,10 +21,11 @@ export default async function OpportunitiesPage({
   searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
-  searchParams: Promise<{ pipeline?: string; status?: string }>;
+  searchParams: Promise<{ pipeline?: string; status?: string; view?: string }>;
 }) {
   const { subAccountId } = await params;
-  const { pipeline: pipelineParam, status: statusParam } = await searchParams;
+  const { pipeline: pipelineParam, status: statusParam, view: viewParam } = await searchParams;
+  const view = viewParam === "list" ? "list" : "board";
   const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
   // The board loads while the access check runs (RLS applies). The pipeline list and the board load side by side in
   // two transactions: the board guesses the pipeline (the one asked for, else the first) and loads again in the rare
@@ -73,7 +74,9 @@ export default async function OpportunitiesPage({
   const contactOptions = contacts
     .map((c) => ({ id: c.id, name: contactDisplayName(c) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const statusHref = (s: DealStatus) => `?${new URLSearchParams({ pipeline: pipeline.id, ...(s !== "open" ? { status: s } : {}) })}`;
+  const href = (s: DealStatus, v: "board" | "list") =>
+    `?${new URLSearchParams({ pipeline: pipeline.id, ...(s !== "open" ? { status: s } : {}), ...(v === "list" ? { view: "list" } : {}) })}`;
+  const statusHref = (s: DealStatus) => href(s, view);
 
   return (
     <BoardTotalsProvider>
@@ -102,7 +105,7 @@ export default async function OpportunitiesPage({
                 <Download /> Export
               </a>
             ) : null}
-            <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} canManage={manager} />
+            <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} view={view} canManage={manager} />
             {manager ? (
               <PipelineEditor
                 subAccountId={subAccountId}
@@ -123,9 +126,28 @@ export default async function OpportunitiesPage({
         dealFields={dealFields}
         cardFields={cardFields}
         timeZone={ctx.subAccount.timezone}
+        view={view}
+        status={status}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>
+        <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="View">
+          {(
+            [
+              ["board", "Board", KanbanSquare],
+              ["list", "List", List],
+            ] as const
+          ).map(([v, label, Icon]) => (
+            <Link
+              key={v}
+              href={href(status, v)}
+              aria-current={v === view ? "page" : undefined}
+              className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1 transition", v === view ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}
+            >
+              <Icon className="size-4" /> {label}
+            </Link>
+          ))}
+        </nav>
         <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="Deal status">
           {STATUSES.map((s) => (
             <Link
@@ -153,7 +175,7 @@ export default async function OpportunitiesPage({
             )}
           </p>
         ) : (
-          <p className="hidden text-xs text-muted sm:block">Drag cards between stages. Click a card to edit it.</p>
+          view === "board" ? <p className="hidden text-xs text-muted sm:block">Drag cards between stages. Click a card to edit it.</p> : null
         )}
           </>
         }

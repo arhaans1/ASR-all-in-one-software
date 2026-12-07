@@ -3,6 +3,8 @@
 import {
   addNote,
   addStage,
+  bulkDeleteOpportunities,
+  bulkUpdateOpportunities,
   listNotes,
   savePreferences,
   canManage,
@@ -220,6 +222,31 @@ export async function addDealNoteAction(subAccountId: string, contactId: string,
     await asUser((tx) => addNote(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactId, { body }));
     revalidatePath(boardPath(subAccountId));
     return null;
+  });
+}
+
+// ── List view: bulk actions ─────────────────────────────────────────────────────────
+
+/** Moves the selected deals to a stage and/or sets their status (the list view's bulk bar). */
+export async function bulkUpdateDealsAction(
+  subAccountId: string,
+  ids: string[],
+  change: { stageId?: string; status?: "open" | "won" | "lost" | "abandoned"; lostReason?: string },
+): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "opportunities");
+    const n = await asUser((tx) => bulkUpdateOpportunities(tx, subAccountId, ids, change));
+    revalidatePath(boardPath(subAccountId));
+    return { message: `${n} ${n === 1 ? "deal" : "deals"} updated.` };
+  });
+}
+
+export async function bulkDeleteDealsAction(subAccountId: string, ids: string[]): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "opportunities");
+    const n = await asUser((tx) => bulkDeleteOpportunities(tx, subAccountId, ids));
+    revalidatePath(boardPath(subAccountId));
+    return { message: `${n} ${n === 1 ? "deal" : "deals"} deleted.` };
   });
 }
 

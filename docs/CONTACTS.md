@@ -223,3 +223,20 @@ of 500.
 The file opens in Excel and Google Sheets and imports back. Rows carry contact details, so it needs the
 "Export contacts" permission; without it the button is hidden and the link answers 403. It reads as the signed-in
 person (RLS). Logic in `packages/core/src/opportunity-csv.ts`.
+
+## Deals list view
+Opportunities has two views: **Board** (the kanban) and **List** (`?view=list`). The choice stays in the address when
+you change the status or the pipeline. The list shows the same deals as the board, those of the pipeline and status
+on screen, as a table: deal, contact (with email or phone), stage, value, owner, updated and created.
+- **Search** matches words in the deal name, contact name, email, phone, company and owner. The count and total
+  follow the search.
+- **Sort**: click a column heading to sort by it; click again to reverse. The default is the latest update first.
+- Clicking a deal opens it in the same panel as on the board.
+- Rows show 100 at a time, with **Show more**.
+- **Bulk bar**: tick deals, or tick the heading box for every deal the search shows, then:
+  - **Move to stage** (a stage of this pipeline);
+  - **Set status** (open, won, lost or abandoned). Deals that leave the status on screen leave the list;
+  - **Delete**, after a confirmation.
+- Up to 500 deals at a time. Changes run as the signed-in person (RLS), so deals they can't change or delete are
+  refused. Automations for stage and status changes run as they do on the board. Logic in
+  `bulkUpdateOpportunities` / `bulkDeleteOpportunities` (`packages/core/src/opportunities.ts`).

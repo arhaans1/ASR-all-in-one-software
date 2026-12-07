@@ -27,6 +27,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
+import { DealTable } from "./deal-table";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
@@ -407,6 +408,8 @@ export function Board({
   cardFields,
   access = { conversations: false, contacts: false },
   timeZone,
+  view = "board",
+  status = "open",
 }: {
   subAccountId: string;
   pipelineId: string;
@@ -420,6 +423,10 @@ export function Board({
   toolbar?: ReactNode;
   /** The account's time zone, for note times. */
   timeZone?: string | null;
+  /** Kanban columns, or a table with search, sort and bulk actions. */
+  view?: "board" | "list";
+  /** The status on screen (the list view's bulk bar offers the others). */
+  status?: DealStatus;
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -562,9 +569,11 @@ export function Board({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">{toolbar}</div>
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => setEditFields(true)}>
-            <SlidersHorizontal /> Card fields
-          </Button>
+          {view === "board" ? (
+            <Button variant="secondary" onClick={() => setEditFields(true)}>
+              <SlidersHorizontal /> Card fields
+            </Button>
+          ) : null}
           {canAdd && columns[0] ? (
             <Button onClick={() => setAddTo(columns[0]!.id)}>
               <Plus /> Add deal
@@ -572,6 +581,9 @@ export function Board({
           ) : null}
         </div>
       </div>
+      {view === "list" ? (
+        <DealTable subAccountId={subAccountId} stages={columns} status={status} onOpen={setSelected} timeZone={timeZone} />
+      ) : (
       <DndContext accessibility={accessibility} sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
         {/* data-wide lets the page use the full width (app-shell), so every stage fits on wide screens. */}
         <div data-wide className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
@@ -587,6 +599,7 @@ export function Board({
           ) : null}
         </DragOverlay>
       </DndContext>
+      )}
 
       <Sheet
         open={selected !== null}
