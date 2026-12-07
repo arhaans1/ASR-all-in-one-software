@@ -241,6 +241,23 @@ export function startMocks(port: number) {
     return json(res, 404, { error: { message: `mock composio: ${path}` } });
   }
 
+  /** A prospect's website for Prospecting audits (docs/PROSPECTING.md): some things done, some missing. */
+  function prospectSite(res: ServerResponse, path: string) {
+    if (path === "/") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      return res.end(`<!doctype html><html lang="en"><head><title>Green Leaf Yoga Studio, Bandra</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
+<h1>Yoga classes in Bandra</h1><img src="/class.jpg"><a href="tel:+919000022222">Call us</a>
+<a href="https://www.instagram.com/greenleafyoga">Instagram</a></body></html>`);
+    }
+    if (path === "/robots.txt") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      return res.end("User-agent: *\nAllow: /\n");
+    }
+    res.writeHead(404, { "content-type": "text/html" });
+    return res.end("<h1>Not found</h1>");
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", publicUrl);
@@ -257,6 +274,7 @@ export function startMocks(port: number) {
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
         if (service === "google") return googleApi(req, res, host, path, raw);
         if (host === "backend.composio.dev") return composio(req, res, path, raw);
+        if (host === "93.184.216.34") return prospectSite(res, path);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
 

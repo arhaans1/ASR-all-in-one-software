@@ -93,6 +93,28 @@ export async function suggestReply(ai: AiClient, brand: BrandContext, ctx: Reply
   return { text: r.data.reply.trim(), usage: { inputTokens: r.inputTokens, outputTokens: r.outputTokens } };
 }
 
+const summarySchema = z.object({ summary: z.string().max(2000), next_step: z.string().max(500) });
+
+/** The instructions for a conversation summary (exported for tests). */
+export function summaryPrompt(brand: BrandContext, ctx: ReplyContext) {
+  const system = `You summarise customer conversations for the team at ${brand.businessName}, so whoever picks it up next knows where things stand without reading the whole thread.
+
+Write:
+- summary: 2 to 5 short bullet points ("- ") covering what the customer wants, what's been said or promised, and anything still open (questions, prices asked, dates). Plain English, no headings. Use only what's in the conversation.
+- next_step: one sentence with the most useful thing the team should do next, or "Nothing needed" when it's settled.`;
+  const lines = ctx.history.map((m) => `${m.from === "customer" ? "Customer" : m.from === "ai" ? "Assistant" : "Team"}: ${m.text}`);
+  const prompt = `${ctx.contactName ? `Customer: ${ctx.contactName}\n` : ""}Conversation (oldest first):\n${lines.join("\n")}`;
+  return { system, prompt };
+}
+
+/** "Summarise" in the inbox (docs/CONVERSATIONS.md "Summarise"): read-only; the person can keep it as a note. */
+export async function summarizeConversation(ai: AiClient, brand: BrandContext, ctx: ReplyContext) {
+  if (!ctx.history.length) throw new UserFacingError("There's nothing to summarise yet.");
+  const { system, prompt } = summaryPrompt(brand, ctx);
+  const r = await ai.generate({ system, prompt, schema: summarySchema, name: "summary" });
+  return { summary: r.data.summary.trim(), nextStep: r.data.next_step.trim(), usage: { inputTokens: r.inputTokens, outputTokens: r.outputTokens } };
+}
+
 export const SOCIAL_AI_PLATFORMS = ["facebook", "instagram", "both"] as const;
 const postSchema = z.object({ text: z.string().max(5000) });
 
