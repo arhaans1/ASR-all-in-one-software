@@ -26,11 +26,18 @@ test("a visitor books; the appointment shows in the Calendar view and Appointmen
   await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).nth(1).click();
   await visitor.getByLabel("Your name").fill("Meera Iyer");
   await visitor.getByLabel("Email").fill(email);
+  // The country box shows only the flag and dial code; the number is sent in international format.
+  const dial = visitor.locator(".asr-dial");
+  await expect(dial).toHaveText("🇮🇳 +91");
+  await visitor.getByLabel("Country").selectOption("GB");
+  await expect(dial).toHaveText("🇬🇧 +44");
+  await visitor.getByLabel("Country").selectOption("IN");
   await visitor.getByLabel("Phone (WhatsApp)").fill("98450 12346");
   await visitor.getByLabel("Anything we should know?").fill("First visit");
   await visitor.getByRole("button", { name: "Confirm booking" }).click();
   await expect(visitor.getByText("You're booked!")).toBeVisible();
 
+  expect((await db`select phone from contacts where email = ${email}`)[0]).toEqual({ phone: "+919845012346" });
   const [appt] = await db`select a.id, a.starts_at, a.ends_at, a.status, s.timezone from appointments a join sub_accounts s on s.id = a.sub_account_id
     join contacts c on c.id = a.contact_id where a.calendar_id = ${calendarId} and c.email = ${email}`;
   expect(appt).toMatchObject({ status: "booked" });

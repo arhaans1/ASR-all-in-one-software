@@ -2,6 +2,7 @@
 
 import { Loader2, Lock, Tag } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { PhoneInput } from "@/components/forms/phone-input";
 import { openRazorpayCheckout, type RazorpayOptions } from "@/lib/razorpay-checkout";
 import { browserTracking } from "@/lib/tracker-client";
 
@@ -119,7 +120,7 @@ export function CheckoutForm({
       ) : (
         <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
       )}
-      <label className="block text-sm font-medium">Phone<input name="phone" type="tel" autoComplete="tel" className={inputCls} /></label>
+      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} />
 
       {bump ? (
         <label className="flex cursor-pointer gap-3 rounded-xl border-2 border-dashed p-4" style={{ borderColor: color, backgroundColor: `${color}0d` }}>

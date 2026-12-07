@@ -26,6 +26,7 @@ test("webinar: open registration, a visitor saves a seat (tagged contact, room l
     if (!(await first.isChecked())) await first.check();
     await v.getByLabel("Your name").fill(name);
     await v.getByLabel("Email").fill(email);
+    await expect(v.locator(".asr-dial")).toHaveText("🇮🇳 +91");
     await v.getByLabel("WhatsApp number").fill(phone);
     await v.getByRole("button", { name: /Save my seat|Watch now/ }).click();
     await v.waitForURL(/\/w\/room\//);
@@ -34,8 +35,8 @@ test("webinar: open registration, a visitor saves a seat (tagged contact, room l
   const v1 = await register("Deepa Menon", "98450 88888");
   await expect(v1.getByText(/Smile Masterclass/).first()).toBeVisible();
 
-  const [contact] = await db`select id, first_name, last_name, tags from contacts where sub_account_id = ${subAccountId} and email = ${email}`;
-  expect(contact).toMatchObject({ first_name: "Deepa", last_name: "Menon" });
+  const [contact] = await db`select id, first_name, last_name, phone, tags from contacts where sub_account_id = ${subAccountId} and email = ${email}`;
+  expect(contact).toMatchObject({ first_name: "Deepa", last_name: "Menon", phone: "+919845088888" });
   expect(contact!.tags).toContain("masterclass");
   const regs = await db`select session_at from webinar_registrations where webinar_id = ${webinarId} and contact_id = ${contact!.id}`;
   expect(regs).toHaveLength(1);

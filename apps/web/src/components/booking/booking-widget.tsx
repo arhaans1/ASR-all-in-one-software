@@ -4,6 +4,7 @@ import { availableSlots, collectiveAvailableSlots, seatsLeft, teamAvailableSlots
 import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Users, Video } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
+import { PhoneInput } from "../forms/phone-input";
 import { cn } from "../ui/cn";
 import { useViewerTimeZone } from "./viewer-time-zone";
 import type { BookingQuestion } from "@asr/db";
@@ -207,7 +208,7 @@ export function BookingWidget({
         <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
         <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
         <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={cn(inputCls, "mt-1.5")} /></label>
-        <label className="block text-sm font-medium">Phone (WhatsApp)<input name="phone" type="tel" autoComplete="tel" className={cn(inputCls, "mt-1.5")} /></label>
+        <PhoneInput id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} />
         {(calendar.bookingQuestions ?? []).map((q) => (
           <label key={q.id} className="block text-sm font-medium">
             {q.label}
