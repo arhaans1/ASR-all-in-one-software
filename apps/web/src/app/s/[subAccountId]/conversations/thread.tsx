@@ -1,6 +1,6 @@
 "use client";
 
-import type { getConversation, MessageAttachment, TemplateChoice } from "@asr/core";
+import type { ComposerLinkChoice, ComposerLinkKind, getConversation, MessageAttachment, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Star, X } from "lucide-react";
 import Link from "next/link";
@@ -10,7 +10,16 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, composerLinkAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
+
+/** The composer's "Insert link" groups (docs/CONVERSATIONS.md "Insert a link"). */
+const LINK_GROUPS: [ComposerLinkKind, string][] = [
+  ["trigger_link", "Trigger links (tracked for this contact)"],
+  ["calendar", "Booking pages"],
+  ["form", "Forms"],
+  ["product", "Checkouts"],
+  ["webinar", "Webinars"],
+];
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -48,6 +57,7 @@ export function Thread({
   templates = [],
   team = [],
   snippets = [],
+  links = [],
   meId,
   timezone = "Asia/Kolkata",
   canManage = false,
@@ -62,6 +72,8 @@ export function Thread({
   team?: { userId: string; name: string }[];
   /** Saved replies (docs/CONVERSATIONS.md "Snippets"). */
   snippets?: { id: string; name: string }[];
+  /** "Insert link": booking pages, forms, checkouts, webinars and trigger links. */
+  links?: ComposerLinkChoice[];
   meId?: string;
   /** The account's time zone: "Send later" times are in it. */
   timezone?: string;
@@ -129,16 +141,31 @@ export function Thread({
     const r = await fillSnippetAction(subAccountId, id, c.contactId);
     setFilling(false);
     if (!r.ok) return void toast.error(r.error);
+    insertText(r.data.body);
+    if (channel === "email" && !subject.trim() && r.data.subject) setSubject(r.data.subject);
+  };
+  /** Puts text in at the cursor (replacing a selection) and leaves the cursor after it. */
+  const insertText = (text: string) => {
     const el = bodyBox.current;
     const at = el ? el.selectionStart : body.length;
     const end = el ? el.selectionEnd : body.length;
-    const next = body.slice(0, at) + r.data.body + body.slice(end);
-    setBody(next);
-    if (channel === "email" && !subject.trim() && r.data.subject) setSubject(r.data.subject);
+    // A link typed right after a word gets a space before it.
+    const piece = at > 0 && !/\s$/.test(body.slice(0, at)) && /^https?:/.test(text) ? ` ${text}` : text;
+    setBody(body.slice(0, at) + piece + body.slice(end));
     requestAnimationFrame(() => {
       el?.focus();
-      el?.setSelectionRange(at + r.data.body.length, at + r.data.body.length);
+      el?.setSelectionRange(at + piece.length, at + piece.length);
     });
+  };
+  /** "Insert link": the address for this contact (trigger links are their own tracked copy). */
+  const insertLink = async (value: string) => {
+    const [kind, id] = value.split(":");
+    if (!kind || !id) return;
+    setFilling(true);
+    const r = await composerLinkAction(subAccountId, kind, id, c.contactId);
+    setFilling(false);
+    if (!r.ok) return void toast.error(r.error);
+    insertText(r.data);
   };
   const canAttach = !templateMode && channel !== "chat" && !social;
   /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
@@ -465,6 +492,21 @@ export function Thread({
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
               <option value="manage">{snippets.length ? "Manage snippets…" : "Add snippets…"}</option>
+            </Select>
+          ) : null}
+          {!templateMode && links.length ? (
+            <Select value="" disabled={filling} onChange={(e) => e.target.value && void insertLink(e.target.value)} aria-label="Insert a link" className="h-8 w-auto text-xs">
+              <option value="">{filling ? "Inserting…" : "Insert link"}</option>
+              {LINK_GROUPS.map(([kind, label]) => {
+                const items = links.filter((l) => l.kind === kind);
+                return items.length ? (
+                  <optgroup key={kind} label={label}>
+                    {items.map((l) => (
+                      <option key={l.id} value={`${kind}:${l.id}`}>{l.name}</option>
+                    ))}
+                  </optgroup>
+                ) : null;
+              })}
             </Select>
           ) : null}
           {channel === "whatsapp" ? (

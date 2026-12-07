@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  composerLinkUrl,
   saveChatWidget,
   saveConversationAi,
   setConversationAi,
@@ -43,7 +44,7 @@ import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import QRCode from "qrcode";
 import { redirect } from "next/navigation";
-import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -408,4 +409,13 @@ export async function setConversationAiAction(subAccountId: string, conversation
     revalidatePath(path(subAccountId));
     return null;
   }, "setConversationAi");
+}
+
+/** "Insert link" in the composer: a booking page, form, checkout or webinar, or a trigger link tracked for this contact. */
+export async function composerLinkAction(subAccountId: string, kind: string, id: string, contactId: string | null): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    const origin = await requestOrigin();
+    return asUser((tx) => composerLinkUrl(tx, subAccountId, { kind, id, contactId }, origin));
+  });
 }

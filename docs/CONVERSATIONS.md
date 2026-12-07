@@ -70,6 +70,19 @@ fills the subject only when it is empty.
 - MCP connector: `list_snippets`, `fill_snippet` (ready to send with `send_message`), `create_snippet`,
   `update_snippet`, `delete_snippet`.
 
+## Insert a link
+
+The **Insert link** menu next to Snippets (GHL's calendar, payment and trigger link buttons) drops an address into the
+message at the cursor:
+
+- **Trigger links**: the contact's own tracked copy (`/l/<token>`), so their click is recorded on the contact and
+  can start "Trigger link clicked" automations, the same as `{{trigger_link.<slug>}}` in automations and broadcasts.
+- **Booking pages**, **Forms**, **Checkouts** and **Webinars**: the public page (active calendars, forms and
+  products; published webinars).
+
+Links use the address you're signed in on (your own app domain when you use one). What your role can't open (say,
+Payments) isn't offered. Code: `packages/core/src/composer-links.ts`.
+
 ## Send later
 
 Tick **Send later** in the composer, pick a date and time (in the account's time zone, Settings) and press the
