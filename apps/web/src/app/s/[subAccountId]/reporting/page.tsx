@@ -2,7 +2,7 @@ import { canManage, clientReportParallel, formatMoney, goalFilterOptions, listGo
 import Link from "next/link";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { RangeTabs } from "@/components/range-tabs";
-import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { ButtonLink, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { GoalsCard } from "./goals-card";
 
@@ -24,7 +24,18 @@ export default async function ReportingPage({ params, searchParams }: { params: 
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
   return (
     <>
-      <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<RangeTabs base={`/s/${subAccountId}/reporting`} days={days} />} />
+      <PageHeader
+        title="Reporting"
+        description="How leads, bookings, sales and follow-up are doing."
+        actions={
+          <>
+            <ButtonLink href={`/s/${subAccountId}/reporting/custom?days=${days}`} variant="secondary" size="sm" data-custom-report-link="">
+              Build a report
+            </ButtonLink>
+            <RangeTabs base={`/s/${subAccountId}/reporting`} days={days} />
+          </>
+        }
+      />
       <GoalsCard subAccountId={subAccountId} goals={goals} canEdit={canEdit} options={options} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="New leads" value={num(k.newContacts)} current={k.newContacts} previous={r.previous.newContacts} />

@@ -151,3 +151,40 @@ It reads as the signed-in person: without the Conversations module there is noth
 `conversationReport` and `conversationTable` in `packages/core/src/conversation-report.ts`. MCP:
 `get_conversation_report` (docs/MCP-TOOLS.md "Conversation report").
 
+
+## Custom reports
+
+**Reporting → Build a report** opens the custom report (`/s/<account>/reporting/custom`), GHL's Custom Reports: pick
+the data, what to measure and how to group it, for the last 7, 30 or 90 days in the account's time zone (the same
+calendar days as the other reports). Nothing is saved on the server: every choice is a URL parameter, so a report is
+kept by bookmarking it, and **Copy link** copies it to share with the team (they see it with their own permissions).
+
+| Data | Counted by | Measures | Group by (besides day, week, month) |
+|---|---|---|---|
+| Contacts (new leads) | when added | count | source ("Added by the team" when empty), tag, owner |
+| Deals (opportunities) | when added | count, total value | pipeline, stage, status (open, won, lost, abandoned), owner, lost reason (deals that aren't lost show as "(not lost)") |
+| Sales (paid orders) | when paid | count, revenue (after refunds) | product, coupon, provider |
+| Appointments | appointment time, up to the end of today | count | calendar, status (booked, showed, no-show, cancelled), assigned person |
+| Form submissions | when submitted | count | form |
+
+- **Contacts tagged** limits any source to records of contacts with that tag (the deal's, order's, appointment's or
+  submission's contact).
+- Day, week (weeks start on Monday) and month show every bucket in the range, empty ones included, as bars. Other
+  groupings show the biggest groups first as ranked bars; past 50 groups, the 49 biggest are kept and the rest added up
+  as **Other**.
+- The table shows each group's value and its share of the total. A contact with several tags counts under each tag, so
+  tag shares can add up to more than 100% (the total counts each contact once).
+- Money: deal values and order amounts (minus what was refunded) in the account's main currency for the range (the
+  one with the most); records in another currency aren't added to a money measure. Unpaid holds of paid bookings
+  ("pending payment") aren't appointments yet and aren't counted. Fully refunded orders are no longer paid and drop out.
+- **Download CSV** (`/s/<account>/reporting/custom/export`, same parameters) exports the table with a total row,
+  amounts in rupees and shares in %.
+- Bad or unknown parameters fall back to the defaults (contacts, count, by day, 30 days); a measure or grouping the
+  chosen data doesn't have falls back to count / day.
+
+Access: the page needs the Reporting module, and each data source its own module: Contacts, Opportunities, Payments,
+Calendars and Pages & websites (forms). Only sources the person can open (and the plan hasn't locked) are offered, the
+CSV route refuses the others, and the numbers are read as the signed-in person (row-level security, including their data
+scope). Every grouping and measure is a fixed SQL expression from a list in the code; parameters are only ever bound
+values. Code: `customReportInput`, `customReportOptions`, `runCustomReport` and `customReportTable` in
+`packages/core/src/custom-report.ts`.

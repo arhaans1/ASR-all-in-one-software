@@ -118,6 +118,7 @@ export * from "./attribution";
 export * from "./appointment-report";
 export * from "./pipeline-report";
 export * from "./conversation-report";
+export * from "./custom-report";
 export * from "./conversation-bulk";
 export * from "./project-progress";
 export * from "./project-journey";
