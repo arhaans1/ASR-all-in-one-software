@@ -252,3 +252,11 @@ behind, not_started or ended) and `url` (Reporting).
 
 Goals inside automations (the workflow `goal` step and exit goals) and A/B test goals are separate: they're set
 with `create_workflow` / `update_workflow` and the A/B test tools.
+
+## Attribution
+
+Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md).
+
+| Tool | What it does |
+|---|---|
+| `get_attribution_report` | New leads, paid sales, revenue and won deals by where contacts came from. `days` 7, 30 (default) or 90, `model` `first` (default) or `last`, `group_by` `source` (default), `source_medium`, `campaign` or `ad`. Returns `rows`, `totals`, `outcomes` (deals won, lost and abandoned, lost reasons) and `url`. Money is in rupees. |

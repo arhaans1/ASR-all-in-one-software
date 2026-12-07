@@ -97,6 +97,7 @@ export * from "./revenue";
 export * from "./saas-revenue";
 export * from "./platform-revenue";
 export * from "./reports";
+export * from "./attribution";
 export * from "./project-progress";
 export * from "./project-journey";
 export * from "./project-templates";
