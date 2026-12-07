@@ -25,7 +25,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Contacts table columns | Manage fields: pick and order the table's columns, custom fields included | **Columns** on the contacts list: pick up to 12 (email, phone, tags, company, source, owner, lead score, Do not disturb, email status, added, updated, any custom field) and their order; kept per person and account in the browser (docs/CONTACTS.md "Choose columns") |
 | Contacts table sort | Sort the contacts list by a column | Click a header (name, email, phone, company, source, owner, lead score, added, updated) to sort, again to reverse; remembered per person and account (docs/CONTACTS.md "Sort") |
 | Deal import / export | Opportunities CSV import and export | CSV import into a pipeline (contacts found by email or phone, or added; stage by name; skip or update the same deal; problem report) and CSV export of a pipeline's deals by status (docs/CONTACTS.md "Import and export deals") |
-| Deal views | Board (kanban) and list views, bulk actions | Board and list (`?view=list`): search, sort by any column, open a deal, bulk move to a stage, set status or delete (docs/CONTACTS.md "Deals list view") |
+| Deal views | Board (kanban) and list views, bulk actions | Board and list (`?view=list`): search, sort by any column, open a deal, bulk move to a stage, set status, assign owner, tag the deals' contacts, add them to an automation or delete (docs/CONTACTS.md "Deals list view") |
 | Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
 | Filters on deals | Opportunity pipeline, stage, status | Has / has no deal, by pipeline, stage and status (smart lists save it) |
 | Tag manager | Settings › Tags: list, rename, delete | Contacts › Tags: every tag with its contact count and where it's used; rename everywhere (merging into an existing tag) or delete from every contact, without firing tag automations (docs/CONTACTS.md "Manage tags") |
@@ -70,6 +70,7 @@ to do: file upload on public forms (ever) and CAPTCHA (lead validation instead).
 between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step"). Submissions download as a CSV (docs/FORMS.md "Export submissions").
 Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "Rating questions").
 QR codes for share links (forms, funnel and website pages, payment links, webinars) are done too (docs/FORMS.md "QR codes").
+Form analytics are done too: views, starts, submissions, conversion and step-by-step drop-off for the last 7, 30 or 90 days (docs/FORMS.md "Analytics").
 
 ## Conversations
 
@@ -159,6 +160,8 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Join requests and membership questions | Members request to join a private group and answer questions; admins approve | Same for groups without a course: **Any member can ask; you approve** with up to 3 questions, or **join with one click**; requests with answers on the group's Members tab (docs/COMMUNITY.md "Joining groups") |
 | Page view trigger | Funnel / website page view starts a workflow | Same: the **Visited a page** trigger (one page or any page) for contacts we know from an earlier form, booking or order in that browser, once a day per page (docs/AUTOMATIONS-MCP.md "Visited a page") |
 | Workflow recipes | Ready-made workflow recipes to start from | Same: **Start from** a recipe in the New workflow dialog (8 recipes: new lead, reviews, after purchase, abandoned checkout, no-show, failed payment, course completed, sales page visit), filled in as a draft to edit (docs/AUTOMATIONS-MCP.md "Recipes") |
+| Workflow version history | See earlier versions of a workflow and restore one | Same: **History** in the builder lists the versions earlier saves replaced (newest 50: name, trigger, steps, who and when) and **Restore** puts one back, itself undoable; MCP `list_workflow_versions` / `restore_workflow_version` (docs/AUTOMATIONS-MCP.md "Version history") |
+| Test workflow | Run a workflow on a test contact, skipping waits | Same: **Test** in the builder runs it as saved for a contact you pick, even as a draft or paused, with the waits skipped and every step really done; MCP `test_workflow` (docs/AUTOMATIONS-MCP.md "Test run") |
 
 ## Reporting
 
@@ -170,6 +173,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Appointment report | Booked, confirmed, showed, no-show and cancelled by calendar and user, by appointment date or date added | Same: upcoming, not marked yet, showed, no-show and cancelled with show and cancel rates, by calendar, team member or where it was booked from, by appointment date or date booked, with CSV export (docs/REPORTING.md "Appointments") |
 | Pipeline / stage conversion report | Deals reaching each stage, conversion between stages, time in stage, by pipeline and date range | Same: for each stage, deals that reached it in 7, 30 or 90 days, how many moved on (conversion), average days in stage and open deals now, plus new deals, won and win rate; built from a stage history the database writes on every move (docs/REPORTING.md "Pipeline") |
 | Conversation report | Messages by channel and user, response times | Received / sent, reply rate and median first reply by channel or sender (team member, AI, automations, broadcasts), CSV, MCP (docs/REPORTING.md "Conversations") |
+| Email report | Sent, delivered, opened, clicked, bounced and unsubscribed across all emails, by date range | Same for 7, 30 or 90 days: by source (inbox, AI, automations, broadcasts), by email (subject and automation) or by day, open and click rates, a sent-per-day chart and CSV; MCP `get_email_report` (docs/REPORTING.md "Emails") |
 | Funnel stats | Page views, unique views, opt-ins, opt-in rate and sales per funnel step, by date range | Same on each funnel's Stats tab for 7, 30 or 90 days: views and unique visitors from the published pages, opt-ins made on the page, sales by its visitors and revenue after refunds; checkout steps count the product's paid orders (docs/FUNNELS.md "Stats") |
 
 ## Social planner
