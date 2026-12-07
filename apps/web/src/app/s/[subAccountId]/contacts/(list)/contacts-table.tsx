@@ -1,15 +1,16 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { BellOff, Kanban, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { contactSortCookie, DEFAULT_CONTACT_SORT, isSortableContactColumn, nextContactSort, serializeContactSort, type ContactSort, type ContactSortKey } from "@asr/core/contact-columns";
+import { ArrowDown, ArrowUp, BellOff, Download, Kanban, Megaphone, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
+import { Avatar, Badge, Button, buttonClass, cn, Input, table } from "@/components/ui";
 import { Select, Textarea } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
-import { bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkFieldAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
+import { bulkBroadcastAction, bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkFieldAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
 import { MergePicker } from "../duplicates/merge-group";
 import { bulkReviewRequestAction } from "../../reputation/actions";
 
@@ -305,7 +306,10 @@ export function ContactsTable({
   stages = null,
   canAskReview = false,
   fields = [],
+  exportHref,
   columns,
+  sort = DEFAULT_CONTACT_SORT,
+  canBroadcast = false,
 }: {
   subAccountId: string;
   rows: ContactRow[];
@@ -328,11 +332,17 @@ export function ContactsTable({
   canAskReview?: boolean;
   /** Fields "Update field" offers (shown to people who can edit contacts). */
   fields?: BulkField[];
+  /** The filtered CSV export (used for "Export" with every matching contact selected). */
+  exportHref?: string;
+  /** The table's sort (a header click changes it; saved in a cookie). */
+  sort?: ContactSort;
+  /** May create broadcasts (admins, with Conversations on): "Send broadcast" to the ticked contacts. */
+  canBroadcast?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | "broadcast" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
@@ -349,6 +359,37 @@ export function ContactsTable({
       return next;
     });
   };
+
+  /** A header click: saves the new sort for this account (a year, like Columns) and reloads from the first page. */
+  function sortBy(key: ContactSortKey) {
+    const next = nextContactSort(sort, key);
+    document.cookie = `${contactSortCookie(subAccountId)}=${serializeContactSort(next)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+    const url = new URL(window.location.href);
+    startTransition(() => {
+      if (url.searchParams.has("page")) {
+        url.searchParams.delete("page");
+        router.replace(`${url.pathname}${url.search}`);
+      }
+      router.refresh();
+    });
+  }
+
+  const header = (key: string, label: string) => {
+    if (!isSortableContactColumn(key)) return label;
+    const on = sort.key === key;
+    return (
+      <button
+        type="button"
+        onClick={() => sortBy(key)}
+        className={cn("inline-flex items-center gap-1 hover:text-ink", on && "text-ink")}
+        title={on ? (sort.desc ? "Sorted high to low / newest first. Click to reverse." : "Sorted A to Z / oldest first. Click to reverse.") : `Sort by ${label}`}
+      >
+        {label}
+        {on ? sort.desc ? <ArrowDown className="size-3.5" /> : <ArrowUp className="size-3.5" /> : null}
+      </button>
+    );
+  };
+  const ariaSort = (key: string) => (sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined);
 
   function run(action: () => Promise<{ error?: string; message?: string } | undefined>) {
     startTransition(async () => {
@@ -401,6 +442,11 @@ export function ContactsTable({
               <BellOff /> Do not disturb
             </Button>
           ) : null}
+          {canBroadcast ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("broadcast")} disabled={pending}>
+              <Megaphone /> Send broadcast
+            </Button>
+          ) : null}
           {canAskReview ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog("review")} disabled={pending}>
               <Star /> Ask for a review
@@ -411,6 +457,19 @@ export function ContactsTable({
               <Merge /> Merge
             </Button>
           ) : null}
+          {allMatching && exportHref ? (
+            <a href={exportHref} download className={buttonClass("secondary", "sm")}>
+              <Download /> Export
+            </a>
+          ) : (
+            // A form POST so thousands of ticked ids fit; the CSV downloads and the page stays put.
+            <form method="post" action={`/s/${subAccountId}/contacts/export`}>
+              <input type="hidden" name="ids" value={[...selected].join(",")} />
+              <Button size="sm" variant="secondary" type="submit" disabled={pending}>
+                <Download /> Export
+              </Button>
+            </form>
+          )}
           {canDelete ? (
             <Button size="sm" variant="danger" onClick={() => setDialog("delete")} disabled={pending}>
               <Trash2 /> Delete
@@ -467,10 +526,12 @@ export function ContactsTable({
                   className="size-4 accent-[var(--brand)]"
                 />
               </th>
-              <th className={table.th}>Name</th>
+              <th className={table.th} aria-sort={ariaSort("name")}>
+                {header("name", "Name")}
+              </th>
               {columns.map((col) => (
-                <th key={col.key} className={cn(table.th, "whitespace-nowrap")}>
-                  {col.label}
+                <th key={col.key} className={cn(table.th, "whitespace-nowrap")} aria-sort={ariaSort(col.key)}>
+                  {header(col.key, col.label)}
                 </th>
               ))}
             </tr>
@@ -543,6 +604,21 @@ export function ContactsTable({
           </Button>
           <Button variant="danger" disabled={pending} onClick={() => run(() => bulkDeleteAction(subAccountId, target()))}>
             <Trash2 /> Delete
+          </Button>
+        </div>
+      </Dialog>
+      <Dialog
+        open={dialog === "broadcast"}
+        onOpenChange={(o) => !o && setDialog(null)}
+        title={`Send a broadcast to ${plural(count)}?`}
+        description="This makes a draft broadcast that goes only to these contacts. Next, write the email (or pick a WhatsApp template) and send it now or schedule it. Contacts who unsubscribed or turned on Do not disturb are left out."
+      >
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setDialog(null)}>
+            Cancel
+          </Button>
+          <Button disabled={pending} onClick={() => run(() => bulkBroadcastAction(subAccountId, target()))}>
+            <Megaphone /> Write the message
           </Button>
         </div>
       </Dialog>

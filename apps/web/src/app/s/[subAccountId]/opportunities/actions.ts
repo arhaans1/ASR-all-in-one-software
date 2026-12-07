@@ -3,7 +3,10 @@
 import {
   addNote,
   addStage,
+  bulkAssignDealOwner,
   bulkDeleteOpportunities,
+  bulkEnrollDealContacts,
+  bulkTagDealContacts,
   bulkUpdateOpportunities,
   listNotes,
   savePreferences,
@@ -247,6 +250,40 @@ export async function bulkDeleteDealsAction(subAccountId: string, ids: string[])
     const n = await asUser((tx) => bulkDeleteOpportunities(tx, subAccountId, ids));
     revalidatePath(boardPath(subAccountId));
     return { message: `${n} ${n === 1 ? "deal" : "deals"} deleted.` };
+  });
+}
+
+/** Gives the selected deals an owner, or clears it (the list view's bulk bar). */
+export async function bulkDealOwnerAction(subAccountId: string, ids: string[], userId: string | null): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "opportunities");
+    const n = await asUser((tx) => bulkAssignDealOwner(tx, { agencyId: ctx.agency.id, subAccountId }, ids, userId));
+    revalidatePath(boardPath(subAccountId));
+    const deals = `${n} ${n === 1 ? "deal" : "deals"}`;
+    return { message: userId ? `Assigned ${deals}.` : `Removed the owner from ${deals}.` };
+  });
+}
+
+/** Adds or removes a tag on the contacts of the selected deals. */
+export async function bulkDealTagAction(subAccountId: string, ids: string[], tag: string, mode: "add" | "remove"): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "opportunities");
+    const n = await asUser((tx) => bulkTagDealContacts(tx, subAccountId, ids, tag, mode));
+    revalidatePath(boardPath(subAccountId));
+    const people = `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
+    return { message: mode === "add" ? `Tagged ${people}.` : `Untagged ${people}.` };
+  });
+}
+
+/** Adds the contacts of the selected deals to an active automation. */
+export async function bulkDealEnrollAction(subAccountId: string, ids: string[], workflowId: string): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "opportunities");
+    const { added, contacts } = await asUser((tx) => bulkEnrollDealContacts(tx, subAccountId, ids, workflowId));
+    revalidatePath(boardPath(subAccountId));
+    const people = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
+    const skipped = contacts - added;
+    return { message: `Added ${people(added)} to the automation.${skipped > 0 ? ` ${people(skipped)} already in it were skipped.` : ""}` };
   });
 }
 
