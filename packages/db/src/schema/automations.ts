@@ -30,6 +30,8 @@ export const workflows = pgTable(
     /** The last request the webhook received (its fields, for building the steps) and when. */
     inboundSample: jsonb("inbound_sample").$type<Record<string, string>>(),
     inboundAt: timestamp("inbound_at", { withTimezone: true }),
+    /** The folder it's filed under on the Automations list (docs/AUTOMATIONS-MCP.md "Folders"); null = no folder. */
+    folder: text("folder"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -40,6 +42,7 @@ export const workflows = pgTable(
     check("workflows_status_check", sql`${t.status} in ('draft', 'active', 'paused')`),
     index("workflows_trigger_idx").on(t.subAccountId, t.status),
     unique("workflows_inbound_key_key").on(t.inboundKey),
+    check("workflows_folder_check", sql`${t.folder} is null or char_length(${t.folder}) between 1 and 60`),
   ],
 );
 

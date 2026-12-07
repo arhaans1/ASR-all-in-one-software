@@ -7,7 +7,6 @@ import {
   publishSocialPostNow,
   removeSocialAccount,
   getSocialPost,
-  importSocialPosts,
   rescheduleSocialPost,
   retrySocialPost,
   runSocialInsights,
@@ -15,8 +14,6 @@ import {
   UserFacingError,
   saveSocialSettings,
   updateSocialPost,
-  type SocialImportResult,
-  type SocialImportRow,
   type SocialPostInput,
   type SocialSaveAction,
 } from "@asr/core";
@@ -129,15 +126,4 @@ export async function refreshSocialInsightsAction(subAccountId: string, postId: 
     revalidatePath(plannerPath(subAccountId), "layout");
     return null;
   }, "refreshSocialInsights");
-}
-
-/** Bulk upload (CSV): one post per row, as drafts, sent for approval or scheduled (docs/SOCIAL.md "Bulk upload (CSV)"). */
-export async function importSocialPostsAction(subAccountId: string, rows: SocialImportRow[], accountIds: string[], action: "draft" | "approval" | "schedule"): Promise<DataResult<SocialImportResult>> {
-  return runDataAction(async () => {
-    const ctx = await requireModule(subAccountId, "social");
-    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
-    const result = await asUser((tx) => importSocialPosts(tx, scope, { rows, accountIds, action }, ctx.subAccount.timezone || "Asia/Kolkata"));
-    revalidatePath(plannerPath(subAccountId), "layout");
-    return result;
-  }, "importSocialPosts");
 }

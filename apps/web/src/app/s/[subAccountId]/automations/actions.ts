@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, moveWorkflowsToFolder, renameWorkflowFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -13,10 +13,32 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
   let id = "";
   const state = await runAction(async () => {
     const ctx = await requireModule(subAccountId, "automations");
-    id = await asUser((tx) => createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name")));
+    id = await asUser((tx) => createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), formText(form, "folder")));
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
+}
+
+/** "Move to folder" on the list (one automation or the ticked ones); an empty name takes them out of their folder. */
+export async function moveWorkflowsAction(subAccountId: string, workflowIds: string[], _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "automations");
+    await asUser((tx) => moveWorkflowsToFolder(tx, subAccountId, workflowIds, formText(form, "folder")));
+    revalidatePath(base(subAccountId));
+  });
+}
+
+/** Rename a folder (its automations follow) or, with an empty name, remove it (they stay, unfiled). */
+export async function renameFolderAction(subAccountId: string, from: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let to: string | null = null;
+  const state = await runAction(async () => {
+    await requireModule(subAccountId, "automations");
+    to = formText(form, "folder").trim() || null;
+    await asUser((tx) => renameWorkflowFolder(tx, subAccountId, from, to));
+  });
+  if (state?.error) return state;
+  revalidatePath(base(subAccountId));
+  redirect(to ? `${base(subAccountId)}?folder=${encodeURIComponent(to)}` : base(subAccountId));
 }
 
 export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }): Promise<DataResult<{ warning: string | null }>> {

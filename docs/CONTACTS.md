@@ -45,11 +45,6 @@ Tick rows (or the header box for the page) to:
   Contacts already in a live run of it are skipped. Needs **Edit automations**; goes through
   `app.enroll_contacts_manually()`, which only takes contacts the person can see in that account and logs a
   `workflow_events` row (`enrolled`, detail `manual`) for each.
-- **Add to pipeline** (Opportunities and **Add deals**): pick a pipeline's stage; each contact gets a new open deal
-  there, named after them, worth 0, owned by the contact's owner (or you). Contacts that already have an open deal in
-  that pipeline are skipped (won, lost and abandoned ones don't count). `bulkAddToPipeline`, as the person (RLS).
-- **Do not disturb** (Edit contacts): turn it on or off for email, WhatsApp or both. Contacts already that way are left
-  alone; each changed contact gets a note saying what changed, like the switch on its page. `bulkSetDnd`.
 - **Ask for a review** (Reputation on, `reputation.send`): sends review requests to up to 200 contacts at a time, skipping
   those asked in the last week or with no address on the channel (docs/REPUTATION.md "Bulk requests").
 - **Merge** (2–10 ticked contacts, with Edit and Delete contacts): see Duplicates below

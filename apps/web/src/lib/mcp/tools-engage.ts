@@ -40,6 +40,7 @@ import {
   listMetaEventLog,
   listSubmissions,
   listWorkflows,
+  moveWorkflowsToFolder,
   openConversation,
   queueMessage,
   listWhatsAppQrNumbers,
@@ -349,10 +350,20 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   }, { readOnly: true });
 
   // ── Automations ──
-  tool("list_workflows", "Automations (workflows) with their trigger, status and how many contacts are in them.", { ...subArg }, async ({ sub_account_id }) => {
+  tool("list_workflows", "Automations (workflows) with their folder, trigger, status and how many contacts are in them.", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
     return ctx.as((tx) => listWorkflows(tx, a.scope.subAccountId));
   }, { readOnly: true });
+
+  tool(
+    "move_workflows_to_folder",
+    "File automations under a folder on the Automations list (a new name makes the folder; an empty folder takes them out of their folder). Admins only.",
+    { ...subArg, workflow_ids: z.array(z.uuid()).min(1).max(100), folder: z.string().max(60).describe("Folder name; '' = no folder") },
+    async ({ sub_account_id, workflow_ids, folder }) => {
+      const a = await ctx.account(sub_account_id);
+      return { moved: await ctx.as((tx) => moveWorkflowsToFolder(tx, a.scope.subAccountId, workflow_ids, folder)) };
+    },
+  );
 
   tool("get_workflow", "A workflow's trigger, steps and recent activity. Step types: wait, wait_event, send_email, send_whatsapp, add_tag, if_else, webhook, meta_event (Send Meta event: datasetId, event, actionSource, value, currency, customData, eventIdFrom, identity), and more (see step_types).", { ...subArg, workflow_id: z.uuid() }, async ({ sub_account_id, workflow_id }) => {
     const a = await ctx.account(sub_account_id);

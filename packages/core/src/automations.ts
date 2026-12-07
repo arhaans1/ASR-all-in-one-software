@@ -1,6 +1,6 @@
 import { deliverSocialMessage } from "./social-engage";
 import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { parseCustomValues, type StoredCustomValue } from "./custom-fields";
@@ -77,6 +77,7 @@ export async function listWorkflows(tx: UserTx, subAccountId: string) {
       id: workflows.id,
       name: workflows.name,
       status: workflows.status,
+      folder: workflows.folder,
       trigger: workflows.trigger,
       updatedAt: workflows.updatedAt,
       active: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'active')`,
@@ -116,11 +117,18 @@ export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: 
   };
 }
 
-export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string) {
+/** A folder name on the Automations list: trimmed, up to 60 characters; empty = no folder. */
+export const workflowFolderInput = z
+  .string()
+  .trim()
+  .max(60, "Keep the folder name under 60 characters")
+  .transform((v) => v.replace(/\s+/g, " ") || null);
+
+export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string, folder?: string | null) {
   try {
     const [row] = await tx
       .insert(workflows)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: workflowInput.shape.name.parse(name), trigger: { type: "form_submitted", formId: null }, steps: [], createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: workflowInput.shape.name.parse(name), folder: workflowFolderInput.parse(folder ?? ""), trigger: { type: "form_submitted", formId: null }, steps: [], createdBy: scope.userId })
       .returning({ id: workflows.id });
     return row!.id;
   } catch (error) {
@@ -1221,4 +1229,35 @@ export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 5
     results[r] += 1;
   }
   return results;
+}
+
+/** "Move to folder": files the automations under a folder (null = no folder). Admins only (RLS). Returns how many moved. */
+export async function moveWorkflowsToFolder(tx: UserTx, subAccountId: string, workflowIds: string[], folder: string | null): Promise<number> {
+  const ids = workflowIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (!ids.length) throw new UserFacingError("Pick at least one automation.");
+  const name = workflowFolderInput.parse(folder ?? "");
+  try {
+    const rows = await tx.update(workflows).set({ folder: name }).where(and(eq(workflows.subAccountId, subAccountId), inArray(workflows.id, ids))).returning({ id: workflows.id });
+    if (!rows.length) throw new UserFacingError("Only admins can move automations.");
+    return rows.length;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can move automations.");
+    throw error;
+  }
+}
+
+/**
+ * Renames a folder (every automation in it moves; into an existing folder's name they merge) or, with an empty
+ * name, removes the folder and leaves its automations unfiled. Admins only (RLS). Returns how many moved.
+ */
+export async function renameWorkflowFolder(tx: UserTx, subAccountId: string, from: string, to: string | null): Promise<number> {
+  const name = workflowFolderInput.parse(to ?? "");
+  try {
+    const rows = await tx.update(workflows).set({ folder: name }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.folder, from))).returning({ id: workflows.id });
+    if (!rows.length) throw new UserFacingError(`There's no folder “${from}” any more.`);
+    return rows.length;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change folders.");
+    throw error;
+  }
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "workflows" ADD COLUMN "folder" text;--> statement-breakpoint
+ALTER TABLE "workflows" ADD CONSTRAINT "workflows_folder_check" CHECK ("workflows"."folder" is null or char_length("workflows"."folder") between 1 and 60);
