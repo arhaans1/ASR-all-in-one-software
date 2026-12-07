@@ -1,7 +1,8 @@
 import { parseYouTubeLive, youtubeConfigured, youtubeConnection, youtubeLiveDetails } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { ConnectButton } from "@/components/connect-button";
 import { CopyText } from "@/components/copy-text";
-import { buttonClass, Card, CardBody, CardHeader } from "@/components/ui";
+import { Card, CardBody, CardHeader } from "@/components/ui";
 import { createYouTubeLiveAction, disconnectYouTubeAction } from "../actions";
 
 const NOTICES: Record<string, string> = {
@@ -25,9 +26,9 @@ export function YouTubeCard({ conn, subAccountId, webinar, notice }: { conn: Awa
         ) : !conn ? (
           <>
             <p className="text-muted">Connect your YouTube channel once. We'll create an unlisted live stream for each webinar and give you the stream key.</p>
-            <a href={`/api/youtube-oauth/start?sub=${subAccountId}&webinar=${webinar.id}`} className={buttonClass("primary", "sm")}>
+            <ConnectButton href={`/api/youtube-oauth/start?sub=${subAccountId}&webinar=${webinar.id}`} brand="youtube" provider="YouTube" size="sm">
               Connect YouTube
-            </a>
+            </ConnectButton>
           </>
         ) : (
           <>

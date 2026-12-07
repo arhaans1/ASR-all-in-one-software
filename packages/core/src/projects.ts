@@ -4,7 +4,8 @@ import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
 import { summarizeProject } from "./project-progress";
-import { FINISHED_PROJECT_STATUSES, FUNNEL_TYPES, isFunnelType, isProjectStatus, PROJECT_STATUSES, PROJECT_TEMPLATES, type FunnelType } from "./project-templates";
+import { syncIntakeSteps } from "./client-intake";
+import { FINISHED_PROJECT_STATUSES, funnelProjectName, isProjectStatus, PROJECT_STATUSES, PROJECT_TEMPLATES, toFunnelType, type FunnelType } from "./project-templates";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
@@ -112,9 +113,9 @@ export const projectInput = z.object({
 });
 export type ProjectInput = z.infer<typeof projectInput>;
 
-export async function createProject(tx: UserTx, scope: Scope, input: ProjectInput & { funnelType: FunnelType | null }) {
+export async function createProject(tx: UserTx, scope: Scope, input: ProjectInput & { funnelType: string | null }) {
   const v = projectInput.parse(input);
-  const funnelType = isFunnelType(input.funnelType) ? input.funnelType : null;
+  const funnelType = toFunnelType(input.funnelType);
   const [row] = await tx
     .insert(projects)
     .values({
@@ -133,25 +134,90 @@ export async function createProject(tx: UserTx, scope: Scope, input: ProjectInpu
     .returning({ id: projects.id })
     .catch(denied);
   await tx.insert(projectNotes).values({ projectId: row!.id, agencyId: scope.agencyId, subAccountId: scope.subAccountId });
-  if (funnelType) await applyProjectTemplate(tx, scope, row!.id, funnelType, false);
+  if (funnelType) {
+    await applyProjectTemplate(tx, scope, row!.id, funnelType, false);
+    // An account without a funnel type takes the one its first project was started from.
+    if (!(await getFunnelType(tx, scope.subAccountId))) await setFunnelTypeIfAllowed(tx, scope.subAccountId, funnelType);
+  }
   return row!.id;
 }
 
+// ── Funnel type and launching ──────────────────────────────────────────────────────────
+
+/** The client account's funnel type (docs/ONBOARDING-REVAMP.md), or null while the agency hasn't picked one. */
+export async function getFunnelType(tx: UserTx, subAccountId: string): Promise<FunnelType | null> {
+  const [row] = await tx.select({ funnelType: subAccounts.funnelType }).from(subAccounts).where(eq(subAccounts.id, subAccountId));
+  return toFunnelType(row?.funnelType);
+}
+
+const funnelError = (error: unknown): never => {
+  const code = (error as { cause?: { code?: string } }).cause?.code;
+  if (code === "42501") throw new UserFacingError("You can't change this client's funnel type.");
+  if (code === "P0002") throw new UserFacingError("Client account not found.");
+  throw error;
+};
+
+/** Sets (or, with null, clears) the client account's funnel type. Needs projects.edit there (app.set_funnel_type). */
+export async function setFunnelType(tx: UserTx, subAccountId: string, type: string | null) {
+  const value = type === null || type === "" ? null : toFunnelType(type);
+  if (type && !value) throw new UserFacingError("Pick a funnel type.");
+  await tx.execute(sql`select app.set_funnel_type(${subAccountId}::uuid, ${value}::text)`).catch(funnelError);
+  return value;
+}
+
 /**
- * A client account's first project from a template: picked when the account is created (the "New client account"
- * dialog and the create_client_account MCP tool). Runs in a savepoint, so when the person can't add projects there
- * (the account's plan has no Projects, or they lack projects.edit) it's skipped and the account is still created.
+ * The funnel type picked when the account is created ("New client account", MCP create_client_account). Runs in a
+ * savepoint: when the account's plan has no Projects (or the person can't edit projects there) it's skipped and the
+ * account is still created. Returns the type saved, or null.
  */
-export async function createStarterProject(tx: UserTx, scope: Scope, template: string, operatorId: string | null = null): Promise<string | null> {
-  if (!isFunnelType(template)) return null;
-  const name = `${FUNNEL_TYPES.find((f) => f.value === template)!.label} launch`;
-  const input = { name, status: "onboarding", operatorId, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: template };
+export async function setFunnelTypeIfAllowed(tx: UserTx, subAccountId: string, type: string | null | undefined): Promise<FunnelType | null> {
+  const value = toFunnelType(type);
+  if (!value) return null;
   try {
-    return await tx.transaction((sp) => createProject(sp, scope, input));
+    return await tx.transaction((sp) => setFunnelType(sp, subAccountId, value));
   } catch (error) {
     if (error instanceof UserFacingError || isPermissionDenied(error)) return null;
     throw error;
   }
+}
+
+/**
+ * Launches the client's project from their funnel type: "<Type> Funnel" in Onboarding with the type's template,
+ * managed by `operatorId`. The onboarding steps the intake already covers are ticked straight away.
+ */
+export async function launchProject(tx: UserTx, scope: Scope, opts: { funnelType?: string | null; operatorId?: string | null } = {}) {
+  const type = toFunnelType(opts.funnelType) ?? (await getFunnelType(tx, scope.subAccountId));
+  if (!type) throw new UserFacingError("Pick the client's funnel type first.");
+  if (type !== (await getFunnelType(tx, scope.subAccountId))) await setFunnelType(tx, scope.subAccountId, type);
+  const input = { name: funnelProjectName(type), status: "onboarding", operatorId: opts.operatorId ?? null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: type };
+  const id = await createProject(tx, scope, input);
+  await syncIntakeSteps(tx, scope.subAccountId);
+  return id;
+}
+
+/**
+ * Changes the client's funnel type. With `projectId`, the project is rebuilt from the new template: renamed (when it
+ * still has its funnel name) and every phase but Client Onboarding replaced, so the client's onboarding ticks stay.
+ */
+export async function changeFunnelType(tx: UserTx, scope: Omit<Scope, "userId">, type: string, projectId?: string | null) {
+  const value = await setFunnelType(tx, scope.subAccountId, type);
+  if (!value || !projectId) return value;
+  const [project] = await tx.select({ name: projects.name, funnelType: projects.funnelType }).from(projects).where(and(eq(projects.subAccountId, scope.subAccountId), eq(projects.id, projectId)));
+  if (!project) throw new UserFacingError("Project not found.");
+  const oldName = toFunnelType(project.funnelType) ? funnelProjectName(toFunnelType(project.funnelType)!) : null;
+  const keep = await tx
+    .select({ id: projectPhases.id })
+    .from(projectPhases)
+    .innerJoin(projectTasks, eq(projectTasks.phaseId, projectPhases.id))
+    .where(and(eq(projectPhases.projectId, projectId), eq(projectTasks.isOnboarding, true)));
+  const keepIds = [...new Set(keep.map((k) => k.id))];
+  await tx
+    .delete(projectPhases)
+    .where(and(eq(projectPhases.subAccountId, scope.subAccountId), eq(projectPhases.projectId, projectId), keepIds.length ? notInArray(projectPhases.id, keepIds) : undefined))
+    .catch(denied);
+  await applyProjectTemplate(tx, scope, projectId, value, false, { skipOnboarding: keepIds.length > 0 });
+  if (!oldName || project.name === oldName) await tx.update(projects).set({ name: funnelProjectName(value) }).where(eq(projects.id, projectId)).catch(denied);
+  return value;
 }
 
 export async function updateProject(tx: UserTx, subAccountId: string, projectId: string, input: ProjectInput) {
@@ -199,8 +265,8 @@ export async function saveProjectNotes(tx: UserTx, scope: Omit<Scope, "userId">,
 }
 
 /** Lists a template's phases and tasks on the project; `replace` removes the current board first. */
-export async function applyProjectTemplate(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, type: FunnelType, replace: boolean) {
-  const template = PROJECT_TEMPLATES[type];
+export async function applyProjectTemplate(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, type: FunnelType, replace: boolean, opts: { skipOnboarding?: boolean } = {}) {
+  const template = PROJECT_TEMPLATES[type]?.filter((p) => !opts.skipOnboarding || !p.tasks.some((t) => t.isOnboarding));
   if (!template) throw new UserFacingError("Unknown template.");
   if (replace) await tx.delete(projectPhases).where(and(eq(projectPhases.subAccountId, scope.subAccountId), eq(projectPhases.projectId, projectId))).catch(denied);
   const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(projectPhases).where(eq(projectPhases.projectId, projectId))) as [{ n: number }];
