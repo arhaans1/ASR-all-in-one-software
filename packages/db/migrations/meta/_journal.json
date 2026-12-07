@@ -2983,6 +2983,20 @@
       "when": 1796671248394,
       "tag": "0630_manual_actions_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
+      "when": 1796671286378,
+      "tag": "0631_social_feeds",
+      "breakpoints": true
+    },
+    {
+      "idx": 427,
+      "version": "7",
+      "when": 1796671294711,
+      "tag": "0632_social_feeds_fns",
+      "breakpoints": true
     }
   ]
 }

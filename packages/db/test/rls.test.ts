@@ -4923,3 +4923,40 @@ describe("manual actions", () => {
     await t.admin.delete(contacts).where(eq(contacts.id, c!.id));
   });
 });
+
+describe("social planner RSS feeds (docs/SOCIAL.md \"RSS feeds\")", () => {
+  it("social writers add feeds for their own accounts; items and the reader functions are server-only", async () => {
+    const { socialAccounts, socialFeeds, socialFeedItems } = await import("../src/schema");
+    const scope = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [acct] = await t.admin.insert(socialAccounts).values({ ...scope, platform: "facebook", externalId: "9101", pageId: "9101", name: "Feed page", encryptedToken: "sealed" }).returning({ id: socialAccounts.id });
+    const [other] = await t.admin.insert(socialAccounts).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, platform: "facebook", externalId: "9102", pageId: "9102", name: "Other", encryptedToken: "sealed" }).returning({ id: socialAccounts.id });
+    const cols = { id: socialFeeds.id, createdBy: socialFeeds.createdBy, postsMade: socialFeeds.postsMade };
+
+    const [feed] = await as(ids.ownerA, (tx) => tx.insert(socialFeeds).values({ ...scope, name: "Blog", url: "https://blog.example.com/rls-feed", accountIds: [acct!.id], action: "schedule", postsMade: 50, createdBy: ids.ownerB }).returning(cols));
+    expect(feed).toMatchObject({ createdBy: ids.ownerA, postsMade: 0 });
+    // Not another client's account; not for people without the social planner, another agency or signed-out visitors.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(socialFeeds).values({ ...scope, name: "x", url: "https://x.example.com/rls", accountIds: [other!.id] })))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(socialFeeds).values({ ...scope, name: "x", url: "https://y.example.com/rls" })))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select(cols).from(socialFeeds))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select(cols).from(socialFeeds))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(socialFeeds).where(eq(socialFeeds.id, feed!.id)).returning(cols))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select(cols).from(socialFeeds)).catch(() => [])).toEqual([]);
+    // The counters and check times are the reader's.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(socialFeeds).set({ postsMade: 9 }).where(eq(socialFeeds.id, feed!.id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(socialFeedItems).values({ ...scope, feedId: feed!.id, guid: "g", status: "posted" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.social_feeds_due(10)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.social_feed_record(${feed!.id}::uuid, '[]'::jsonb, null)`)))).toBe("42501");
+
+    // The reader: first read remembers, the next makes a post; the owner sees the items, the other agency doesn't.
+    await withService(t.admin, (tx) => tx.execute(sql`select app.social_feed_record(${feed!.id}::uuid, '[{"guid":"a","title":"Old","link":"https://blog.example.com/a"}]'::jsonb, null)`));
+    await withService(t.admin, (tx) => tx.execute(sql`select app.social_feed_record(${feed!.id}::uuid, '[{"guid":"b","title":"New","link":"https://blog.example.com/b"},{"guid":"a","title":"Old"}]'::jsonb, null)`));
+    const items = await as(ids.ownerA, (tx) => tx.select({ guid: socialFeedItems.guid, status: socialFeedItems.status }).from(socialFeedItems).where(eq(socialFeedItems.feedId, feed!.id)));
+    expect(items.sort((a, b) => a.guid.localeCompare(b.guid))).toEqual([{ guid: "a", status: "seen" }, { guid: "b", status: "posted" }]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(socialFeedItems))).toEqual([]);
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'social_feeds' and entity_id = ${feed!.id}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+    await t.admin.delete(socialFeeds).where(eq(socialFeeds.id, feed!.id));
+    await t.admin.delete(socialAccounts).where(eq(socialAccounts.id, acct!.id));
+    await t.admin.delete(socialAccounts).where(eq(socialAccounts.id, other!.id));
+  });
+});

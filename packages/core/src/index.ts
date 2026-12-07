@@ -200,4 +200,5 @@ export * from "./doc-format";
 export * from "./doc-comments";
 export * from "./share-links";
 export * from "./social-import";
+export * from "./social-feeds";
 export * from "./email-signature";

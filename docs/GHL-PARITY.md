@@ -178,6 +178,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | --- | --- | --- |
 | Bulk scheduling (CSV) | Upload a CSV of posts with dates and times; review, then schedule | Same for Facebook Pages and Instagram: up to 100 posts per file (date, time, text, first comment, pictures or videos from the media library), added as drafts, sent for approval or scheduled in the account's time zone; rows with problems are listed by row number and the rest are added (docs/SOCIAL.md "Bulk upload (CSV)") |
 | Content AI in the planner | Write or rewrite a post with AI in the composer | **Write with AI** / **Rewrite with AI** under the post text: platform-aware hashtags, brand kit voice and facts, the account's own AI key (docs/SOCIAL.md "Write with AI") |
+| RSS feeds | Turn a blog or YouTube feed into posts: review, send for approval or post at set times | Same: **RSS feeds** in the planner (RSS or Atom): new items become drafts, posts sent for approval, or scheduled as found or one a day at a time; post text with `{{title}}`, `{{link}}`, `{{summary}}`; Facebook Pages (Instagram: drafts, it needs a picture) (docs/SOCIAL.md "RSS feeds") |
 
 ## Agency white-label
 
