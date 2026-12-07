@@ -29,13 +29,13 @@ test("shipping address: a physical product's checkout asks where to send it and 
   await buyer.getByLabel(/name/i).first().fill("Kavya Rao");
   await buyer.getByLabel(/email/i).first().fill(`${unique("ship")}@gmail.com`);
   await address.getByLabel("Address", { exact: true }).fill("12 MG Road");
-  await address.getByLabel("City").fill("Bengaluru");
-  await address.getByLabel("State").fill("Karnataka");
+  await address.getByLabel("City", { exact: true }).fill("Bengaluru");
+  await address.getByLabel("State", { exact: true }).fill("Karnataka");
   // A short PIN is refused by the server with a clear message.
-  await address.getByLabel("PIN code").fill("5600");
+  await address.getByLabel("PIN code", { exact: true }).fill("5600");
   await buyer.getByRole("button", { name: /pay/i }).first().click();
   await expect(buyer.getByText("Enter a 6-digit PIN code")).toBeVisible();
-  await address.getByLabel("PIN code").fill("560038");
+  await address.getByLabel("PIN code", { exact: true }).fill("560038");
   await buyer.getByRole("button", { name: /pay/i }).first().click();
   await buyer.waitForURL(/localhost:4010\/rzp\//);
   await buyer.getByRole("link", { name: "Pay now" }).click();
