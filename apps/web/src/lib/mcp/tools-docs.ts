@@ -1,17 +1,26 @@
 import "server-only";
 import {
+  addDocComment,
   appendToDoc,
   cleanDocTitle,
   createDoc,
+  deleteDocComment,
   deleteDocForever,
+  docOfComment,
+  editDocComment,
   docHtmlToMarkdown,
   getDoc,
+  listDocComments,
   listDocs,
   listDocVersions,
   nameCurrentDocVersion,
+  reanchorDocComments,
   restoreDocVersion,
   saveDoc,
   setDocBinned,
+  setDocCommenting,
+  setDocCommentResolved,
+  type DocCommentThread,
   docContentToHtml,
   UserFacingError,
   type DocFormat,
@@ -54,7 +63,8 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
       createdBy: d.createdByName,
       updatedBy: d.updatedByName,
       createdAt: iso(d.createdAt),
-      updatedAt: iso(d.updatedAt),
+      updatedAt: iso(d.editedAt),
+      commentsAllowed: d.allowComments,
       words: d.text ? d.text.split(/\s+/).filter(Boolean).length : 0,
       ...(format === "none" ? {} : { format, content: format === "html" ? d.html : format === "text" ? d.text : docHtmlToMarkdown(d.html) }),
       url: url(sub, d.id),
@@ -76,7 +86,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const rows = await ctx.as((tx) => listDocs(tx, sub, { query, bin: in_bin, folderId: folder_id, limit }));
       return {
-        docs: rows.map((d) => ({ id: d.id, title: d.title, preview: d.snippet, source: d.source, folderId: d.folderId, updatedAt: iso(d.updatedAt), updatedBy: d.updatedByName, url: url(sub, d.id) })),
+        docs: rows.map((d) => ({ id: d.id, title: d.title, preview: d.snippet, source: d.source, folderId: d.folderId, updatedAt: iso(d.editedAt), updatedBy: d.updatedByName, url: url(sub, d.id) })),
         docsUrl: `${ctx.origin}/s/${sub}/docs`,
       };
     },
@@ -116,6 +126,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
           const same = (await listDocs(tx, sub, { query: wanted, limit: 200 })).find((d) => d.title === wanted && (folder_id === undefined || d.folderId === folder_id));
           if (same) {
             await saveDoc(tx, a.scope, same.id, { html: docContentToHtml(content, fmt) });
+            await reanchorDocComments(tx, sub, same.id);
             return { id: same.id, created: false };
           }
         }
@@ -128,7 +139,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_doc",
-    "Change a doc: a new title and/or content (Markdown by default, or HTML / text). mode replace (default) swaps the whole body; append adds the content at the end; prepend at the start. Pass base_revision (from get_doc) to refuse the change if someone edited the doc since you read it. A version of the doc is kept in its history.",
+    "Change a doc: a new title and/or content (Markdown by default, or HTML / text). mode replace (default) swaps the whole body; append adds the content at the end; prepend at the start. Pass base_revision (from get_doc) to refuse the change if someone edited the doc since you read it. A version of the doc is kept in its history. Comments stay: open ones whose quoted text is still in the doc keep their highlight.",
     {
       ...subArg,
       doc_id: docIdArg,
@@ -154,6 +165,8 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
         } else {
           await saveDoc(tx, a.scope, doc_id, { title, html: content !== undefined ? docContentToHtml(content, fmt) : undefined, baseRevision: base_revision });
         }
+        // Markdown and text have no comment highlights: open comments whose text is still there get theirs back.
+        if (content !== undefined) await reanchorDocComments(tx, sub, doc_id);
       });
       return out(sub, doc_id, "none");
     },
@@ -216,8 +229,124 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, doc_id: docIdArg, version_id: z.uuid() },
     async ({ sub_account_id, doc_id, version_id }) => {
       const a = await account(sub_account_id, "edit");
-      await ctx.as((tx) => restoreDocVersion(tx, a.scope, doc_id, version_id));
+      await ctx.as(async (tx) => {
+        await restoreDocVersion(tx, a.scope, doc_id, version_id);
+        await reanchorDocComments(tx, a.scope.subAccountId, doc_id);
+      });
       return out(a.scope.subAccountId, doc_id, "none");
+    },
+  );
+
+  // ── Comments (docs/DOCS.md "Comments") ─────────────────────────────────────────────────────────────────────────
+  const commentIdArg = z.uuid().describe("A comment id from list_doc_comments (a thread's id or a reply's)");
+  const threadOut = (sub: string, docId: string, t: DocCommentThread) => ({
+    id: t.id,
+    quote: t.quote,
+    onWholeDoc: !t.quote,
+    textStillInDoc: t.quote ? t.anchored : null,
+    body: t.body,
+    by: t.createdByName,
+    at: iso(t.createdAt),
+    edited: !!t.editedAt,
+    mentions: t.mentions.map((m) => m.name),
+    resolved: !!t.resolvedAt,
+    resolvedBy: t.resolvedByName,
+    replies: t.replies.map((r) => ({ id: r.id, body: r.body, by: r.createdByName, at: iso(r.createdAt), edited: !!r.editedAt, mentions: r.mentions.map((m) => m.name) })),
+    url: `${url(sub, docId)}?comment=${t.id}`,
+  });
+  async function commentsOut(sub: string, docId: string, includeResolved = true) {
+    const threads = await ctx.as((tx) => listDocComments(tx, sub, docId));
+    return { threads: threads.filter((t) => includeResolved || !t.resolvedAt).map((t) => threadOut(sub, docId, t)) };
+  }
+  async function threadOf(sub: string, commentId: string) {
+    const found = await ctx.as((tx) => docOfComment(tx, sub, commentId));
+    if (!found) throw new UserFacingError("No comment with that id in this client account.");
+    return found;
+  }
+
+  tool(
+    "list_doc_comments",
+    "A doc's comments, Google Docs style: threads on a piece of text (quote: the text it's on; textStillInDoc false once that text was deleted) or on the whole doc, each with its replies, @mentions and whether it's resolved. Oldest first.",
+    { ...subArg, doc_id: docIdArg, include_resolved: z.boolean().optional().describe("Also list resolved threads (default true)") },
+    async ({ sub_account_id, doc_id, include_resolved }) => {
+      const a = await account(sub_account_id, "view");
+      return commentsOut(a.scope.subAccountId, doc_id, include_resolved ?? true);
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "add_doc_comment",
+    "Comment on a doc. With quote, the comment is on that text (it's highlighted in the doc for everyone): quote the text exactly as it appears in the doc, within one paragraph, heading, list item or table cell (the first place it appears is used). Without quote, the comment is on the whole doc. Write \"@Full Name\" to mention someone who works in the account (they're alerted in the app and by email). Anyone who can read the doc can comment, unless its comments are off.",
+    { ...subArg, doc_id: docIdArg, body: z.string().min(1).max(10_000), quote: z.string().max(2_000).optional() },
+    async ({ sub_account_id, doc_id, body, quote }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const made = await ctx.as((tx) => addDocComment(tx, a.scope, doc_id, { body, quote: quote ?? null, anchor: !!quote }));
+      const thread = (await commentsOut(sub, doc_id)).threads.find((t) => t.id === made.id);
+      return { added: true, ...thread };
+    },
+  );
+
+  tool(
+    "reply_doc_comment",
+    "Reply in a doc comment thread (comment_id: the thread or any reply in it). A reply reopens a resolved thread. \"@Full Name\" mentions someone.",
+    { ...subArg, comment_id: commentIdArg, body: z.string().min(1).max(10_000) },
+    async ({ sub_account_id, comment_id, body }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const { docId, threadId } = await threadOf(sub, comment_id);
+      const made = await ctx.as((tx) => addDocComment(tx, a.scope, docId, { body, parentId: threadId }));
+      return { replied: true, id: made.id, thread: (await commentsOut(sub, docId)).threads.find((t) => t.id === threadId) };
+    },
+  );
+
+  tool(
+    "edit_doc_comment",
+    "Change the text of one of your own comments or replies.",
+    { ...subArg, comment_id: commentIdArg, body: z.string().min(1).max(10_000) },
+    async ({ sub_account_id, comment_id, body }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const { docId, threadId } = await threadOf(sub, comment_id);
+      await ctx.as((tx) => editDocComment(tx, a.scope, comment_id, body));
+      return { edited: true, thread: (await commentsOut(sub, docId)).threads.find((t) => t.id === threadId) };
+    },
+  );
+
+  tool(
+    "resolve_doc_comment",
+    "Resolve a doc comment thread (its highlight is hidden; it moves to Resolved), or reopen it with resolved: false. comment_id: the thread or any reply in it.",
+    { ...subArg, comment_id: commentIdArg, resolved: z.boolean().optional().describe("false reopens (default true)") },
+    async ({ sub_account_id, comment_id, resolved }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const { docId } = await threadOf(sub, comment_id);
+      const { threadId } = await ctx.as((tx) => setDocCommentResolved(tx, sub, comment_id, resolved ?? true));
+      return { resolved: resolved ?? true, thread: (await commentsOut(sub, docId)).threads.find((t) => t.id === threadId) };
+    },
+  );
+
+  tool(
+    "delete_doc_comment",
+    "Delete a doc comment: a thread goes with its replies (and its highlight leaves the doc); a reply goes alone. Your own comments, or anyone's if you can delete docs. Ask the user first.",
+    { ...subArg, comment_id: commentIdArg },
+    async ({ sub_account_id, comment_id }) => {
+      const a = await account(sub_account_id, "view");
+      const res = await ctx.as((tx) => deleteDocComment(tx, a.scope.subAccountId, comment_id));
+      return { deleted: true, id: comment_id, threadDeleted: res.threadDeleted, docId: res.docId };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "set_doc_commenting",
+    "Turn a doc's comments on or off. Off (view only): nobody can add comments or replies; the comments already there stay. Needs edit rights on docs.",
+    { ...subArg, doc_id: docIdArg, allow: z.boolean() },
+    async ({ sub_account_id, doc_id, allow }) => {
+      const a = await account(sub_account_id, "edit");
+      await ctx.as((tx) => setDocCommenting(tx, a.scope, doc_id, allow));
+      return { commentsAllowed: allow, id: doc_id };
     },
   );
 }

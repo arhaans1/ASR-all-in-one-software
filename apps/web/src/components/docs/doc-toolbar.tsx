@@ -16,6 +16,7 @@ import {
   List,
   ListChecks,
   ListOrdered,
+  MessageSquarePlus,
   Minus,
   Quote,
   Redo2,
@@ -61,7 +62,7 @@ const STYLES = [
 ] as const;
 
 /** The formatting bar above a doc (sticky while scrolling). */
-export function DocToolbar({ editor, canPickMedia }: { editor: Editor; canPickMedia: boolean }) {
+export function DocToolbar({ editor, canPickMedia, onComment }: { editor: Editor; canPickMedia: boolean; onComment?: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -223,9 +224,30 @@ export function DocToolbar({ editor, canPickMedia }: { editor: Editor; canPickMe
           ) : null}
         </DropdownMenu>
         <Sep />
-        <Tool label="Clear formatting" onClick={() => chain().unsetAllMarks().clearNodes().run()}>
+        <Tool
+          label="Clear formatting"
+          onClick={() =>
+            chain()
+              .command(({ tr, state }) => {
+                // Every mark but comment highlights.
+                const { from, to } = state.selection;
+                for (const type of Object.values(state.schema.marks)) if (type.name !== "comment") tr.removeMark(from, to, type);
+                return true;
+              })
+              .clearNodes()
+              .run()
+          }
+        >
           <RemoveFormatting />
         </Tool>
+        {onComment ? (
+          <>
+            <Sep />
+            <Tool label="Add comment (Ctrl+Alt+M)" onClick={onComment}>
+              <MessageSquarePlus />
+            </Tool>
+          </>
+        ) : null}
       </div>
       {panel ? (
         <form

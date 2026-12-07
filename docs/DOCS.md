@@ -31,11 +31,17 @@ formatting bar ("View only"). Clients use Docs in their own client account with 
   The newest 100 per doc are kept (`app.doc_versions_prune`, as the definer, so editors can't delete history).
   Updates to a snapshot aren't audited (the doc's own audit row records the save).
 
-Migrations: `0800_docs.sql` (tables), `0801_docs_fns.sql` (catalog keys, feature, RLS, triggers).
+- `edited_at`: when the title or text last changed (shown as "Edited by … ago"); `updated_at` also moves for comment
+  highlights, moves and settings. A save that only adds or removes comment highlights doesn't change `edited_at` or
+  `updated_by` and makes no version.
+
+Migrations: `0800_docs.sql` (tables), `0801_docs_fns.sql` (catalog keys, feature, RLS, triggers),
+`0802_doc_comments.sql` (comments, `edited_at`, `allow_comments`), `0803_doc_comments_fns.sql` (comments' RLS and
+functions).
 
 ## Editor
 
-`<DocEditor subAccountId doc canEdit canPickMedia />` (`apps/web/src/components/docs/doc-editor.tsx`), on TipTap:
+`<DocEditor subAccountId doc canEdit canPickMedia comments />` (`apps/web/src/components/docs/doc-editor.tsx`), on TipTap:
 headings 1–4, bold, italic, underline, strikethrough, highlight, links, alignment, bulleted / numbered lists,
 checklists, tables (add / remove rows and columns, header row, merge), images (link, media library, or pasted /
 dropped up to 1 MB), quotes, code blocks, dividers, undo / redo, Markdown shortcuts (`# `, `- `, `[ ] `, `> `,
@@ -49,8 +55,41 @@ dropped up to 1 MB), quotes, code blocks, dividers, undo / redo, Markdown shortc
 - Pages: `/s/<id>/docs` (list, search, bin), `/s/<id>/docs/<docId>` (editor), `/s/<id>/docs/<docId>/history`
   (versions: preview, name, restore).
 - Embedding (Library): load the doc with `getDoc(tx, subAccountId, docId)` under `asUser`, work out `docAccess(ctx)`
-  (`apps/web/src/lib/docs.ts`) and render `<DocEditor>`; create docs with `createDoc(tx, scope, { title, content,
+  (`apps/web/src/lib/docs.ts`) and render `<DocEditor>` (pass `comments` from `listDocComments` and
+  `docMentionCandidates` for the comments panel, as `docs/[docId]/page.tsx` does); create docs with `createDoc(tx, scope, { title, content,
   format, folderId, libraryFolder })`.
+
+## Comments
+
+Google Docs style: select text and choose **Comment** (the floating button, the toolbar's comment button, or
+Ctrl/Cmd+Alt+M), or comment on the whole doc at the bottom of the panel. Threads have replies (one level), @mentions,
+resolve / reopen, edit and delete. The panel lists Open and Resolved threads; clicking highlighted text opens its
+thread, and an alert's link (`?comment=<thread id>`) opens it too.
+
+- **Anchors live in the doc.** A thread on text is a comment mark in the doc itself, `<span data-comment="<thread
+  id>">`, the only span the doc format keeps. The editor keeps it in its document model (`components/docs/
+  comment-mark.ts`), so the highlight moves with the text as anyone edits, survives copy-edits around it, and is gone
+  only when its text is deleted (the thread stays, marked "this text was removed"). `doc_comments.quote` keeps the
+  text as it was, for the panel and for finding it again: when an AI app replaces the content (Markdown has no
+  highlights) or a version is restored, open threads whose text is still there get their highlight back
+  (`reanchorDocComments`). Only open threads are highlighted; resolving keeps the mark (unstyled) so reopening brings
+  it back. Pasted text drops highlights copied from elsewhere.
+- **Saving highlights.** Editors save highlights with the doc's autosave. People who can only view save them through
+  `app.doc_save_comment_marks(doc, html, base_revision)`, which accepts the doc as it is (same revision) with only
+  comment marks added or removed (`app.doc_strip_comment_marks`). A save refused because someone else saved in
+  between is merged automatically when the other save only changed highlights (marks don't move positions, so theirs
+  are mapped onto the unsaved edits); otherwise the usual "Load their version / Keep mine". The panel checks for new
+  comments every 20 s (and on focus); viewers then also see the latest doc.
+- **Who can do what** (RLS on `doc_comments`, `app.doc_comments_before_write`): anyone with `docs.view` comments,
+  replies, resolves and reopens, unless the doc's comments are off (`docs.allow_comments`, switched by editors: "View
+  only" for comments; the ones there stay) or it's in the bin. People edit and delete their own comments;
+  `docs.delete` (agency owner / admin / manager, account owner / admin) deletes anyone's. A thread's replies go with
+  it, and so does its highlight. Works the same for the agency team and the client's own team.
+- **Mentions and alerts.** "@Full Name" of anyone who works in the account (its team and the agency's, with
+  `docs.view`; `app.doc_mention_candidates`, names only) is a mention (`doc_comments.mentions`). After each comment
+  `app.notify_doc_comment` alerts, through team notifications (in the app, and by email from the every-minute tick):
+  the people mentioned (`doc_mention`), and for a new comment the doc's creator, for a reply the others in the thread
+  (`doc_comment`). Each person once per comment; never the writer. Editing a comment alerts people newly mentioned.
 
 ## MCP tools
 
@@ -65,6 +104,12 @@ Same access as the app (the person's own RLS); `requireModuleAccess(a, "docs")` 
 | `delete_doc` | To the bin; `forever: true` deletes a binned doc for good. |
 | `restore_doc` | Out of the bin. |
 | `list_doc_versions`, `save_doc_version`, `restore_doc_version` | History, a named version of the doc as it is now, restore (the current doc is kept first). |
+| `list_doc_comments` | Threads (quote, whether its text is still in the doc, resolved) with replies and mentions. |
+| `add_doc_comment` | On quoted text (found in the doc and highlighted; within one block) or, without `quote`, on the whole doc. "@Full Name" mentions. |
+| `reply_doc_comment`, `edit_doc_comment` | Reply in a thread (reopens it); change your own comment. |
+| `resolve_doc_comment` | Resolve, or reopen with `resolved: false`. |
+| `delete_doc_comment` | Your own, or anyone's with `docs.delete`; a thread goes with its replies and highlight. |
+| `set_doc_commenting` | Comments on or off for a doc (editors). |
 
 Markdown is GitHub style: tables, `- [ ]` / `- [x]` checklists, `~~strike~~`; `==highlight==` comes back for
 highlighted text. Underline has no Markdown form and reads back as plain text.
@@ -72,6 +117,6 @@ highlighted text. Underline has no Markdown form and reads back as plain text.
 ## Coming next
 
 - Import Word (.docx) and Google Docs into native docs (original kept for download), export to Word and PDF, MCP
-  `import_docx` / `export_doc`.
+  `import_docx` / `export_doc`; comments in imported Word files come in as doc comments.
 - Library folders by path (`folder_path`) once the Library's folders are in production; images uploaded to Storage
   instead of inline.
