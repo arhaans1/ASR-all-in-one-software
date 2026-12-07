@@ -268,3 +268,41 @@ export const socialComments = pgTable(
     index("social_comments_message_idx").on(t.messageId).where(sql`${t.messageId} is not null`),
   ],
 );
+
+/**
+ * A Facebook Lead Ads form submission (docs/SOCIAL.md "Lead forms"): Meta's leadgen webhook names the lead, the server
+ * reads its answers with the Page token and records it once per account. The contact is found by email / phone (or
+ * added); the answers stay here and in a note, and "Facebook lead form submitted" automations start.
+ */
+export const socialLeads = pgTable(
+  "social_leads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    accountId: uuid("account_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    /** Meta's ids: the lead, its form, the Page, and the ad it came from (when Meta says). */
+    leadgenId: text("leadgen_id").notNull(),
+    formId: text("form_id").notNull(),
+    formName: text("form_name"),
+    pageId: text("page_id").notNull(),
+    adId: text("ad_id"),
+    adName: text("ad_name"),
+    campaignName: text("campaign_name"),
+    /** The answers as Meta sent them: [{ name, values }]. */
+    fields: jsonb("fields").$type<{ name: string; values: string[] }[]>().notNull().default([]),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "social_leads_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "social_leads_account_fk", columns: [t.accountId, t.subAccountId], foreignColumns: [socialAccounts.id, socialAccounts.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "social_leads_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    unique("social_leads_account_leadgen_key").on(t.accountId, t.leadgenId),
+    check("social_leads_ids_check", sql`${t.leadgenId} ~ '^[0-9]{1,30}$' and ${t.formId} ~ '^[0-9]{1,30}$' and ${t.pageId} ~ '^[0-9]{1,30}$' and (${t.adId} is null or ${t.adId} ~ '^[0-9]{1,30}$')`),
+    check("social_leads_names_check", sql`coalesce(char_length(${t.formName}), 0) <= 300 and coalesce(char_length(${t.adName}), 0) <= 300 and coalesce(char_length(${t.campaignName}), 0) <= 300`),
+    check("social_leads_fields_check", sql`jsonb_typeof(${t.fields}) = 'array' and pg_column_size(${t.fields}) <= 60000`),
+    index("social_leads_contact_idx").on(t.contactId, t.submittedAt),
+    index("social_leads_form_idx").on(t.subAccountId, t.formId),
+  ],
+);

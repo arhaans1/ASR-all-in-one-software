@@ -3715,6 +3715,36 @@ describe("social planner (docs/SOCIAL.md)", () => {
     await t.admin.delete(socialAccounts).where(eq(socialAccounts.subAccountId, ids.subA1));
   });
 
+  it("Facebook lead form leads: read-only, for people with Contacts who can see the contact; audited; server function app_service only", async () => {
+    const { socialAccounts, socialLeads } = await import("../src/schema");
+    const viewer = await t.createUser("leads-viewer@example.com");
+    const inboxOnly = await t.createUser("leads-inbox@example.com");
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: ids.subA1, agencyId: ids.agencyA, userId: viewer, role: "user", modules: ["contacts"] },
+      { subAccountId: ids.subA1, agencyId: ids.agencyA, userId: inboxOnly, role: "user", modules: ["conversations"] },
+    ]);
+    const scope = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [acct] = await t.admin.insert(socialAccounts).values({ ...scope, platform: "facebook", externalId: "4545", pageId: "4545", name: "Lead Page", encryptedToken: "sealed", connectedBy: ids.ownerA }).returning({ id: socialAccounts.id });
+    const [contact] = await t.admin.insert(contacts).values({ ...scope, firstName: "Lead" }).returning({ id: contacts.id });
+    const [lead] = await t.admin.insert(socialLeads).values({ ...scope, accountId: acct!.id, contactId: contact!.id, leadgenId: "77001", formId: "5551", pageId: "4545", fields: [{ name: "email", values: ["lead@example.com"] }] }).returning({ id: socialLeads.id });
+    const cols = { id: socialLeads.id };
+    expect(await as(viewer, (tx) => tx.select(cols).from(socialLeads).where(eq(socialLeads.id, lead!.id)))).toHaveLength(1);
+    expect(await as(inboxOnly, (tx) => tx.select(cols).from(socialLeads).where(eq(socialLeads.id, lead!.id)))).toHaveLength(0);
+    expect(await as(ids.ownerB, (tx) => tx.select(cols).from(socialLeads).where(eq(socialLeads.id, lead!.id)))).toHaveLength(0);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select(cols).from(socialLeads)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(socialLeads).values({ ...scope, accountId: acct!.id, contactId: contact!.id, leadgenId: "77002", formId: "5551", pageId: "4545" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(socialLeads).set({ formName: "x" }).where(eq(socialLeads.id, lead!.id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(socialLeads).where(eq(socialLeads.id, lead!.id))))).toBe("42501");
+    // A lead in another client account can't point at this account's contact or Page.
+    expect(await pgError(t.admin.insert(socialLeads).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, accountId: acct!.id, contactId: contact!.id, leadgenId: "77003", formId: "5551", pageId: "4545" }))).not.toBeUndefined();
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'social_leads' and entity_id = ${lead!.id}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+    const z = "00000000-0000-4000-8000-000000000000";
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.social_record_lead(${z}::uuid, '{}'::jsonb)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.social_record_lead(${z}::uuid, '{}'::jsonb)`)))).toBe("42501");
+    await t.admin.delete(socialAccounts).where(eq(socialAccounts.id, acct!.id));
+  });
+
   it("stage 2: identities and comments are read-only for people, scoped to Conversations and the contact; insights, followers and webhooks are server-only", async () => {
     const { socialAccounts, socialComments, socialIdentities, socialPosts, socialPostTargets } = await import("../src/schema");
     const inboxer = await t.createUser("social-inbox@example.com");

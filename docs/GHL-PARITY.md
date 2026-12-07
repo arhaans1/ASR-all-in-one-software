@@ -164,6 +164,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
 | Bulk scheduling (CSV) | Upload a CSV of posts with dates and times; review, then schedule | Same for Facebook Pages and Instagram: up to 100 posts per file (date, time, text, first comment, pictures or videos from the media library), added as drafts, sent for approval or scheduled in the account's time zone; rows with problems are listed by row number and the rest are added (docs/SOCIAL.md "Bulk upload (CSV)") |
+| Facebook lead forms | "Facebook lead form submitted" trigger; leads become contacts with their answers | Same, behind `SOCIAL_META_LEADS=1` until Meta approves `leads_retrieval` and `pages_manage_ads`: each lead is matched by email / phone or added, answers fill contact fields with the same key and go in a note, repeat deliveries are ignored, and the trigger can be narrowed to a Page and forms (docs/SOCIAL.md "Lead forms") |
 
 ## Agency white-label
 

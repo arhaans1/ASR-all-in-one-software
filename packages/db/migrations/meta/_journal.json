@@ -2724,6 +2724,20 @@
       "when": 1796641599429,
       "tag": "0435_member_chat_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 389,
+      "version": "7",
+      "when": 1796645916719,
+      "tag": "0437_social_leads",
+      "breakpoints": true
+    },
+    {
+      "idx": 390,
+      "version": "7",
+      "when": 1796645936146,
+      "tag": "0438_social_leads_fns",
+      "breakpoints": true
     }
   ]
 }
