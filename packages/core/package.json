@@ -49,6 +49,7 @@
     "./meta-ads-metrics": "./src/meta-ads-metrics.ts",
     "./email-design": "./src/email-design.ts",
     "./email-footer": "./src/email-footer.ts",
+    "./email-layout": "./src/email-layout.ts",
     "./email-html": "./src/email-html.ts",
     "./phone": "./src/phone.ts",
     "./funnel-settings": "./src/funnel-settings.ts",

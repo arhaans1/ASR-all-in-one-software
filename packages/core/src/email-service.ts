@@ -23,6 +23,7 @@ import { renderEmailHtml, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
 import { appOrigin } from "./trigger-links";
 import { emailLogoSrc, footerAddress, renderMarketingFooterHtml, renderMarketingFooterText, wrapPlainEmailHtml } from "./email-footer";
+import { layoutFromPlain } from "./email-layout";
 import { unsubscribeUrls } from "./unsubscribe-links";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -494,17 +495,28 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   let body = m.body;
   let headers = { ...(m.headers ?? {}) };
   let footerHtml: string | undefined;
+  let logoUrl: string | null = null;
+  if (m.marketing || !m.design) logoUrl = await agencyLogoUrl(tx, s.agency_id);
   if (m.marketing) {
-    const logoUrl = await agencyLogoUrl(tx, s.agency_id);
     const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl });
     body = c.body;
     headers = { ...headers, ...c.headers };
     footerHtml = c.footerHtml;
   }
-  // Designed emails go out as their own HTML; plain ones get simple HTML (for open/click tracking).
-  // Marketing plain-text emails use a wrapper so the footer is small and the raw unsubscribe URL is not shown.
-  // Custom HTML is cleaned again right before it goes out (also covers anything saved before cleaning existed).
-  const html = m.design ? renderEmailHtml(cleanDesign(m.design), (x) => x, { subject, footerHtml }) : footerHtml ? wrapPlainEmailHtml(m.body, { subject, footerHtml }) : null;
+  // Designed emails go out as their own HTML. Plain marketing mail keeps the marketing footer wrapper.
+  // Every other plain email (reminders, receipts, workflow mail, test sends) uses the shared layout.
+  const html = m.design
+    ? renderEmailHtml(cleanDesign(m.design), (x) => x, { subject, footerHtml })
+    : footerHtml
+      ? wrapPlainEmailHtml(m.body, { subject, footerHtml })
+      : layoutFromPlain({
+          subject,
+          body,
+          brandName: s.business_name,
+          logoUrl,
+          address: footerAddress(s.physical_address),
+          reason: `You're receiving this because of your activity with ${s.business_name}.`,
+        }).html;
 
   if (s.provider === "custom_smtp") {
     const [ch] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${m.subAccountId}::uuid, 'email')`);
