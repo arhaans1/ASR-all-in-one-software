@@ -149,7 +149,7 @@ inbox over the last 7, 30 or 90 days (GHL's conversation reporting).
 
 It reads as the signed-in person: without the Conversations module there is nothing to count. Code:
 `conversationReport` and `conversationTable` in `packages/core/src/conversation-report.ts`. MCP:
-`get_conversation_report` (docs/MCP-TOOLS.md "Conversation report").
+`get_conversation_report` (docs/MCP-TOOLS.md "Conversation and email reports").
 
 
 ## Custom reports
@@ -188,3 +188,53 @@ CSV route refuses the others, and the numbers are read as the signed-in person (
 scope). Every grouping and measure is a fixed SQL expression from a list in the code; parameters are only ever bound
 values. Code: `customReportInput`, `customReportOptions`, `runCustomReport` and `customReportTable` in
 `packages/core/src/custom-report.ts`.
+## Team
+
+**Reporting → Team report** (`/s/<account>/reporting/team`): what each team member did over the last 7, 30 or 90 days,
+in one table (GHL's agent reporting).
+
+| Column | Counts |
+|---|---|
+| Messages sent | messages they sent to contacts (not internal notes, "Send later" or cancelled messages) |
+| First replies / Median first reply | customers' messages that waited for an answer (as in the conversation report) whose first reply came from them, and the median time to it |
+| Appointments / Show rate | appointments assigned to them whose time falls in the range (up to the end of today), and showed ÷ (showed + no-show); hover for the counts |
+| Deals won / Won value / Deals lost | deals they own: won in the range (by the day won) with their value, and lost in the range (by when they last changed) |
+| Tasks done / Overdue now | tasks they marked done in the range, and open tasks assigned to them that are past due right now |
+
+- Everyone on the account's team gets a row, busiest first, zeros included. Messages, deals or tasks from people who
+  have since left are added up as **Former team members**.
+- The tiles: first replies (with the median), show rate, deals won (with their value) and tasks done (with how many are
+  overdue).
+- Columns follow the modules the signed-in person can see (Conversations, Calendars, Opportunities, Contacts); it
+  reads as them (row-level security), so a module they can't see counts nothing.
+- **Download CSV** exports the same range (show rate in %, median first reply in minutes, won value in rupees).
+
+Code: `teamReport` and `teamTable` in `packages/core/src/team-report.ts`. MCP: `get_team_report`
+(docs/MCP-TOOLS.md "Conversation and email reports").
+
+## Emails
+
+**Reporting → Emails report** (the links under the charts) opens the email report (`/s/<account>/reporting/emails`):
+every email the account sent in the last 7, 30 or 90 days (GHL's email reporting), from automations, broadcasts, the
+inbox and AI replies.
+
+| Column | Counts |
+|---|---|
+| Sent | emails that left, bounces included. Scheduled ("Send later") and cancelled ones aren't counted |
+| Delivered | accepted by the person's mail server (or opened, which proves it) |
+| Opened / Clicked | first opens and first clicks from the built-in email's tracking (docs/AMAZON_SES.md), with the rate out of delivered |
+| Bounced | the address doesn't exist or the mailbox refused it (the contact's email is marked bounced) |
+| Failed | never left: e.g. no sending domain, or the account's mail server refused it |
+| Unsubscribed | contacts who unsubscribed after this email and before the next one they got |
+
+- **Group by**: *Source* (the default: team members in the inbox, AI replies, sent from the mailbox, automations,
+  broadcasts and other), *Email* (each subject, with the automation it came from; the 50 most sent) or *Day* (in
+  the account's time zone).
+- The tiles cover the whole account: sent (and how many couldn't be sent), open rate, click rate, bounced (and
+  unsubscribed); the chart shows emails sent per day.
+- Emails sent from the client's own mailbox or SMTP server aren't tracked, so they show as sent only.
+- **Download CSV** exports the same range and grouping (rates in %).
+
+It reads as the signed-in person: without the Conversations module there is nothing to count. Code: `emailReport`
+and `emailTable` in `packages/core/src/email-report.ts`. MCP: `get_email_report` (docs/MCP-TOOLS.md "Conversation
+and email reports").
