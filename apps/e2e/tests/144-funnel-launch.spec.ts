@@ -14,7 +14,7 @@ test("funnel type first: pick it for a new client, launch the project from it, c
   await dialog.getByLabel("Business name").fill("Yash Coaching");
   await dialog.getByLabel(/Funnel type/).selectOption({ label: "Free webinar" });
   await dialog.getByRole("button", { name: "Create" }).click();
-  await page.waitForURL(/\/s\/[0-9a-f-]{36}\/projects/);
+  await page.waitForURL(/\/s\/[0-9a-f-]{36}\/dashboard\/project/);
   const sub = /\/s\/([0-9a-f-]{36})/.exec(page.url())![1]!;
 
   // No project yet, only the funnel type.
@@ -25,8 +25,8 @@ test("funnel type first: pick it for a new client, launch the project from it, c
   const card = page.getByTestId("funnel-launch");
   await expect(card.getByLabel("Funnel type")).toHaveValue("free_webinar");
   await card.getByRole("button", { name: "Launch Free Webinar Funnel" }).click();
-  await page.waitForURL(/projects\/[0-9a-f-]{36}/);
-  await expect(page.getByRole("heading", { name: "Free Webinar Funnel" })).toBeVisible();
+  await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
+  await expect(page.getByRole("heading", { name: /^Free Webinar Funnel/ })).toBeVisible();
   const [project] = await db<{ id: string; name: string; status: string; funnel_type: string }[]>`select id, name, status, funnel_type from projects where sub_account_id = ${sub}`;
   expect(project).toMatchObject({ name: "Free Webinar Funnel", status: "onboarding", funnel_type: "free_webinar" });
   const onboarding = await db<{ task_key: string }[]>`select t.task_key from project_tasks t join project_phases p on p.id = t.phase_id
@@ -34,7 +34,6 @@ test("funnel type first: pick it for a new client, launch the project from it, c
   expect(onboarding.map((t) => t.task_key)).toEqual(["fill_worksheet", "upload_logo", "upload_images", "upload_testimonials", "meta_access", "payment_gateway", "domain_access"]);
 
   // Changing the type and rebuilding renames the project and swaps its tasks.
-  await page.goto(`/s/${sub}/projects`);
   await expect(card.getByRole("button", { name: /Launch/ })).toHaveCount(0);
   await card.getByLabel("Funnel type").selectOption("lead_magnet");
   await card.getByLabel(/Also rebuild/).check();

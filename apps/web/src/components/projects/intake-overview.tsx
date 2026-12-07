@@ -48,7 +48,7 @@ export function IntakeOverviewView({
           <Card>
             <CardBody className="text-sm text-muted">
               The client hasn&apos;t started the onboarding form yet. They find it under Client onboarding, or you can{" "}
-              <Link href={`/s/${subAccountId}/onboarding/intake`} className="font-medium text-brand hover:underline">open it for them</Link>.
+              <Link href={`/s/${subAccountId}/dashboard/onboarding`} className="font-medium text-brand hover:underline">open it for them</Link>.
             </CardBody>
           </Card>
         ) : null}
@@ -110,7 +110,7 @@ export function IntakeOverviewView({
                 </li>
               ))}
             </ul>
-            <Link href={`/s/${subAccountId}/onboarding/intake`} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
+            <Link href={`/s/${subAccountId}/dashboard/onboarding`} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
               Open the form <ExternalLink className="size-3.5" />
             </Link>
             {recipients && intake.status !== "submitted" ? <SendFormLink recipients={recipients} onSend={actions.sendLink} /> : null}

@@ -10,8 +10,7 @@ export async function setStepAction(sub: string, taskId: string, done: boolean):
   return runDataAction(async () => {
     await requireModule(sub, "onboarding");
     await asUser((tx) => setClientTaskDone(tx, taskId, done));
-    revalidatePath(`/s/${sub}/onboarding`);
-    revalidatePath(`/s/${sub}/projects`, "layout");
+    revalidatePath(`/s/${sub}/dashboard`, "layout");
     return done;
   });
 }
