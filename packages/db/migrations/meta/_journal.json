@@ -2794,6 +2794,20 @@
       "when": 1796644623611,
       "tag": "0607_community_join_requests_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 399,
+      "version": "7",
+      "when": 1796653735858,
+      "tag": "0441_more_payment_gateways",
+      "breakpoints": true
+    },
+    {
+      "idx": 400,
+      "version": "7",
+      "when": 1796653736858,
+      "tag": "0442_more_payment_gateways_fns",
+      "breakpoints": true
     }
   ]
 }
