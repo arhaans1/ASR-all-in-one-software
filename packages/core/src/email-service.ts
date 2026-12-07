@@ -451,11 +451,20 @@ export function marketingCompliance(body: string, opts: { origin: string | null;
   };
 }
 
-/** The agency logo, when it's a public https:// URL (there's no per-sub-account logo field). */
+/**
+ * The agency logo, when it's a public https:// URL (there's no per-sub-account logo field).
+ * Sends run as app_service, which has no grant on agencies. A denied read aborts the Postgres
+ * transaction even after a catch (the driver keeps the error), so only a signed-in session
+ * looks the logo up, inside a savepoint. Otherwise the footer goes out without a logo.
+ */
 async function agencyLogoUrl(tx: UserTx, agencyId: string): Promise<string | null> {
+  const [who] = await tx.execute<{ role: string }>(sql`select current_user as role`);
+  if (who?.role !== "authenticated") return null;
   try {
-    const [row] = await tx.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId)).limit(1);
-    return emailLogoSrc(row?.branding?.logoUrl);
+    return await tx.transaction(async (inner) => {
+      const [row] = await inner.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId)).limit(1);
+      return emailLogoSrc(row?.branding?.logoUrl);
+    });
   } catch {
     return null;
   }
