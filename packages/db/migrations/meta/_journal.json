@@ -2605,6 +2605,13 @@
       "when": 1796640138110,
       "tag": "0390_message_cc_bcc",
       "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
+      "when": 1796640198110,
+      "tag": "0396_note_mentions",
+      "breakpoints": true
     }
   ]
 }

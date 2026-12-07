@@ -331,7 +331,7 @@ export function Thread({
         {visible.map((m) => {
           const mine = m.direction !== "inbound";
           return (
-            <div key={m.id} className={cn("flex", mine ? "justify-end" : "justify-start")}>
+            <div key={m.id} id={m.direction === "note" ? `note-${m.id}` : undefined} className={cn("flex", mine ? "justify-end" : "justify-start")}>
               <div
                 className={cn(
                   "max-w-[80%] rounded-2xl px-3.5 py-2 text-sm shadow-xs",
@@ -537,6 +537,27 @@ export function Thread({
                   </optgroup>
                 ) : null;
               })}
+            </Select>
+          ) : null}
+          {channel === "note" && team.some((m) => m.userId !== meId) ? (
+            <Select
+              value=""
+              onChange={(e) => {
+                const who = team.find((m) => m.userId === e.target.value);
+                if (!who) return;
+                const before = body.slice(0, bodyBox.current?.selectionStart ?? body.length);
+                insertText((before && !/\s$/.test(before) ? " " : "") + `@${who.name} `);
+              }}
+              aria-label="Mention a teammate"
+              title="They get an alert in the app and by email"
+              className="h-8 w-auto text-xs"
+            >
+              <option value="">@ Mention</option>
+              {team
+                .filter((m) => m.userId !== meId)
+                .map((m) => (
+                  <option key={m.userId} value={m.userId}>{m.name}</option>
+                ))}
             </Select>
           ) : null}
           {channel === "whatsapp" ? (

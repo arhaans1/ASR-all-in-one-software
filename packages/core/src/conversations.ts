@@ -29,6 +29,7 @@ import { attachmentListInput, type MailAttachment, type MediaLink, type MessageA
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
 import { deliverSocialMessage, socialCommentForReply, socialDmTarget, socialTextLimit, socialThreadState } from "./social-engage";
 import { descNullsLast } from "./sql-order";
+import { notifyNoteMentions } from "./note-mentions";
 
 export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr" | "imap" | "chat";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -517,7 +518,9 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
       })
       .returning({ id: messages.id });
   if (d.channel === "note") {
-    await insert("sent", null);
+    const [note] = await insert("sent", null);
+    // "@Name" alerts that teammate (docs/CONVERSATIONS.md "Mention a teammate in a note").
+    if (note) await notifyNoteMentions(tx, scope.subAccountId, note.id, d.body);
     return null;
   }
   // The website chat widget: the visitor's widget picks the reply up (nothing to deliver).
