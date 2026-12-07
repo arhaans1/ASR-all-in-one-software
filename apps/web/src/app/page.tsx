@@ -6,9 +6,10 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Card, CardBody, EmptyState, Field, PageHeader } from "@/components/ui";
 import { agencySignupAllowed, asUser, getShellData } from "@/lib/session";
 import { createAgencyAction } from "./actions";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 /**
  * Where everyone lands after signing in, by level (docs/HIERARCHY.md "Where people land"), like GoHighLevel: the

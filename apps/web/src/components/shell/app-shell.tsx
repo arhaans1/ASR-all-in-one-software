@@ -54,7 +54,7 @@ export async function AppShell({
         bottom={<UserMenu name={name} email={user.email ?? ""} superAdmin={superAdmin} home={home} theme={parseTheme(prefs.theme)} />}
       />
       <div className="lg:pl-64">
-        <main className="mx-auto w-full max-w-7xl px-4 py-6 has-[[data-wide]]:max-w-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main data-safe-area="main" className="mx-auto w-full max-w-7xl px-4 py-6 has-[[data-wide]]:max-w-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
     </div>
   );

@@ -18,9 +18,10 @@ import {
   requireSubAccount,
   startLoading,
 } from "@/lib/session";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 const LEVEL_LABEL = {
   platform_admin: "Super admin",
