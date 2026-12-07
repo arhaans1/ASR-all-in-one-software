@@ -1175,6 +1175,55 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
         </div>
       );
+    case "save_object_record": {
+      const object = options.objects.find((o) => o.id === s.objectId);
+      const valueOf = (key: string) => s.values.find((v) => v.key === key)?.value ?? "";
+      const setValue = (key: string, value: string) =>
+        onChange({ values: [...s.values.filter((v) => v.key !== key), ...(value ? [{ key, value }] : [])] });
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor={f("obj")}>Custom object</Label>
+              <Select id={f("obj")} value={s.objectId} disabled={disabled} onChange={(e) => onChange({ objectId: e.target.value, values: [] })}>
+                <option value="">Choose…</option>
+                {options.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                {s.objectId && !object ? <option value={s.objectId}>Deleted object</option> : null}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor={f("objmode")}>Record</Label>
+              <Select id={f("objmode")} value={s.mode} disabled={disabled} onChange={(e) => onChange({ mode: e.target.value === "create" ? "create" : "update" })}>
+                <option value="update">Update their latest record (add one if they have none)</option>
+                <option value="create">Always add a new record</option>
+              </Select>
+            </div>
+          </div>
+          {object ? (
+            <>
+              <div>
+                <Label htmlFor={f("objname")} hint={s.mode === "update" ? "merge fields work; empty keeps the name" : "merge fields work"}>{object.primaryLabel}</Label>
+                <Input id={f("objname")} value={s.name} maxLength={500} disabled={disabled} placeholder="{{webhook.policy_number}}" onChange={(e) => onChange({ name: e.target.value })} />
+              </div>
+              {object.fields.length ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {object.fields.map((fd) => (
+                    <div key={fd.id}>
+                      <Label htmlFor={f(`objf-${fd.id}`)}>{fd.name}</Label>
+                      <Input id={f(`objf-${fd.id}`)} value={valueOf(fd.id)} maxLength={2000} disabled={disabled} placeholder="Leave as it is" onChange={(e) => setValue(fd.id, e.target.value)} />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          <p className="text-xs text-muted">
+            {options.objects.length === 0 ? "Add a custom object first (Contacts → Objects). " : null}
+            The record is linked to the contact. Fields left empty (or that come out empty) stay as they are; a value that doesn&apos;t fit its field (a number, a date as YYYY-MM-DD, one of a dropdown&apos;s choices) skips the step. Later steps can use {"{{record.*}}"}.
+          </p>
+        </div>
+      );
+    }
     case "update_custom_value":
       return (
         <div className={cn(box, "space-y-3")}>

@@ -3116,6 +3116,13 @@
       "when": 1796681448085,
       "tag": "0824_object_record_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 445,
+      "version": "7",
+      "when": 1796681904095,
+      "tag": "0825_object_record_step",
+      "breakpoints": true
     }
   ]
 }

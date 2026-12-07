@@ -389,6 +389,7 @@ export const STEP_TYPES = {
   end_workflow: "End another automation",
   go_to: "Go to step",
   update_custom_value: "Update custom value",
+  save_object_record: "Create or update custom object record",
   ai_prompt: "Ask AI (your own AI key)",
   if_else: "If / else",
   webhook: "Send webhook",
@@ -711,6 +712,23 @@ const simpleSteps = [
     value: z.string().max(5000, "Keep it under 5,000 characters").default(""),
   }),
   /**
+   * Saves a record of a custom object for the contact (docs/AUTOMATIONS-MCP.md "save_object_record"): "update" changes
+   * the contact's latest linked record of the object (or adds one when they have none), "create" always adds one.
+   * `name` (merge fields) is the record's name: needed to add one, left as it is on an update when empty. `values` set
+   * fields by key (merge fields; an empty result leaves the field alone). The record is linked to the contact.
+   */
+  z.object({
+    id,
+    type: z.literal("save_object_record"),
+    objectId: z.string().trim().uuid("Choose the custom object"),
+    mode: z.enum(["update", "create"]).default("update"),
+    name: z.string().max(500).default(""),
+    values: z
+      .array(z.object({ key: z.string().trim().regex(/^[a-z0-9_]{1,40}$/, "Choose the field"), value: z.string().max(2000, "Keep each value under 2,000 characters") }))
+      .max(50)
+      .default([]),
+  }),
+  /**
    * Asks the client account's own AI (Pages → AI settings) a question with merge fields. The answer is {{ai.answer}}
    * in later steps of the run and can be saved to a contact field (saveTo "field", target = its key) or a custom value
    * (saveTo "custom_value", target = its key). Skipped (the run carries on) with no key, at the plan's AI limit or if
@@ -971,6 +989,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, stepId: "", times: 3 };
     case "update_custom_value":
       return { id: stepId, type, key: "", value: "" };
+    case "save_object_record":
+      return { id: stepId, type, objectId: "", mode: "update", name: "", values: [] };
     case "ai_prompt":
       return { id: stepId, type, prompt: "Write a warm one-line opener for {{contact.first_name | there}}, who is interested in {{contact.source | our services}}. Plain text only.", saveTo: "none", target: "" };
     case "webhook":
@@ -1124,6 +1144,8 @@ export function describeStep(s: WorkflowStep): string {
       return s.workflowId ? "End another automation" : "End all their other automations";
     case "update_custom_value":
       return `Set {{custom_values.${s.key || "…"}}}`;
+    case "save_object_record":
+      return s.mode === "create" ? "Create custom object record" : "Create or update custom object record";
     case "ai_prompt":
       return s.saveTo === "field" ? `Ask AI → ${fieldName(s.target)}` : s.saveTo === "custom_value" ? `Ask AI → {{custom_values.${s.target || "…"}}}` : "Ask AI";
     case "go_to":

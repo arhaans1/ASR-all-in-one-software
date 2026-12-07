@@ -279,10 +279,11 @@ export async function getObjectRecord(tx: UserTx, subAccountId: string, recordId
 const recordName = z.string().trim().min(1, "Enter a name").max(200);
 
 /**
- * Field values from text (form inputs, the MCP connector): keyed by field key or label; empty clears. Returns the
+ * Field values from text (form inputs, the MCP connector, the "save_object_record" automation step): keyed by field
+ * key or label; empty clears. Returns the
  * values to store, or throws the first problem.
  */
-function applyValues(fields: CustomObjectField[], current: Record<string, unknown>, raw: Record<string, string | undefined> = {}) {
+export function objectRecordValues(fields: CustomObjectField[], current: Record<string, unknown>, raw: Record<string, string | undefined> = {}) {
   const defs = objectFieldDefs(fields);
   const byLabel = new Map(defs.map((d) => [d.label.toLowerCase(), d.key]));
   const keyed: Record<string, string | undefined> = {};
@@ -306,7 +307,7 @@ export async function createObjectRecord(
   input: { name: string; values?: Record<string, string | undefined>; contactIds?: string[] },
 ) {
   const o = await requireObject(tx, scope.subAccountId, objectId);
-  const values = applyValues(o.fields, {}, input.values);
+  const values = objectRecordValues(o.fields, {}, input.values);
   const [row] = await tx
     .insert(customObjectRecords)
     .values({ ...scope, objectId: o.id, name: recordName.parse(input.name), values })
@@ -325,7 +326,7 @@ export async function updateObjectRecord(
 ) {
   const r = await getObjectRecord(tx, subAccountId, recordId);
   if (!r) throw new UserFacingError("No record with that id in this account.");
-  const values = applyValues(r.object.fields, r.values, input.values);
+  const values = objectRecordValues(r.object.fields, r.values, input.values);
   const rows = await tx
     .update(customObjectRecords)
     .set({ name: input.name === undefined ? r.name : recordName.parse(input.name), values })
@@ -625,7 +626,7 @@ export async function importObjectRecords(tx: UserTx, scope: { agencyId: string;
       valid.push({
         line,
         name: nameValue.data,
-        values: applyValues(o.fields, {}, raw),
+        values: objectRecordValues(o.fields, {}, raw),
         email: emailCol ? (row[emailCol] ?? "").trim().toLowerCase() || null : null,
         phone: phoneCol && lastTen(row[phoneCol] ?? "").length >= 6 ? lastTen(row[phoneCol]!) : null,
       });

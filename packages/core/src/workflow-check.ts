@@ -48,6 +48,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   start_workflow: { type: "start_workflow", workflowId: "<workflow id>" },
   end_workflow: { type: "end_workflow", workflowId: "<workflow id>" },
   update_custom_value: { type: "update_custom_value", key: "next_webinar_date", value: "{{webhook.date}}" },
+  save_object_record: { type: "save_object_record", objectId: "3f2a8c1e-9b7d-4e6f-a1b2-c3d4e5f60718", mode: "update", name: "{{webhook.policy_number}}", values: [{ key: "premium", value: "{{webhook.premium}}" }] },
   ai_prompt: { type: "ai_prompt", prompt: "Summarise this enquiry in one line: {{webhook.message}}", saveTo: "field", target: "enquiry_summary" },
   drip: { type: "drip", batchSize: 50, every: 1, unit: "hours" },
   go_to: { type: "go_to", stepId: "<id of a main step>", times: 3 },
@@ -86,6 +87,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   start_workflow: "Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row.",
   end_workflow: "Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one).",
+  save_object_record:
+    "Saves a custom object record for the contact (list_custom_objects for the object id and field keys). mode update: changes the contact's latest linked record of that object, or adds one when they have none; create: always adds one. name (merge fields) is the record's name: needed to add one, kept on an update when it comes out empty. values: [{ key, value }] by field key with merge fields (an empty result leaves the field alone; each value must fit the field: numbers, dates YYYY-MM-DD, one of a dropdown's choices…). The record is linked to the contact, which starts object_record (added) workflows; changes start object_record (changed) ones. Skipped with the reason when a value doesn't fit or there's no name for a new record.",
   update_custom_value:
     "Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first).",
   ai_prompt:
@@ -158,7 +161,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },
   { type: "trigger_link_clicked", linkId: "<link id>" },
   { type: "page_visited", pageId: "<page id>" },
-  { type: "object_record", objectId: "<custom object id or null>", event: "changed", field: "<field key, $name or null>" },
+  { type: "object_record", objectId: null, event: "changed", field: "premium" },
   { type: "inbound_webhook" },
   { type: "lead_score_reached", score: 50 },
   { type: "website_form_submitted" },

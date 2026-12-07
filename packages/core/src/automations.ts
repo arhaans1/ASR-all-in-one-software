@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { parseCustomValues, type StoredCustomValue } from "./custom-fields";
+import { objectRecordValues } from "./custom-objects";
 import type { CustomFieldType } from "./field-types";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { sendPlatformEmail } from "./platform-email";
@@ -1086,6 +1087,50 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             break;
           }
           ctx.custom_values = { ...ctx.custom_values, [step.key]: value }; // later steps of this run see the new value
+          break;
+        }
+        case "save_object_record": {
+          const [row] = await run((tx) =>
+            tx.execute<{ t: { fields: { key: string; label: string; type: string; options: string[] }[]; record: { id: string; name: string; values: Record<string, unknown> } | null } | null }>(
+              sql`select app.workflow_object_target(${e.id}, ${step.objectId}::uuid) as t`,
+            ),
+          );
+          const target = row?.t;
+          if (!target) {
+            kind = "skipped";
+            detail = `${detail}: the custom object was deleted`;
+            break;
+          }
+          const existing = step.mode === "update" ? target.record : null;
+          const name = render(step.name).trim().slice(0, 200);
+          if (!existing && !name) {
+            kind = "skipped";
+            detail = `${detail}: the record's name came out empty`;
+            break;
+          }
+          // Only fields that came out non-empty change; each must fit its field (checked like the record form).
+          const raw = Object.fromEntries(step.values.map((v) => [v.key, render(v.value).trim()] as const).filter(([, v]) => v !== ""));
+          let values: Record<string, unknown>;
+          try {
+            values = objectRecordValues(target.fields, existing?.values ?? {}, raw);
+          } catch (error) {
+            kind = "skipped";
+            detail = `${detail}: ${error instanceof Error ? error.message : "a value doesn't fit its field"}`;
+            break;
+          }
+          const [saved] = await run((tx) =>
+            tx.execute<{ id: string | null }>(sql`select app.workflow_save_object_record(${e.id}, ${step.objectId}::uuid, ${existing?.id ?? null}::uuid, ${name}, ${JSON.stringify(values)}::jsonb) as id`),
+          );
+          if (!saved?.id) {
+            kind = "skipped";
+            detail = `${detail}: the record couldn't be saved`;
+            break;
+          }
+          detail = `${existing ? "Updated" : "Added"} ${name || existing?.name || "a record"}`;
+          if (/\{\{\s*record\./i.test(JSON.stringify(steps))) {
+            const [r] = await run((tx) => tx.execute<{ r: Parameters<typeof recordMergeFields>[0] | null }>(sql`select app.workflow_record_context(${e.id}) as r`));
+            if (r?.r) (ctx as Record<string, unknown>).record = recordMergeFields(r.r); // later steps see the saved record
+          }
           break;
         }
         case "go_to": {
