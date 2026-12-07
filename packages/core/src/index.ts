@@ -206,3 +206,4 @@ export * from "./social-import";
 export * from "./social-feeds";
 export * from "./email-signature";
 export * from "./quiz-ai";
+export * from "./prospecting";

@@ -25,3 +25,4 @@ export * from "./notifications";
 export * from "./social";
 export * from "./goals";
 export * from "./docs";
+export * from "./prospecting";
