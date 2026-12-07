@@ -1,6 +1,6 @@
 "use server";
 
-import { audienceSize, cancelBroadcast, createBroadcast, deleteBroadcast, saveBroadcast, startBroadcast, type BroadcastInput } from "@asr/core";
+import { audienceSize, cancelBroadcast, createBroadcast, createResendBroadcast, deleteBroadcast, saveBroadcast, startBroadcast, type BroadcastInput } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -56,4 +56,14 @@ export async function deleteBroadcastAction(subAccountId: string, id: string, _:
   });
   if (state?.error) return state;
   redirect(base(subAccountId));
+}
+
+export async function resendBroadcastAction(subAccountId: string, id: string, who: "not_opened" | "not_clicked", _: ActionState): Promise<ActionState> {
+  let next = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    next = await asUser((tx) => createResendBroadcast(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, id, who));
+  });
+  if (state?.error) return state;
+  redirect(`${base(subAccountId)}/${next}`);
 }

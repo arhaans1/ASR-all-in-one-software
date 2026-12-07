@@ -199,3 +199,26 @@ Conversations → Channels → **AI replies** (admins).
   (API) message arrives and in the every-minute tick.
 - MCP connector: `get_conversation_ai`, `update_conversation_ai` and `set_conversation_ai` (Stop AI / Let AI reply on one conversation).
 - Nothing runs while Conversations is locked or hidden for the account (docs/HIERARCHY.md).
+
+## Broadcasts
+
+One email (or approved WhatsApp template) to many contacts at once, under **Broadcasts** (`/s/<account>/broadcasts`).
+Admins create and send them; they go out in batches every minute, now or at a scheduled time.
+
+### Who gets it
+- **Smart list (optional):** pick one of the account's saved smart lists (docs/CONTACTS.md "Smart lists"). Its
+  members are worked out when the broadcast is sent, as the person sending (the contacts they can see).
+- **Tags:** contacts with any of these tags, except contacts with any of the excluded tags. With a smart list or a
+  resend, the tags narrow that audience further.
+- Always left out: contacts without an email (or, for WhatsApp, a phone number with a country code), anyone who
+  unsubscribed, and anyone on Do not disturb for that channel.
+- The live count beside the audience shows how many contacts it reaches now. The database checks again when sending
+  (`app.start_broadcast`): only this account's contacts, with an email that isn't unsubscribed.
+- At most 200,000 contacts from a smart list or a resend.
+
+### Resend to non-openers
+On a sent email broadcast, **Resend to non-openers** or **Resend to non-clickers** makes a new draft of the
+same email (subject, design, text) for the people it was sent to who didn't open it (a click counts as opened), or
+didn't click a link. Change the subject and send it as usual; the **Resend to** box switches between the two.
+Opens and clicks are only recorded for built-in email (docs/AMAZON_SES.md). Emails sent through a connected
+mailbox have no opens, so everyone counts as "didn't open".
