@@ -9,6 +9,10 @@ onlyBuiltDependencies:
   - esbuild
   - sharp
 
+# docx declares @types/node as a dependency (a newer major than ours), which clashes with the repo's Node types.
+overrides:
+  "docx>@types/node": "^22.10.0"
+
 # Local fixes to dependencies, applied by pnpm while installing (the worker's Dockerfile copies patches/ too).
 patchedDependencies:
   postgres@3.4.9: patches/postgres@3.4.9.patch

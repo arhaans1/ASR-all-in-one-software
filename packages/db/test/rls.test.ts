@@ -4614,6 +4614,32 @@ describe("form views (docs/FORMS.md \"Analytics\")", () => {
   });
 });
 
+describe("global sections (docs/FUNNELS.md \"Global sections\")", () => {
+  it("the account's Funnels users read and change them; nobody else; changes are audited", async () => {
+    const { globalSections } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const section = { type: "footer", heading: "Clinic", body: "", links: [] };
+    const [g] = await as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: "Footer", section }).returning());
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(globalSections))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(globalSections))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(globalSections))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(globalSections)))).toBe("42501");
+    // Another agency can't add one to this account, or change or delete this one.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(globalSections).values({ ...base, name: "X", section })))).toBe("42501");
+    await as(ids.ownerB, (tx) => tx.update(globalSections).set({ name: "Hijacked" }));
+    await as(ids.ownerB, (tx) => tx.delete(globalSections));
+    const [still] = await t.admin.select().from(globalSections).where(eq(globalSections.id, g!.id));
+    expect(still!.name).toBe("Footer");
+    // A section needs a type, and a name.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: " ", section })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: "No type", section: { heading: "x" } })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.update(globalSections).set({ name: "Site footer" }).where(eq(globalSections.id, g!.id)));
+    await as(ids.ownerA, (tx) => tx.delete(globalSections).where(eq(globalSections.id, g!.id)));
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "global_sections"), eq(auditLog.entityId, g!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["delete", "insert", "update"]);
+  });
+});
+
 describe("client-account logo uploads (branding bucket)", () => {
   // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
   const canWrite = (userId: string, path: string) =>
@@ -4699,5 +4725,173 @@ describe("workflow versions", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.test_enrollment_ids('{}'::uuid[])`)))).toBe("42501");
     await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
     await t.admin.delete(contactsT).where(eq(contactsT.id, c!.id));
+  });
+});
+
+describe("docs", () => {
+  it("docs.view reads, docs.edit writes, docs.delete bins and deletes; members get Docs one by one; other agencies and visitors see nothing", async () => {
+    const { docs, docVersions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    // A team member without Docs can't read or write.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(docs).values({ ...base, title: "Nope", createdBy: ids.clientUser })))).toBe("42501");
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "Landing copy", html: "<p>Hi</p>", text: "Hi", createdBy: ids.clientAdmin }).returning());
+    expect(doc!.updatedBy).toBe(ids.clientAdmin);
+    // created_by must be the person.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "Spoof", createdBy: ids.ownerA })))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(docs))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(docs))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(docs)).catch(() => [])).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(docs).values({ ...base, title: "X", createdBy: ids.ownerB })))).toBe("42501");
+
+    // Given Docs, a member reads and edits (and becomes the last editor), but can't bin or delete (sensitive).
+    await t.admin.update(sam).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    try {
+      expect((await as(ids.clientUser, (tx) => tx.select().from(docs))).map((d) => d.title)).toEqual(["Landing copy"]);
+      const [edited] = await as(ids.clientUser, (tx) => tx.update(docs).set({ html: "<p>Hello</p>", updatedBy: ids.clientAdmin }).where(eq(docs.id, doc!.id)).returning());
+      expect(edited!.updatedBy).toBe(ids.clientUser);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(docs).set({ archivedAt: new Date() }).where(eq(docs.id, doc!.id))))).toBe("42501");
+      expect(await as(ids.clientUser, (tx) => tx.delete(docs).where(eq(docs.id, doc!.id)).returning())).toEqual([]);
+      // Versions: the member adds and updates their own snapshot, never someone else's, and can't delete history.
+      const [v] = await as(ids.clientUser, (tx) => tx.insert(docVersions).values({ ...base, docId: doc!.id, revision: 2, title: "Landing copy", html: "<p>Hello</p>", createdBy: ids.clientUser }).returning());
+      expect(await as(ids.clientAdmin, (tx) => tx.update(docVersions).set({ html: "x" }).where(eq(docVersions.id, v!.id)).returning())).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.delete(docVersions).where(eq(docVersions.id, v!.id)).returning())).toEqual([]);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(docVersions).set({ docId: ids.subA2 }).where(eq(docVersions.id, v!.id))))).toBe("42501");
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    }
+    expect(await as(ids.clientUser, (tx) => tx.select().from(docVersions))).toEqual([]);
+
+    // A doc never moves to another account or changes its creator.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(docs).set({ subAccountId: ids.subA2 }).where(eq(docs.id, doc!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(docs).set({ createdBy: ids.ownerA }).where(eq(docs.id, doc!.id))))).toBe("42501");
+    // Admins bin, restore and delete.
+    await as(ids.clientAdmin, (tx) => tx.update(docs).set({ archivedAt: new Date() }).where(eq(docs.id, doc!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(docs).set({ archivedAt: null }).where(eq(docs.id, doc!.id)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "", createdBy: ids.clientAdmin })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "Bad", source: "pdf", createdBy: ids.clientAdmin })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "Bad", originalPath: `${ids.subA2}/x/a.docx`, originalName: "a.docx", createdBy: ids.clientAdmin })))).toBe("23514");
+    expect((await as(ids.clientAdmin, (tx) => tx.delete(docs).where(eq(docs.id, doc!.id)).returning())).length).toBe(1);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(docVersions).where(eq(docVersions.docId, doc!.id)))).toEqual([]);
+  });
+
+  it("keeps the newest 100 versions of a doc", async () => {
+    const { docs, docVersions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "Many", createdBy: ids.clientAdmin }).returning());
+    await as(ids.clientAdmin, async (tx) => {
+      for (let i = 1; i <= 103; i++) await tx.insert(docVersions).values({ ...base, docId: doc!.id, revision: i, title: "Many", html: `<p>${i}</p>`, createdBy: ids.clientAdmin, createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)) });
+    });
+    const left = await t.admin.select({ revision: docVersions.revision }).from(docVersions).where(eq(docVersions.docId, doc!.id));
+    expect(left.length).toBe(100);
+    expect(Math.min(...left.map((r) => r.revision))).toBe(4);
+    await t.admin.delete(docs).where(eq(docs.id, doc!.id));
+  });
+
+  it("comments: viewers comment and resolve, writers edit their own, docs.delete removes anyone's; highlights don't count as edits", async () => {
+    const { docs, docComments, teamNotifications } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    const id = "3f6a4f0e-0000-4000-8000-000000000001";
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "Copy", html: "<p>Buy the course</p>", text: "Buy the course", createdBy: ids.clientAdmin }).returning());
+    // A comment highlight isn't an edit: the last editor and time stay.
+    await t.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`); // edited_at is the database's own
+      await tx.update(docs).set({ editedAt: new Date("2026-01-01T00:00:00Z") }).where(eq(docs.id, doc!.id));
+    });
+    const [marked] = await as(ids.ownerA, (tx) => tx.update(docs).set({ html: `<p>Buy <span data-comment="${id}">the course</span></p>` }).where(eq(docs.id, doc!.id)).returning());
+    expect([marked!.updatedBy, marked!.editedAt.toISOString()]).toEqual([ids.clientAdmin, "2026-01-01T00:00:00.000Z"]);
+    const [edited] = await as(ids.ownerA, (tx) => tx.update(docs).set({ html: `<p>Buy <span data-comment="${id}">the course</span> now</p>` }).where(eq(docs.id, doc!.id)).returning());
+    expect(edited!.updatedBy).toBe(ids.ownerA);
+    expect(edited!.editedAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+
+    // A member with Docs but without docs.edit: view only. They comment, and save only highlights.
+    await t.admin.update(sam).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    const [m] = await t.admin.execute<{ id: string }>(sql`select id from memberships where user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    await t.admin.execute(sql`insert into membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'docs.edit', 'deny') on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    try {
+      expect(await as(ids.clientUser, (tx) => tx.update(docs).set({ html: "<p>x</p>" }).where(eq(docs.id, doc!.id)).returning())).toEqual([]);
+      const [root] = await as(ids.clientUser, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, body: "Price? @Owner A", quote: "the course", mentions: [ids.ownerA], createdBy: ids.clientUser, resolvedAt: new Date() }).returning());
+      expect(root!.resolvedAt).toBeNull();
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, body: "Spoof", createdBy: ids.clientAdmin })))).toBe("42501");
+      // Highlights through app.doc_save_comment_marks: only marks may change, on the current revision.
+      const rev = edited!.revision;
+      const html = `<p>Buy <span data-comment="${id}">the course</span> <span data-comment="${root!.id}">now</span></p>`;
+      const save = (h: string, r: number) => as(ids.clientUser, (tx) => tx.execute<{ r: number }>(sql`select app.doc_save_comment_marks(${doc!.id}::uuid, ${h}, ${r}) as r`)).then((x) => x[0]!.r);
+      expect(await pgError(save(html.replace("now", "later"), rev))).toBe("22023");
+      expect(await save(html, rev - 1)).toBe(-rev);
+      expect(await save(html, rev)).toBe(rev + 1);
+      const [after] = await t.admin.select().from(docs).where(eq(docs.id, doc!.id));
+      expect([after!.html, after!.updatedBy]).toEqual([html, ids.ownerA]);
+      // The writer is alerted to no one but the people mentioned and the doc's creator (once each).
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.notify_doc_comment(${root!.id}::uuid)`));
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.notify_doc_comment(${root!.id}::uuid)`));
+      const sent = await t.admin.select({ userId: teamNotifications.userId, kind: teamNotifications.kind, link: teamNotifications.link }).from(teamNotifications).where(sql`link like ${`/s/${ids.subA1}/docs/${doc!.id}%`}`);
+      expect(sent.map((n) => `${n.kind}:${n.userId}`).sort()).toEqual([`doc_comment:${ids.clientAdmin}`, `doc_mention:${ids.ownerA}`].sort());
+      expect(sent[0]!.link).toBe(`/s/${ids.subA1}/docs/${doc!.id}?comment=${root!.id}#comment-${root!.id}`);
+      // Someone else's comment can't be alerted on by another person.
+      expect((await as(ids.clientAdmin, (tx) => tx.execute<{ n: number }>(sql`select app.notify_doc_comment(${root!.id}::uuid) as n`)))[0]!.n).toBe(0);
+
+      // Replies: one level, same doc. The admin replies and resolves; the member can't edit the admin's reply.
+      const [reply] = await as(ids.clientAdmin, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, parentId: root!.id, body: "₹699", createdBy: ids.clientAdmin }).returning());
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, parentId: reply!.id, body: "Deep", createdBy: ids.clientAdmin })))).toBe("22023");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(docComments).set({ body: "Changed" }).where(eq(docComments.id, reply!.id))))).toBe("42501");
+      const [resolved] = await as(ids.clientAdmin, (tx) => tx.update(docComments).set({ resolvedAt: new Date("2020-01-01"), resolvedBy: ids.ownerA }).where(eq(docComments.id, root!.id)).returning());
+      expect(resolved!.resolvedBy).toBe(ids.clientAdmin);
+      expect(resolved!.resolvedAt!.getFullYear()).toBeGreaterThan(2020);
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(docComments).set({ resolvedAt: new Date() }).where(eq(docComments.id, reply!.id))))).toBe("23514");
+      // The member reopens, edits their own comment (edited_at set), but deletes only their own.
+      const [reopened] = await as(ids.clientUser, (tx) => tx.update(docComments).set({ resolvedAt: null, body: "Price for the course?" }).where(eq(docComments.id, root!.id)).returning());
+      expect([reopened!.resolvedAt, reopened!.resolvedBy, !!reopened!.editedAt]).toEqual([null, null, true]);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(docComments).set({ quote: "x" }).where(eq(docComments.id, root!.id))))).toBe("42501");
+      expect(await as(ids.clientUser, (tx) => tx.delete(docComments).where(eq(docComments.id, reply!.id)).returning())).toEqual([]);
+      // Comments off: no new comments (from anyone), the old ones stay; highlights only from editors.
+      await as(ids.clientAdmin, (tx) => tx.update(docs).set({ allowComments: false }).where(eq(docs.id, doc!.id)));
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, body: "More", createdBy: ids.clientUser })))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, body: "More", createdBy: ids.clientAdmin })))).toBe("42501");
+      expect(await pgError(save(html, rev + 1))).toBe("42501");
+      expect((await as(ids.clientUser, (tx) => tx.select().from(docComments).where(eq(docComments.docId, doc!.id)))).length).toBe(2);
+      // Another agency and visitors see nothing; nobody outside can save highlights.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(docComments))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(docComments)).catch(() => [])).toEqual([]);
+      expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.doc_save_comment_marks(${doc!.id}::uuid, ${html}, ${rev + 1})`)))).toBe("42501");
+      // The member deletes their own thread (its replies go with it); docs.delete removes anyone's.
+      expect((await as(ids.clientUser, (tx) => tx.delete(docComments).where(eq(docComments.id, root!.id)).returning())).length).toBe(1);
+      expect(await t.admin.select().from(docComments).where(eq(docComments.docId, doc!.id))).toEqual([]);
+      const [other] = await as(ids.ownerA, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, body: "x", createdBy: ids.ownerA }).returning()).catch(() => [undefined]);
+      expect(other).toBeUndefined(); // comments are off
+      await as(ids.clientAdmin, (tx) => tx.update(docs).set({ allowComments: true }).where(eq(docs.id, doc!.id)));
+      const [mine] = await as(ids.clientUser, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, body: "Mine", createdBy: ids.clientUser }).returning());
+      expect((await as(ids.clientAdmin, (tx) => tx.delete(docComments).where(eq(docComments.id, mine!.id)).returning())).length).toBe(1);
+    } finally {
+      await t.admin.execute(sql`delete from membership_overrides where membership_id = ${m!.id} and permission_key like 'docs.%'`);
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(teamNotifications).where(sql`link like ${`/s/${ids.subA1}/docs/${doc!.id}%`}`);
+      await t.admin.delete(docs).where(eq(docs.id, doc!.id));
+    }
+  });
+});
+
+describe("imported Word files (docs bucket, docs/DOCS.md \"Import and export\")", () => {
+  // storage.objects isn't in the test database, so the policies' check is tested through the expression they use.
+  const can = (userId: string, path: string, key: "docs.view" | "docs.edit" | "docs.delete") =>
+    as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select coalesce(app.can(app.attachment_path_sub(${path}), ${key}), false) as ok`))[0]!.ok);
+
+  it("people who open docs download, who edit docs add, who delete docs remove; nobody else, and only under <account>/", async () => {
+    const file = `${ids.subA1}/0b5c1c47-6c8e-4c39-9a51-6f0b0f0b0f0b/Offer.docx`;
+    for (const key of ["docs.view", "docs.edit", "docs.delete"] as const) expect(await can(ids.clientAdmin, file, key)).toBe(true);
+    // A team member without Docs, another agency, a path that isn't an account's.
+    expect(await can(ids.clientUser, file, "docs.view")).toBe(false);
+    expect(await can(ids.ownerB, file, "docs.view")).toBe(false);
+    expect(await can(ids.clientAdmin, `${ids.subA2}/x/Offer.docx`, "docs.edit")).toBe(false); // an account they aren't in
+    expect(await can(ids.ownerA, `${ids.subA2}/x/Offer.docx`, "docs.edit")).toBe(true); // the agency's owner is in every account
+    expect(await can(ids.clientAdmin, "not-an-account/Offer.docx", "docs.view")).toBe(false);
+    // Given Docs, a member downloads and adds files but can't remove them (docs.delete is sensitive).
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    try {
+      expect([await can(ids.clientUser, file, "docs.view"), await can(ids.clientUser, file, "docs.edit"), await can(ids.clientUser, file, "docs.delete")]).toEqual([true, true, false]);
+    } finally {
+      await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    }
   });
 });
