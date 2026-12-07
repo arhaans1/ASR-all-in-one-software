@@ -4,21 +4,35 @@
  */
 import type { DueAnchor, TaskOwner } from "./project-progress";
 
+/** The funnel the agency builds for a client (docs/ONBOARDING-REVAMP.md). The project is named after its longName. */
 export const FUNNEL_TYPES = [
-  { value: "VSL", label: "VSL funnel", longName: "VSL Funnel" },
-  { value: "Webinar", label: "Webinar funnel", longName: "Webinar Funnel" },
-  { value: "CAM", label: "CAM funnel", longName: "Community Ascension Model" },
+  { value: "free_webinar", label: "Free webinar", longName: "Free Webinar Funnel" },
+  { value: "paid_webinar", label: "Paid webinar", longName: "Paid Webinar Funnel" },
+  { value: "vsl_call", label: "VSL call booking", longName: "VSL Call Booking Funnel" },
+  { value: "paid_vsl_call", label: "Paid VSL call booking", longName: "Paid VSL Call Booking Funnel" },
+  { value: "long_form_call", label: "Long-form call booking", longName: "Long-form Call Booking Funnel" },
+  { value: "cam", label: "CAM", longName: "CAM Funnel" },
+  { value: "lead_magnet", label: "Lead magnet", longName: "Lead Magnet Funnel" },
 ] as const;
 
 export type FunnelType = (typeof FUNNEL_TYPES)[number]["value"];
+export const FUNNEL_TYPE_VALUES = FUNNEL_TYPES.map((f) => f.value) as [FunnelType, ...FunnelType[]];
+
+/** Spellings from before the seven types (MCP callers may still send them). */
+const LEGACY_FUNNEL_TYPES: Record<string, FunnelType> = { VSL: "vsl_call", Webinar: "free_webinar", CAM: "cam" };
 
 export const isFunnelType = (v: unknown): v is FunnelType => FUNNEL_TYPES.some((f) => f.value === v);
+/** A funnel type from a form or an API value (old spellings included), or null. */
+export const toFunnelType = (v: unknown): FunnelType | null => (isFunnelType(v) ? v : typeof v === "string" ? (LEGACY_FUNNEL_TYPES[v] ?? null) : null);
 export const funnelLabel = (v?: string | null) => FUNNEL_TYPES.find((f) => f.value === v)?.label ?? null;
+/** The project name for a funnel type, e.g. "Free Webinar Funnel". */
+export const funnelProjectName = (v: FunnelType) => FUNNEL_TYPES.find((f) => f.value === v)!.longName;
 
 export const PROJECT_STATUSES = [
   { value: "onboarding", label: "Onboarding" },
   { value: "in_progress", label: "In progress" },
   { value: "pending_approval", label: "Pending approval" },
+  { value: "ready_to_launch", label: "Ready to launch" },
   { value: "launched", label: "Launched" },
   { value: "on_hold", label: "On hold" },
   { value: "closed", label: "Closed" },
@@ -29,9 +43,9 @@ export type ProjectStatus = (typeof PROJECT_STATUSES)[number]["value"];
 export const isProjectStatus = (v: unknown): v is ProjectStatus => PROJECT_STATUSES.some((s) => s.value === v);
 export const projectStatusLabel = (v: string) => PROJECT_STATUSES.find((s) => s.value === v)?.label ?? v;
 /** Statuses that count as active work (the rest are paused or finished). */
-export const ACTIVE_PROJECT_STATUSES: readonly string[] = ["onboarding", "in_progress", "pending_approval", "launched"];
+export const ACTIVE_PROJECT_STATUSES: readonly string[] = ["onboarding", "in_progress", "pending_approval", "ready_to_launch", "launched"];
 /** The agency's project board, left to right (archived projects aren't on it). */
-export const BOARD_PROJECT_STATUSES: readonly ProjectStatus[] = ["onboarding", "in_progress", "pending_approval", "launched", "on_hold", "closed"];
+export const BOARD_PROJECT_STATUSES: readonly ProjectStatus[] = ["onboarding", "in_progress", "pending_approval", "ready_to_launch", "launched", "on_hold", "closed"];
 /** Projects the client no longer sees on their onboarding page. */
 export const FINISHED_PROJECT_STATUSES: readonly ProjectStatus[] = ["closed", "archived"];
 
@@ -54,13 +68,14 @@ const step = (taskKey: string, name: string): TemplateTask => ({ name, owner: "c
 const team = (name: string): TemplateTask => ({ name, owner: "team" });
 const client = (taskKey: string, name: string): TemplateTask => ({ name, owner: "client", taskKey });
 
-/** Everything we need from the client before work starts. Shared by every funnel type. */
+/**
+ * Everything we need from the client before work starts, shared by every funnel type: the seven things the onboarding
+ * form collects. The form ticks each one itself; the project overview is locked for the client until all are done.
+ */
 const CLIENT_ONBOARDING: TemplatePhase = {
   name: "Client Onboarding",
   tasks: [
-    step("watch_welcome", "Watch the welcome video"),
-    step("watch_video", "Watch the worksheet fill-up guide"),
-    step("fill_worksheet", "Fill in the On-Boarding Worksheet"),
+    step("fill_worksheet", "Fill in the onboarding form"),
     step("upload_logo", "Upload your logo"),
     step("upload_images", "Upload your photos"),
     step("upload_testimonials", "Upload testimonials & case studies"),
@@ -136,30 +151,98 @@ const copyApproval = (name: string): TemplatePhase => ({
   name: "Client Approval",
   tasks: [{ name, owner: "client", isApproval: true, taskKey: "approve_copy" }],
 });
+const CREATIVES: TemplatePhase = { name: "Ad Creatives", dueAfter: "approval", dueDays: 5, tasks: [team("Video ad scripts"), team("Image ad copy and design")] };
+const launch = (...extra: TemplateTask[]): TemplatePhase => ({ name: "Launch", tasks: [...LAUNCH_HANDOVER, team("Set up the pixel"), CLARITY_SETUP, ...extra, team("Set up the ad campaign"), team("Ad launch")] });
+const PAYMENTS = team("Payment gateway integration and test payment");
 
-const VSL: TemplatePhase[] = [
+const VSL_CALL: TemplatePhase[] = [
   CLIENT_ONBOARDING,
   { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Landing page copy"), team("VSL script")] },
   copyApproval("Review and approve the landing page copy and VSL script"),
-  { name: "Ad Creatives", dueAfter: "approval", dueDays: 5, tasks: [team("Video ad scripts"), team("Image ads")] },
+  CREATIVES,
   {
     name: "Funnel Build",
     dueAfter: "approval",
     dueDays: 5,
     tasks: [team("Full funnel design (LP, VSL, thank you)"), team("Calendar integration"), team("Qualification form with DQ logic"), team("Nurture and reminder sequences")],
   },
-  { name: "Launch", tasks: [...LAUNCH_HANDOVER, CLARITY_SETUP, team("Ad launch")] },
+  { name: "Recording", tasks: [client("record_vsl", "Record your VSL"), client("record_video_ads", "Record your video ads")] },
+  launch(),
 ];
 
-const WEBINAR: TemplatePhase[] = [
+const PAID_VSL_CALL: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Landing page copy"), team("VSL script"), team("Paid booking offer and checkout copy")] },
+  copyApproval("Review and approve the landing page copy, VSL script and checkout copy"),
+  CREATIVES,
+  {
+    name: "Funnel Build",
+    dueAfter: "approval",
+    dueDays: 5,
+    tasks: [team("Full funnel design (LP, VSL, checkout, thank you)"), team("Paid booking calendar (payment before the call)"), PAYMENTS, team("Qualification form with DQ logic"), team("Nurture and reminder sequences")],
+  },
+  { name: "Recording", tasks: [client("record_vsl", "Record your VSL"), client("record_video_ads", "Record your video ads")] },
+  launch(),
+];
+
+const LONG_FORM_CALL: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Long-form sales letter copy"), team("Application form questions")] },
+  copyApproval("Review and approve the sales letter and application form"),
+  CREATIVES,
+  {
+    name: "Funnel Build",
+    dueAfter: "approval",
+    dueDays: 5,
+    tasks: [team("Long-form page design (sales letter, application, thank you)"), team("Application form with DQ logic"), team("Calendar integration"), team("Nurture and reminder sequences")],
+  },
+  { name: "Recording", tasks: [client("record_video_ads", "Record your video ads")] },
+  launch(),
+];
+
+const FREE_WEBINAR: TemplatePhase[] = [
   CLIENT_ONBOARDING,
   { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Webinar landing page copy"), team("Webinar script & PPT")] },
   copyApproval("Review and approve the landing page copy and webinar script"),
-  { name: "Ad Creatives", dueAfter: "approval", dueDays: 5, tasks: [team("Video ad scripts"), team("Image ads")] },
+  CREATIVES,
   { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Full funnel design (LP, thank you)"), team("Zoom integration"), team("Nurture and reminder sequences")] },
-  { name: "Launch", tasks: [...LAUNCH_HANDOVER, CLARITY_SETUP, team("Ad launch")] },
+  { name: "Recording", tasks: [client("record_video_ads", "Record your video ads")] },
+  launch(),
 ];
 
-export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = { CAM, VSL, Webinar: WEBINAR };
+const PAID_WEBINAR: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Webinar sales page copy"), team("Order bump and upsell copy"), team("Webinar script & PPT")] },
+  copyApproval("Review and approve the sales page copy and webinar script"),
+  CREATIVES,
+  {
+    name: "Funnel Build",
+    dueAfter: "approval",
+    dueDays: 5,
+    tasks: [team("Full funnel design (sales page, checkout, upsell, thank you)"), PAYMENTS, team("Zoom integration"), team("Nurture, reminder and recovery sequences")],
+  },
+  { name: "Recording", tasks: [client("record_video_ads", "Record your video ads")] },
+  launch(),
+];
+
+const LEAD_MAGNET: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Lead Magnet & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Lead magnet outline"), team("Opt-in page copy"), team("Delivery email")] },
+  copyApproval("Review and approve the lead magnet outline and opt-in copy"),
+  { name: "Lead Magnet Creation", dueAfter: "approval", dueDays: 5, tasks: [team("Create the lead magnet (guide, checklist or mini-course)"), team("Lead magnet mockup")] },
+  CREATIVES,
+  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Opt-in and thank-you page design"), team("Lead magnet delivery automation"), team("Nurture sequence")] },
+  launch(),
+];
+
+export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = {
+  free_webinar: FREE_WEBINAR,
+  paid_webinar: PAID_WEBINAR,
+  vsl_call: VSL_CALL,
+  paid_vsl_call: PAID_VSL_CALL,
+  long_form_call: LONG_FORM_CALL,
+  cam: CAM,
+  lead_magnet: LEAD_MAGNET,
+};
 
 export const templateTaskCount = (type: FunnelType) => PROJECT_TEMPLATES[type].reduce((n, p) => n + p.tasks.length, 0);

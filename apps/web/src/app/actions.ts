@@ -1,6 +1,6 @@
 "use server";
 
-import { agencyEmailBrand, createAgency, createStarterProject, createSubAccount, INVITE_VALID_DAYS, invitationEmail, onboardClient, sendPlatformEmail, UserFacingError } from "@asr/core";
+import { agencyEmailBrand, createAgency, setFunnelTypeIfAllowed, createSubAccount, INVITE_VALID_DAYS, invitationEmail, onboardClient, sendPlatformEmail, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -46,7 +46,6 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
   let target = "";
   const result = await runAction(async () => {
     const ctx = await requireAgency(agencyId);
-    let projectId: string | null = null;
     const r = await asUser(async (tx) => {
       const r = await onboardClient(tx, agencyId, {
         name: formText(form, "name"),
@@ -57,8 +56,8 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         ownerEmail: formText(form, "ownerEmail"),
         ownerName: formText(form, "ownerName") || undefined,
       });
-      // The project from the chosen template (skipped when the account's plan has no Projects).
-      if (r.status === "created" && r.subAccountId) projectId = await createStarterProject(tx, { agencyId, subAccountId: r.subAccountId, userId: ctx.userId }, formText(form, "projectTemplate"), ctx.userId);
+      // The client's funnel type (docs/ONBOARDING-REVAMP.md); no project yet: the team launches it when it's ready.
+      if (r.status === "created" && r.subAccountId) await setFunnelTypeIfAllowed(tx, r.subAccountId, formText(form, "funnelType"));
       return r;
     });
     if (r.status !== "created" || !r.subAccountId) throw new UserFacingError("The account couldn't be created.");
@@ -70,7 +69,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, teamName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
       ).catch((error) => console.error("onboarding invite email failed", error));
     }
-    target = r.token ? `/s/${r.subAccountId}/team` : projectId ? `/s/${r.subAccountId}/projects/${projectId}` : `/s/${r.subAccountId}/contacts`;
+    target = r.token ? `/s/${r.subAccountId}/team` : `/s/${r.subAccountId}/projects`;
   });
   if (result?.ok) {
     revalidatePath(`/agency/${agencyId}`);

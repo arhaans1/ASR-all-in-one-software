@@ -104,6 +104,8 @@ export const subAccounts = pgTable(
     /** SaaS mode: when the account is (or will be) paused for its client's people; agency staff keep access. */
     billingPausedAt: timestamp("billing_paused_at", { withTimezone: true }),
     billingPauseReason: text("billing_pause_reason"),
+    /** The funnel the agency builds for this client (docs/ONBOARDING-REVAMP.md); the project is launched from it. */
+    funnelType: text("funnel_type"),
     /** Archived (app.archive_sub_account): hidden and nobody can sign in; restorable for 30 days, then purged. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
@@ -114,6 +116,7 @@ export const subAccounts = pgTable(
     index("sub_accounts_billing_subscription_idx").on(t.billingSubscriptionId),
     check("sub_accounts_kind_check", sql`${t.kind} in ('client', 'internal')`),
     check("sub_accounts_status_check", sql`${t.status} in ('active', 'suspended')`),
+    check("sub_accounts_funnel_type_check", sql`${t.funnelType} in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')`),
     // Target for the composite foreign keys on every tenant table.
     unique("sub_accounts_id_agency_key").on(t.id, t.agencyId),
     index("sub_accounts_agency_idx").on(t.agencyId),
