@@ -248,4 +248,6 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Drip by date, lessons in order | A module opens days after enrolling or on a date (account's time zone); course setting "Lessons in order" opens each lesson once the ones before are complete; MCP `drip_on`, `lessons_in_order` | 0388 (`course_modules.drip_on`, `courses.lessons_in_order`), 0389 (`app.module_unlock_at`, `app.student_lesson_open`; six student functions replaced to use it) |
 | (next PR) | Pipeline report | Reporting → Pipeline report: per stage reached, moved on, conversion, average days in stage and open deals, with new / won / win rate tiles | 0390 (`deal_stage_moves`), 0391 (RLS, `app.opportunity_stage_move` trigger on opportunities) |
 
+Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
+
 Blog (draft PR #379, on hold for the user's OK) holds 0342–0343. Migration numbers used by this session: 0306–0347, 0379–0391 (0375–0376: email logo work; 0377–0378: broadcast A/B test).
