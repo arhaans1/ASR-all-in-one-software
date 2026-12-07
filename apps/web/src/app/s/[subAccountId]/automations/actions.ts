@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelEnrollment, createWorkflow, deleteWorkflow, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -71,4 +71,16 @@ export async function regenerateInboundWebhookAction(subAccountId: string, workf
     const key = await asUser((tx) => regenerateInboundKey(tx, subAccountId, workflowId));
     return { url: `${await requestOrigin()}/api/hooks/workflows/${key}` };
   });
+}
+
+/** "Duplicate": a draft copy of the saved automation (docs/DUPLICATE.md), then opens it. */
+export async function duplicateWorkflowAction(subAccountId: string, workflowId: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "automations");
+    id = await asUser((tx) => duplicateWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, workflowId));
+    revalidatePath(base(subAccountId));
+  });
+  if (state?.error) return state;
+  redirect(`${base(subAccountId)}/${id}`);
 }

@@ -1,6 +1,6 @@
 "use server";
 
-import { deleteEmailTemplate, emailTemplateChoices, saveEmailTemplate, visibleModules, type EmailDesign, type EmailTemplateChoice } from "@asr/core";
+import { deleteEmailTemplate, duplicateEmailTemplate, emailTemplateChoices, saveEmailTemplate, visibleModules, type EmailDesign, type EmailTemplateChoice } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
 import { runDataAction, type DataResult } from "@/lib/actions";
@@ -37,5 +37,15 @@ export async function deleteEmailTemplateAction(subAccountId: string, id: string
     await asUser((tx) => deleteEmailTemplate(tx, subAccountId, id));
     revalidatePath(library(subAccountId));
     return null;
+  });
+}
+
+/** "Duplicate": a copy of a saved template (docs/DUPLICATE.md). Returns the copy's id. */
+export async function duplicateEmailTemplateAction(subAccountId: string, id: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireSender(subAccountId);
+    const copy = await asUser((tx) => duplicateEmailTemplate(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, id));
+    revalidatePath(library(subAccountId));
+    return copy;
   });
 }

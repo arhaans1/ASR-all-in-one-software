@@ -1,6 +1,6 @@
 "use server";
 
-import { canManage, createForm, deleteForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { canManage, createForm, deleteForm, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -59,4 +59,16 @@ export async function createScoreFieldAction(subAccountId: string, label: string
     revalidatePath(`/s/${subAccountId}/contacts/fields`);
     return def;
   });
+}
+
+/** "Duplicate": a copy of the saved form with its own link (docs/DUPLICATE.md), then opens it. */
+export async function duplicateFormAction(subAccountId: string, formId: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    id = await asUser((tx) => duplicateForm(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formId));
+    revalidatePath(base(subAccountId));
+  });
+  if (state?.error) return state;
+  redirect(`${base(subAccountId)}/${id}`);
 }
