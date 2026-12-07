@@ -193,6 +193,7 @@ Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNN
 | Tool | What it does |
 |---|---|
 | `get_funnel_stats` | `funnel_id`, `days` 7, 30 (default) or 90. Each step in order with `views`, `uniques`, `optIns` and `optInRate` (null for steps that aren't pages), `sales` and `revenue` (rupees per currency, after refunds; for checkout steps, paid orders of the funnel's product), and the Stats tab's `url`. |
+| `get_form_stats` | `form_id`, `days` 7, 30 (default) or 90. People who saw the form (`visitors`, and `views`), `starts`, `submissions`, `conversion` (submissions out of people who saw it), `byDay`, and for multi-step forms `steps` (people who reached each step, with its title); the Analytics page's `url` (docs/FORMS.md "Analytics"). |
 
 ## Meta tracking
 
@@ -298,10 +299,11 @@ Read-only; needs Reporting, and counts only what the person can see in Calendars
 |---|---|
 | `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
 
-## Conversation report
+## Conversation and email reports
 
-Read-only; needs Reporting, and counts only what the person can see in Conversations (docs/REPORTING.md "Conversations").
+Read-only; needs Reporting, and counts only what the person can see in Conversations (docs/REPORTING.md "Conversations" and "Emails").
 
 | Tool | What it does |
 |---|---|
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
+| `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
