@@ -75,6 +75,8 @@ export const courseLessons = pgTable(
     attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().notNull().default([]),
     /** A quiz at the end of the lesson (packages/core/src/course-quiz.ts); null = none. Correct answers never reach students. */
     quiz: jsonb("quiz").$type<Record<string, unknown>>(),
+    /** A written assignment students hand in for the team to review (packages/core/src/course-assignment.ts); null = none. */
+    assignment: jsonb("assignment").$type<Record<string, unknown>>(),
     ...timestamps,
   },
   (t) => [
@@ -154,6 +156,41 @@ export const quizAttempts = pgTable(
     check("quiz_attempts_score_check", sql`${t.score} between 0 and 100`),
     index("quiz_attempts_enrollment_idx").on(t.enrollmentId, t.lessonId, t.createdAt),
     index("quiz_attempts_lesson_idx").on(t.lessonId),
+  ],
+);
+
+/**
+ * A student's answer to a lesson's assignment (docs/COURSES.md "Assignments"): one per student and lesson, handed in
+ * again after "Needs changes". Written by the portal's server function; the team changes only the review (status and
+ * feedback) with "Edit courses".
+ */
+export const assignmentSubmissions = pgTable(
+  "assignment_submissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => courseEnrollments.id, { onDelete: "cascade" }),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => courseLessons.id, { onDelete: "cascade" }),
+    answer: text("answer").notNull(),
+    /** submitted (waiting for review), approved, changes (needs changes) */
+    status: text("status").notNull().default("submitted"),
+    feedback: text("feedback"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedBy: uuid("reviewed_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "assignment_submissions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("assignment_submissions_key").on(t.enrollmentId, t.lessonId),
+    check("assignment_submissions_status_check", sql`${t.status} in ('submitted', 'approved', 'changes')`),
+    check("assignment_submissions_answer_check", sql`char_length(${t.answer}) between 1 and 10000`),
+    check("assignment_submissions_feedback_check", sql`char_length(${t.feedback}) <= 5000`),
+    index("assignment_submissions_lesson_idx").on(t.lessonId, t.status),
   ],
 );
 

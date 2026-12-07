@@ -14,6 +14,7 @@ function taskFromForm(form: FormData) {
     body: formText(form, "body"),
     dueAt: formText(form, "dueAt") || null,
     assignedUserId: formText(form, "assignedUserId") || null,
+    repeat: formText(form, "repeat"),
   };
 }
 

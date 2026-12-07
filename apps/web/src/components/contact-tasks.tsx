@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarClock, Pencil, Trash2, UserRound } from "lucide-react";
+import { CalendarClock, Pencil, Repeat, Trash2, UserRound } from "lucide-react";
+import { TASK_REPEATS, taskRepeatLabel, taskRepeatValue } from "@asr/core/task-repeat";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -21,6 +22,8 @@ export type TaskItem = {
   contactName: string | null;
   assignedUserId: string | null;
   assigneeName: string | null;
+  repeatEvery: number | null;
+  repeatUnit: string | null;
 };
 type Person = { value: string; label: string };
 
@@ -58,6 +61,17 @@ function TaskFields({ people, task, tz, defaultAssignee }: { people: Person[]; t
             {people.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </Select>
         </div>
+      </div>
+      <div>
+        <Label htmlFor="task-repeat" hint="needs a due date">Repeat</Label>
+        <Select id="task-repeat" name="repeat" defaultValue={taskRepeatValue(task?.repeatEvery ?? null, task?.repeatUnit ?? null)} aria-describedby="task-repeat-help">
+          {TASK_REPEATS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+          {/* A repeat set through the AI connector that isn't one of the usual choices. */}
+          {task?.repeatEvery && task.repeatUnit && !TASK_REPEATS.some((r) => r.value === taskRepeatValue(task.repeatEvery, task.repeatUnit)) ? (
+            <option value={taskRepeatValue(task.repeatEvery, task.repeatUnit)}>{taskRepeatLabel(task.repeatEvery, task.repeatUnit).replace("Repeats every", "Every")}</option>
+          ) : null}
+        </Select>
+        <p id="task-repeat-help" className="mt-1 text-xs text-muted">When it's marked done, the next one is added, due that much later.</p>
       </div>
       <div>
         <Label htmlFor="task-body" hint="optional">Notes</Label>
@@ -113,6 +127,11 @@ export function TaskList({ subAccountId, tasks, people, tz, showContact, empty }
                   <span className={cn("inline-flex items-center gap-1", overdue && "font-medium text-danger")}>
                     <CalendarClock className="size-3.5" /> {overdue ? "Overdue · " : ""}
                     {dueLabel(t.dueAt, tz)}
+                  </span>
+                ) : null}
+                {t.repeatEvery && t.repeatUnit ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Repeat className="size-3.5" aria-hidden /> {taskRepeatLabel(t.repeatEvery, t.repeatUnit)}
                   </span>
                 ) : null}
                 <span className="inline-flex items-center gap-1">
