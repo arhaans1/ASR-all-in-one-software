@@ -159,4 +159,17 @@ describe("MCP doc tools", () => {
     await run("delete_doc")({ doc_id: fromGoogle.id, forever: true });
     expect(files.size).toBe(0);
   });
+
+  it("exports a doc as Word, PDF or Markdown", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit"], "admin", { storage: () => null, download: () => Promise.reject(new Error("offline")) });
+    const doc = (await run("create_doc")({ title: "Export me", content: "# Export me\n\nPrice: **₹699**" })) as { id: string };
+    const word = (await run("export_doc")({ doc_id: doc.id, format: "docx" })) as Record<string, string | number>;
+    expect(word).toMatchObject({ fileName: "Export me.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", downloadUrl: `https://crm.example.test/s/${subAccountId}/docs/${doc.id}/export?format=docx` });
+    expect(Buffer.from(word.base64 as string, "base64").subarray(0, 2).toString()).toBe("PK");
+    const pdf = (await run("export_doc")({ doc_id: doc.id, format: "pdf" })) as Record<string, string | number>;
+    expect([pdf.fileName, Buffer.from(pdf.base64 as string, "base64").subarray(0, 5).toString()]).toEqual(["Export me.pdf", "%PDF-"]);
+    expect(((await run("export_doc")({ doc_id: doc.id, format: "markdown" })) as { content: string }).content).toBe("# Export me\n\nPrice: **₹699**");
+    // Anyone who can read the doc can export it.
+    expect(((await setup(viewer, ["docs.view"], "user")("export_doc")({ doc_id: doc.id, format: "pdf" })) as { fileName: string }).fileName).toBe("Export me.pdf");
+  });
 });

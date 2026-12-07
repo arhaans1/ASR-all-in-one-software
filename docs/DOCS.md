@@ -114,8 +114,15 @@ the person's Drive (exported with their own Google sign-in, so any sharing works
   `import_docx` stores the file with the server key after `app.can(sub, 'docs.edit')` passed for the person (the
   bucket's own insert rule), and removes it again if the doc can't be created (CLAUDE.md).
 
-**Export**: "Print / PDF" in the editor (the browser's print, with print styles); Word and PDF downloads and the MCP's
-`export_doc` come next.
+**Export** ("Download" on the doc → Word or PDF; MCP `export_doc`; `@asr/core` `doc-export.ts`): the doc's HTML is read
+into blocks once and written as a Word file (the `docx` library: headings, formatting, highlight, links, bullet and
+numbered lists (each counting from its own start), checklists as ☑/☐, quotes in Word's "Quote" style, code, tables,
+images) or an A4 PDF (pdfmake, with its Roboto font embedded: Latin, Greek, Cyrillic and ₹; text in Indian scripts
+prints best with "Print / PDF" in the editor, the browser's print). Images inside the doc are embedded as they are;
+images from links are downloaded like any outside file (public https only, at most 30, re-encoded, at most 1600 px
+wide), and one that can't be fetched becomes its link. Comment highlights aren't exported. The download route
+(`/s/<sub>/docs/<doc>/export?format=docx|pdf`) runs as the person (`docs.view`). pdfmake and pdfkit run unbundled
+(`serverExternalPackages`), since pdfkit reads its own files; nothing is fetched or read from disk while rendering.
 
 ## MCP tools
 
@@ -128,6 +135,7 @@ Same access as the app (the person's own RLS); `requireModuleAccess(a, "docs")` 
 | `create_doc` | From Markdown (default), HTML or text; no title → the first heading. A live doc with exactly the same title is updated instead (`created: false`) unless `on_existing: "new"`. `folder_id`, `library_folder`. |
 | `update_doc` | New `title` and/or `content`; `mode` replace (default), append or prepend; `base_revision` refuses the change if the doc moved on. |
 | `import_docx` | A Word file or Google Doc from `url` (Google Docs link, Drive/Dropbox share link, public link) or `base64`, with its comments; `title`, `file_name`, `folder_id`, `library_folder`. Returns `commentsImported`, `warnings` and `originalFile`. |
+| `export_doc` | `docx` or `pdf` as base64 with `fileName`, `mimeType` and a `downloadUrl` for the app (up to 8 MB), or `markdown`, `html`, `text`. |
 | `delete_doc` | To the bin; `forever: true` deletes a binned doc for good (and its kept Word file). |
 | `restore_doc` | Out of the bin. |
 | `list_doc_versions`, `save_doc_version`, `restore_doc_version` | History, a named version of the doc as it is now, restore (the current doc is kept first). |
@@ -143,6 +151,5 @@ highlighted text. Underline has no Markdown form and reads back as plain text.
 
 ## Coming next
 
-- Export to Word and PDF (downloads and MCP `export_doc`).
 - Library folders by path (`folder_path`) once the Library's folders are in production; images uploaded to Storage
   instead of inline.
