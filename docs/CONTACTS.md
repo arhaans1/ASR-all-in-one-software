@@ -152,6 +152,34 @@ February; the one after that counts from February. The list shows "Repeats every
 - MCP connector: `create_task` / `update_task` take `repeat` as `"<every>:<unit>"` (e.g. `"1:weeks"`, `"3:months"`;
   `""` or null to stop), and `list_tasks` returns it.
 
+## Call log
+
+Calls are made on the team's own phones (the app places no calls), so the **Calls** card on a contact's page logs
+them: **Log a call** asks whether it was outgoing or incoming, **How it went** (Connected, No answer, Left a
+voicemail, Busy, Wrong number), minutes (optional), when (now by default, in the account's time zone; not in the
+future) and notes. The card lists the newest first with who logged each one.
+
+- Table `contact_calls` (migrations 0816/0817), tied to the contact (`(contact_id, sub_account_id)` foreign key);
+  deleting the contact deletes its calls, and a merge moves them to the kept contact (`app.merge_contacts`).
+- Who sees what: the same as notes, anyone with Contacts for contacts in their data scope. A call is logged as
+  yourself; only the person who logged it, or an admin of the account, can change or delete it. Changes are audited.
+- MCP connector: `log_contact_call` (outcome, direction, minutes, notes, `called_at`) and `list_contact_calls`.
+
+## Pinned notes
+
+The pin on a note keeps it at the top of the contact's notes (a **Pinned** badge; most recently pinned first), for
+things everyone should see before calling, such as "Prefers WhatsApp" or "Only after 6 pm". The pin again unpins.
+Column `contact_notes.pinned_at` (migration 0816); same access as editing notes.
+
+## Activity
+
+The **Activity** card on a contact's page lists everything that happened with them, newest first (the latest 50):
+messages sent and received (and internal notes), logged calls, notes, tasks added and done, appointments booked
+(with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
+filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
+in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
+Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is.
+
 ## Lead score
 
 Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for

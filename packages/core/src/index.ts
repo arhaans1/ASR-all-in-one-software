@@ -3,6 +3,8 @@ export * from "./modules";
 export * from "./tenancy";
 export * from "./account-lifecycle";
 export * from "./contacts";
+export * from "./contact-calls";
+export * from "./contact-activity";
 export * from "./contact-bulk-field";
 export * from "./contact-tasks";
 export * from "./task-repeat";
