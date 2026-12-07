@@ -15,6 +15,7 @@ import {
   appRoas,
   buildAdsReport,
   appointmentReport,
+  conversationReport,
   attributionReport,
   cancelRate,
   showRate,
@@ -322,6 +323,24 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         totals: rates(r.totals),
         url: `${ctx.origin}/s/${sub}/reporting/appointments?days=${r.days}&date=${r.date}&by=${r.group}`,
       };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_conversation_report",
+    "A client account's inbox over 7, 30 or 90 days: messages received and sent, conversations, how many of the contact's messages waited for a reply and got one, and the median time to the first reply, grouped by channel (email, WhatsApp, website chat, Facebook, Instagram) or by who sent (team member, AI replies, automations, broadcasts). Internal notes, scheduled and cancelled messages aren't counted.",
+    {
+      ...subArg,
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      group_by: z.enum(["channel", "sender"]).default("channel"),
+    },
+    async ({ sub_account_id, days, group_by }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => conversationReport(tx, sub, reportDays(days), { group: group_by }));
+      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/conversations?days=${r.days}&by=${r.group}` };
     },
     { readOnly: true },
   );

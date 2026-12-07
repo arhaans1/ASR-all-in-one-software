@@ -35,7 +35,9 @@ export default async function ReportingPage({ params, searchParams }: { params: 
         <StatTile label="Revenue" value={money(k.revenue?.amount ?? 0)} current={k.revenue?.amount ?? 0} previous={r.previous.revenue} />
         <StatTile label="Form submissions" value={num(k.formSubmissions)} />
         <StatTile label="Webinar sign-ups" value={num(k.webinarRegistrations)} hint={k.webinarRegistrations ? `${pct(k.webinarAttended, k.webinarRegistrations)} attended · ${num(k.webinarOfferClicks)} clicked the offer` : undefined} />
-        <StatTile label="Messages sent" value={num(k.messagesSent)} hint={`${num(k.messagesReceived)} ${k.messagesReceived === 1 ? "reply" : "replies"} received`} />
+        <Link href={`/s/${subAccountId}/reporting/conversations?days=${days}`} className="block rounded-xl hover:ring-2 hover:ring-brand/30" data-conversation-report-link="">
+          <StatTile label="Messages sent" value={num(k.messagesSent)} hint={`${num(k.messagesReceived)} ${k.messagesReceived === 1 ? "reply" : "replies"} received · report →`} />
+        </Link>
         <StatTile label="Automations completed" value={num(k.automationsCompleted)} />
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
