@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { asUser, getShellData, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { cancelBroadcastAction, resendBroadcastAction } from "../actions";
 import { STATUS } from "../status";
@@ -36,6 +36,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
     };
   }) : Promise.resolve(null));
   const ctx = await requireModule(subAccountId, "conversations");
+  const myEmail = (await getShellData()).profile?.email ?? "";
   if (!validId) notFound();
   const data = await load();
   if (!data) notFound();
@@ -51,7 +52,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
     return (
       <>
         {back}
-        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, design: emailDesignSchema.safeParse(b.design).data ?? null, templateId: b.templateId ?? null, audience: b.audience, abTest: b.abTest ?? null }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} timeZone={ctx.subAccount.timezone} smartLists={data.smartLists} resendOf={data.resendOf} />
+        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, design: emailDesignSchema.safeParse(b.design).data ?? null, templateId: b.templateId ?? null, audience: b.audience, abTest: b.abTest ?? null }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} timeZone={ctx.subAccount.timezone} smartLists={data.smartLists} resendOf={data.resendOf} myEmail={myEmail} />
       </>
     );
   }
