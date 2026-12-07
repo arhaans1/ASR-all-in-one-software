@@ -35,6 +35,16 @@ worked out each time the list opens, so contacts join and leave as their tags, f
   them, **Save as new list** keeps both. "Clear filters" goes back to the list's own filters.
 - Up to 50 lists per account; names are unique per account (ignoring case), 1–80 characters.
 
+## Sort
+
+Click a column's header to sort the table by it; click again to reverse. Name, email, phone, company, source, owner,
+lead score, added and updated can be sorted (custom field columns can't). Text sorts A to Z ignoring case; added, updated
+and lead score start newest / highest first. Contacts with nothing in that column always come last, and ties keep the
+newest first. The header shows an arrow and `aria-sort`. The sort is each person's own per account, kept in a cookie
+(`contact_sort_<account>`, one year) like **Columns**, so it stays while filters and smart lists change; sorting goes
+back to page 1. Default: newest first. `listContacts({ sort })`, `parseContactSort` / `nextContactSort`
+(packages/core/src/contact-columns.ts).
+
 ## Choose columns
 
 **Columns** (next to the filters) picks what the contacts table shows after the name, and in what order: email, phone,
