@@ -7,6 +7,10 @@ import {
   createImportedDoc,
   decodeBase64File,
   docOriginalPath,
+  DOC_EXPORT_TYPES,
+  docExportFileName,
+  docToDocx,
+  docToPdf,
   docsStorageAsServer,
   downloadDocFile,
   downloadPublicFile,
@@ -113,6 +117,24 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
     async ({ sub_account_id, doc_id, format }) => {
       const a = await account(sub_account_id, "view");
       return out(a.scope.subAccountId, doc_id, format ?? "markdown");
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "export_doc",
+    "Export a doc as a file: docx (Word) or pdf, returned as base64 (with its file name and type) plus a download link for people signed in to the app; or as markdown, html or text (like get_doc). Images in the doc are embedded; comment highlights aren't included.",
+    { ...subArg, doc_id: docIdArg, format: z.enum(["docx", "pdf", "markdown", "html", "text"]).describe("docx (Word), pdf, markdown, html or text") },
+    async ({ sub_account_id, doc_id, format }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      if (format !== "docx" && format !== "pdf") return out(sub, doc_id, format);
+      const d = await ctx.as((tx) => getDoc(tx, sub, doc_id));
+      if (!d) throw new UserFacingError("No doc with that id in this client account.");
+      const file = format === "docx" ? await docToDocx(d.title, d.html, { download: deps.download }) : await docToPdf(d.title, d.html, { download: deps.download });
+      const downloadUrl = `${url(sub, d.id)}/export?format=${format}`;
+      if (file.length > 8 * 1024 * 1024) throw new UserFacingError(`The ${format === "pdf" ? "PDF" : "Word file"} is over 8 MB, too big to send here. Download it in the app: ${downloadUrl}`);
+      return { id: d.id, title: d.title, revision: d.revision, format, fileName: docExportFileName(d.title, format), mimeType: DOC_EXPORT_TYPES[format], sizeBytes: file.length, base64: file.toString("base64"), downloadUrl };
     },
     { readOnly: true },
   );
