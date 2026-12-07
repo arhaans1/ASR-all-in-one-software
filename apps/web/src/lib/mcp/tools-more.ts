@@ -15,6 +15,8 @@ import {
   appRoas,
   buildAdsReport,
   appointmentReport,
+  teamReport,
+  teamShowRate,
   conversationReport,
   emailReport,
   attributionReport,
@@ -324,6 +326,24 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         totals: rates(r.totals),
         url: `${ctx.origin}/s/${sub}/reporting/appointments?days=${r.days}&date=${r.date}&by=${r.group}`,
       };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_team_report",
+    "What each team member of a client account did over 7, 30 or 90 days (GoHighLevel's agent reporting): messages sent, first replies to customers and the median time to them, appointments assigned to them with showed / no-show and the show rate, deals they own won (with value in rupees) or lost, tasks they finished, and open tasks assigned to them that are overdue now. Everyone on the account's team gets a row; people who left are added up as \"Former team members\". Modules the connected person can't see count nothing.",
+    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => teamReport(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, reportDays(days)));
+      const rate = <T extends Parameters<typeof teamShowRate>[0]>(x: T) => {
+        const s = teamShowRate(x);
+        return { ...x, showRate: s == null ? null : Math.round(s * 1000) / 1000 };
+      };
+      return { ...r, rows: r.rows.map(rate), totals: rate(r.totals), url: `${ctx.origin}/s/${sub}/reporting/team?days=${r.days}` };
     },
     { readOnly: true },
   );
