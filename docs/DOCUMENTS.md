@@ -31,6 +31,26 @@ What the client agreed to can't be changed once a document is accepted, signed, 
 number, client, lines, GST setting, place of supply, text, terms and currency (enforced by the database). Make the
 next document, or a new one, instead.
 
+## Write with AI
+
+Under a proposal's or contract's text: describe it in a line (for example "3-month Meta ads plan to get more patient
+enquiries") and click **Write with AI**, or with text already in the box, **Improve with AI** (the line then says how
+to change it, or leave it empty for a general tidy-up). The account's own AI key writes it (Pages → AI settings; one AI
+request from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRouter account).
+
+- It reads the document as the person: its title, the client (name and company), the **saved** lines (names,
+  quantities, descriptions) and total, and the brand kit's facts and tone of voice. Save first after changing lines.
+- A proposal gets an opening, the plan, what's included, timeline, why us and next steps; a contract gets the usual
+  agreement parts (scope, fees and payment, term, revisions, confidentiality, ownership, ending it, liability,
+  governing law). Plain text with headings in capitals, matching how the client's view shows text.
+- It never invents prices, dates, results or contact details: anything missing comes back as `[add …]` to fill in.
+  An AI contract is a starting draft, not legal advice.
+- Nothing is saved or sent: the text replaces what's in the box, and **Save** keeps it. Only people who can manage
+  payments see the editor; the AI key lives under Funnels & Websites, so a teammate without it is asked to go to an
+  admin.
+
+Code: `packages/core/src/document-ai.ts` (`writeDocumentText`), `[documentId]/document-text.tsx`.
+
 ## Prices per client
 
 Lines start at the product's price, and every line's description, quantity, unit price and GST rate can be changed on
