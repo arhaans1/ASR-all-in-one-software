@@ -19,6 +19,7 @@ import {
   setEmailMonthlyCap,
   domainDnsRecords,
   emailUsageByAccount,
+  getConversation,
   getEmailSettings,
   handleSesNotification,
   listAgencySendingDomains,
@@ -29,6 +30,7 @@ import {
   marketingCompliance,
   normalizeDomain,
   openConversation,
+  parseCopies,
   queueMessage,
   removeSendingDomain,
   resumeEmailSending,
@@ -126,6 +128,9 @@ describe("SES API client", () => {
       EmailTags: [{ Name: "sub_account_id", Value: "1111-2222" }],
       ConfigurationSetName: "cs",
     });
+    // Copies: Cc and Bcc go in the destination (SES writes the Cc header; Bcc stays hidden).
+    await api.send({ from: "hi@smile.in", to: "a@b.com", cc: ["c@d.com"], bcc: ["e@f.com"], subject: "Hi", text: "Hello" });
+    expect(((await calls[1]!.json()) as { Destination: unknown }).Destination).toEqual({ ToAddresses: ["a@b.com"], CcAddresses: ["c@d.com"], BccAddresses: ["e@f.com"] });
     // Errors carry SES's code; an identity that's gone reads as null.
     const notFound = (async () => new Response(JSON.stringify({ message: "nope" }), { status: 404, headers: { "x-amzn-ErrorType": "NotFoundException:http://x" } })) as unknown as typeof fetch;
     expect(await sesApi({ accessKeyId: "A", secretAccessKey: "s", region: "ap-south-1", configurationSet: null }, notFound).getDomain("x.com")).toBeNull();
@@ -536,3 +541,56 @@ describe("built-in email", () => {
     expect((await as(owner, (tx) => getEmailSettings(tx, subAccountId))).pausedAt).toBeNull();
   });
 });
+
+describe("Cc and Bcc on inbox emails", () => {
+  const scope = () => ({ agencyId, subAccountId, userId: owner });
+
+  it("reads typed addresses: commas, semicolons or spaces, any case, repeats dropped; bad ones are named", () => {
+    expect(parseCopies(" A@x.com, b@y.in;c@z.co  <D@w.org>,a@x.com ", "Cc")).toEqual(["a@x.com", "b@y.in", "c@z.co", "d@w.org"]);
+    expect(parseCopies("", "Bcc")).toEqual([]);
+    expect(parseCopies(undefined, "Bcc")).toEqual([]);
+    expect(() => parseCopies("ok@x.com, nope", "Bcc")).toThrow('Bcc: "nope" isn\'t a valid email address.');
+  });
+
+  it("sends copies, stores them on the message, counts every recipient and leaves out suppressed addresses", async () => {
+    await as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses" }));
+    const contactId = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Ravi", email: "ravi@example.com" }))).id;
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), contactId));
+    const usage = async () => (await t.admin.select().from(emailUsage).where(eq(emailUsage.subAccountId, subAccountId)))[0]?.sent ?? 0;
+    const before = await usage();
+    // gone@example.com hard-bounced above: it is left out; the Bcc repeat of a Cc address is dropped.
+    const q = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", subject: "Quote", body: "Attached.", cc: "Partner@Example.com, gone@example.com", bcc: "boss@example.com; partner@example.com" })))!;
+    expect(q).toMatchObject({ cc: ["partner@example.com", "gone@example.com"], bcc: ["boss@example.com"] });
+    expect(await run((tx) => deliverMessage(tx, q, { ses }))).toBe("sent");
+    expect(sent.at(-1)).toMatchObject({ to: "ravi@example.com", cc: ["partner@example.com"], bcc: ["boss@example.com"] });
+    const [row] = await t.admin.select().from(messages).where(eq(messages.id, q.messageId));
+    expect(row).toMatchObject({ status: "sent", cc: ["partner@example.com", "gone@example.com"], bcc: ["boss@example.com"] });
+    expect(await usage()).toBe(before + 3);
+
+    // The thread shows them.
+    const c = await as(owner, (tx) => getConversation(tx, subAccountId, conv));
+    expect(c!.messages.find((m) => m.id === q.messageId)).toMatchObject({ cc: ["partner@example.com", "gone@example.com"], bcc: ["boss@example.com"] });
+
+    // Plain emails carry none.
+    const plain = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", subject: "Hi", body: "Hello" })))!;
+    expect(plain.cc).toBeUndefined();
+    await run((tx) => deliverMessage(tx, plain, { ses }));
+    expect(sent.at(-1)!.cc).toBeUndefined();
+    expect(sent.at(-1)!.bcc).toBeUndefined();
+  });
+
+  it("refuses bad, too many, scheduled or self copies; other channels ignore them", async () => {
+    const contactId = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Meena", email: "meena@example.com", phone: "+919812345678" }))).id;
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), contactId));
+    const send = (d: Parameters<typeof queueMessage>[3]) => as(owner, (tx) => queueMessage(tx, scope(), conv, d));
+    await expect(send({ channel: "email", body: "x", cc: "not-an-address" })).rejects.toThrow('Cc: "not-an-address" isn\'t a valid email address.');
+    const eleven = Array.from({ length: 11 }, (_, i) => `p${i}@example.com`).join(", ");
+    await expect(send({ channel: "email", body: "x", cc: eleven })).rejects.toThrow("Add up to 10 Cc and Bcc addresses in all.");
+    await expect(send({ channel: "email", body: "x", bcc: "MEENA@example.com" })).rejects.toThrow("The contact already gets this email");
+    await expect(send({ channel: "email", body: "x", cc: "a@example.com", sendAt: new Date(Date.now() + 3_600_000).toISOString() })).rejects.toThrow("can't be scheduled yet");
+    await send({ channel: "note", body: "internal", cc: "a@example.com" });
+    const [note] = await t.admin.select().from(messages).where(eq(messages.body, "internal"));
+    expect(note!.cc).toBeNull();
+  });
+});
+
