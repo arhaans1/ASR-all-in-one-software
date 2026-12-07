@@ -88,4 +88,38 @@ describe("MCP doc tools", () => {
     expect(made.createdBy).toBe("viewer");
     await expect(editor("delete_doc")({ doc_id: made.id })).rejects.toThrow("Only people who can delete docs can do that.");
   });
+
+  it("comments: on quoted text (highlighted) or the whole doc, replies, resolve, edit, delete; survive a Markdown rewrite", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
+    const member = setup(viewer, ["docs.view", "docs.edit"], "user");
+    const doc = (await run("create_doc")({ title: "Offer copy", content: "# Offer\n\nGet a **free check-up** this month." })) as { id: string };
+    const c = (await run("add_doc_comment")({ doc_id: doc.id, body: "Free for everyone?", quote: "free check-up" })) as Record<string, unknown>;
+    expect(c).toMatchObject({ added: true, quote: "free check-up", textStillInDoc: true, by: "owner", resolved: false });
+    expect(((await run("get_doc")({ doc_id: doc.id, format: "html" })) as { content: string }).content).toContain(`<strong><span data-comment="${c.id}">free check-up</span></strong>`);
+    await expect(run("add_doc_comment")({ doc_id: doc.id, body: "x", quote: "not in the doc" })).rejects.toThrow("isn't in the doc");
+    const whole = (await member("add_doc_comment")({ doc_id: doc.id, body: "Looks good" })) as { id: string; onWholeDoc: boolean };
+    expect(whole.onWholeDoc).toBe(true);
+
+    const replied = (await member("reply_doc_comment")({ comment_id: c.id, body: "New patients only" })) as { thread: { replies: { body: string; by: string }[] } };
+    expect(replied.thread.replies).toEqual([expect.objectContaining({ body: "New patients only", by: "viewer" })]);
+    expect(((await run("resolve_doc_comment")({ comment_id: c.id })) as { thread: { resolved: boolean; resolvedBy: string } }).thread).toMatchObject({ resolved: true, resolvedBy: "owner" });
+    expect(((await run("list_doc_comments")({ doc_id: doc.id, include_resolved: false })) as { threads: { id: string }[] }).threads.map((t) => t.id)).toEqual([whole.id]);
+    await run("resolve_doc_comment")({ comment_id: c.id, resolved: false });
+    await expect(run("edit_doc_comment")({ comment_id: whole.id, body: "Hijack" })).rejects.toThrow("only edit your own");
+    expect(((await member("edit_doc_comment")({ comment_id: whole.id, body: "Looks great" })) as { thread: { body: string; edited: boolean } }).thread).toMatchObject({ body: "Looks great", edited: true });
+
+    // The copy is rewritten in Markdown (no highlights): the comment finds its text again.
+    await run("update_doc")({ doc_id: doc.id, content: "# Offer\n\nBook a free check-up today." });
+    const threads = ((await run("list_doc_comments")({ doc_id: doc.id })) as { threads: { id: string; textStillInDoc: boolean | null }[] }).threads;
+    expect(threads.find((t) => t.id === c.id)!.textStillInDoc).toBe(true);
+    // The member can't delete the owner's thread; the owner (docs.delete) deletes the member's.
+    await expect(member("delete_doc_comment")({ comment_id: c.id })).rejects.toThrow("only delete your own");
+    expect(await run("delete_doc_comment")({ comment_id: whole.id })).toMatchObject({ deleted: true, threadDeleted: true });
+    expect(await run("delete_doc_comment")({ comment_id: c.id })).toMatchObject({ deleted: true });
+    expect(((await run("get_doc")({ doc_id: doc.id, format: "html" })) as { content: string }).content).toBe("<h1>Offer</h1><p>Book a free check-up today.</p>");
+    // Comments off: nobody adds more; a member can't switch them.
+    await expect(setup(viewer, ["docs.view"], "user")("set_doc_commenting")({ doc_id: doc.id, allow: true })).rejects.toThrow("can read docs");
+    await run("set_doc_commenting")({ doc_id: doc.id, allow: false });
+    await expect(member("add_doc_comment")({ doc_id: doc.id, body: "More" })).rejects.toThrow("Comments are off");
+  });
 });
