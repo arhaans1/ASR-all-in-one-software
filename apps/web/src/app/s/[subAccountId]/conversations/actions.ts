@@ -2,6 +2,11 @@
 
 import {
   bulkUpdateConversations,
+  createAiClient,
+  loadReplyContext,
+  prepareAiRequest,
+  recordAiUsage,
+  suggestReply,
   parseConversationBulkAction,
   saveChatWidget,
   saveConversationAi,
@@ -415,6 +420,25 @@ export async function setConversationAiAction(subAccountId: string, conversation
     revalidatePath(path(subAccountId));
     return null;
   }, "setConversationAi");
+}
+
+/**
+ * "Suggest a reply" (docs/CONVERSATIONS.md): the account's AI drafts a reply from the conversation; nothing is sent.
+ * The slow model call runs outside any database transaction, like the page builder's AI.
+ */
+export async function suggestReplyAction(subAccountId: string, conversationId: string, channel: string | null, instruction: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { context, credential, brand } = await asUser(async (tx) => {
+      const context = await loadReplyContext(tx, subAccountId, conversationId, channel && !channel.startsWith("dm:") && channel !== "note" ? channel : undefined);
+      return { context, ...(await prepareAiRequest(tx, scope)) };
+    });
+    const ai = createAiClient(credential);
+    const result = await suggestReply(ai, brand, context, instruction.slice(0, 500));
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "suggest_reply", ...result.usage }));
+    return result.text;
+  }, "suggestReply");
 }
 
 /** Bulk actions on the ticked conversations (docs/CONVERSATIONS.md "Bulk actions"). */

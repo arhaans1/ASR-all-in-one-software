@@ -46,6 +46,9 @@ export function directDownloadUrl(raw: string): string {
   }
   const host = url.hostname.toLowerCase();
   if (host === "drive.google.com" || host === "docs.google.com") {
+    // A Google Docs document: its Word export (docs import; for media it's then refused as not an image).
+    const doc = host === "docs.google.com" ? /^\/document\/(?:u\/\d+\/)?d\/([\w-]{20,})/.exec(url.pathname)?.[1] : undefined;
+    if (doc) return `https://docs.google.com/document/d/${doc}/export?format=docx`;
     const id = /\/file\/d\/([\w-]{10,})/.exec(url.pathname)?.[1] ?? url.searchParams.get("id");
     if (!id || !/^[\w-]{10,}$/.test(id)) throw new UserFacingError("Use a Google Drive file link (Share → Copy link), not a folder.");
     return `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
