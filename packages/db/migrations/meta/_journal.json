@@ -2927,6 +2927,20 @@
       "when": 1796657778047,
       "tag": "0626_form_visits_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1796658848197,
+      "tag": "0627_global_sections",
+      "breakpoints": true
+    },
+    {
+      "idx": 419,
+      "version": "7",
+      "when": 1796658859975,
+      "tag": "0628_global_sections_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -330,7 +330,8 @@ export const aiSectionSchema = z.object({ section: aiSectionUnion });
 export const buttonEventsSchema = z.unknown().transform(cleanButtonEvents);
 
 /** A stored section: the same fields plus a stable id for editing (and its buttons' Meta events, if any). */
-export type StoredSection = Section & { id: string; events?: ButtonEvents };
+/** `globalId`: the global section this is a copy of (docs/FUNNELS.md "Global sections"). */
+export type StoredSection = Section & { id: string; events?: ButtonEvents; globalId?: string };
 
 /** A page's popup form: buttons linking to "#popup" open it (a dialog on desktop, a bottom sheet on phones). */
 export const popupSchema = z.object({
@@ -375,7 +376,7 @@ export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeo
 export const pageContentSchema = z.object({
   theme: themeSchema,
   seo: storedSeoSchema,
-  sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional() }))).max(40),
+  sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional() }))).max(40),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),

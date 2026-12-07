@@ -42,6 +42,7 @@ import {
   unpublishPage,
   UserFacingError,
   withIds,
+  listGlobalSections,
   type PageContent,
 } from "@asr/core";
 import { requireModuleAccess } from "./access";
@@ -184,7 +185,19 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes.", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
+  tool(
+    "list_global_sections",
+    "The account's global sections (docs/FUNNELS.md \"Global sections\"): sections saved once and used on several pages, such as a header menu or footer, with how many pages use each. Insert one with update_section's global_section_id; on pages they carry a globalId.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const list = await ctx.as((tx) => listGlobalSections(tx, a.scope.subAccountId));
+      return list.map((g) => ({ id: g.id, name: g.name, type: g.type, pageCount: g.pageCount, section: g.section }));
+    },
+  );
+
+  tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes. Sections given here are the page's own: links to global sections are dropped (use update_section to keep them).", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
     const a = await ctx.account(sub_account_id);
     await ctx.as(async (tx) => {
       const current = await getPage(tx, a.scope.subAccountId, page_id);
@@ -215,9 +228,16 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_section",
-    "Replace one section of a page's draft, or insert a new one. Use get_page to find section ids.",
-    { ...subArg, page_id: z.uuid(), section_id: z.string().optional().describe("Section to replace; omit to insert"), position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"), section: sectionSchema },
-    async ({ sub_account_id, page_id, section_id, position, section }) => {
+    "Replace one section of a page's draft, or insert a new one. Use get_page to find section ids. A section with a globalId is a global section (list_global_sections): replacing it changes it on every page that uses it (their drafts now, live pages when this page is published). To insert a global section, pass global_section_id instead of section.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      section_id: z.string().optional().describe("Section to replace; omit to insert"),
+      position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"),
+      section: sectionSchema.optional().describe("The section (required unless global_section_id is given)"),
+      global_section_id: z.uuid().optional().describe("Insert this global section (from list_global_sections) instead of a new section"),
+    },
+    async ({ sub_account_id, page_id, section_id, position, section: given, global_section_id }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
@@ -226,12 +246,21 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         if (page.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
         const sections = [...page.content.sections];
         let id = section_id;
-        if (section_id) {
+        if (global_section_id) {
+          if (section_id) throw new UserFacingError("global_section_id inserts a section: leave section_id out.");
+          const g = (await listGlobalSections(tx, sub)).find((x) => x.id === global_section_id);
+          if (!g) throw new UserFacingError("No global section with that id (see list_global_sections).");
+          const [added] = withIds([g.section]);
+          id = added!.id;
+          sections.splice(position ?? sections.length, 0, { ...added!, globalId: g.id });
+        } else if (!given) {
+          throw new UserFacingError("Give the section, or a global_section_id to insert.");
+        } else if (section_id) {
           const i = sections.findIndex((s) => s.id === section_id);
           if (i < 0) throw new UserFacingError("No section with that id on this page.");
-          sections[i] = { ...section, id: section_id };
+          sections[i] = { ...given, id: section_id, ...(sections[i]!.globalId ? { globalId: sections[i]!.globalId } : {}) };
         } else {
-          const [added] = withIds([section]);
+          const [added] = withIds([given]);
           id = added!.id;
           sections.splice(position ?? sections.length, 0, added!);
         }

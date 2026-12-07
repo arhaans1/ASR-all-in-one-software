@@ -1,0 +1,216 @@
+import { globalSections, pages, type UserTx } from "@asr/db";
+import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import { SECTION_LABELS, sectionSchema, type Section, type SectionType, type StoredSection } from "./page-schema";
+
+/**
+ * Global sections (docs/FUNNELS.md "Global sections"; GHL's global sections): a page section (a header menu, footer,
+ * testimonials…) saved once and used on several pages. Each page keeps a copy with `globalId` set, so publishing and
+ * the public pages work as before. Changing the copy on one page and saving changes the global section and the drafts
+ * of every other page using it; publishing a page also puts it on the live version of every other published page that
+ * uses it. "Detach" makes a page's copy its own again. Everyone with the Funnels module can use them (as pages).
+ */
+
+export type GlobalSection = { id: string; name: string; type: SectionType; label: string; section: Section; pageCount: number; updatedAt: Date };
+
+const nameInput = z.string().trim().min(1, "Give the global section a name.").max(80, "Names can be up to 80 characters.");
+const uuid = z.string().uuid();
+
+/** The part of a page's section that the global section holds: everything but its per-page id and link. */
+function body(s: StoredSection): Record<string, unknown> {
+  const { id: _id, globalId: _g, ...rest } = s;
+  return rest;
+}
+
+/** JSON with sorted keys, to compare sections whatever order their keys are in. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v && typeof v === "object")
+    return `{${Object.keys(v)
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(v);
+}
+const same = (a: unknown, b: unknown) => stable(a) === stable(b);
+
+const usesGlobal = (column: typeof pages.content | typeof pages.publishedContent, id: string) =>
+  sql`coalesce(${column} -> 'sections', '[]'::jsonb) @> ${JSON.stringify([{ globalId: id }])}::jsonb`;
+
+export async function listGlobalSections(tx: UserTx, subAccountId: string): Promise<GlobalSection[]> {
+  const rows = await tx
+    .select({
+      id: globalSections.id,
+      name: globalSections.name,
+      section: globalSections.section,
+      updatedAt: globalSections.updatedAt,
+      // Written out: inside the subquery, drizzle's bare column names would resolve to the pages table.
+      pageCount: sql<number>`(select count(*)::int from public.pages p where p.sub_account_id = global_sections.sub_account_id
+        and coalesce(p.content -> 'sections', '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('globalId', global_sections.id::text)))`,
+    })
+    .from(globalSections)
+    .where(eq(globalSections.subAccountId, subAccountId))
+    .orderBy(asc(globalSections.name), asc(globalSections.createdAt));
+  return rows.flatMap((r) => {
+    const parsed = sectionSchema.safeParse(r.section);
+    if (!parsed.success) return [];
+    return [{ id: r.id, name: r.name, type: parsed.data.type, label: SECTION_LABELS[parsed.data.type], section: parsed.data, pageCount: Number(r.pageCount), updatedAt: r.updatedAt }];
+  });
+}
+
+/** Saves one of a page's sections as a global section and links the page's copy to it. Returns its id. */
+export async function createGlobalSection(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  pageId: string,
+  sectionId: string,
+  name: string,
+): Promise<string> {
+  const label = nameInput.parse(name);
+  const [page] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, pageId)));
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  const sections = ((page.content as { sections?: StoredSection[] }).sections ?? []) as StoredSection[];
+  const s = sections.find((x) => x.id === sectionId);
+  if (!s) throw new UserFacingError("Save the page first, then make the section global.");
+  if (s.globalId) throw new UserFacingError("This section is already a global section.");
+  try {
+    const [row] = await tx
+      .insert(globalSections)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: label, section: body(s), createdBy: scope.userId })
+      .returning({ id: globalSections.id });
+    const next = sections.map((x) => (x.id === sectionId ? { ...x, globalId: row!.id } : x));
+    await tx
+      .update(pages)
+      .set({ content: sql`jsonb_set(${pages.content}, '{sections}', ${JSON.stringify(next)}::jsonb)` })
+      .where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, pageId)));
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to pages here.");
+    throw error;
+  }
+}
+
+export async function renameGlobalSection(tx: UserTx, subAccountId: string, id: string, name: string): Promise<void> {
+  if (!uuid.safeParse(id).success) throw new UserFacingError("That global section no longer exists.");
+  const rows = await tx
+    .update(globalSections)
+    .set({ name: nameInput.parse(name) })
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.id, id)))
+    .returning({ id: globalSections.id });
+  if (!rows.length) throw new UserFacingError("That global section no longer exists.");
+}
+
+/** Deletes a global section. Pages keep their copies (draft and live), now their own. Returns how many pages used it. */
+export async function deleteGlobalSection(tx: UserTx, subAccountId: string, id: string): Promise<number> {
+  if (!uuid.safeParse(id).success) throw new UserFacingError("That global section no longer exists.");
+  const rows = await tx.delete(globalSections).where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.id, id))).returning({ id: globalSections.id });
+  if (!rows.length) throw new UserFacingError("That global section no longer exists.");
+  const using = await tx
+    .select({ id: pages.id, content: pages.content, publishedContent: pages.publishedContent })
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), or(usesGlobal(pages.content, id), usesGlobal(pages.publishedContent, id))));
+  const strip = (c: unknown) => {
+    const content = c as { sections?: StoredSection[] } | null;
+    if (!content?.sections?.some((s) => s.globalId === id)) return null;
+    return { ...content, sections: content.sections.map((s) => (s.globalId === id ? ({ ...body(s), id: s.id } as StoredSection) : s)) };
+  };
+  let count = 0;
+  for (const p of using) {
+    const draft = strip(p.content);
+    const live = strip(p.publishedContent);
+    if (draft) count++;
+    if (!draft && !live) continue;
+    await tx
+      .update(pages)
+      .set({ ...(draft ? { content: draft as Record<string, unknown> } : {}), ...(live ? { publishedContent: live as Record<string, unknown> } : {}) })
+      .where(eq(pages.id, p.id));
+  }
+  return count;
+}
+
+/**
+ * Keeps global sections and the pages using them in step, after a page's draft was saved (savePageContent) or
+ * published (publishPage). Returns the content the page should hold.
+ *
+ * - `edited`: the global sections the person changed on this page in the editor. Their copy becomes the global
+ *   section, and the drafts of the other pages using it change too. When `edited` is left out (the AI connector,
+ *   which sends the whole page), every copy that differs from its global section counts as changed.
+ * - Copies the person didn't change are put back to the global section as it is now, so an editor that was open while
+ *   someone changed it on another page doesn't undo that change.
+ * - `publish`: also puts this page's global sections on the live version of the other published pages using them.
+ * Links to global sections that aren't in this account (pages copied from a template) are left as they are.
+ */
+export async function syncGlobalSections(
+  tx: UserTx,
+  subAccountId: string,
+  pageId: string,
+  sections: StoredSection[],
+  opts: { edited?: string[]; publish?: boolean } = {},
+): Promise<{ sections: StoredSection[]; changed: boolean }> {
+  const ids = [...new Set(sections.map((s) => s.globalId).filter((g): g is string => !!g && uuid.safeParse(g).success))];
+  if (!ids.length) return { sections, changed: false };
+  const rows = await tx.select({ id: globalSections.id, section: globalSections.section }).from(globalSections).where(and(eq(globalSections.subAccountId, subAccountId), inArray(globalSections.id, ids)));
+  const current = new Map(rows.map((r) => [r.id, r.section as Record<string, unknown>]));
+  const edited = opts.edited ? new Set(opts.edited) : null;
+  const updated = new Map<string, Record<string, unknown>>();
+  // An edit on this page wins (the first copy, if the page has the section twice).
+  for (const s of sections) {
+    const g = s.globalId;
+    if (!g || !current.has(g) || updated.has(g)) continue;
+    if (edited && !edited.has(g)) continue;
+    if (!same(body(s), current.get(g))) updated.set(g, body(s));
+  }
+  for (const [g, section] of updated) {
+    await tx.update(globalSections).set({ section }).where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.id, g)));
+    current.set(g, section);
+  }
+  let changed = false;
+  const next = sections.map((s) => {
+    const g = s.globalId;
+    if (!g || !current.has(g)) return s;
+    const want = current.get(g)!;
+    if (same(body(s), want)) return s;
+    changed = true;
+    return { ...(want as Section), id: s.id, globalId: g } as StoredSection;
+  });
+
+  // Other pages: drafts get the changed global sections; with publish, live versions get all of this page's.
+  const toDrafts = [...updated.keys()];
+  const toLive = opts.publish ? [...current.keys()] : [];
+  const wanted = [...new Set([...toDrafts, ...toLive])];
+  if (wanted.length) {
+    const others = await tx
+      .select({ id: pages.id, content: pages.content, publishedContent: pages.publishedContent })
+      .from(pages)
+      .where(
+        and(
+          eq(pages.subAccountId, subAccountId),
+          ne(pages.id, pageId),
+          or(...toDrafts.map((g) => usesGlobal(pages.content, g)), ...toLive.map((g) => usesGlobal(pages.publishedContent, g))),
+        ),
+      );
+    const apply = (c: unknown, which: string[]) => {
+      const content = c as { sections?: StoredSection[] } | null;
+      if (!content?.sections || !which.length) return null;
+      let hit = false;
+      const out = content.sections.map((s) => {
+        if (!s.globalId || !which.includes(s.globalId) || same(body(s), current.get(s.globalId))) return s;
+        hit = true;
+        return { ...(current.get(s.globalId) as Section), id: s.id, globalId: s.globalId } as StoredSection;
+      });
+      return hit ? { ...content, sections: out } : null;
+    };
+    for (const p of others) {
+      const draft = apply(p.content, toDrafts);
+      const live = p.publishedContent ? apply(p.publishedContent, toLive) : null;
+      if (!draft && !live) continue;
+      await tx
+        .update(pages)
+        .set({ ...(draft ? { content: draft as Record<string, unknown> } : {}), ...(live ? { publishedContent: live as Record<string, unknown> } : {}) })
+        .where(eq(pages.id, p.id));
+    }
+  }
+  return { sections: next, changed };
+}

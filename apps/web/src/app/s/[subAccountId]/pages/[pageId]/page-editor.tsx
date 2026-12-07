@@ -2,7 +2,7 @@
 
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical } from "lucide-react";
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Layers, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical, Unlink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -16,7 +16,8 @@ import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/u
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { addPopupFormAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
+import { addPopupFormAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
+import { GlobalSectionsDialog, MakeGlobalDialog } from "./global-sections";
 import { SectionSettings } from "./section-settings";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -46,6 +47,7 @@ export function PageEditor({
   calendars,
   calendarOptions,
   brandColors = [],
+  globals: initialGlobals = [],
 }: {
   subAccountId: string;
   pageId: string;
@@ -61,6 +63,8 @@ export function PageEditor({
   calendarOptions: { id: string; name: string }[];
   /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
   brandColors?: string[];
+  /** The account's global sections (docs/FUNNELS.md "Global sections"). */
+  globals?: GlobalSectionItem[];
 }) {
   const [content, setContent] = useState(initial);
   const [save, setSave] = useState<SaveState>("saved");
@@ -76,6 +80,19 @@ export function PageEditor({
   const [aiBusy, startAi] = useTransition();
   const [publishing, startPublish] = useTransition();
   const latest = useRef(content);
+  const [globals, setGlobals] = useState(initialGlobals);
+  const [makeGlobalFor, setMakeGlobalFor] = useState<string | null>(null);
+  const [manageGlobals, setManageGlobals] = useState(false);
+  // Global sections changed in this editor: only these copies update the global section when saved.
+  const editedGlobals = useRef(new Set<string>());
+  const markEdited = (s: StoredSection | undefined) => {
+    if (s?.globalId) editedGlobals.current.add(s.globalId);
+  };
+  // Changes the editor's copy without saving (the server already holds it).
+  const setQuietly = (next: PageContent) => {
+    latest.current = next;
+    setContent(next);
+  };
   // "Duplicate" (docs/DUPLICATE.md): a draft copy of the saved page, opened in the editor.
   const duplicate = async () => {
     if ((save === "dirty" || save === "saving") && !window.confirm("Your unsaved changes won't be in the copy. Duplicate the last saved version?")) return;
@@ -90,9 +107,19 @@ export function PageEditor({
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     setSave("saving");
-    const res = await savePageAction(subAccountId, pageId, latest.current);
-    if (res.ok) setSave((s) => (s === "saving" ? "saved" : s));
-    else {
+    const res = await savePageAction(subAccountId, pageId, latest.current, [...editedGlobals.current]);
+    if (res.ok) {
+      setSave((s) => (s === "saving" ? "saved" : s));
+      // Copies of global sections someone changed on another page: show the current version.
+      const fresh = res.data?.sections;
+      if (fresh) {
+        const byId = new Map(fresh.map((x) => [x.id, x]));
+        setQuietly({
+          ...latest.current,
+          sections: latest.current.sections.map((x) => (x.globalId && !editedGlobals.current.has(x.globalId) && byId.has(x.id) ? byId.get(x.id)! : x)),
+        });
+      }
+    } else {
       setSave("error");
       toast.error(res.error);
     }
@@ -122,13 +149,22 @@ export function PageEditor({
 
   const editApi = {
     update: (sectionId: string, path: FieldPath, value: unknown) => {
+      markEdited(latest.current.sections.find((s) => s.id === sectionId));
       const sections = latest.current.sections.map((s) => (s.id === sectionId ? (setIn(s, path, value) as StoredSection) : s));
       change({ ...latest.current, sections });
     },
   };
 
   const sections = content.sections;
-  const replace = (id: string, s: StoredSection) => change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? s : x)) });
+  const replace = (id: string, s: StoredSection) => {
+    const old = latest.current.sections.find((x) => x.id === id);
+    markEdited(old);
+    // Rewrites and settings keep the section's link to its global section.
+    change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? { ...s, id, ...(old?.globalId ? { globalId: old.globalId } : {}) } : x)) });
+  };
+  const globalOf = (s: StoredSection) => (s.globalId ? globals.find((g) => g.id === s.globalId) : undefined);
+  const detach = (id: string) =>
+    change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? (({ globalId: _g, ...rest }) => rest as StoredSection)(x) : x)) });
   const move = (i: number, d: -1 | 1) => {
     const next = [...sections];
     const [s] = next.splice(i, 1);
@@ -155,10 +191,20 @@ export function PageEditor({
       <div className="pointer-events-none absolute inset-0 z-10 ring-2 ring-transparent ring-inset transition group-hover/section:ring-brand/50" />
       <div className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 text-ink opacity-0 shadow-md transition group-focus-within/section:opacity-100 group-hover/section:opacity-100">
         <span className="px-2 text-xs font-medium text-muted">{SECTION_LABELS[s.type]}</span>
+        {globalOf(s) ? (
+          <span className="inline-flex items-center gap-1 rounded bg-brand-soft px-1.5 py-0.5 text-xs font-medium text-brand" data-global-badge title="Changes here change every page that uses this section">
+            <Layers className="size-3" /> Global: {globalOf(s)!.name}
+          </span>
+        ) : null}
         <ToolButton label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></ToolButton>
         <ToolButton label="Move down" disabled={i === sections.length - 1} onClick={() => move(i, 1)}><ArrowDown /></ToolButton>
         {AI_SECTION_TYPES.includes(s.type) ? <ToolButton label="Rewrite with AI" onClick={() => setRewriteFor(s.id)}><Sparkles /></ToolButton> : null}
         <ToolButton label="Links, images & items" onClick={() => setSettingsFor(s.id)}><Settings2 /></ToolButton>
+        {globalOf(s) ? (
+          <ToolButton label="Detach from the global section" onClick={() => detach(s.id)}><Unlink /></ToolButton>
+        ) : (
+          <ToolButton label="Make global" onClick={() => setMakeGlobalFor(s.id)}><Layers /></ToolButton>
+        )}
         <ToolButton label="Duplicate" onClick={() => insert(i + 1, { ...structuredClone(s), id: newId() })}><Copy /></ToolButton>
         <ToolButton label="Delete section" disabled={sections.length <= 1} onClick={() => change({ ...content, sections: sections.filter((x) => x.id !== s.id) })}><Trash2 /></ToolButton>
       </div>
@@ -259,6 +305,9 @@ export function PageEditor({
             </DropdownItem>
             <DropdownItem onSelect={() => setPopupOpen(true)}>
               <PanelTop /> Popup form
+            </DropdownItem>
+            <DropdownItem onSelect={() => setManageGlobals(true)}>
+              <Layers /> Global sections
             </DropdownItem>
             {live.at ? (
               <DropdownItem onSelect={() => publish(false)}>
@@ -461,9 +510,33 @@ export function PageEditor({
         </ActionForm>
       </Dialog>
 
+      <MakeGlobalDialog
+        subAccountId={subAccountId}
+        pageId={pageId}
+        section={sections.find((s) => s.id === makeGlobalFor) ?? null}
+        saveFirst={async () => save === "saved" || (await flush())}
+        onClose={() => setMakeGlobalFor(null)}
+        onCreated={(g, sectionId) => {
+          setGlobals((list) => [...list, g].sort((a, b) => a.name.localeCompare(b.name)));
+          setQuietly({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === sectionId ? { ...x, globalId: g.id } : x)) });
+        }}
+      />
+      <GlobalSectionsDialog
+        subAccountId={subAccountId}
+        open={manageGlobals}
+        onOpenChange={setManageGlobals}
+        onChanged={setGlobals}
+        onDeleted={(id) => setQuietly({ ...latest.current, sections: latest.current.sections.map((x) => (x.globalId === id ? (({ globalId: _g, ...rest }) => rest as StoredSection)(x) : x)) })}
+      />
+
       <Dialog open={addAt !== null} onOpenChange={(o) => !o && !aiBusy && setAddAt(null)} title="Add a section" wide>
         <AddSection
           busy={aiBusy}
+          globals={globals}
+          onGlobal={(g) => {
+            insert(addAt!, { ...structuredClone(g.section), id: newId(), globalId: g.id } as StoredSection);
+            setAddAt(null);
+          }}
           onBlank={(type) => {
             insert(addAt!, { ...blankSection(type), id: newId() });
             setAddAt(null);
@@ -505,7 +578,19 @@ function SaveBadge({ state }: { state: SaveState }) {
   );
 }
 
-function AddSection({ busy, onBlank, onAi }: { busy: boolean; onBlank: (t: SectionType) => void; onAi: (instruction: string, type: SectionType | null) => void }) {
+function AddSection({
+  busy,
+  globals,
+  onGlobal,
+  onBlank,
+  onAi,
+}: {
+  busy: boolean;
+  globals: GlobalSectionItem[];
+  onGlobal: (g: GlobalSectionItem) => void;
+  onBlank: (t: SectionType) => void;
+  onAi: (instruction: string, type: SectionType | null) => void;
+}) {
   const [type, setType] = useState<SectionType | "">("");
   return (
     <div className="space-y-5">
@@ -532,6 +617,19 @@ function AddSection({ busy, onBlank, onAi }: { busy: boolean; onBlank: (t: Secti
           </Button>
         </div>
       </form>
+      {globals.length ? (
+        <div data-global-sections>
+          <p className="mb-2 text-sm font-medium text-ink">Global sections</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {globals.map((g) => (
+              <button key={g.id} type="button" onClick={() => onGlobal(g)} className="rounded-lg border border-line px-3 py-2 text-left text-sm text-ink hover:border-brand hover:bg-brand-soft">
+                <span className="flex items-center gap-1.5 font-medium"><Layers className="size-3.5 shrink-0 text-brand" /> {g.name}</span>
+                <span className="text-xs text-muted">{g.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div>
         <p className="mb-2 text-sm font-medium text-ink">Or add a blank one</p>
         <div className="grid grid-cols-3 gap-2">

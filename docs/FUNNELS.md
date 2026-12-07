@@ -422,6 +422,34 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
 
+## Global sections
+
+A section used on several pages, such as the header menu, the footer or a testimonials block, can be a **global
+section** (GHL's global sections): set it up once, change it in one place.
+
+- **Make global** (the layers button on a section in the page editor) saves it under a name. The page's section is
+  now linked to it (a "Global: <name>" badge).
+- **Add section** lists the account's global sections above the blank ones; adding one puts a linked copy on the page.
+- **Changing it on any page** changes it everywhere: saving the page updates the global section and the drafts of
+  every page using it. Live pages change when they're published, as with any edit; publishing a page also puts its
+  global sections on the live version of every other published page that uses them.
+- **Detach** (the unlink button) makes that page's copy its own again; later changes to the global section don't
+  reach it.
+- **More → Global sections** lists them with how many pages use each, to rename or delete one. Deleting keeps every
+  page's copy (draft and live) as its own.
+
+Each page keeps a full copy of the section, so published pages, previews, A/B tests and duplicates work as before.
+An editor left open while someone changed the global section on another page doesn't undo that change: only the
+global sections changed in that editor are saved from it, and the others come back up to date. Everyone with the
+Funnels module can use them (like pages). Stored in `global_sections` (`section` is the section without its per-page
+`id`); pages hold it with `globalId`. Code: `packages/core/src/global-sections.ts` (`syncGlobalSections` runs from
+`savePageContent` and `publishPage`).
+
+The AI connector: `list_global_sections`, and `update_section` with `global_section_id` inserts one; replacing a
+section with a `globalId` changes it on every page (as in the editor). `update_page` replaces the whole draft with the
+page's own sections, so links to global sections are dropped there. Pages copied from a template keep a link only if
+the global section is in the same account.
+
 ## Website (HTML) pages
 
 Besides pages built from sections, a page can be a whole HTML document: a custom website page written

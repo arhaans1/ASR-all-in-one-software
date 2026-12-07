@@ -4614,6 +4614,32 @@ describe("form views (docs/FORMS.md \"Analytics\")", () => {
   });
 });
 
+describe("global sections (docs/FUNNELS.md \"Global sections\")", () => {
+  it("the account's Funnels users read and change them; nobody else; changes are audited", async () => {
+    const { globalSections } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const section = { type: "footer", heading: "Clinic", body: "", links: [] };
+    const [g] = await as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: "Footer", section }).returning());
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(globalSections))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(globalSections))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(globalSections))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(globalSections)))).toBe("42501");
+    // Another agency can't add one to this account, or change or delete this one.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(globalSections).values({ ...base, name: "X", section })))).toBe("42501");
+    await as(ids.ownerB, (tx) => tx.update(globalSections).set({ name: "Hijacked" }));
+    await as(ids.ownerB, (tx) => tx.delete(globalSections));
+    const [still] = await t.admin.select().from(globalSections).where(eq(globalSections.id, g!.id));
+    expect(still!.name).toBe("Footer");
+    // A section needs a type, and a name.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: " ", section })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: "No type", section: { heading: "x" } })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.update(globalSections).set({ name: "Site footer" }).where(eq(globalSections.id, g!.id)));
+    await as(ids.ownerA, (tx) => tx.delete(globalSections).where(eq(globalSections.id, g!.id)));
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "global_sections"), eq(auditLog.entityId, g!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["delete", "insert", "update"]);
+  });
+});
+
 describe("client-account logo uploads (branding bucket)", () => {
   // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
   const canWrite = (userId: string, path: string) =>
