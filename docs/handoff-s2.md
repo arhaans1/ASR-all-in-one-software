@@ -235,6 +235,6 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #389 | Page sections: steps, team, social links | Steps ("How it works", numbered; also written by the AI), Team (photo, name, role, bio) and Social links (up to 8 networks as coloured buttons; empty ones left out) in the page editor; email and page social links share one network list | none |
 | #389 | Conversations: Links menu | The composer's Links menu puts the account's payment, booking, form, page and webinar links in at the cursor; read as the person (RLS), so only modules they can open | none |
 | (this PR) | Contacts: bulk Add to pipeline and Do not disturb | Contacts list bulk bar: Add to pipeline (open deal per contact in a stage, contacts with an open deal there skipped, contact owner kept) and Do not disturb on / off for email, WhatsApp or both (a note per changed contact) | none |
-| (this PR) | Social planner bulk upload (CSV) | Social planner → Bulk upload: up to 100 posts per CSV (date, time, text, first comment), as drafts, for approval or scheduled; per-row problems by row number; sample file | none |
+| (this PR) | Social planner bulk upload (CSV) | Social planner → Bulk upload: up to 100 posts per CSV (date, time, text, first comment, media library files by name or link), as drafts, for approval or scheduled; per-row problems by row number; sample file | none |
 
 Blog (draft PR #379, on hold for the user's OK) holds 0342–0343. Migration numbers used by this session: 0306–0347 (next free: 0348).

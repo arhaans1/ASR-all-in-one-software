@@ -77,16 +77,19 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 
 **Social planner → Bulk upload** (needs `social.create`) adds many posts at once, like GoHighLevel's CSV upload:
 
-- One row per post, with the columns **Date**, **Time**, **Text** and (optional) **First comment**, found by name
-  (ignoring case; "Caption", "Post" or "Message" also work for the text). Dates like `2026-12-25` or `25/12/2026`
+- One row per post, with the columns **Date**, **Time**, **Text** and (optional) **First comment** and **Image**, found
+  by name (ignoring case; "Caption", "Post" or "Message" also work for the text, "Media", "Photo" or "Video" for the
+  image). Dates like `2026-12-25` or `25/12/2026`
   (day first), times like `18:30` or `6:30 pm`, in the account's time zone. Up to 100 posts per file; a sample file
   is offered.
 - Pick the accounts every post goes to and add them as **drafts** (rows without a date stay undated), **sent for
   approval** (when the account requires approval) or **scheduled** (needs `social.publish`, and `social.approve` when
   approval is required; every row needs a date and time).
 - Each row is saved on its own, as the person, with the composer's checks. Rows with problems are listed by row
-  number and the rest are still added. Rows have no pictures or videos (add them to each post afterwards), and
-  Instagram needs one, so for Instagram accounts add the rows as drafts and schedule them once they have a picture.
+  number and the rest are still added.
+- Pictures and videos come from the account's media library (upload them there first): the Image column holds their
+  file names or their links, separated by `;` or `|` (up to 10). A name used by several files is reported; use that
+  file's link. Instagram needs at least one, so rows without one can only be drafts for Instagram.
 - Code: `importSocialPosts` in `packages/core/src/social-import.ts` (one savepoint per row), the page in
   `apps/web/src/app/s/[subAccountId]/social/import`.
 

@@ -1,4 +1,4 @@
-import { socialAccounts, socialPosts, socialPostTargets, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { mediaAssets, socialAccounts, socialPosts, socialPostTargets, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ let agencyId: string;
 let subAccountId: string;
 let fb: string;
 let otherFb: string;
+let otherSub: string;
 const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
 const scope = (userId = owner) => ({ agencyId, subAccountId, userId });
 const NOW = new Date("2026-12-07T06:00:00Z");
@@ -24,7 +25,7 @@ beforeAll(async () => {
   inboxUser = await t.createUser("inbox@example.com");
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR Media", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
-  const otherSub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Other" }));
+  otherSub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Other" }));
   await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId, userId: inboxUser, role: "user", modules: ["conversations", "contacts"] });
   const token = encryptSecret("page-token-111");
   const [a, b] = await t.admin
@@ -108,5 +109,43 @@ describe("Social planner bulk upload (CSV)", () => {
     const blocked = await as(inboxUser, (tx) => importSocialPosts(tx, scope(inboxUser), { rows: [{ date: "", time: "", text: "Sneaky" }], accountIds: [], action: "draft" }, "Asia/Kolkata", NOW));
     expect(blocked.created).toBe(0);
     expect(await t.admin.select().from(socialPosts).where(eq(socialPosts.body, "Sneaky"))).toEqual([]);
+  });
+
+  it("attaches pictures from the account's media library by file name or link", async () => {
+    const file = (sub: string, name: string, n: number) => ({ agencyId, subAccountId: sub, folder: "social", name, path: `${sub}/social/${n}-${name}`, mime: name.endsWith(".mp4") ? "video/mp4" : "image/jpeg" });
+    await t.admin.insert(mediaAssets).values([file(subAccountId, "christmas.jpg", 1), file(subAccountId, "offer.jpg", 2), file(subAccountId, "logo.jpg", 3), file(subAccountId, "logo.jpg", 4), file(otherSub, "theirs.jpg", 5)]);
+    const link = (path: string) => `https://abc.supabase.co/storage/v1/object/public/media/${path.split("/").map(encodeURIComponent).join("/")}`;
+    const result = await as(owner, (tx) =>
+      importSocialPosts(
+        tx,
+        scope(),
+        {
+          rows: [
+            { date: "", time: "", text: "With a picture", media: "christmas.jpg" },
+            { date: "", time: "", text: "Two pictures", media: ` christmas.jpg ; ${link(`${subAccountId}/social/2-offer.jpg`)}` },
+            { date: "", time: "", text: "Same name twice", media: "logo.jpg" },
+            { date: "", time: "", text: "Not there", media: "missing.jpg" },
+            { date: "", time: "", text: "Their file", media: link(`${otherSub}/social/5-theirs.jpg`) },
+          ],
+          accountIds: [fb],
+          action: "draft",
+        },
+        "Asia/Kolkata",
+        NOW,
+      ),
+    );
+    expect(result.created).toBe(2);
+    expect(result.problems).toEqual([
+      { row: 4, message: 'Several files in the media library are named "logo.jpg". Use the file\'s link instead.' },
+      { row: 5, message: 'No file named "missing.jpg" in the media library.' },
+      { row: 6, message: `"${link(`${otherSub}/social/5-theirs.jpg`)}" isn't in this account's media library.` },
+    ]);
+    const [one] = await t.admin.select().from(socialPosts).where(eq(socialPosts.body, "With a picture"));
+    expect(one!.media.map((m) => m.path)).toEqual([`${subAccountId}/social/1-christmas.jpg`]);
+    const [two] = await t.admin.select().from(socialPosts).where(eq(socialPosts.body, "Two pictures"));
+    expect(two!.media.map((m) => [m.path, m.kind])).toEqual([
+      [`${subAccountId}/social/1-christmas.jpg`, "image"],
+      [`${subAccountId}/social/2-offer.jpg`, "image"],
+    ]);
   });
 });

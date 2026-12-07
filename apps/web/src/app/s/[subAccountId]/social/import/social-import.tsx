@@ -10,13 +10,14 @@ import { importSocialPostsAction } from "../actions";
 
 /** Same as SOCIAL_IMPORT_MAX_ROWS in @asr/core (the server checks it). */
 const MAX_ROWS = 100;
-const SAMPLE = 'Date,Time,Text,First comment\n2026-12-25,10:00,"Merry Christmas from all of us! 🎄",\n26/12/2026,6:30 pm,"Our year-end offer starts today. Book now: https://example.com/offer","Link in bio too"\n';
+const SAMPLE = 'Date,Time,Text,First comment,Image\n2026-12-25,10:00,"Merry Christmas from all of us! 🎄",,christmas.jpg\n26/12/2026,6:30 pm,"Our year-end offer starts today. Book now: https://example.com/offer","Link in bio too",\n';
 
 const COLUMNS: Record<keyof SocialImportRow, string[]> = {
   date: ["date", "day", "publish date"],
   time: ["time", "publish time"],
   text: ["text", "post", "caption", "message", "content", "body"],
   firstComment: ["first comment", "first_comment", "comment"],
+  media: ["image", "images", "media", "photo", "picture", "video", "image url", "media url"],
 };
 
 function download() {
@@ -26,15 +27,16 @@ function download() {
   URL.revokeObjectURL(url);
 }
 
-/** The CSV's rows as posts: columns found by name, ignoring case ("Date", "Time", "Text", "First comment"). */
+/** The CSV's rows as posts: columns found by name, ignoring case ("Date", "Time", "Text", "First comment", "Image"). */
 function toRows(headers: string[], data: Record<string, string>[]): SocialImportRow[] {
   const find = (names: string[]) => headers.find((h) => names.includes(h.trim().toLowerCase()));
-  const col = { date: find(COLUMNS.date), time: find(COLUMNS.time), text: find(COLUMNS.text), firstComment: find(COLUMNS.firstComment) };
+  const col = { date: find(COLUMNS.date), time: find(COLUMNS.time), text: find(COLUMNS.text), firstComment: find(COLUMNS.firstComment), media: find(COLUMNS.media) };
   return data.map((r) => ({
     date: (col.date && r[col.date]) || "",
     time: (col.time && r[col.time]) || "",
     text: (col.text && r[col.text]) || "",
     firstComment: (col.firstComment && r[col.firstComment]) || null,
+    media: (col.media && r[col.media]) || null,
   }));
 }
 
@@ -74,7 +76,7 @@ export function SocialImport({
       skipEmptyLines: "greedy",
       complete: (res) => {
         const headers = (res.meta.fields ?? []).filter(Boolean);
-        if (!headers.some((h) => COLUMNS.text.includes(h.trim().toLowerCase()))) return setError('We couldn\'t find a "Text" column. The first row needs the column names: Date, Time, Text, First comment.');
+        if (!headers.some((h) => COLUMNS.text.includes(h.trim().toLowerCase()))) return setError('We couldn\'t find a "Text" column. The first row needs the column names: Date, Time, Text, First comment, Image.');
         if (!res.data.length) return setError("We couldn't find any posts in that file.");
         if (res.data.length > MAX_ROWS) return setError(`That file has ${res.data.length} posts. Upload up to ${MAX_ROWS} at a time.`);
         setFileName(file.name);
@@ -100,8 +102,9 @@ export function SocialImport({
         <div className="space-y-2 text-sm text-muted">
           <p>
             One row per post, with the columns <strong className="text-ink">Date</strong>, <strong className="text-ink">Time</strong>, <strong className="text-ink">Text</strong> and (optional){" "}
-            <strong className="text-ink">First comment</strong>. Dates like 2026-12-25 or 25/12/2026, times like 18:30 or 6:30 pm, in the account&apos;s time zone ({timezone}). Rows
-            without a date become drafts. Pictures and videos can be added to each post afterwards.
+            <strong className="text-ink">First comment</strong> and <strong className="text-ink">Image</strong>. Dates like 2026-12-25 or 25/12/2026, times like 18:30 or 6:30 pm, in the
+            account&apos;s time zone ({timezone}). Rows without a date become drafts. For pictures and videos, upload them to the media library first and put their file names (or links)
+            in the Image column, separated by ; (Instagram needs one).
           </p>
           <button type="button" onClick={download} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
             <Download className="size-4" /> Download a sample file
