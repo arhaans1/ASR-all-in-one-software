@@ -4,11 +4,11 @@ import {
   addMemberComment,
   addStudentLessonComment,
   blockMember,
-  createMemberPost,
   communityImagePath,
   communityImageStore,
   compressCommunityImage,
   deleteOwn,
+  deleteOwnPendingPost,
   deleteOwnPost,
   MAX_COMMUNITY_IMAGE_BYTES,
   removeCommunityImage,
@@ -20,11 +20,15 @@ import {
   sendReplyNotice,
   sendStudentChat,
   sendStudentLink,
+  saveVideoPosition,
   setLessonDone,
   submitAssignment,
+  submitMemberPost,
   submitQuiz,
   studentCancelSubscription,
+  studentCancelJoin,
   studentChangePlan,
+  studentJoinGroup,
   studentUnlockCourse,
   toggleLike,
   votePoll,
@@ -62,6 +66,13 @@ export async function setLessonDoneAction(subAccountId: string, courseId: string
   if (!contactId) redirect(`/learn/${subAccountId}`);
   await withService(getDatabase(), (tx) => setLessonDone(tx, subAccountId, contactId, lessonId, done));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
+}
+
+/** Saves where the signed-in student is in a lesson's video, so it picks up there next time. */
+export async function saveVideoPositionAction(subAccountId: string, lessonId: string, position: number, duration: number | null): Promise<void> {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) return;
+  await withService(getDatabase(), (tx) => saveVideoPosition(tx, subAccountId, contactId, lessonId, position, duration));
 }
 
 /** Grades the lesson's quiz for the signed-in student; passing completes the lesson. */
@@ -152,9 +163,13 @@ export async function memberPostAction(subAccountId: string, communityId: string
       const { data } = await compressCommunityImage(Buffer.from(await file.arrayBuffer()));
       imageUrl = await store.put(communityImagePath(subAccountId, contactId), data);
     }
-    await withService(getDatabase(), (tx) =>
-      createMemberPost(tx, subAccountId, contactId, { channelId: String(form.get("channelId") ?? ""), title: String(form.get("title") ?? ""), body: String(form.get("body") ?? ""), imageUrl }),
+    const posted = await withService(getDatabase(), (tx) =>
+      submitMemberPost(tx, subAccountId, contactId, { channelId: String(form.get("channelId") ?? ""), title: String(form.get("title") ?? ""), body: String(form.get("body") ?? ""), imageUrl }),
     );
+    if (posted.pending) {
+      revalidatePath(`/learn/${subAccountId}`, "layout");
+      return { ok: true, at: Date.now(), message: "Sent. The team checks posts here first: it shows up once they approve it." };
+    }
   } catch (error) {
     if (imageUrl) await removeCommunityImage(imageUrl, subAccountId, store);
     if (!(error instanceof UserFacingError)) console.error("member post failed", error);
@@ -236,6 +251,35 @@ export async function deleteOwnAction(subAccountId: string, communityId: string,
   // Before the redirect (which throws): otherwise the feed it lands on still shows the post.
   revalidatePath(`/learn/${subAccountId}`, "layout");
   if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
+}
+
+/** Joins an open group, or asks to join one by request (docs/COMMUNITY.md "Joining groups"). */
+export async function joinGroupAction(subAccountId: string, communityId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  const answers = [0, 1, 2].map((i) => String(form.get(`answer${i}`) ?? ""));
+  try {
+    const result = await withService(getDatabase(), (tx) => studentJoinGroup(tx, subAccountId, contactId, communityId, answers));
+    revalidatePath(`/learn/${subAccountId}`, "layout");
+    if (result === "requested" || result === "pending") return { ok: true, at: Date.now(), message: "Request sent. You'll get in once the team approves it." };
+    return { ok: true, at: Date.now(), message: "You're in! Welcome to the group." };
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) console.error("join group failed", error);
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't join. Please try again." };
+  }
+}
+
+export async function cancelJoinAction(subAccountId: string, communityId: string): Promise<void> {
+  const contactId = await member(subAccountId);
+  await withService(getDatabase(), (tx) => studentCancelJoin(tx, subAccountId, contactId, communityId));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
+/** A member deletes their own post that's still waiting for approval (docs/COMMUNITY.md "Post approval"). */
+export async function deletePendingAction(subAccountId: string, id: string): Promise<void> {
+  const contactId = await member(subAccountId);
+  const image = await withService(getDatabase(), (tx) => deleteOwnPendingPost(tx, subAccountId, contactId, id));
+  await removeCommunityImage(image, subAccountId);
+  revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
 /** The buyer cancels their own subscription: it ends at the end of the paid period. */

@@ -5,11 +5,20 @@ import { signaturePath, SIGNATURE_HEIGHT, SIGNATURE_WIDTH } from "@asr/core/form
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const day = (d: string | null) => (d ? DATE.format(new Date(`${d}T12:00:00+05:30`)) : "");
 
-export type ViewDocument = Omit<PublicDocument, "business" | "bank"> & {
+export type ViewDocument = Omit<PublicDocument, "business" | "bank" | "fields" | "fieldValues"> & {
+  fields?: PublicDocument["fields"];
+  fieldValues?: PublicDocument["fieldValues"];
   business: string;
   bank: PublicDocument["bank"];
   paymentMethod?: string | null;
 };
+
+/** A client's answer as shown: a date written out, a ticked box as "Yes". */
+function fieldText(type: string, v: string | boolean) {
+  if (type === "checkbox") return v === true ? "Yes" : "No";
+  if (type === "date" && typeof v === "string") return day(v);
+  return String(v);
+}
 
 /** What a document is called at the top: a GST invoice is a "Tax invoice"; a non-GST one is just an "Invoice". */
 function heading(d: ViewDocument) {
@@ -28,6 +37,7 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
   const hasLines = d.lines.length > 0;
   const sig = signaturePath(d.signature);
   const seller = d.seller;
+  const answered = (d.fields ?? []).filter((f) => d.fieldValues?.[f.id] !== undefined);
   return (
     <div className="mx-auto max-w-3xl bg-white p-6 text-[13px] text-[#0b0b10] sm:p-10 print:p-0">
       {d.status === "void" ? <p className="mb-4 rounded-md bg-[#fef3f2] px-3 py-2 font-semibold text-[#b42318]">This {d.kind} was cancelled.</p> : null}
@@ -177,7 +187,50 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
         </div>
       ) : null}
 
-      {d.respondedAt && (d.status === "accepted" || d.status === "signed") ? (
+      {answered.length ? (
+        <div className="mt-6 rounded-lg border border-black/10 p-4" data-field-answers="">
+          <p className="mb-2 text-xs font-semibold tracking-wide text-black/50 uppercase">Filled in by the client</p>
+          <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+            {answered.map((f) => (
+              <div key={f.id}>
+                <dt className="inline text-black/60">{f.label}: </dt>
+                <dd className="inline">{fieldText(f.type, d.fieldValues![f.id]!)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : null}
+
+      {d.signing && (d.signing.clientSigned || d.signing.countersignedAt || d.signing.signers.some((x) => x.signedAt)) ? (
+        <div className="mt-8 border-t border-black/10 pt-4" data-signatures="">
+          <p className="text-xs font-semibold tracking-wide text-black/50 uppercase">
+            {d.status === "signed" || d.status === "accepted" ? "Signed by everyone" : "Signatures so far"}
+          </p>
+          <div className="mt-2 grid gap-4 sm:grid-cols-2">
+            {[
+              ...(d.signing.clientSigned ? [{ key: "client", name: d.signerName, role: d.client.companyName || d.client.name || "Client", signature: d.signature, at: null as string | null }] : []),
+              ...d.signing.signers.filter((x) => x.signedAt).map((x, i) => ({ key: `s${i}`, name: x.signerName, role: x.name, signature: x.signature, at: x.signedAt })),
+              ...(d.signing.countersignedAt ? [{ key: "us", name: d.signing.countersignerName, role: d.business, signature: d.signing.countersignature, at: d.signing.countersignedAt }] : []),
+            ].map((x) => {
+              const path = signaturePath(x.signature);
+              return (
+                <div key={x.key}>
+                  {path ? (
+                    <svg viewBox={`0 0 ${SIGNATURE_WIDTH} ${SIGNATURE_HEIGHT}`} className="h-16 w-48" role="img" aria-label={`Signature of ${x.name ?? x.role}`}>
+                      <path d={path} fill="none" stroke="#111827" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : null}
+                  <p>
+                    {x.name}
+                    {x.role && x.role !== x.name ? <span className="text-black/50"> · {x.role}</span> : null}
+                  </p>
+                  {x.at ? <p className="text-black/50">{DATE.format(new Date(x.at))}</p> : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : d.respondedAt && (d.status === "accepted" || d.status === "signed") ? (
         <div className="mt-8 border-t border-black/10 pt-4">
           <p className="text-xs font-semibold tracking-wide text-black/50 uppercase">{d.status === "signed" ? "Signed" : "Accepted"}</p>
           {sig ? (

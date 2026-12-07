@@ -206,6 +206,15 @@ Pages are built from a prompt, not by dragging blocks.
 | Custom domains for published sites | Vercel to start; Cloudflare for SaaS if domain/bandwidth costs grow | — |
 | Mobile app (Phase 5) | Expo / React Native | — |
 
+#### Install as an app (PWA)
+The team app installs as a Progressive Web App from **Install app** in the user menu (`components/shell/install-app.tsx`):
+Chrome, Edge and Android get the browser's own install prompt (`beforeinstallprompt`, kept from page load); iPhone and
+iPad get a dialog with the Share → Add to Home Screen steps; other browsers get steps for their menu. Running as the
+installed app (standalone), the item reads "App installed". The manifest is `app/app.webmanifest/route.ts`, icons come from `lib/pwa.ts`, and `public/sw.js` is a small service worker that only
+caches build files (`/_next/static/`) and shows `public/offline.html` when an app screen can't load. It never caches
+pages or account data, so a signed-out or switched person never sees someone else's screens. Standalone layout: safe
+areas for the notch / home bar (`data-safe-area` in globals.css) and no pull-to-refresh bounce. Free: no app stores.
+
 ## Expected monthly running cost at launch
 
 Rough figures — check current pricing before signing up.

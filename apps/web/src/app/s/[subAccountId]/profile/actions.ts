@@ -1,6 +1,6 @@
 "use server";
 
-import { LOGO_MAX_BYTES, LOGO_TYPES, saveTaxProfile, setSubAccountLogo, UserFacingError } from "@asr/core";
+import { LOGO_MAX_BYTES, LOGO_TYPES, parseColorList, saveBrandKit, saveTaxProfile, setSubAccountLogo, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -21,6 +21,22 @@ function storagePath(url: string | null): string | null {
   const marker = `/storage/v1/object/public/${BUCKET}/`;
   const i = url.indexOf(marker);
   return i === -1 ? null : decodeURIComponent(url.slice(i + marker.length));
+}
+
+export async function saveBrandKitAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    await asUser((tx) =>
+      saveBrandKit(tx, { agencyId: ctx.agency.id, subAccountId }, {
+        colors: parseColorList(formText(form, "colors")),
+        font: formText(form, "font") === "serif" ? "serif" : "sans",
+        tagline: formText(form, "tagline"),
+        voice: formText(form, "voice"),
+      }),
+    );
+    revalidatePath(`/s/${subAccountId}`, "layout");
+    return { message: "Brand kit saved." };
+  });
 }
 
 export async function saveTaxProfileAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {

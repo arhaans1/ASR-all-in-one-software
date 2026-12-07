@@ -13,7 +13,7 @@ export async function setProjectStatusAction(agencyId: string, subAccountId: str
     await requireAgency(agencyId);
     await asUser((tx) => setProjectStatus(tx, subAccountId, projectId, status));
     revalidatePath(`/agency/${agencyId}/projects`);
-    revalidatePath(`/s/${subAccountId}/projects/${projectId}`);
+    revalidatePath(`/s/${subAccountId}/dashboard`, "layout");
     return null;
   });
 }
@@ -32,7 +32,7 @@ export async function createAgencyProjectAction(agencyId: string, _: ActionState
       return createProject(tx, { agencyId, subAccountId, userId: ctx.userId }, { ...projectDetails(form), funnelType: template || null });
     });
     revalidatePath(`/agency/${agencyId}/projects`);
-    target = `/s/${subAccountId}/projects/${id}`;
+    target = `/s/${subAccountId}/dashboard/project?project=${id}`;
   });
   if (state?.error) return state;
   redirect(target);
@@ -44,7 +44,7 @@ export async function agencyBoardAction(agencyId: string, subAccountId: string, 
     const ctx = await requireModule(subAccountId, "projects");
     const id = await asUser((tx) => applyBoardOp(tx, { agencyId: ctx.agency.id, subAccountId }, projectId, op));
     revalidatePath(`/agency/${agencyId}/projects`);
-    revalidatePath(`/s/${subAccountId}/projects/${projectId}`);
+    revalidatePath(`/s/${subAccountId}/dashboard`, "layout");
     return id;
   });
 }

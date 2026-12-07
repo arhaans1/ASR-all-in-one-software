@@ -18,3 +18,4 @@ next-env.d.ts
 # Playwright end-to-end output
 test-results/
 playwright-report/
+apps/e2e/smoke-report

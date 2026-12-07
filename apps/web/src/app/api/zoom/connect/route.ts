@@ -1,4 +1,4 @@
-import { startZoomConnection, UserFacingError, zoomConfigured } from "@asr/core";
+import { startZoomConnection, UserFacingError, zoomConfigured, zoomFailureReason } from "@asr/core";
 import { NextResponse } from "next/server";
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireUser } from "@/lib/session";
@@ -14,7 +14,9 @@ export async function GET() {
     const redirect = await asUser((tx) => startZoomConnection(tx, user.sub, `${origin}/api/zoom/callback`));
     return NextResponse.redirect(redirect);
   } catch (error) {
-    if (!(error instanceof UserFacingError)) console.error("zoom connect failed", error);
-    return NextResponse.redirect(`${origin}/account/calendar?zoom=error`);
+    const reason = zoomFailureReason(error);
+    // "setup" means the server's Composio settings need fixing (e.g. COMPOSIO_API_KEY isn't a valid project API key).
+    if (!(error instanceof UserFacingError)) console.error(`zoom connect failed (${reason})`, (error instanceof Error ? error.message : String(error)).replace(/\b[a-z]{2,4}_[\w*-]{2,}/gi, "[key]"));
+    return NextResponse.redirect(`${origin}/account/calendar?zoom=${reason === "setup" ? "setup" : "error"}`);
   }
 }
