@@ -1,10 +1,11 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listProducts, oneByOne } from "@asr/core";
+import { canEditCustomCode, canManage, FUNNEL_KINDS, funnelStats, getFunnel, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardBody, CardHeader, formatMoney, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, formatMoney, PageHeader, table } from "@/components/ui";
+import { RangeTabs } from "@/components/range-tabs";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { Dialog } from "@/components/ui/overlay";
@@ -19,6 +20,7 @@ import { StepsEditor, type EditorStep } from "./steps-editor";
 
 const TABS = [
   ["overview", "Overview"],
+  ["stats", "Stats"],
   ["settings", "Settings"],
   ["products", "Products"],
   ["tracking", "Tracking"],
@@ -36,7 +38,7 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: f ? f.name : "Funnel" };
 }
 
-export default async function FunnelPage({ params, searchParams }: { params: Promise<{ subAccountId: string; funnelId: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function FunnelPage({ params, searchParams }: { params: Promise<{ subAccountId: string; funnelId: string }>; searchParams: Promise<{ tab?: string; days?: string }> }) {
   const { subAccountId, funnelId } = await params;
   const q = await searchParams;
   const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : "overview";
@@ -195,6 +197,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
           </div>
         </div>
       ) : null}
+
+      {tab === "stats" ? <FunnelStatsTab subAccountId={subAccountId} funnelId={f.id} days={reportDays(q.days)} base={`${base}/funnels/${f.id}`} /> : null}
 
       {tab === "settings" ? (
         <div className="max-w-3xl space-y-6">
@@ -360,5 +364,59 @@ async function FunnelTracking({ subAccountId, funnelId, admin, initial }: { subA
       </Card>
       {admin ? <MetaDatasetsCard subAccountId={subAccountId} datasets={datasets} /> : null}
     </div>
+  );
+}
+
+const num = (v: number) => v.toLocaleString("en-IN");
+const money = (r: Record<string, number>) => {
+  const parts = Object.entries(r).filter(([, v]) => v !== 0).map(([c, v]) => formatMoney(v, c));
+  return parts.length ? parts.join(" + ") : "—";
+};
+
+/** Each step's views, unique visitors, opt-ins and sales for 7, 30 or 90 days (docs/FUNNELS.md "Stats"). */
+async function FunnelStatsTab({ subAccountId, funnelId, days, base }: { subAccountId: string; funnelId: string; days: ReportDays; base: string }) {
+  const s = await asUser((tx) => funnelStats(tx, subAccountId, funnelId, days));
+  return (
+    <Card>
+      <CardHeader
+        title="Stats"
+        description="Views and unique visitors are counted by the published pages (robots and the app's previews aren't). Opt-ins are forms, webinar sign-ups and bookings made on the page; sales are its visitors who paid afterwards, after refunds. In the account's time zone."
+        actions={<RangeTabs base={base} days={days} query="tab=stats" />}
+      />
+      <CardBody className="p-0">
+        <div className="overflow-x-auto">
+          <table className={table.table} data-funnel-stats>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Step</th>
+                <th className={`${table.th} text-right`}>Views</th>
+                <th className={`${table.th} text-right`}>Unique</th>
+                <th className={`${table.th} text-right`}>Opt-ins</th>
+                <th className={`${table.th} text-right`}>Opt-in rate</th>
+                <th className={`${table.th} text-right`}>Sales</th>
+                <th className={`${table.th} text-right`}>Revenue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.steps.map((x) => (
+                <tr key={x.stepId} data-step={x.name} className={table.row}>
+                  <td className={table.td}>
+                    <span className="font-medium text-ink">{x.name}</span>
+                    {x.kind === "checkout" ? <span className="block text-xs text-muted">Paid orders of the funnel&apos;s product</span> : x.pageId ? null : <span className="block text-xs text-muted">Not a page: no views</span>}
+                  </td>
+                  <td className={`${table.td} text-right tabular-nums`}>{x.views === null ? "—" : num(x.views)}</td>
+                  <td className={`${table.td} text-right tabular-nums`}>{x.uniques === null ? "—" : num(x.uniques)}</td>
+                  <td className={`${table.td} text-right tabular-nums`}>{x.optIns === null ? "—" : num(x.optIns)}</td>
+                  <td className={`${table.td} text-right tabular-nums`}>{x.uniques ? `${(optInRate(x) * 100).toFixed(1)}%` : "—"}</td>
+                  <td className={`${table.td} text-right tabular-nums`}>{x.pageId || x.kind === "checkout" ? num(x.sales) : "—"}</td>
+                  <td className={`${table.td} text-right tabular-nums`}>{money(x.revenue)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {s.steps.length === 0 ? <p className="p-5 text-sm text-muted">This funnel has no steps.</p> : null}
+      </CardBody>
+    </Card>
   );
 }

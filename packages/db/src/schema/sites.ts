@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -131,6 +131,30 @@ export const pageAbVisits = pgTable(
     foreignKey({ name: "page_ab_visits_test_fk", columns: [t.testId, t.subAccountId], foreignColumns: [pageAbTests.id, pageAbTests.subAccountId] }).onDelete("cascade"),
     unique("page_ab_visits_visitor_key").on(t.testId, t.visitorId),
     check("page_ab_visits_variant_check", sql`${t.variant} in ('a', 'b')`),
+  ],
+);
+
+/**
+ * Page views for funnel stats (docs/FUNNELS.md "Stats"): one row per page, visitor and day (the account's
+ * time zone), with how many times they viewed it that day. Written only by app.record_page_view from the
+ * page's tracker beacon; rows older than 100 days are removed by the jobs tick.
+ */
+export const pageVisits = pgTable(
+  "page_visits",
+  {
+    ...tenantColumns,
+    pageId: uuid("page_id").notNull(),
+    visitorId: uuid("visitor_id").notNull(),
+    day: date("day").notNull(),
+    views: integer("views").notNull().default(1),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "page_visits_pkey", columns: [t.pageId, t.day, t.visitorId] }),
+    foreignKey({ name: "page_visits_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "page_visits_page_fk", columns: [t.pageId, t.subAccountId], foreignColumns: [pages.id, pages.subAccountId] }).onDelete("cascade"),
+    index("page_visits_day_idx").on(t.day),
+    check("page_visits_views_check", sql`${t.views} > 0`),
   ],
 );
 

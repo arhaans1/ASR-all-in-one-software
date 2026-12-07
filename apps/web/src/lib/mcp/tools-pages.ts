@@ -1,5 +1,8 @@
 import "server-only";
 import {
+  funnelStats,
+  optInRate,
+  reportDays,
   addFunnelStep,
   aiPageSchema,
   canManage,
@@ -38,6 +41,7 @@ import {
   withIds,
   type PageContent,
 } from "@asr/core";
+import { requireModuleAccess } from "./access";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -258,6 +262,28 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     return (await ctx.as((tx) => listFunnels(tx, a.scope.subAccountId))).map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status, url: funnelUrl(a.scope.subAccountId, f.id) }));
   }, { readOnly: true });
+
+  tool(
+    "get_funnel_stats",
+    "A funnel's numbers per step over 7, 30 or 90 days (the account's time zone): page views, unique visitors, opt-ins made on the page (forms, webinar sign-ups, bookings; each visitor once), the opt-in rate, and sales by the page's visitors afterwards with revenue after refunds (rupees, per currency). Checkout steps count paid orders of the funnel's product. Steps that aren't pages have no views (null).",
+    { ...subArg, funnel_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, funnel_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const s = await ctx.as((tx) => funnelStats(tx, a.scope.subAccountId, funnel_id, reportDays(days)));
+      if (!s.steps.length && !(await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, funnel_id)))) throw new UserFacingError("No funnel with that id.");
+      return {
+        days: s.days,
+        url: `${funnelUrl(a.scope.subAccountId, funnel_id)}?tab=stats&days=${s.days}`,
+        steps: s.steps.map((x) => ({
+          ...x,
+          optInRate: x.uniques ? Math.round(optInRate(x) * 1000) / 1000 : null,
+          revenue: Object.fromEntries(Object.entries(x.revenue).map(([c, v]) => [c, Math.round(v) / 100])),
+        })),
+      };
+    },
+    { readOnly: true },
+  );
 
   tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist.", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
     const a = await ctx.account(sub_account_id);
