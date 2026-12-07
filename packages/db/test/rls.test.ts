@@ -4075,6 +4075,43 @@ describe("goals", () => {
     const [lost] = await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ status: "lost" }).where(eq(opportunities.id, o!.id)).returning());
     expect(lost!.wonAt).toBeNull();
   });
+
+  it("deal stage history is written by the database and read with the Opportunities module", async () => {
+    const { dealStageMoves, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [pipe] = await t.admin.insert(pipelines).values({ ...base, name: "Moves pipe" }).returning();
+    const [s1, s2] = await t.admin.insert(pipelineStages).values([
+      { ...base, pipelineId: pipe!.id, name: "New", position: 0 },
+      { ...base, pipelineId: pipe!.id, name: "Booked", position: 1 },
+    ]).returning();
+    const [c] = await t.admin.insert(contacts).values({ ...base, firstName: "Mover" }).returning();
+    const [o] = await as(ids.clientAdmin, (tx) => tx.insert(opportunities).values({ ...base, pipelineId: pipe!.id, stageId: s1!.id, contactId: c!.id, title: "Moving deal" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ title: "Renamed" }).where(eq(opportunities.id, o!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ stageId: s2!.id }).where(eq(opportunities.id, o!.id)));
+    const mine = (userId: string) => as(userId, (tx) => tx.select().from(dealStageMoves).where(eq(dealStageMoves.opportunityId, o!.id)));
+    const seen = await mine(ids.clientAdmin);
+    expect(seen.map((m) => [m.fromStageId, m.stageId, m.movedBy])).toEqual(expect.arrayContaining([
+      [null, s1!.id, ids.clientAdmin],
+      [s1!.id, s2!.id, ids.clientAdmin],
+    ]));
+    expect(seen).toHaveLength(2);
+    // Nobody writes it by hand.
+    const row = { ...base, opportunityId: o!.id, pipelineId: pipe!.id, stageId: s1!.id };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(dealStageMoves).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(dealStageMoves).set({ stageId: s1!.id })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(dealStageMoves)))).toBe("42501");
+    // Without Opportunities, from another agency, signed out: nothing.
+    const plain = await t.createUser("moves-plain@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: plain, role: "user", modules: ["contacts"] }));
+    expect(await mine(plain)).toEqual([]);
+    expect(await mine(ids.ownerB)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(dealStageMoves)))).toBe("42501");
+    // Deleting the deal removes its history (audited).
+    await as(ids.clientAdmin, (tx) => tx.delete(opportunities).where(eq(opportunities.id, o!.id)));
+    expect(await t.admin.select().from(dealStageMoves).where(eq(dealStageMoves.opportunityId, o!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "deal_stage_moves"), eq(auditLog.entityId, seen[0]!.id)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
 });
 
 describe("conversation AI (docs/CONVERSATIONS.md \"AI replies\")", () => {

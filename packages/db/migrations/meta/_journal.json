@@ -2633,6 +2633,20 @@
       "when": 1796638086363,
       "tag": "0389_drip_on_lessons_in_order_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 376,
+      "version": "7",
+      "when": 1796638657434,
+      "tag": "0390_deal_stage_moves",
+      "breakpoints": true
+    },
+    {
+      "idx": 377,
+      "version": "7",
+      "when": 1796638669678,
+      "tag": "0391_deal_stage_moves_fns",
+      "breakpoints": true
     }
   ]
 }

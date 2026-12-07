@@ -103,6 +103,30 @@ It reads as the signed-in person: without the Calendars module there is nothing 
 and `appointmentTable` in `packages/core/src/appointment-report.ts`. MCP: `get_appointment_report`
 (docs/MCP-TOOLS.md "Appointment report").
 
+## Pipeline
+
+**Reporting → Open deals by stage → Pipeline report** opens the pipeline report (`/s/<account>/reporting/pipeline`):
+how deals move through one pipeline over the last 7, 30 or 90 days (GHL's opportunity / stage conversion report).
+With more than one pipeline, tabs pick which.
+
+| Column | Counts |
+|---|---|
+| Reached | deals that entered the stage in the range, each counted once, and their value |
+| Moved on | of those, deals that later went to a later stage, or were won |
+| Conversion | moved on ÷ reached; "—" when none reached it |
+| Avg. time in stage | average days between entering the stage and moving to another one, for deals that entered in the range and left |
+| Open now / Open value | open deals in the stage today, whenever they arrived |
+
+The tiles: new deals (reached the first stage), won in the range (by when they were marked won), win rate (won ÷
+new deals) and open deals now.
+
+Stage history: each time a deal is added or its stage (or pipeline) changes, the database writes a row to
+`deal_stage_moves` (the trigger `app.opportunity_stage_move`, migration 0391), with the stage it came from (same
+pipeline only), the stage it went to, who moved it and when. Nobody writes or edits it by hand; it goes when the deal is
+deleted. Deals added before the history began count as entering their current stage when they were added. It reads as
+the signed-in person: the Opportunities module and their data scope (a person who sees only their own deals sees only
+those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`.
+
 ## Conversations
 
 **Reporting → Messages sent** (the tile) opens the conversation report (`/s/<account>/reporting/conversations`): the
