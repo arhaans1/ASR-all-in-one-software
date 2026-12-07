@@ -130,13 +130,29 @@ export const videoSection = z.object({
   ctaDelaySeconds: z.number().int().describe("Show the button only after this many seconds of the video (0 = straight away)"),
 });
 
-export const countdownSection = z.object({
+/** What the AI writes for a countdown (a fixed date); the evergreen and redirect settings are set by people. */
+const countdownAiSection = z.object({
   type: z.literal("countdown"),
   heading: z.string().nullable(),
   endsAt: z.string().describe('When it ends: an ISO date-time like "2026-03-14T19:00:00+05:30", or "" if unknown'),
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
+});
+
+/** Most an evergreen countdown can run per visitor: 30 days. */
+export const EVERGREEN_MAX_MINUTES = 43_200;
+
+export const countdownSection = countdownAiSection.extend({
+  evergreenMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(EVERGREEN_MAX_MINUTES)
+    .nullable()
+    .optional()
+    .describe("Evergreen: each visitor gets this many minutes from their first visit (endsAt is then ignored); null for a fixed date"),
+  expiredHref: href.nullable().optional().describe("Where visitors are sent once the time is up (https:// or another page), or null to stay"),
 });
 
 /** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */
@@ -262,7 +278,10 @@ export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
  * and footer (shared across a site's pages), and the map (a real address).
  */
 const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, mapSection];
-const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
+const aiSectionUnion = z.discriminatedUnion(
+  "type",
+  SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)).map((x) => (x === countdownSection ? countdownAiSection : x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]],
+);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export const SECTION_TYPES = SECTION_SCHEMAS.map((s) => s.shape.type.value) as SectionType[];

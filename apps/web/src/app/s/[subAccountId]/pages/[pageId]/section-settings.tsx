@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -373,10 +373,36 @@ function SectionFields({
   if (section.type === "countdown") {
     return (
       <div className="space-y-5">
-        <DateTimeInZone value={section.endsAt} onChange={(v) => set("endsAt", v)} />
+        <div>
+          <Label htmlFor="countdown-mode">Counts down to</Label>
+          <Select
+            id="countdown-mode"
+            value={section.evergreenMinutes ? "evergreen" : "date"}
+            onChange={(e) => set("evergreenMinutes", e.target.value === "evergreen" ? 15 : null)}
+          >
+            <option value="date">A date and time</option>
+            <option value="evergreen">A set time from each visitor&apos;s first visit (evergreen)</option>
+          </Select>
+        </div>
+        {section.evergreenMinutes ? (
+          <EvergreenLength minutes={section.evergreenMinutes} onChange={(m) => set("evergreenMinutes", m)} />
+        ) : (
+          <DateTimeInZone value={section.endsAt} onChange={(v) => set("endsAt", v)} />
+        )}
         <div>
           <Label>When time is up, show</Label>
           <Input value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
+        </div>
+        <div>
+          <Label htmlFor="countdown-expired-href" hint="Optional: another page or an https:// link. Leave empty to stay on the page.">
+            Then send visitors to
+          </Label>
+          <Input
+            id="countdown-expired-href"
+            value={section.expiredHref ?? ""}
+            placeholder="https://… or /p/…"
+            onChange={(e) => set("expiredHref", e.target.value.trim() ? e.target.value : null)}
+          />
         </div>
         <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
         {fieldsOf(withoutLink(s), set)}
@@ -444,6 +470,36 @@ function SectionFields({
         </div>
       ))}
       <p className="text-xs text-muted">Tip: click any text on the page to change it.</p>
+    </div>
+  );
+}
+
+/** An evergreen countdown's length per visitor, in minutes, hours or days (stored as minutes, at most 30 days). */
+function EvergreenLength({ minutes, onChange }: { minutes: number; onChange: (m: number) => void }) {
+  const unit = minutes % 1440 === 0 ? 1440 : minutes % 60 === 0 ? 60 : 1;
+  return (
+    <div>
+      <Label htmlFor="countdown-length" hint="Each visitor's own timer starts the first time they open the page, and keeps going if they come back on the same device.">
+        Length
+      </Label>
+      <div className="flex gap-2">
+        <Input
+          id="countdown-length"
+          type="number"
+          min={1}
+          className="w-28"
+          value={minutes / unit}
+          onChange={(e) => {
+            const n = Math.floor(Number(e.target.value));
+            if (n >= 1) onChange(Math.min(n * unit, EVERGREEN_MAX_MINUTES));
+          }}
+        />
+        <Select aria-label="Length unit" value={String(unit)} onChange={(e) => onChange(Math.min((minutes / unit) * Number(e.target.value), EVERGREEN_MAX_MINUTES))}>
+          <option value="1">minutes</option>
+          <option value="60">hours</option>
+          <option value="1440">days</option>
+        </Select>
+      </div>
     </div>
   );
 }

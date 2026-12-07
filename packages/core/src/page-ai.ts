@@ -143,7 +143,8 @@ export async function rewriteSection(ai: AiClient, brand: BrandContext, content:
   const { id, ...section } = current;
   const prompt = `${brandBlock(brand)}\n\nThe page's sections:\n${pageOutline(content)}\n\nCurrent section (JSON):\n${JSON.stringify(section)}\n\nRewrite this section: ${instruction.trim()}\nKeep the same section type unless the instruction asks for a different one.`;
   const result = await ai.generate({ system: SYSTEM, prompt, schema: aiSectionSchema, name: "section" });
-  const updated: StoredSection = { ...result.data.section, id };
+  // Settings only people set (an evergreen countdown, button events) stay when the AI keeps the section's type.
+  const updated: StoredSection = { ...(result.data.section.type === current.type ? section : {}), ...result.data.section, id } as StoredSection;
   return { section: updated, usage: result };
 }
 

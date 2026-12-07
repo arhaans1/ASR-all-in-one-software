@@ -422,6 +422,22 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
 
+## Evergreen countdown
+
+The Countdown section counts down to **a date and time** (an event, a launch) or, like GoHighLevel's evergreen timer,
+to **a set time from each visitor's first visit**: "this price is yours for the next 15 minutes". Pick it under
+**Counts down to** in the section's settings, then the length in minutes, hours or days (up to 30 days).
+
+- Each visitor's timer starts the first time they open the page. It's kept in their browser for that page and section,
+  so reloading or coming back later on the same device carries on rather than starting again (a new device or a private
+  window starts afresh). If the browser won't store it, the timer starts at each visit.
+- When the time is up the section shows its "time's up" text. **Then send visitors to** (optional) sends them on: another
+  page (`/p/…` or a funnel step), any https:// link, or a `#section` on the same page. Leave it empty to stay.
+- The editor always shows the full length and never redirects.
+- The AI page builder writes date countdowns only; rewriting a countdown with AI keeps its evergreen length and link.
+  Through MCP, set `evergreenMinutes` (1–43,200, or `null` for a date) and `expiredHref` on the section with
+  `update_section` or `update_page` (`list_section_types` describes them).
+
 ## Website (HTML) pages
 
 Besides pages built from sections, a page can be a whole HTML document: a custom website page written

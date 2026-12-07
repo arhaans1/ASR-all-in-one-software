@@ -76,3 +76,13 @@ export function timeLeft(endsAt: string, now = Date.now()): { days: number; hour
   const left = Math.max(0, Math.floor((t - now) / 1000));
   return { days: Math.floor(left / 86_400), hours: Math.floor((left % 86_400) / 3600), minutes: Math.floor((left % 3600) / 60), seconds: left % 60, done: left === 0 };
 }
+
+/**
+ * An evergreen countdown's end for one visitor: `minutes` after they first saw it. `stored` is the start this browser
+ * kept for the page (milliseconds as text); a missing, broken or future one starts now.
+ */
+export function evergreenEnd(stored: string | null, minutes: number, now = Date.now()): { startedAt: number; endsAt: string } {
+  const t = Number(stored);
+  const startedAt = stored && Number.isFinite(t) && t > 0 && t <= now ? t : now;
+  return { startedAt, endsAt: new Date(startedAt + minutes * 60_000).toISOString() };
+}

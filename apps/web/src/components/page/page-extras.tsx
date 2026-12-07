@@ -1,7 +1,7 @@
 "use client";
 
 import { videoEmbed } from "@asr/core/course-video";
-import { POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
+import { evergreenEnd, POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
 import { hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
 import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
@@ -10,6 +10,7 @@ import { PlayCircle, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
+import { SectionIdContext } from "./editable";
 
 /** Opens the page's popup form (no-op when the page has none). */
 export const PopupContext = createContext<{ open: () => void; enabled: boolean }>({ open: () => {}, enabled: false });
@@ -263,21 +264,67 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
   );
 }
 
-/** Counts down to a date-time; shows the "time's up" text once it has passed. */
-export function Countdown({ endsAt, expiredText, editing }: { endsAt: string; expiredText: string; editing: boolean }) {
+/**
+ * Counts down to a date-time, or (evergreen) to `evergreenMinutes` after this visitor first saw it, kept in their
+ * browser per page and section. Once the time has passed it shows the "time's up" text, and on live pages sends the
+ * visitor to `expiredHref` when one is set (docs/FUNNELS.md "Evergreen countdown").
+ */
+export function Countdown({
+  endsAt,
+  expiredText,
+  editing,
+  evergreenMinutes = null,
+  expiredHref = null,
+}: {
+  endsAt: string;
+  expiredText: string;
+  editing: boolean;
+  evergreenMinutes?: number | null;
+  expiredHref?: string | null;
+}) {
+  const sectionId = useContext(SectionIdContext);
   // Rendered on the server without seconds ticking; the browser takes over after hydration.
   const [now, setNow] = useState<number | null>(null);
+  const [evergreenEndsAt, setEvergreenEndsAt] = useState<string | null>(null);
   useEffect(() => {
+    if (evergreenMinutes) {
+      // The editor always shows the full length; live pages remember when this visitor started.
+      const key = `asr-countdown:${window.location.pathname}:${sectionId}`;
+      let stored: string | null = null;
+      if (!editing) {
+        try {
+          stored = window.localStorage.getItem(key);
+        } catch {}
+      }
+      const e = evergreenEnd(stored, evergreenMinutes);
+      if (!editing) {
+        try {
+          window.localStorage.setItem(key, String(e.startedAt));
+        } catch {}
+      }
+      setEvergreenEndsAt(e.endsAt);
+    } else setEvergreenEndsAt(null);
     setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, []);
-  if (editing && endsAt.includes("{{")) return <p className="text-sm opacity-60">Counts down to {endsAt.replace(/[{}]/g, "").trim()} (filled in on the live page).</p>;
-  const left = timeLeft(endsAt, now ?? Date.parse(endsAt) - 1);
+  }, [evergreenMinutes, editing, sectionId]);
+  const target = evergreenMinutes ? (evergreenEndsAt ?? new Date(Date.now() + evergreenMinutes * 60_000).toISOString()) : endsAt;
+  const left = timeLeft(target, now ?? Date.parse(target) - 1);
+  const done = !!left?.done && now !== null && (!evergreenMinutes || evergreenEndsAt !== null);
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!done || editing || sent.current) return;
+    const to = safeHref(expiredHref);
+    if (!to || /^(mailto:|tel:)/i.test(to)) return;
+    sent.current = true;
+    if (to.startsWith("#")) window.location.hash = to;
+    else window.location.assign(to);
+  }, [done, editing, expiredHref]);
+  if (!evergreenMinutes && editing && endsAt.includes("{{")) return <p className="text-sm opacity-60">Counts down to {endsAt.replace(/[{}]/g, "").trim()} (filled in on the live page).</p>;
   if (!left) {
     return editing ? <p className="text-sm opacity-60">Set the end date and time in section settings.</p> : null;
   }
-  if (left.done && now !== null) return <p className="text-xl font-semibold">{expiredText}</p>;
+  if (done) return <p className="text-xl font-semibold">{expiredText}</p>;
   const parts: [number, string][] = [
     [left.days, "Days"],
     [left.hours, "Hours"],

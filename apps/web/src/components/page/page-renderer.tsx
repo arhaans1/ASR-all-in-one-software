@@ -570,7 +570,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         <section className="py-14">
           <div className={cn(wrap, "max-w-3xl text-center")}>
             <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} />
+            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} evergreenMinutes={s.evergreenMinutes ?? null} expiredHref={s.expiredHref ?? null} />
             {s.ctaLabel !== null ? (
               <div className="mt-8 flex justify-center">
                 <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
