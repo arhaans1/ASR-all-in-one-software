@@ -83,6 +83,24 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 Custom roles (phase 2) are `roles` rows with an `agency_id`, cloned from a system role and edited.
 Edits apply to everyone who holds the role. Client accounts can keep their own roles too (see "Client account roles").
 
+## Where people land
+Three separate levels, like GoHighLevel. `/` sends each person to their own place (`landingPath` in
+`packages/core/src/tenancy.ts`, from the same one-query workspace list the app frame uses):
+
+| Level | Who | `/` goes to |
+| --- | --- | --- |
+| Super admin | a `platform_admins` row | `/admin` (the super admin area) |
+| Agency | an agency-wide membership (owner or staff) | `/agency/<id>`, or the chooser `/workspaces` with several agencies |
+| Client account | only client-account memberships | `/s/<id>`, or `/workspaces` with several accounts |
+| Nobody yet | none of the above | the welcome page: set up an agency, or wait for an invitation |
+
+People at the client-account level never see agency wording: no "All workspaces", "Agencies" or "Client accounts" in
+the switcher, user menu or sidebar, and no agency name under their account. With one account they have no chooser at
+all (`/workspaces` sends them back into it). With several, `/workspaces` is a plain "Your accounts" list
+("All accounts" in the menus). Agency people and the super admin keep "All workspaces" (`/workspaces`), with agencies
+and client accounts grouped by agency. The wording comes from `homeLevel` / `homeLink`, worked out once in `AppShell`
+(`sections="home"` for pages outside a workspace).
+
 ## Memberships
 
 `memberships(user_id, agency_id, sub_account_id, role_id, data_scope, status)`:
