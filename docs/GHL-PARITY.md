@@ -116,6 +116,12 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Page SEO | Title, description, social image, "hide from search engines" per page | Same: share image for WhatsApp / Facebook / LinkedIn previews and a noindex switch that also leaves the page out of the sitemap (docs/FUNNELS.md "Site settings") |
 | Favicon and 404 page | Favicon and a custom 404 page per site | Per connected domain: an https favicon on every page, and one of the account's pages shown at missing addresses, still answering 404 |
 
+## Everyday tools
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Clone / duplicate | Clone workflows, forms, campaigns and email templates | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one) and email templates (docs/DUPLICATE.md) |
+
 ## Reporting
 
 | | GoHighLevel | ASR All-in-One |
