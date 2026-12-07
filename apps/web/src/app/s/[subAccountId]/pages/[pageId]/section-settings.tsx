@@ -3,7 +3,7 @@
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
 import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
@@ -127,11 +127,13 @@ function localInZone(iso: string, tz: string): string {
 
 function DateTimeInZone({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
   const [tz, setTz] = useState("Asia/Kolkata");
+  const id = useId();
   return (
     <div>
-      <Label>Ends at</Label>
+      <Label htmlFor={id}>Ends at</Label>
       <div className="flex gap-2">
         <Input
+          id={id}
           type="datetime-local"
           value={localInZone(value, tz)}
           onChange={(e) => {
