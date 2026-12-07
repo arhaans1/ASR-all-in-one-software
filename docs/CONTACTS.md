@@ -119,6 +119,8 @@ account with views (all open, overdue, due today, upcoming, no due date, done) a
   account's team."
 - Automations: the **Create task** step (`create_task`) adds one, due a set time after the step runs, given to the
   contact's owner, a chosen person, or nobody (docs/AUTOMATIONS-MCP.md).
+- Calls and messages an automation asks for (its "Manual action" step) have their own queue, **Manual actions**, linked
+  from Tasks (docs/AUTOMATIONS-MCP.md "Manual actions").
 - MCP connector: `list_tasks` (view, assignee "me" / "unassigned" / id, contact), `create_task`, `update_task`
   (fields, or `done: true/false`), `delete_task`, and `list_account_people` for assignee ids.
 

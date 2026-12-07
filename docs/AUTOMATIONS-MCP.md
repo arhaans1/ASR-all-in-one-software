@@ -85,6 +85,7 @@ the current list.
 | `set_dnd` (Set Do not disturb) | `{"type":"set_dnd","channels":["whatsapp"],"on":true}` | channels: email and / or whatsapp (WhatsApp covers the Cloud API and QR numbers); on: true turns Do not disturb on (nothing is sent there, by people, automations or broadcasts), false turns it off. A note on the contact says which automation did it. |
 | `add_note` (Add note) | `{"type":"add_note","body":"Came in from the {{contact.source}} form"}` |  |
 | `create_task` (Create task) | `{"type":"create_task","title":"Call {{contact.first_name}}","body":"","dueAmount":1,"dueUnit":"days","assignTo":"owner"}` | dueAmount 0 = no due time; dueUnit: minutes \| hours \| days (after the step runs); assignTo: owner (the contact's owner) \| user (userId from list_team) \| none. |
+| `manual_action` (Manual action (call, WhatsApp, email): wait for the team) | `{"type":"manual_action","kind":"call","title":"Call {{contact.first_name}} about the masterclass","instructions":"Ask if they have questions; offer the 1:1 call.","assignTo":"owner"}` | kind: call \| whatsapp \| email \| other. Adds it to Contacts → Manual actions and waits there until someone marks it done or skips it (no time limit; a test run skips it). assignTo: owner \| user (userId from list_team) \| none (anyone on the team). |
 | `notify_team` (Notify team) | `{"type":"notify_team","to":"admins","subject":"New lead: {{contact.name}}","body":"{{contact.phone}}"}` | to: admins \| emails (emails: comma-separated addresses). |
 | `grant_course` (Give course access) | `{"type":"grant_course","courseId":"<course id>"}` |  |
 | `grant_community` (Give community access) | `{"type":"grant_community","communityId":"<community id>"}` |  |
@@ -120,6 +121,7 @@ What the contact-record steps do:
 - **Create task**: adds a task on the contact (docs/CONTACTS.md "Tasks"). The due time counts from when the step runs.
   "The contact's owner" leaves it unassigned when the contact has no owner; a chosen person who has left the account
   also leaves it unassigned.
+- **Manual action**: see "Manual actions" below.
 
 `send_email` is written in the tool's short form and stored as `{ subject, body, design }`:
 - `template_id`: copies an email template's design (and subject when none is given);
@@ -138,6 +140,28 @@ WhatsApp steps:
 
 Merge fields such as `{{contact.first_name}}`, `{{custom_values.<key>}}` and `{{trigger_link.<slug>}}`
 work in texts and parameters.
+
+### Manual actions
+
+GHL's Manual Actions: a step that asks the team to do something by hand and waits for them.
+
+- The step (`manual_action`) has a kind (call, WhatsApp message, email or something else), a title and instructions
+  (both take merge fields), and who it's for: the contact's owner, someone on the team, or anyone. "The contact's
+  owner" with no owner, or a person who has left the account, leaves it open to anyone.
+- When a run reaches it, the action shows under **Contacts → Manual actions** (also from Tasks, and as a button with
+  the count on the contacts list), oldest first, with the contact's phone and email, **Call** (`tel:`), **WhatsApp**
+  (wa.me), **Email** (`mailto:`), **Conversation** (opens the contact's inbox thread) and the automation it came from.
+  Filters: Everyone / Mine / Anyone (not given out), and To do / Done / Skipped.
+- **Mark done** or **Skip**, with an optional "What happened" note: the run carries on at once (the next runner tick),
+  and its history shows "Manual call done by Priya: “Booked for Friday”" (a skip is logged as skipped). An action can be
+  handed to someone else while it's open. Finished actions can't be changed.
+- The run waits with no time limit (it checks again every 6 hours). If the run stops (finished by a goal or "End another
+  automation", stopped by hand, the contact merged or deleted), its open action leaves the queue. If a Go to step
+  brings the run back to the same step, a new action is added.
+- A test run skips the step. AI connector: `list_manual_actions` and `finish_manual_action` (docs/MCP-TOOLS.md).
+- Who sees them: people with the contacts module, for contacts they can see, plus the actions given to them (as for
+  tasks). Only the automations runner adds them; people can only finish, skip, note or hand over open ones (table
+  `manual_actions`, function `app.workflow_manual_action`, migrations 0629–0630).
 
 ### Triggers
 

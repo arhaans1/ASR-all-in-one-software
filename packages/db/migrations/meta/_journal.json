@@ -2969,6 +2969,20 @@
       "when": 1796668889632,
       "tag": "0628_global_sections_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 424,
+      "version": "7",
+      "when": 1796671235300,
+      "tag": "0629_manual_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 425,
+      "version": "7",
+      "when": 1796671248394,
+      "tag": "0630_manual_actions_fns",
+      "breakpoints": true
     }
   ]
 }

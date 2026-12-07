@@ -4871,3 +4871,55 @@ describe("docs", () => {
     }
   });
 });
+
+describe("manual actions", () => {
+  it("only the runner adds them; people with the contacts module finish, skip or hand over open ones; others see nothing", async () => {
+    const { workflows, workflowEnrollments, manualActions } = await import("../src/schema");
+    const [c] = await t.admin.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Callme", phone: "+919800000123" }).returning({ id: contacts.id });
+    const [wf] = await t.admin
+      .insert(workflows)
+      .values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Calls", status: "active", trigger: { type: "contact_created" }, steps: [{ id: "m", type: "manual_action", kind: "call", title: "Call", instructions: "", assignTo: "none", userId: "" }] })
+      .returning({ id: workflows.id });
+    const [e] = await t.admin.insert(workflowEnrollments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, workflowId: wf!.id, contactId: c!.id }).returning({ id: workflowEnrollments.id });
+    const add = (step: number) =>
+      withService(t.admin, (tx) => tx.execute<{ r: { status: string; id: string } }>(sql`select app.workflow_manual_action(${e!.id}::uuid, ${step}, 'call', 'Call Callme', '', null, false, 'Manual call') as r`));
+    const [{ r }] = (await add(0)) as [{ r: { status: string; id: string } }];
+    expect(r.status).toBe("created");
+    // People can't add, delete or rewrite them.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(manualActions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, workflowId: wf!.id, enrollmentId: e!.id, stepIndex: 1, contactId: c!.id, title: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(manualActions).where(eq(manualActions.id, r.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(manualActions).set({ title: "Hacked" }).where(eq(manualActions.id, r.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_manual_action(${e!.id}::uuid, 0, 'call', 'x', '', null, false, 'x')`)))).toBe("42501");
+
+    expect(await as(ids.clientUser, (tx) => tx.select().from(manualActions))).toHaveLength(1);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(manualActions))).toHaveLength(0);
+    expect(await as(ids.ownerB, (tx) => tx.update(manualActions).set({ status: "done" }).where(eq(manualActions.id, r.id)).returning())).toHaveLength(0);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(manualActions)))).toBe("42501");
+    // Only teammates can be given one; people can't cancel one.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(manualActions).set({ assignedUserId: ids.ownerB }).where(eq(manualActions.id, r.id))))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(manualActions).set({ status: "cancelled" }).where(eq(manualActions.id, r.id))))).toBe("23514");
+    // Without the contacts module: nothing.
+    await t.admin.update(subAccountMembers).set({ modules: [] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(manualActions))).toHaveLength(0);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+
+    // Done stamps who and when, wakes the run, and can't be undone.
+    await t.admin.update(workflowEnrollments).set({ nextRunAt: new Date(Date.now() + 3_600_000) }).where(eq(workflowEnrollments.id, e!.id));
+    await as(ids.clientUser, (tx) => tx.update(manualActions).set({ status: "done", note: "Spoke to them" }).where(eq(manualActions.id, r.id)));
+    const [row] = await t.admin.select().from(manualActions).where(eq(manualActions.id, r.id));
+    expect(row).toMatchObject({ status: "done", completedBy: ids.clientUser, note: "Spoke to them" });
+    const [en] = await t.admin.select({ next: workflowEnrollments.nextRunAt }).from(workflowEnrollments).where(eq(workflowEnrollments.id, e!.id));
+    expect(en!.next.getTime()).toBeLessThanOrEqual(Date.now() + 1_000);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(manualActions).set({ status: "pending" }).where(eq(manualActions.id, r.id))))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(manualActions).set({ note: "Changed" }).where(eq(manualActions.id, r.id))))).toBe("23514");
+
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'manual_actions' and entity_id = ${r.id}`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+    for (const fn of ["app.manual_action_guard()", "app.manual_action_wake()", "app.manual_actions_close()"]) {
+      const g = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', ${fn}, 'execute') as ok`);
+      expect(g[0]!.ok).toBe(false);
+    }
+    await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
+    await t.admin.delete(contacts).where(eq(contacts.id, c!.id));
+  });
+});

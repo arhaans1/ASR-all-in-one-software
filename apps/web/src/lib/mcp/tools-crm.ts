@@ -1,5 +1,9 @@
 import "server-only";
 import {
+  finishManualActions,
+  listManualActions,
+  MANUAL_ACTION_VIEWS,
+  type ManualActionView,
   BILLING_CHANNELS,
   billingDetailsLink,
   contactBilling,
@@ -546,6 +550,50 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => deleteTask(tx, a.scope.subAccountId, task_id));
     return { ok: true };
   }, { destructive: true });
+
+  // ── Manual actions (docs/AUTOMATIONS-MCP.md "Manual actions") ──
+  tool(
+    "list_manual_actions",
+    `Calls, WhatsApp messages and emails automations asked the team to do by hand (the "Manual action" step); each automation waits until its action is done or skipped. view: ${Object.entries(MANUAL_ACTION_VIEWS).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(", ")}. assignee: "me", "unassigned", a user id, or omit for everyone.`,
+    { ...subArg, view: z.enum(Object.keys(MANUAL_ACTION_VIEWS) as [ManualActionView, ...ManualActionView[]]).optional(), assignee: z.string().max(40).optional(), contact_id: z.uuid().optional(), limit: z.number().int().min(1).max(500).optional() },
+    async ({ sub_account_id, view, assignee, contact_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const who = assignee === "me" ? ctx.userId : assignee || null;
+      if (who && who !== "unassigned" && !z.uuid().safeParse(who).success) throw new UserFacingError('assignee is "me", "unassigned" or a user id from list_account_people.');
+      const rows = await ctx.as((tx) => listManualActions(tx, sub, { view, assignee: who, contactId: contact_id, limit }));
+      return rows.map((m) => ({
+        id: m.id,
+        kind: m.kind,
+        title: m.title,
+        instructions: m.instructions,
+        status: m.status,
+        note: m.note || undefined,
+        contact: m.contactName,
+        contactId: m.contactId,
+        phone: m.phone,
+        email: m.email,
+        automation: m.workflowName,
+        assignedTo: m.assigneeName,
+        doneBy: m.completedByName,
+        doneAt: m.completedAt,
+        createdAt: m.createdAt,
+        url: contactUrl(sub, m.contactId),
+      }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "finish_manual_action",
+    "Mark manual actions done or skipped (outcome), with an optional note shown in the automation's history; each automation then carries on at once. Up to 200 ids.",
+    { ...subArg, action_ids: z.array(z.uuid()).min(1).max(200), outcome: z.enum(["done", "skipped"]), note: z.string().max(2000).optional() },
+    async ({ sub_account_id, action_ids, outcome, note }) => {
+      const a = await ctx.account(sub_account_id);
+      const changed = await ctx.as((tx) => finishManualActions(tx, a.scope.subAccountId, action_ids, { outcome, note }));
+      return { changed };
+    },
+  );
 
   // ── Opportunities ──
   tool("list_pipelines", "Deal pipelines with their stages (ids for creating and moving deals).", { ...subArg }, async ({ sub_account_id }) => {

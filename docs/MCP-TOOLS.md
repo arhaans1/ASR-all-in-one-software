@@ -186,6 +186,15 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
 
+## Manual actions
+
+The "Manual action" automation step's queue (docs/AUTOMATIONS-MCP.md "Manual actions").
+
+| Tool | What it does |
+| --- | --- |
+| `list_manual_actions` | Calls, WhatsApp messages and emails waiting for the team (`view`: `pending`, `done`, `skipped`; `assignee`: `"me"`, `"unassigned"` or a user id; `contact_id`), with the contact's phone and email, the automation, who it's given to, and who finished it. |
+| `finish_manual_action` | Marks up to 200 actions `done` or `skipped` with an optional `note`; their automations carry on at once. |
+
 ## Global sections
 
 Needs the Funnels module (docs/FUNNELS.md "Global sections").
