@@ -2,7 +2,7 @@
  * One WhatsApp Web session per QR channel (client account). Shows a QR until the client scans it,
  * reconnects after drops, puts incoming messages and delivery receipts into the inbox, and sends.
  */
-import makeWASocket, { Browsers, BufferJSON, DisconnectReason, downloadContentFromMessage, type AuthenticationState, type WASocket } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, BufferJSON, DisconnectReason, downloadContentFromMessage, fetchLatestBaileysVersion, type AuthenticationState, type WAVersion, type WASocket } from "@whiskeysockets/baileys";
 import { decryptSecret, encryptSecret } from "@asr/core";
 import pino from "pino";
 import { dbAuthState } from "./auth-state";
@@ -10,11 +10,28 @@ import type { QrStatus, WorkerStore } from "./store";
 
 /** The parts of a Baileys socket we use (so tests can pass a fake). */
 export type SocketLike = Pick<WASocket, "ev" | "sendMessage" | "logout" | "end"> & { user?: { id: string } | null };
-export type SocketFactory = (auth: AuthenticationState) => SocketLike;
+export type SocketFactory = (auth: AuthenticationState, version?: WAVersion) => SocketLike;
 
-export const baileysFactory: SocketFactory = (auth) =>
+/**
+ * WhatsApp rejects old WhatsApp Web versions with a 405 "Connection Failure" before any QR is shown, and the version
+ * bundled with Baileys goes stale. Ask for the current one (cached for 6 hours); fall back to the bundled one.
+ */
+let versionCache: { version: WAVersion; at: number } | null = null;
+export async function currentWaVersion(fetchLatest: typeof fetchLatestBaileysVersion = fetchLatestBaileysVersion): Promise<WAVersion | undefined> {
+  if (versionCache && Date.now() - versionCache.at < 6 * 3600_000) return versionCache.version;
+  try {
+    const { version, isLatest } = await fetchLatest();
+    if (isLatest) versionCache = { version, at: Date.now() };
+    return version;
+  } catch {
+    return versionCache?.version;
+  }
+}
+
+export const baileysFactory: SocketFactory = (auth, version) =>
   makeWASocket({
     auth,
+    ...(version ? { version } : {}),
     browser: Browsers.ubuntu("ASR All-in-One"),
     printQRInTerminal: false,
     syncFullHistory: false,
@@ -188,7 +205,7 @@ export class SessionManager {
     s.status = "connecting";
     s.error = null;
     await this.store.setState(channelId, "connecting", null, null);
-    const sock = this.factory(state);
+    const sock = this.factory(state, this.factory === baileysFactory ? await currentWaVersion() : undefined);
     s.sock = sock;
     sock.ev.on("creds.update", () => void saveCreds().catch((e) => this.log("saving creds failed", e)));
     sock.ev.on("connection.update", (u) => void this.onConnection(channelId, s, sock, u));
@@ -219,6 +236,8 @@ export class SessionManager {
     }
     if (u.connection === "close") {
       const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+      if (code === 405) versionCache = null; // WhatsApp refused our version: fetch it again next try
+      this.log(`closed ${channelId} (code ${code ?? "none"}, attempt ${s.retries + 1})`);
       if (code === DisconnectReason.loggedOut) {
         // Unlinked from the phone (or logged out here): forget the session.
         s.stopped = true;
