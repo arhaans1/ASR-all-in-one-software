@@ -136,6 +136,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Folders | Folders for workflows | Automations in folders: pick one when creating or with **Move**, filter chips (All, each folder, No folder); MCP `move_workflows_to_folder` (docs/AUTOMATIONS-MCP.md "Folders") |
 | Recurring tasks | Tasks that repeat daily, weekly, monthly or yearly | Same: a task's **Repeat** (every day, week, 2 weeks, month, 3 or 6 months, year; any "every N days / weeks / months / years" through the AI connector). Marking it done adds the next one, due that much later at the same time in the account's time zone (docs/CONTACTS.md "Recurring tasks") |
 | Course assignments | Memberships assignments: students hand in work, the team reviews it | Same for written answers: a lesson's **Assignment**, handed in from the portal; the course's Assignments tab approves or asks for changes with feedback; "must be approved" completes the lesson only on approval; the bell tells the student (docs/COURSES.md "Assignments"). Text only, no uploads |
+| Contact record: payments and memberships | Transactions and course / community access on the contact | Same: **Payments** (orders, subscriptions, total spent) and **Courses and communities** cards on the contact's page, with give / remove access from there (docs/CONTACTS.md "Payments and access") |
 
 ## Reporting
 

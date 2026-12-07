@@ -93,6 +93,7 @@ export * from "./course-video";
 export * from "./course-quiz";
 export * from "./course-assignment";
 export * from "./courses";
+export * from "./contact-access";
 export * from "./lesson-comments";
 export * from "./community";
 export * from "./community-events";

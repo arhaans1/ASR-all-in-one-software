@@ -181,6 +181,22 @@ WhatsApp (QR).
   handles STOP / START.
 - MCP connector: `set_contact_dnd` (channels, `[]` to turn off); `get_contact` and `list_contacts` show `dndChannels`.
 
+## Payments and access
+
+A contact's page shows what they bought and what they can open, next to Deals and Appointments:
+
+- **Payments** (people who can see Payments): their latest 10 orders (product, date, coupon, refunds, status) and
+  their subscriptions and instalment plans (paid so far, next charge or end date, free trial, status), with the total
+  they've spent (paid orders less refunds). **Open payments** goes to the Payments page for refunds and receipts.
+- **Courses and communities** (people who can see Courses or Community): each course they can open, with lessons done
+  and where the access came from (given by hand, a purchase, an automation, a bundle), and each community or group
+  they're in. **Give course** and **Add to community** pick from this account's courses and communities they don't
+  have yet; **Remove** takes access away (progress is kept), and **Give back** / **Add back** returns it on the
+  same record. A course given here stays if a bundle that also gave it is lost later.
+- Same rules as the course's Students tab and the community's Members list: RLS on `course_enrollments` and
+  `community_members` (the `courses` and `community` modules). Code: `packages/core/src/contact-access.ts`. Neither table
+  has a contact foreign key, so `enrollContact` and `addContactToCommunity` check the contact is this account's first.
+
 ## Companies
 
 **Contacts → Companies** lists the businesses your contacts work at (name, website, phone, email, billing address,
