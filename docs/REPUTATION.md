@@ -48,6 +48,7 @@ How it works:
 - `app.public_reviews(account, limit)` (anon, SECURITY DEFINER) returns the business name and the shown, allowed reviews
   (name as "Priya S.", rating, words, month in India time), or null for an unknown or hidden account.
 - Code: `saveReviewTestimonial`, `setReviewShown`, `publicReviews`, `reviewsEmbedCode` in `packages/core/src/reputation.ts`.
+- MCP: `list_review_requests`, `update_review_settings`, `send_review_request`, `set_review_shown` (docs/MCP-TOOLS.md "Reputation").
 
 ## Automations
 
