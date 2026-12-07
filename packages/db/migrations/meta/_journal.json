@@ -3081,6 +3081,20 @@
       "when": 1796678817592,
       "tag": "0819_template_share_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 440,
+      "version": "7",
+      "when": 1796679152996,
+      "tag": "0820_subscription_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 441,
+      "version": "7",
+      "when": 1796679168136,
+      "tag": "0821_subscription_pause_fns",
+      "breakpoints": true
     }
   ]
 }
