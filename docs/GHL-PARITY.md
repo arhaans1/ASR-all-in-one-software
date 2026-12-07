@@ -43,6 +43,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Quiz and AI bot actions | Course quiz events; turn the Conversation AI bot on / off for a contact in a workflow | Trigger "Quiz submitted" (course, passed / failed, `{{quiz.*}}` in the run) and step "AI replies on / off" for the contact's conversation |
 | Remove opportunity, more If / else | Remove opportunity action; If / else on opportunity status and membership | Step "Remove deal" (latest or all, a pipeline or any, optionally open ones only) and If / else "they're in a community" and "they have a deal that's open / won / lost / abandoned" |
 | Owner and conversation actions | Remove assigned user, edit conversation (read / unread, archive) | "Remove owner"; "Edit conversation": read, unread, star, unstar, close, reopen |
+| Delete contact action | "Delete contact" workflow action | Step "Delete contact": deletes the contact for good and ends the run (their other runs stop); must be the last step of its branch, and only people who can delete contacts can save it (docs/AUTOMATIONS-MCP.md `delete_contact`) |
 | Workflow to workflow | "Add to workflow", "Remove from workflow" | "Start another automation", "End another automation" (one or every other) |
 | A/B split in workflows | Split by percentage | If / else "a random split (A/B test)": 1-99% go down Yes |
 | Inbound webhook trigger | Yes (premium action) | Yes, free: own URL per automation, contact matched or created, `{{webhook.*}}` fields (docs/AUTOMATIONS-MCP.md "Inbound webhook") |

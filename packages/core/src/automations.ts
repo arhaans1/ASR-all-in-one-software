@@ -64,6 +64,10 @@ export const workflowInput = z
       }
       ids.add(s.id);
     });
+    // Nothing runs after "Delete contact": it must end its list (the workflow, or its If / else branch).
+    const lastOnly = (list: WorkflowStep[]) => list.some((s, i) => s.type === "delete_contact" && i < list.length - 1);
+    if (lastOnly(v.steps) || v.steps.some((s) => s.type === "if_else" && (lastOnly(s.yes) || lastOnly(s.no))))
+      ctx.addIssue({ code: "custom", message: "“Delete contact” must be the last step (of the workflow or of its If / else branch): nothing runs after it", path: ["steps"] });
       if (v.trigger.type === "date_reminder" && !v.trigger.field) ctx.addIssue({ code: "custom", message: "Choose the date field for the reminder", path: ["trigger"] });
       if ((v.trigger.type === "opportunity_stage_changed" || v.trigger.type === "opportunity_stale") && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
       if (v.trigger.type === "email_event" && v.trigger.source === "workflow" && !v.trigger.workflowId) ctx.addIssue({ code: "custom", message: "Choose the automation whose emails count", path: ["trigger"] });
@@ -166,6 +170,10 @@ export function cleanStepDesigns(steps: WorkflowStep[]): WorkflowStep[] {
  */
 export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>): Promise<{ warning: string | null }> {
   const d = workflowInput.parse(input);
+  if (allSteps(d.steps).some((s) => s.type === "delete_contact")) {
+    const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can(${subAccountId}::uuid, 'contacts.delete') as ok`);
+    if (!row?.ok) throw new UserFacingError("Only people who can delete contacts can add a “Delete contact” step.");
+  }
   const problem = await metaStepProblem(tx, subAccountId, workflowId, d.steps, false);
   if (problem) throw new UserFacingError(problem);
   await tx
@@ -756,6 +764,14 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             kind = "skipped";
             detail = "Remove owner: they have no owner";
           }
+          break;
+        }
+        case "delete_contact": {
+          // Ends the run here (it's the last step of its list); the contact's other runs are cancelled by the delete.
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_delete_contact(${e.id}, ${i + 1}) as r`));
+          if (row?.r === "deleted") return "completed";
+          kind = "skipped";
+          detail = "Delete contact: the contact was already deleted";
           break;
         }
         case "set_conversation_ai": {

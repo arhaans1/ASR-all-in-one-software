@@ -1046,6 +1046,15 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
       );
     case "remove_owner":
       return <div className={box}><p className="text-xs text-muted">Clears the contact&apos;s owner (they show as unassigned). Skipped when they have none.</p></div>;
+    case "delete_contact":
+      return (
+        <div className={box}>
+          <p className="text-xs text-danger">
+            Deletes the contact for good, with their deals, notes, tasks and conversations, and ends the run (their other automation runs stop too). It can&apos;t be undone.
+          </p>
+          <p className="mt-1 text-xs text-muted">Put it last: nothing runs after it. Only people who can delete contacts can save it.</p>
+        </div>
+      );
     case "set_conversation_ai":
       return (
         <div className={box}>
