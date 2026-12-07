@@ -972,6 +972,7 @@ describe("payments", () => {
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
     for (const q of [
       sql`select app.student_subscriptions(${ids.subA1}, gen_random_uuid())`,
+      sql`select app.student_orders(${ids.subA1}, gen_random_uuid())`,
       sql`select app.student_cancel_subscription(${ids.subA1}, gen_random_uuid(), gen_random_uuid())`,
     ]) {
       expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");

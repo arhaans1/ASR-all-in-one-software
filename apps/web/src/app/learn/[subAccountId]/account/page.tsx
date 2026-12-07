@@ -1,4 +1,4 @@
-import { levelFor, priceLabel, studentProfile, studentSubscriptions } from "@asr/core";
+import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, priceLabel, studentOrders, studentProfile, studentSubscriptions } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -15,14 +15,16 @@ export const metadata = { title: "My account", robots: { index: false } };
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const day = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : null);
 
-/** The buyer's own account page: their subscriptions and instalment plans, and cancelling a subscription. */
+/** The buyer's own account page: profile, subscriptions and instalment plans (cancel, change plan), and past purchases with invoices. */
 export default async function LearnAccount({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const { contactId, home, color } = await requirePortal(subAccountId);
-  const { subs, profile } = await withService(getDatabase(), async (tx) => ({
+  const { subs, profile, orders } = await withService(getDatabase(), async (tx) => ({
     subs: await studentSubscriptions(tx, subAccountId, contactId),
     profile: await studentProfile(tx, subAccountId, contactId),
+    orders: await studentOrders(tx, subAccountId, contactId),
   }));
+  const origin = appOrigin() ?? "";
   const lv = levelFor(profile?.points ?? 0);
 
   return (
@@ -123,6 +125,39 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                 </li>
               );
             })}
+          </ul>
+        )}
+        <h2 className="mt-8 font-semibold">Purchases</h2>
+        {orders.length === 0 ? (
+          <p className="mt-3 text-sm text-black/60">You haven&apos;t bought anything yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-sm ring-1 ring-black/5" data-testid="portal-purchases">
+            {orders.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3.5">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">
+                    {o.product_name}
+                    {o.subscription_seq ? <span className="font-normal text-black/60"> · payment {o.subscription_seq}</span> : null}
+                  </p>
+                  <p className="text-sm text-black/60">
+                    {[day(o.paid_at), o.amount === 0 ? "Free" : formatMoney(o.amount, o.currency)].filter(Boolean).join(" · ")}
+                    {o.status === "refunded" ? " · Refunded" : o.refunded_amount > 0 ? ` · ${formatMoney(o.refunded_amount, o.currency)} refunded` : ""}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-3 text-sm font-medium">
+                  {o.invoice ? (
+                    <a href={invoiceLink(origin, o.invoice.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color }}>
+                      Invoice {o.invoice.number}
+                    </a>
+                  ) : null}
+                  {o.credit_notes.map((c) => (
+                    <a key={c.id} href={creditNoteLink(origin, c.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color }}>
+                      Credit note {c.number}
+                    </a>
+                  ))}
+                </div>
+              </li>
+            ))}
           </ul>
         )}
         <p className="mt-6 text-xs text-black/50">To change how you pay or for anything else about a payment, contact {home.business_name}.</p>

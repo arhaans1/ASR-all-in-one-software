@@ -2794,6 +2794,13 @@
       "when": 1796644623611,
       "tag": "0607_community_join_requests_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 399,
+      "version": "7",
+      "when": 1796654930753,
+      "tag": "0443_portal_purchases_fns",
+      "breakpoints": true
     }
   ]
 }
