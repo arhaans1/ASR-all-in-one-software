@@ -104,6 +104,7 @@ export function brandedEmail(p: {
     brandName: name,
     logoUrl: p.brand?.logoUrl,
     brandColor: p.brand?.primaryColor,
+    signoff: "Thanks,",
     reason: `You're receiving this because of your ${name} account.`,
   });
   const text = [rendered.text, signoff].filter(Boolean).join("\n\n");
@@ -140,7 +141,7 @@ export function authEmails(payload: AuthHookPayload, target: { origin: string; n
     }
     case "recovery": {
       const url = link(d.token_hash, "recovery", "/auth/set-password");
-      return to && url ? [out({ to, subject: `Reset your ${name} password`, intro: `Someone asked to reset the password for your ${name} account. Use this link to choose a new one.`, button: { label: "Set a new password", url }, footer: IGNORE })] : [];
+      return to && url ? [out({ to, subject: `Reset your ${name} password`, intro: `Someone asked to reset the password for your ${name} account. Choose a new one with the button below.`, button: { label: "Reset password", url }, footer: IGNORE })] : [];
     }
     case "email_change": {
       const newEmail = (payload.user.new_email ?? "").trim();

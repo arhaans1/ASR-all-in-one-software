@@ -28,7 +28,7 @@ const payload = (type: string): AuthHookPayload => ({
 
 describe("shared email layout", () => {
   it("lifts one link into a bulletproof button and ignores http logos", () => {
-    expect(splitPlainEmail("Hi,\n\nPay here:\nhttps://pay.example.com/i/1").button).toEqual({ label: "Pay here", url: "https://pay.example.com/i/1" });
+    expect(splitPlainEmail("Hi,\n\nPay here:\nhttps://pay.example.com/i/1").button).toEqual({ label: "Pay now", url: "https://pay.example.com/i/1" });
     const { html } = renderAppEmail({
       subject: "Reset your password",
       heading: "Reset your password",
@@ -97,10 +97,22 @@ describe("shared email layout", () => {
     expect(reset.html).toContain('src="https://cdn.example.com/logo.png"');
     expect(reset.html).toContain('alt="Smile Dental"');
     expect(reset.html).toContain("v:roundrect");
-    expect(visit.html).toContain("https://crm.example.com/a/manage");
-    expect(visit.html).toContain("You're receiving this because");
+    expect(reset.html).toContain("Reset password");
+    expect(visit.html).toContain("View booking");
+    expect(visit.html).toContain("Reschedule or cancel");
+    expect(visit.html).not.toContain("Can't make it");
+    expect(visit.html).not.toContain(">Open<");
+    expect(invoice.html).toContain("View invoice");
+    expect(invoice.html).not.toMatch(/INV-1042:/);
+    expect(invoice.html).toContain("line-height:1.6");
     expect(workflow.html).not.toContain("Unsubscribe");
+    expect(workflow.html).toContain("Thanks,");
     expect(plainInvite.html).toContain("Smile &amp; Co");
+    expect(plainInvite.html).toContain("Accept invitation");
+    const noLogo = layoutFromPlain({ subject: "Hello", body: "Hi Asha,\n\nSee you then.", brandName: "Smile Dental", logoUrl: null });
+    expect(noLogo.html).not.toContain("<img");
+    expect(noLogo.html).toContain("font-weight:700");
+    expect(noLogo.html).toContain("Smile Dental");
     expect(authEmails(payload("signup"), target, httpLogo)[0]!.html).not.toContain("<img");
   });
 });

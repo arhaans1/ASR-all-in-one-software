@@ -372,6 +372,8 @@ export const taxProfiles = pgTable(
     invoicePrefix: text("invoice_prefix").notNull(),
     /** Email buyers their invoice when it's issued and their credit note when a refund is (from the account's email). */
     emailBuyers: boolean("email_buyers").notNull().default(true),
+    /** Company logo on this account's emails. https only. Never the agency's logo. */
+    logoUrl: text("logo_url"),
     ...timestamps,
   },
   (t) => [
@@ -381,6 +383,7 @@ export const taxProfiles = pgTable(
     check("tax_profiles_rate_check", sql`${t.gstRate} between 1 and 40`),
     check("tax_profiles_prefix_check", sql`${t.invoicePrefix} ~ '^[A-Z0-9]{1,3}$'`),
     check("tax_profiles_lengths_check", sql`length(${t.legalName}) <= 200 and length(${t.address}) <= 500`),
+    check("tax_profiles_logo_url_check", sql`${t.logoUrl} is null or ${t.logoUrl} ~* '^https://'`),
   ],
 );
 

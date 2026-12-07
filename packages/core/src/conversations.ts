@@ -373,6 +373,8 @@ export type QueuedMessage = {
   media?: MediaLink[];
   /** Email only: a designed email (merge tags filled), sent as HTML. */
   design?: EmailDesign;
+  /** Email only: structured card (details and button). Not stored; the text version stays `body`. */
+  presentation?: import("./email-layout").EmailPresentation | null;
   /** The person asked for this message just now (a sign-in link): it goes out even with Do not disturb on. */
   requested?: boolean;
   /**
@@ -599,7 +601,7 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
       await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${"Couldn't read the attached files. Try again."})`);
       return "failed";
     }
-    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing, attachments: m.files, design: m.design }, deps);
+    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing, attachments: m.files, design: m.design, presentation: m.presentation }, deps);
     await tx.execute(sql`select app.set_message_status(${m.messageId}, ${r.ok ? "sent" : "failed"}, ${r.ok ? r.providerId : null}, ${r.ok ? null : r.error})`);
     return r.ok ? "sent" : "failed";
   }

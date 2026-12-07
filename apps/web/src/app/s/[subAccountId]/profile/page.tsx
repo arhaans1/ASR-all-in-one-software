@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
-import { saveTaxProfileAction } from "./actions";
+import { removeBusinessLogoAction, saveTaxProfileAction, uploadBusinessLogoAction } from "./actions";
 
 export const metadata = { title: "Settings" };
 
@@ -36,6 +36,31 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
               </div>
             ) : null}
           </ActionForm>
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHeader title="Logo" description="Shown on emails this account sends. PNG, JPG or WebP, up to 1 MB. If you don't add one, emails use the business name." />
+        <CardBody>
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div className="flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-line-strong bg-surface-muted/50 sm:w-48">
+              {profile.logoUrl ? <img src={profile.logoUrl} alt={`${ctx.subAccount.name} logo`} className="max-h-16 max-w-[180px] object-contain" /> : <span className="text-sm font-semibold text-ink">{ctx.subAccount.name}</span>}
+            </div>
+            {canEdit ? (
+              <div className="flex flex-1 flex-col gap-3">
+                <ActionForm action={uploadBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
+                  <input type="file" name="logo" aria-label="Logo file" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <SubmitButton>Upload</SubmitButton>
+                </ActionForm>
+                {profile.logoUrl ? (
+                  <ActionForm action={removeBusinessLogoAction.bind(null, subAccountId)}>
+                    <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">Remove logo</SubmitButton>
+                  </ActionForm>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">Only people who can change settings can edit this.</p>
+            )}
+          </div>
         </CardBody>
       </Card>
       <Card>

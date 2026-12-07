@@ -4,7 +4,7 @@
  * events (SES → SNS → /api/email/ses-events). "custom_smtp": the client's own mailbox (Channels).
  * Platform/system emails (invitations, sign-in) keep using Resend (platform-email.ts).
  */
-import { agencies, agencySendingDomains, emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, type UserTx } from "@asr/db";
+import { agencySendingDomains, emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, taxProfiles, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -22,8 +22,8 @@ import type { MailAttachment } from "./attachments";
 import { renderEmailHtml, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
 import { appOrigin } from "./trigger-links";
-import { emailLogoSrc, footerAddress, renderMarketingFooterHtml, renderMarketingFooterText, wrapPlainEmailHtml } from "./email-footer";
-import { layoutFromPlain } from "./email-layout";
+import { emailLogoSrc, footerAddress, renderMarketingFooterHtml, renderMarketingFooterText } from "./email-footer";
+import { layoutFromPlain, type EmailPresentation } from "./email-layout";
 import { unsubscribeUrls } from "./unsubscribe-links";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -350,6 +350,8 @@ export type EmailToSend = {
   attachments?: MailAttachment[];
   /** A designed email, merge tags already filled: sent as HTML (with `body` as the text version). */
   design?: EmailDesign;
+  /** Structured card for an app-written email (details, button). The stored text stays `body`. */
+  presentation?: EmailPresentation | null;
 };
 
 export type EmailDeps = {
@@ -466,19 +468,18 @@ async function readInSavepoint<T>(tx: UserTx, fn: (inner: UserTx) => Promise<T>)
 }
 
 /**
- * The agency logo, when it's a public https:// URL (there's no per-sub-account logo field).
- * Sends run as app_service, which cannot read agencies, so the logo comes from app.agency_email_logo.
- * If that function is missing or refused, fall back to a direct read (a signed-in session can see it).
+ * The sub-account's own logo (https only). Never the agency's. app_service reads it through
+ * app.sub_account_email_logo. A missing function must not abort the send.
  */
-async function agencyLogoUrl(tx: UserTx, agencyId: string): Promise<string | null> {
+async function subAccountLogoUrl(tx: UserTx, subAccountId: string): Promise<string | null> {
   const fromFn = await readInSavepoint(tx, async (inner) => {
-    const [row] = await inner.execute<{ logo: string | null }>(sql`select app.agency_email_logo(${agencyId}::uuid) as logo`);
+    const [row] = await inner.execute<{ logo: string | null }>(sql`select app.sub_account_email_logo(${subAccountId}::uuid) as logo`);
     return emailLogoSrc(row?.logo);
   });
   if (fromFn !== undefined) return fromFn;
   const fromTable = await readInSavepoint(tx, async (inner) => {
-    const [row] = await inner.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId)).limit(1);
-    return emailLogoSrc(row?.branding?.logoUrl);
+    const [row] = await inner.select({ logoUrl: taxProfiles.logoUrl }).from(taxProfiles).where(eq(taxProfiles.subAccountId, subAccountId)).limit(1);
+    return emailLogoSrc(row?.logoUrl);
   });
   return fromTable ?? null;
 }
@@ -496,7 +497,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   let headers = { ...(m.headers ?? {}) };
   let footerHtml: string | undefined;
   let logoUrl: string | null = null;
-  if (m.marketing || !m.design) logoUrl = await agencyLogoUrl(tx, s.agency_id);
+  if (m.marketing || !m.design) logoUrl = await subAccountLogoUrl(tx, m.subAccountId);
   if (m.marketing) {
     const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl });
     body = c.body;
@@ -508,7 +509,13 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   const html = m.design
     ? renderEmailHtml(cleanDesign(m.design), (x) => x, { subject, footerHtml })
     : footerHtml
-      ? wrapPlainEmailHtml(m.body, { subject, footerHtml })
+      ? layoutFromPlain({
+          subject,
+          body: m.body,
+          brandName: s.business_name,
+          logoUrl,
+          marketingFooterHtml: footerHtml,
+        }).html
       : layoutFromPlain({
           subject,
           body,
@@ -516,6 +523,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
           logoUrl,
           address: footerAddress(s.physical_address),
           reason: `You're receiving this because of your activity with ${s.business_name}.`,
+          presentation: m.presentation,
         }).html;
 
   if (s.provider === "custom_smtp") {
