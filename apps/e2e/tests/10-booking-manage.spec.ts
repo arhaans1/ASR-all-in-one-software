@@ -1,18 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, unique, openBooking } from "./helpers";
-
-/**
- * Picks a day chip: the given one, or the second listed. Today (the first chip) can have only a slot or two left late in
- * the day, and another day can show the same times, which made this test fail depending on the hour it ran.
- */
-async function pickDay(p: Page, label?: string): Promise<string> {
-  const chips = p.locator("button[aria-pressed]");
-  const chip = label ? chips.filter({ hasText: label }).first() : chips.nth(1);
-  const text = (await chip.textContent())!.trim();
-  await chip.click();
-  await expect(chip).toHaveAttribute("aria-pressed", "true");
-  return text;
-}
+import { expect, test } from "@playwright/test";
+import { db, newWorkspace, unique, openBooking, pickDay } from "./helpers";
 
 test("booking: an existing contact books (no duplicate), reschedules and cancels from their link; a taken slot can't be booked twice", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Manage");

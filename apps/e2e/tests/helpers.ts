@@ -84,6 +84,19 @@ export async function openBooking(page: Page, calendarId: string) {
   await expect(page.getByText(`(${tz.replace("_", " ")})`, { exact: true })).toBeVisible();
 }
 
+/**
+ * Picks a day chip: the given one, or the second listed. Today (the first chip) can have only a slot or two left late in
+ * the day, and another day can show the same times, which made booking tests fail depending on the hour it ran.
+ */
+export async function pickDay(p: Page, label?: string): Promise<string> {
+  const chips = p.locator("button[aria-pressed]");
+  const chip = label ? chips.filter({ hasText: label }).first() : chips.nth(1);
+  const text = (await chip.textContent())!.trim();
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  return text;
+}
+
 /** The student asks for a sign-in link on the portal and opens it from the (mock) email. */
 export async function studentSignIn(page: Page, subAccountId: string, email: string) {
   await page.goto(`/learn/${subAccountId}`);
