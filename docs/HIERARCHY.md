@@ -5,7 +5,7 @@ the model is built for many agencies.
 
 | Level | What it is |
 |---|---|
-| Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). |
+| Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). The only owner is Arhaan; the retired test account `superadmin@example.com` is blocked from signing up or being added (migration 0436). |
 | Agency | A tenant: its staff, client accounts, templates, client plans, white-label, AI settings. |
 | Sub-account | `kind = 'client'` (a client business: CRM, funnels, automations, Project Studio) or `kind = 'internal'` (the agency's own workspace). `status`: active or suspended. |
 | End customers | Contacts, students and community members. `profiles.kind = 'customer'`, portal access only, **never a staff membership**, so every staff policy fails closed for them. |
