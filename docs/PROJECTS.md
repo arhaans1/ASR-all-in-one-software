@@ -24,10 +24,19 @@ The client's onboarding questions live in the app (replacing the Google Drive wo
 
 ### The form
 
-The client fills it in at **Client onboarding › Onboarding form** (`/s/<account>/onboarding/intake`). The onboarding
-page shows how far along it is, also before a project exists. The team can open the same page; their changes save to
-the client's answers.
+The client fills it in on the Dashboard's **Onboarding** tab (`/s/<account>/dashboard/onboarding`; the old
+`/onboarding` and `/onboarding/intake` addresses redirect there). The team can open the same tab; their changes save
+to the client's answers, and **Responses & logins** shows the team's view below.
 
+- **A step-by-step wizard** (docs/ONBOARDING-REVAMP.md §3): a row of steps across the top (Your details, Your
+  business, Your domain, Payment gateway, Meta access, Sections A–E, Your files), one step at a time with **Back** and
+  **Next**, and Submit on the last step. Each step can be opened from the row; the open step is kept in the address
+  (`?step=<section>`, `files` for the uploads), and without one the form opens at the first step that isn't complete,
+  so the client picks up where they left off. Questions from Section A on show an example as placeholder text, and the
+  pillar map starts with four rows, each with an example (`examples` on the table field).
+- **Meta step**: "Open Meta Business settings" (the Partners page) and **Show me the process**, a five-step guide with
+  an illustration of each screen and the agency's Meta Business ID to copy (Agency settings › Client onboarding).
+  The illustrations are drawn in the app (not screenshots), so they follow light and dark mode.
 - Each section saves itself a moment after the client stops typing. Logins have their own Save button, are sealed on
   save and show only "Saved securely" afterwards. Saved logins count towards completion.
 - **GST:** a GSTIN is checked (format and check digit) and, with the legal name, written into the account's business
@@ -59,9 +68,9 @@ videos for testimonials) straight into the media library: logo and photos in **B
   from the browser to Storage on a one-time upload address (up to 50 MB), then get recorded.
 - Removing a file archives it (as everywhere in the library); a step that already ticked stays ticked.
 
-### The team's Intake tab
+### The team's Responses & logins
 
-The project page has two tabs: **Board** and **Intake · <completion>%**. Intake shows the client's answers section by
+The Onboarding tab's **Responses & logins** (`?view=responses`, for people with Projects) shows the client's answers section by
 section (pillar table included), how far the form is, and what's waiting for the team:
 
 - **For the team to finish**: the GST details to add to the business profile, and a Razorpay key the client sent for
@@ -91,8 +100,24 @@ work on whichever device they're opened (no PKCE verifier needed): with the Send
 `/auth/confirm` passes to `/auth/link`, where the browser hands the tokens to the server (`adoptLinkSession`, which
 checks them with Supabase) and then opens `next`. Code: `apps/web/src/lib/supabase/sign-in-link.ts`.
 
-A first-time prompt for accounts with no project isn't needed: the Projects page's empty state offers "New project",
-and the client's Client onboarding page links to the form before any project exists.
+## Dashboard tabs
+
+docs/ONBOARDING-REVAMP.md §2. The client account's sidebar no longer lists **Client onboarding** or **Projects**; the
+Dashboard has tabs instead: **Dashboard | Onboarding | Project overview** (Space and Docs follow). The Onboarding and
+Project overview tabs show for people with Client onboarding (the client) or Projects (the team).
+
+- **Dashboard**: the project at a glance (`ProjectPulse`: onboarding or project progress, what's waiting on the
+  client, updates), then the usual widgets. Only the client's own visits mark updates read.
+- **Project overview** (`/s/<account>/dashboard/project`, another project with `?project=<id>`): the tasks as a
+  **List**, a **Board** (to do / doing / with the client / done) or a **Timeline**; the team also gets the status menu,
+  "Where it stands", New project, Edit project, the funnel type, team notes and Delete. With no project the team sees
+  the funnel type and Launch.
+- **The lock**: until every onboarding task of the project is done (`projectLocked`), the client sees "Your project
+  overview unlocks after onboarding" with the seven steps (form, logo, photos, testimonials, Meta, Razorpay, domain)
+  and a link to each, and no tasks. The team always sees the project, with a note of what's missing; ticking a step
+  by hand counts. Code: `packages/core/src/client-workspace.ts` (`getClientWorkspace`, `ONBOARDING_CHECKLIST`).
+- Old addresses redirect: `/projects` and `/projects/<id>` to the Project overview (`?tab=intake` to Responses),
+  `/onboarding` and `/onboarding/intake` to the Onboarding tab.
 
 MCP tools: `get_client_intake` (answers, completion, files, what's waiting; logins are listed by kind only, never their
 values) and `use_intake_for_cam_inputs`.
@@ -120,7 +145,7 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
   assigned to you) or **Everyone's** (`&who=all`, every active project), with each client's stage, progress, what's
   with the client and an Overdue flag; the chosen project (the first one by default) shows on the right, same as the
   side panel.
-- The client's onboarding page stops showing a project once it's Closed or Archived.
+- The client's Dashboard tabs stop showing a project once it's Closed or Archived.
 - **New project** (button on the page): pick the client account, the template (VSL, Webinar, CAM or an empty board),
   status, manager and client links. It's created as the signed-in person, so RLS needs the Projects module and
   `projects.edit` in that account.
