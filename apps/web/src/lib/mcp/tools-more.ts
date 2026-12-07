@@ -95,7 +95,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     return (await ctx.as((tx) => listProducts(tx, a.scope.subAccountId))).map((p) => ({ ...p, checkoutUrl: `${ctx.origin}/pay/${p.id}` }));
   }, { readOnly: true });
 
-  tool("list_orders", "Recent orders (paid and pending), optionally for one contact.", { ...subArg, contact_id: z.uuid().optional(), limit: z.number().int().min(1).max(500).default(50) }, async ({ sub_account_id, contact_id, limit }) => {
+  tool("list_orders", "Recent orders (paid and pending), optionally for one contact. quantity is how many of the product the buyer chose (amount is the total).", { ...subArg, contact_id: z.uuid().optional(), limit: z.number().int().min(1).max(500).default(50) }, async ({ sub_account_id, contact_id, limit }) => {
     const a = await ctx.account(sub_account_id);
     return ctx.as((tx) => listOrders(tx, a.scope.subAccountId, { contactId: contact_id, limit }));
   }, { readOnly: true });

@@ -2983,6 +2983,20 @@
       "when": 1796669871924,
       "tag": "0450_shipping_address_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
+      "when": 1796670144071,
+      "tag": "0451_checkout_quantity",
+      "breakpoints": true
+    },
+    {
+      "idx": 427,
+      "version": "7",
+      "when": 1796670155236,
+      "tag": "0452_checkout_quantity_fns",
+      "breakpoints": true
     }
   ]
 }

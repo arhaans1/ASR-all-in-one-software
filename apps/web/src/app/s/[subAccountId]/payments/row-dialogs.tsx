@@ -38,6 +38,7 @@ export type ProductRow = ProductChoice & {
   showStockLeft: boolean;
   stockSold: number | null;
   collectAddress: boolean;
+  quantityMax: number | null;
   paymentOptions: { label: string; options: { productId: string; label: string }[] } | null;
 };
 
@@ -192,6 +193,9 @@ export function ProductDialogs({
         <Field label="How many can be sold" name="stockLimit" type="number" min={1} max={1000000} defaultValue={p.stockLimit ?? ""} placeholder="Unlimited" hint="empty: unlimited" />
         {p.stockLimit !== null ? <p className="text-xs text-muted">Sold so far: {p.stockSold ?? 0} of {p.stockLimit}.</p> : null}
         <Checkbox label={'Show "Only N left" on the checkout page'} name="showStockLeft" defaultChecked={p.showStockLeft} />
+        {p.billing === "one_time" ? (
+          <Field label="Most a buyer can choose per order" name="quantityMax" type="number" min={2} max={100} defaultValue={p.quantityMax ?? ""} placeholder="1" hint="empty: one each. 2 to 100 shows a quantity picker on the checkout" />
+        ) : null}
       </FormDialog>
       <FormDialog
         trigger="Payment options"

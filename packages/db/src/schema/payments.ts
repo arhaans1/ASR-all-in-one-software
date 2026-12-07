@@ -118,6 +118,8 @@ export const products = pgTable(
     showStockLeft: boolean("show_stock_left").notNull().default(false),
     /** Ask buyers for a shipping address at checkout (physical products; docs/PAYMENTS.md "Shipping address"). */
     collectAddress: boolean("collect_address").notNull().default(false),
+    /** Buyers choose how many, from 1 up to this (one-time products; docs/PAYMENTS.md "Quantity"). null: always 1. */
+    quantityMax: integer("quantity_max"),
     /**
      * Payment options (docs/PAYMENTS.md "Payment options"): the checkout also offers other products of the account as
      * choices, e.g. "Pay in full" (this product) or "3 monthly payments" (an instalment plan). `label` names this
@@ -129,6 +131,7 @@ export const products = pgTable(
   },
   (t) => [
     check("products_payment_options_check", sql`${t.paymentOptions} is null or (jsonb_typeof(${t.paymentOptions}) = 'object' and pg_column_size(${t.paymentOptions}) <= 4000)`),
+    check("products_quantity_max_check", sql`${t.quantityMax} is null or (${t.quantityMax} between 2 and 100 and ${t.billing} = 'one_time')`),
     check("products_stock_limit_check", sql`${t.stockLimit} is null or ${t.stockLimit} between 1 and 1000000`),
     foreignKey({ name: "products_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("products_id_sub_account_key").on(t.id, t.subAccountId),
@@ -257,6 +260,8 @@ export const orders = pgTable(
     status: text("status").notNull().default("pending"),
     customer: jsonb("customer").$type<{ name?: string; email?: string; phone?: string }>().notNull().default({}),
     /** The buyer's shipping address, when the product asks for one (docs/PAYMENTS.md "Shipping address"). */
+    /** How many of the main product were bought (docs/PAYMENTS.md "Quantity"); `amount` and `subtotal` include it. */
+    quantity: integer("quantity").notNull().default(1),
     shippingAddress: jsonb("shipping_address").$type<ShippingAddress>(),
     /** Before the coupon: the product plus the order bump (null on orders from before bumps and coupons). */
     subtotal: integer("subtotal"),
@@ -295,6 +300,7 @@ export const orders = pgTable(
     unique("orders_id_sub_account_key").on(t.id, t.subAccountId),
     foreignKey({ name: "orders_subscription_fk", columns: [t.subscriptionId, t.subAccountId], foreignColumns: [subscriptions.id, subscriptions.subAccountId] }),
     index("orders_subscription_idx").on(t.subscriptionId),
+    check("orders_quantity_check", sql`${t.quantity} between 1 and 100`),
     check("orders_refunded_check", sql`${t.refundedAmount} between 0 and ${t.amount}`),
     check("orders_shipping_address_check", sql`${t.shippingAddress} is null or (jsonb_typeof(${t.shippingAddress}) = 'object' and pg_column_size(${t.shippingAddress}) <= 2000)`),
     check("orders_status_check", sql`${t.status} in ('pending', 'paid', 'failed', 'refunded')`),

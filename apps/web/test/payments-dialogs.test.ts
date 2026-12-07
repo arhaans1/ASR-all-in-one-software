@@ -58,7 +58,7 @@ const choices = (list: typeof items) => list.map((p) => ({ id: p.id, name: p.nam
 const rowOf = (p: (typeof items)[number], list: typeof items) => {
   const c = choices(list).find((x) => x.id === p.id)!;
   const { bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup } = p;
-  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, collectAddress: false, paymentOptions: null };
+  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, collectAddress: false, quantityMax: null, paymentOptions: null };
 };
 
 describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {

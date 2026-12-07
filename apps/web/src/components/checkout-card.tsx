@@ -108,6 +108,7 @@ export function CheckoutCard({
               back={back}
               prefill={prefill}
               collectAddress={p.collectAddress}
+              quantityMax={p.stock ? Math.min(p.quantityMax ?? 1, Math.max(p.stock.left, 1)) : p.quantityMax}
             />
           ) : (
             <p className="rounded-xl bg-black/5 p-5 text-center text-sm text-black/60">This product isn't available for purchase right now.</p>
