@@ -60,6 +60,11 @@ Tick rows (or the header box for the page) to:
   fields the app fills (tracking) aren't offered. Only contacts whose value actually changes are updated, so "Contact
   changed" automations start just for those; the message says how many already had it. `bulkSetField`
   (packages/core/src/contact-bulk-field.ts), as the person (RLS).
+- **Send broadcast** (admins, with Conversations on): makes a draft broadcast whose audience is exactly the ticked
+  contacts (up to 5,000) and opens the broadcast editor to write the email or pick a WhatsApp template, then send or
+  schedule it (GHL's bulk "Send email / SMS"). The usual rules still apply: no email, unsubscribed or Do not disturb
+  leaves a contact out, and tags can narrow it further. `createBroadcastForContacts` (packages/core/src/broadcasts.ts),
+  as the person (RLS); docs/CONVERSATIONS.md "Broadcasts".
 - **Add to automation**: starts an active automation for each contact at its first step, whatever its trigger.
   Contacts already in a live run of it are skipped. Needs **Edit automations**; goes through
   `app.enroll_contacts_manually()`, which only takes contacts the person can see in that account and logs a

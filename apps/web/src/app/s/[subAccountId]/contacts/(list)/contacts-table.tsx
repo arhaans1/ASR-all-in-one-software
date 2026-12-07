@@ -1,7 +1,7 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { BellOff, Kanban, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { BellOff, Kanban, Megaphone, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
 import { Select, Textarea } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
-import { bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkFieldAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
+import { bulkBroadcastAction, bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkFieldAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
 import { MergePicker } from "../duplicates/merge-group";
 import { bulkReviewRequestAction } from "../../reputation/actions";
 
@@ -306,6 +306,7 @@ export function ContactsTable({
   canAskReview = false,
   fields = [],
   columns,
+  canBroadcast = false,
 }: {
   subAccountId: string;
   rows: ContactRow[];
@@ -328,11 +329,13 @@ export function ContactsTable({
   canAskReview?: boolean;
   /** Fields "Update field" offers (shown to people who can edit contacts). */
   fields?: BulkField[];
+  /** May create broadcasts (admins, with Conversations on): "Send broadcast" to the ticked contacts. */
+  canBroadcast?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | "broadcast" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
@@ -399,6 +402,11 @@ export function ContactsTable({
           {canEdit ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog("dnd")} disabled={pending}>
               <BellOff /> Do not disturb
+            </Button>
+          ) : null}
+          {canBroadcast ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("broadcast")} disabled={pending}>
+              <Megaphone /> Send broadcast
             </Button>
           ) : null}
           {canAskReview ? (
@@ -543,6 +551,21 @@ export function ContactsTable({
           </Button>
           <Button variant="danger" disabled={pending} onClick={() => run(() => bulkDeleteAction(subAccountId, target()))}>
             <Trash2 /> Delete
+          </Button>
+        </div>
+      </Dialog>
+      <Dialog
+        open={dialog === "broadcast"}
+        onOpenChange={(o) => !o && setDialog(null)}
+        title={`Send a broadcast to ${plural(count)}?`}
+        description="This makes a draft broadcast that goes only to these contacts. Next, write the email (or pick a WhatsApp template) and send it now or schedule it. Contacts who unsubscribed or turned on Do not disturb are left out."
+      >
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setDialog(null)}>
+            Cancel
+          </Button>
+          <Button disabled={pending} onClick={() => run(() => bulkBroadcastAction(subAccountId, target()))}>
+            <Megaphone /> Write the message
           </Button>
         </div>
       </Dialog>
