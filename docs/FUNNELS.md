@@ -74,25 +74,35 @@ the funnel, so only account admins can write):
   are rewritten.
 - **Set a link or checkout step's link**: a full `https://` link or one `{{funnel.*}}` field
   (`{{funnel.offer_link}}`). The webinar step's link comes from the settings.
-- **Reorder** with the up and down arrows. **Each form sends people to the next step after the page
+- **Reorder** by dragging a step (the grip on the left) or with the up and down arrows. **Each form sends people to the next step after the page
   that shows it** (popup or form section): the next page, or the next checkout or link step whose link
   is set. While the funnel is live, draft pages are skipped. A form not shown on any step keeps the
   template's choice. `syncFunnelFormRedirects` runs after every step change and on every settings
   save, so the order is the single source of truth; template funnels that were never edited behave
   exactly as before.
-- **Add a step**: a blank draft page (address `<funnel>-<name>`, made unique) or an outside link,
-  after any step. In a live funnel the new page stays a draft and forms skip it until it's published
-  with the step's **Publish** button.
+- **Add a step**: a draft page (address `<funnel>-<name>`, made unique) or an outside link, after any
+  step. A page has a **page type** (opt-in, sales, order / checkout, upsell, thank-you, booking, webinar
+  registration, watch page or custom; `FUNNEL_PAGE_TYPES`, stored in the step key as `<type>_<8 hex>`
+  and shown on the step) and starts as a **blank page** (a heading only), the type's **starter layout**
+  (`funnelPageStarter`: e.g. an opt-in page gets a hero pointing at `#form`, three bullets and a form
+  section; an order page a checkout section; a booking page a booking section) or **a copy of one of
+  the account's pages** (its draft sections with new ids, theme and popup). In a live funnel the new
+  page stays a draft and forms skip it until it's published with the step's **Publish** button.
+- **Duplicate a step** (`duplicateFunnelStep`): a page step gets a new draft page with the same content
+  and its own address, right after the original as "<name> (copy)"; link and checkout steps are copied
+  as they are. Webinar, form and calendar steps belong to the template and aren't copied.
 - **Remove a step**: the dialog lists what still points at the page (other forms that send people
   there, "not a fit" links, the funnel form it shows, automations whose messages link to it) and asks
-  to confirm. The page itself is kept under Pages, so those links keep working. A funnel's only step
-  can't be removed.
+  to confirm. The page itself is kept under Pages, so those links keep working. A template funnel's
+  only step can't be removed; a funnel started from scratch can be emptied (it then shows "No steps yet").
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
   with the steps and the old address that now redirects.
 - **MCP** `add_funnel_step` (admins): attach an **existing page** (`page_id`: a built page or an HTML
-  website page; it keeps its web address, and a page is a step of one funnel only), or add a blank
-  draft page (`name`) or a link step (`name` + `url`), at `position` (default: the end); `publish: true`
-  makes the page live and re-points the forms. `list_funnel_steps` lists the steps with their live
+  website page; it keeps its web address, and a page is a step of one funnel only), or add a draft
+  page (`name` and / or `page_type`, `start`: `blank` | `layout` | `copy` with `copy_page_id`) or a link
+  step (`name` + `url`), at `position` (default: the end); `publish: true` makes the page live and
+  re-points the forms. `duplicate_funnel_step` and `remove_funnel_step` (`force: true` when a form or
+  automation still points at it) do the same as the buttons; steps in replies carry `pageType`. `list_funnel_steps` lists the steps with their live
   links on the app and on the account's connected domains. `publish_page` / `unpublish_page` on a
   funnel step's page also re-point the funnel's forms (`syncPageFunnels`).
 
@@ -221,6 +231,10 @@ these stages existed keep their pipelines and automations as they are.
 
 ## Starter templates
 
+Funnel type keys (`FUNNEL_KINDS`) are reserved (`RESERVED_FUNNEL_KEYS`, which also holds `paid_vsl_call`).
+Agency-defined funnel types for projects (S3) use keys that start with `agency_` (`isAgencyFunnelKey`) and
+map to one of these builder types, so an agency type never clashes with a template.
+
 These create their pages, forms, automations and pipeline like the free webinar. Every part they
 need now exists, so none has "to do" items left; the checklist says what to set up by hand (for
 example the order bump on the paid webinar's ticket product). Copy is placeholder text, and nothing
@@ -232,6 +246,8 @@ is faked.
 | Long-form call booking | Long sales page, application popup, booking page, not-a-fit page, confirmation | W0 started the application, didn't finish (step 1 saved; +20 min WhatsApp and email, 1 d, 3 d; stops when they submit or book), W1 applied, not booked (now, 15 min, 2 h, 1 d, 3 d, 7 d; notify team; stops on booking), W2 booked (prep at call -24 h; the calendar's own reminders do 2 h and 30 min), W3 no-show (+5 min, 1 d, 3 d, 7 d), W4 call done (+1 d, 3 d, 7 d), W5 paid (Won) | Qualifying questions and revenue ranges are placeholder form fields. **Disqualify rules are empty**: the user sets them, and nothing is hardcoded. W3 and W4 start when the call is marked No-show or Completed in Appointments (and tag the contact). The application has two steps: name, phone and email first (saved straight away, see docs/FORMS.md), then the questions |
 | VSL call booking | Short page with the VSL video (button after 120 s), application, booking, not-a-fit, confirmation with a second video | Same as long-form, with a shorter recovery (1 h, 1 d, 2 d) | As long-form |
 | CAM | Course sales page, opt-in popup, checkout link, welcome page, assessment form page, booking page, thank-you | W1 lead recovery (15 touches over 2 weeks), W2 buyer onboarding (20 emails over 3 weeks), W3 assessment unlock with 3 days to book (day 0, 1, 2, 3; stops on booking), W4 booked, W5 no-show, W6 call done | ₹699. W3 starts when the student completes module 3 (every lesson in it); W5 and W6 start when the call is marked No-show or Completed. The course and community access steps need the user's course |
+| Lead generation | Opt-in page with the form on the page (name, email, phone, consent; hero button scrolls to `#form`), thank-you / download page (**Download now** → `{{funnel.resource_link}}`) | "Lead form submitted" (form submitted: tag `fn-lg-lead`, deal at **New lead** in the funnel's pipeline, the delivery email if **Email the lead magnet** is on, notify the team), "Paid: deal to Won" | No WhatsApp, no nurture. The lead magnet is any https link or a Library file (**Lead magnet link** in Settings). The delivery email has no `[EDIT]` copy, so it publishes straight away; turning the email off or on rebuilds the automation while unpublished. Meta's **Lead** event fires on the form automatically once a Meta pixel (dataset) is picked on the Tracking tab (see "Automatic Meta events") |
+| Start from scratch | None: the admin adds them (see "Editing the steps") | None | Type `blank`: no pipeline, forms or automations. Add pages by type, rename, drag to reorder, duplicate and remove; the first page gets the funnel's own address. Forms on its pages send people to the next step like any funnel |
 | Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | Optional tripwire: a low-priced product's checkout link as the next step |
 
 Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that setting whenever the

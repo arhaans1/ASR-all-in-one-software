@@ -179,7 +179,11 @@ without it; subscriptions and instalments need the webhook secret.
 
 ## Funnels: settings and publishing
 
-Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md); these finish them without the app.
+Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md; types include `lead_gen`, an opt-in
+page with an inline form and a download page, and `blank`, "Start from scratch" with no steps); these finish them
+without the app. Steps: `list_funnel_steps`, `add_funnel_step` (`page_id`, or `name` / `page_type` with `start` blank,
+layout or copy + `copy_page_id`, or `name` + `url`), `update_funnel_step`, `duplicate_funnel_step` and
+`remove_funnel_step` (`force`).
 
 | Tool | What it does |
 |---|---|

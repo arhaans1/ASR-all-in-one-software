@@ -2892,6 +2892,13 @@
       "when": 1796653785236,
       "tag": "0621_brand_kits_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 413,
+      "version": "7",
+      "when": 1796661309488,
+      "tag": "0444_funnel_builder_types",
+      "breakpoints": true
     }
   ]
 }

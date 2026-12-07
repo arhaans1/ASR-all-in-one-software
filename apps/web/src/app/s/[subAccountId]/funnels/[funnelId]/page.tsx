@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FUNNEL_KINDS, funnelStats, getFunnel, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, FUNNEL_KINDS, funnelStats, getFunnel, idleFormAutomations, listCalendars, listDomains, listPages, listMetaDatasets, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,6 +8,7 @@ import { Badge, Card, CardBody, CardHeader, formatMoney, PageHeader, table } fro
 import { RangeTabs } from "@/components/range-tabs";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
+import { funnelStepPageType } from "@asr/core/funnel-settings";
 import { Dialog } from "@/components/ui/overlay";
 import { IdleAutomationsNotice } from "@/components/automations/idle-automations-notice";
 import { requestOrigin } from "@/lib/actions";
@@ -46,7 +47,12 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   // The funnel, calendars and products load while the access check runs (RLS applies).
   const funnel = startLoading(validId ? loadFunnel(subAccountId, funnelId) : Promise.resolve(null));
   const lists = startLoading(
-    Promise.all([asUser((tx) => listCalendars(tx, subAccountId)).catch(() => []), asUser((tx) => listProducts(tx, subAccountId)).catch(() => [])]),
+    Promise.all([
+      asUser((tx) => listCalendars(tx, subAccountId)).catch(() => []),
+      asUser((tx) => listProducts(tx, subAccountId)).catch(() => []),
+      // "Add step → copy of a page": the account's pages (only titles and ids).
+      asUser((tx) => listPages(tx, subAccountId)).then((ps) => ps.map((p) => ({ id: p.id, title: p.title }))).catch(() => []),
+    ]),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -56,7 +62,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   // Forms taking submissions whose automations are off (draft or paused): their submissions go nowhere.
   const liveForms = f.forms.filter((x) => x.status === "active").map((x) => x.id);
   const idle = liveForms.length ? await asUser((tx) => idleFormAutomations(tx, subAccountId, liveForms)).catch(() => []) : [];
-  const [calendars, products] = await lists();
+  const [calendars, products, accountPages] = await lists();
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
@@ -66,6 +72,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
     id: s.id,
     name: s.name,
     kind: s.kind,
+    pageType: s.kind === "page" ? funnelStepPageType(s.key) : null,
     url: s.url,
     slug: s.slug,
     pageId: s.pageId,
@@ -119,7 +126,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
           <Card>
             <CardHeader title="Steps" description="Visitors move through these in order. Each form sends people to the next step after the page it's on." />
             <CardBody className="p-0">
-              <StepsEditor subAccountId={subAccountId} funnelId={f.id} origin={origin} steps={editorSteps} canEdit={admin} live={f.status === "published"} />
+              <StepsEditor subAccountId={subAccountId} funnelId={f.id} origin={origin} steps={editorSteps} canEdit={admin} live={f.status === "published"} scratch={f.type === "blank"} pages={admin ? accountPages : []} />
             </CardBody>
           </Card>
           <div className="space-y-6">
