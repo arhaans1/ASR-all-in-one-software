@@ -201,3 +201,4 @@ export * from "./doc-import";
 export * from "./share-links";
 export * from "./social-import";
 export * from "./email-signature";
+export * from "./quiz-ai";
