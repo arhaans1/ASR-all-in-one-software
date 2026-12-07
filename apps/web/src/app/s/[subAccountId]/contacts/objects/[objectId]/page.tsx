@@ -1,10 +1,10 @@
 import { canManage, formatCustomValue, getCustomObject, listObjectRecords, objectFieldDefs } from "@asr/core";
-import { ArrowLeft, Boxes, Search } from "lucide-react";
+import { ArrowLeft, Boxes, Download, Search } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CustomFieldInput } from "@/components/custom-field-input";
 import { FormDialog } from "@/components/form-dialog";
-import { ButtonLink, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, table } from "@/components/ui";
+import { ButtonLink, buttonClass, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { createRecordAction, updateObjectAction } from "../actions";
 import { DeleteObjectButton, ObjectFieldsEditor } from "../object-buttons";
@@ -67,6 +67,11 @@ export default async function ObjectPage({
               </FormDialog>
             ) : null}
             {admin ? <DeleteObjectButton subAccountId={subAccountId} objectId={o.id} name={o.pluralName} records={records.length} /> : null}
+            {records.length ? (
+              <a href={`/s/${subAccountId}/contacts/objects/${o.id}/export`} className={buttonClass("secondary")} download>
+                <Download /> Export CSV
+              </a>
+            ) : null}
             {can("contacts.create") ? <ImportRecords subAccountId={subAccountId} objectId={o.id} pluralName={o.pluralName} primaryLabel={o.primaryLabel} fieldLabels={defs.map((d) => d.label)} /> : null}
             {addButton}
           </>

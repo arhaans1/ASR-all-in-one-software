@@ -294,6 +294,9 @@ fits, e.g. "Address") and the object's own fields, and links to any number of co
   "Records" section. A link to a deal shows only to people who can see that deal (Opportunities module and their deal
   scope); linking follows **Edit contacts**. Deleting a deal or company removes its links, not the records. A deal
   link opens the board with that deal open (`/opportunities?deal=<id>`).
+- **Export CSV** on an object's page downloads its records (newest first, up to 10,000) with the columns Import CSV
+  reads: the name, every field (plain numbers, dates as YYYY-MM-DD, choices joined with commas), **Contact email** and
+  **Contact phone** of the first linked contact, then every linked contact's name and the date added.
 - **Automations**: the "Custom object record added or changed" trigger starts a workflow for the contact when a record
   of the object is linked to them, or for every linked contact when a record's name or values change (optionally one
   field); steps can use `{{record.name}}`, `{{record.object}}` and `{{record.<field key>}}`. The "Create or update custom

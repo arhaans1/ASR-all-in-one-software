@@ -236,6 +236,34 @@ export async function listObjectRecords(tx: UserTx, subAccountId: string, object
     .limit(Math.min(opts.limit ?? 500, 1000));
 }
 
+/** Most records an export downloads. */
+export const OBJECT_EXPORT_MAX_ROWS = 10000;
+
+/**
+ * Every record of an object for "Export CSV" (docs/CONTACTS.md "Custom objects"), newest first, up to 10,000: name,
+ * values, the first linked contact's email and phone (so the file imports back) and every linked contact's name.
+ */
+export async function exportObjectRecords(tx: UserTx, subAccountId: string, objectId: string) {
+  const o = await requireObject(tx, subAccountId, objectId);
+  const rows = await tx
+    .select({
+      name: customObjectRecords.name,
+      values: customObjectRecords.values,
+      email: sql<string | null>`(select c.email from ${customObjectRecordContacts} l join ${contacts} c on c.id = l.contact_id
+        where l.record_id = custom_object_records.id order by l.created_at, c.id limit 1)`,
+      phone: sql<string | null>`(select c.phone from ${customObjectRecordContacts} l join ${contacts} c on c.id = l.contact_id
+        where l.record_id = custom_object_records.id order by l.created_at, c.id limit 1)`,
+      people: sql<string[]>`coalesce((select array_agg(coalesce(nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, c.phone, '') order by l.created_at, c.id)
+        from ${customObjectRecordContacts} l join ${contacts} c on c.id = l.contact_id where l.record_id = custom_object_records.id), '{}')`,
+      createdAt: customObjectRecords.createdAt,
+    })
+    .from(customObjectRecords)
+    .where(and(eq(customObjectRecords.subAccountId, subAccountId), eq(customObjectRecords.objectId, o.id)))
+    .orderBy(desc(customObjectRecords.createdAt), desc(customObjectRecords.id))
+    .limit(OBJECT_EXPORT_MAX_ROWS);
+  return { object: o, rows };
+}
+
 /** One record with its object and linked contacts. */
 export async function getObjectRecord(tx: UserTx, subAccountId: string, recordId: string) {
   if (!uuidRe.test(recordId)) return null;

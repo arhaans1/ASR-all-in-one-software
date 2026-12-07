@@ -34,6 +34,13 @@ test("custom objects: import records from CSV, link a deal and a company, see th
   await page.keyboard.press("Escape");
   await expect(page.getByRole("link", { name: "POL-1", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "POL-3", exact: true })).toHaveCount(0);
+  // Export CSV downloads the same columns (so the file imports back).
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Export CSV" }).click();
+  const file = await (await download).path();
+  const text = (await import("node:fs")).readFileSync(file!, "utf8");
+  expect(text.split("\r\n")[0]).toBe("\uFEFFPolicy number,Premium,Plan,Contact email,Contact phone,Contacts,Added");
+  expect(text).toContain("POL-1,12000,Health,asha.objlinks@example.com,,Asha,");
 
   // Link the deal and the company from the record's page.
   await page.getByRole("link", { name: "POL-1", exact: true }).click();

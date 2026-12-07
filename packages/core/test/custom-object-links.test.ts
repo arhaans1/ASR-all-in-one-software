@@ -14,6 +14,7 @@ import {
   createPipeline,
   createSubAccount,
   createWorkflow,
+  exportObjectRecords,
   getObjectRecord,
   importObjectRecords,
   linkableObjectRecords,
@@ -135,6 +136,14 @@ describe("custom object links to deals and companies", () => {
     expect(rows.find((x) => x.name === "POL-5")!.contacts).toBe(0);
     expect((await as(owner, (tx) => contactObjectRecords(tx, subAccountId, asha))).map((x) => x.name)).toEqual(["POL-1"]);
     expect((await as(owner, (tx) => contactObjectRecords(tx, subAccountId, ravi))).map((x) => x.name)).toEqual(["POL-3"]);
+
+    // Export: the same columns read back (first linked contact's email / phone), newest first.
+    const out = await as(owner, (tx) => exportObjectRecords(tx, subAccountId, objectId));
+    expect(out.object.primaryLabel).toBe("Policy number");
+    const pol3 = out.rows.find((x) => x.name === "POL-3")!;
+    expect(pol3).toMatchObject({ email: null, phone: "+919876543210", people: ["Ravi"] });
+    expect(out.rows.find((x) => x.name === "POL-1")).toMatchObject({ email: "asha@example.com", values: { premium: 12000, plan: "Health" } });
+    await expect(as(owner, (tx) => exportObjectRecords(tx, otherSub, objectId))).rejects.toThrow("No custom object with that id in this account.");
 
     await expect(as(owner, (tx) => importObjectRecords(tx, scope(), objectId, [{ Title: "x" }]))).rejects.toThrow("The file needs a “Policy number” column.");
     await expect(as(owner, (tx) => importObjectRecords(tx, scope(), objectId, []))).rejects.toThrow("There are no rows in that file.");
