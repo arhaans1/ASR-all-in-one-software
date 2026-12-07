@@ -174,3 +174,4 @@ export * from "./recurring-invoices";
 export * from "./goals";
 export * from "./share-links";
 export * from "./social-import";
+export * from "./email-signature";

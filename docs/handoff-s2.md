@@ -237,5 +237,6 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #396 | Contacts: bulk Add to pipeline and Do not disturb | Contacts list bulk bar: Add to pipeline (open deal per contact in a stage, contacts with an open deal there skipped, contact owner kept) and Do not disturb on / off for email, WhatsApp or both (a note per changed contact) | none |
 | #396 | Social planner bulk upload (CSV) | Social planner → Bulk upload: up to 100 posts per CSV (date, time, text, first comment, media library files by name or link), as drafts, for approval or scheduled; per-row problems by row number; sample file | none |
 | (this PR) | Email product and coupon blocks | Email designer: Product (pick one of the account's active products: name, price as at checkout, description, "Buy now" to `/pay/<product>`; or type them) and Coupon (code in a dashed box, text, optional button); MCP block types `product`, `coupon` | none |
+| (this PR) | Email signatures | Your account → Email signature (plain text, per person); inbox emails get "Add my signature" (ticked), added under the message when sent or scheduled | 0379 (profiles.email_signature + length check) |
 
 Blog (draft PR #379, on hold for the user's OK) holds 0342–0343. Migration numbers used by this session: 0306–0347. New migrations use 0377 and up (0375–0376 are the email logo work's).
