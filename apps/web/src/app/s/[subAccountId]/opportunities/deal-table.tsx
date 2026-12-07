@@ -61,6 +61,7 @@ export function DealTable({
   people = [],
   knownTags = [],
   workflows = [],
+  filtered = false,
 }: {
   subAccountId: string;
   stages: BoardStage[];
@@ -73,6 +74,8 @@ export function DealTable({
   knownTags?: string[];
   /** Active automations the person can add contacts to (empty without "Edit automations"). */
   workflows?: { value: string; label: string }[];
+  /** Filters are narrowing the deals (for the empty message). */
+  filtered?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "updated", desc: true });
@@ -297,7 +300,7 @@ export function DealTable({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={COLUMNS.length + 1} className="px-3 py-10 text-center text-muted">
-                  {q.trim() ? "No deals match your search." : `No ${STATUS_LABEL[status].toLowerCase()} deals in this pipeline.`}
+                  {q.trim() ? "No deals match your search." : filtered ? "No deals match your filters." : `No ${STATUS_LABEL[status].toLowerCase()} deals in this pipeline.`}
                 </td>
               </tr>
             ) : null}
