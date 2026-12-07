@@ -157,6 +157,8 @@ work in texts and parameters.
 - `{"type":"webinar_registered","webinarIds":[]}`
 - `{"type":"webinar_watch_minutes","webinarIds":[],"minutes":30}`
 - `{"type":"trigger_link_clicked","linkId":"<link id>"}`
+- `{"type":"page_visited","pageId":"<page id>"}`: a known contact opened a published funnel or website page (`pageId`
+  null = any page); see "Visited a page" below
 - `{"type":"website_form_submitted"}`
 - `{"type":"date_reminder","field":"birthday","offsetDays":0,"annual":true,"hour":9}`
 - `{"type":"schedule","frequency":"weekly","weekdays":["mon","thu"],"dayOfMonth":1,"time":"09:00","tags":["newsletter"]}`: GHL's "Scheduler". Starts on a schedule in the account's time zone: `daily`, `weekly` on the `weekdays` (mon-sun, at least one) or `monthly` on `dayOfMonth` (1-31; the month's last day when it's shorter), at `time` (HH:MM, 24-hour). Runs for every contact with any of the `tags` (not case sensitive; [] = every contact), once per contact per scheduled time, from the jobs tick (big lists over a few minutes). Someone still in an earlier run joins when it ends, if that's within 6 hours of the time
@@ -165,6 +167,28 @@ work in texts and parameters.
 - `{"type":"inbound_webhook"}`: another app posts to the workflow's own URL (see "Inbound webhook" below)
 
 Empty id lists mean any form, calendar, product or webinar. The single-id key (`formId`, …) can be left out.
+
+### Visited a page
+
+GHL's "Funnel / website page view" trigger. The page's tracker reports each view (`/api/track/view`, the signed page
+token), and `app.page_visited` (server only, migration 0615) counts it for funnel stats as before. On the visitor's
+**first view of that page in the day** (the account's time zone) it looks for the contact whose "Visitor id" tracking
+field is this browser's first-party id (`_asr_vid`, saved on the contact the first time they filled in a form, booked or
+bought from that browser) and starts the account's active "Visited a page" automations for that page or any page.
+Visitors we don't know yet (no form, booking or order from this browser), drafts and other accounts' contacts never
+start anything. A contact already running the automation isn't started again; the next day's first view can start it
+again once the run is over. The builder's page list shows the account's published pages.
+
+### Recipes
+
+GHL's workflow recipes. The **New workflow** dialog has **Start from**: a blank workflow (the default) or one of the
+recipes in `packages/core/src/workflow-recipes.ts`: new lead follow-up, review after an appointment, thank you after a
+purchase, abandoned checkout, missed appointment, failed subscription payment, course completed and visited the sales
+page. A recipe fills in the new workflow's trigger, steps and exit goals (`applyWorkflowRecipe`, through the normal
+save checks) and the workflow stays a draft: the team picks the form, product or page, edits the emails (they use merge
+fields like `{{contact.first_name | there}}` and `{{location.name}}`, and go from the account's own email) and turns it
+on. Recipes don't need anything stored. The AI connector builds workflows step by step (`create_workflow`), so it has no
+recipe argument.
 
 ### Inbound webhook
 

@@ -439,7 +439,8 @@ existed have no copies on record; load the template into them once to start.
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
   WhatsApp message templates and assigned users.
-- There's no per-account brand kit yet: the agency's branding applies to all its accounts.
+- Each account has its own brand kit (docs/BRAND-KIT.md), but templates don't copy it yet; public booking, webinar,
+  checkout and portal pages still use the agency's colour.
 - Invite links use the agency's own app domain once it's live (see "White-label app domain" in ARCHITECTURE.md), otherwise `APP_URL`. Invites sent after a checkout still use `APP_URL`.
 
 ## Phase 5: support grants, log in as, audit

@@ -2843,6 +2843,55 @@
       "when": 1796648498866,
       "tag": "0614_portal_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 406,
+      "version": "7",
+      "when": 1796650137285,
+      "tag": "0615_page_visited_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 407,
+      "version": "7",
+      "when": 1796650887505,
+      "tag": "0616_course_video_completion",
+      "breakpoints": true
+    },
+    {
+      "idx": 408,
+      "version": "7",
+      "when": 1796650895211,
+      "tag": "0617_course_video_completion_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 409,
+      "version": "7",
+      "when": 1796651783480,
+      "tag": "0618_lesson_video_positions",
+      "breakpoints": true
+    },
+    {
+      "idx": 410,
+      "version": "7",
+      "when": 1796651790209,
+      "tag": "0619_lesson_video_positions_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 411,
+      "version": "7",
+      "when": 1796653759510,
+      "tag": "0620_brand_kits",
+      "breakpoints": true
+    },
+    {
+      "idx": 412,
+      "version": "7",
+      "when": 1796653785236,
+      "tag": "0621_brand_kits_fns",
+      "breakpoints": true
     }
   ]
 }
