@@ -184,7 +184,25 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 | Tool | What it does |
 |---|---|
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
+| `duplicate_funnel` | `funnel_id`: a draft copy named "<name> (copy)" with its own pages (drafts at addresses based on the new name), forms (paused), automations (drafts), pipeline and webinar, every id and link swapped, like Duplicate in the app. Returns the copy's id, link and steps. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
+
+## Page sections
+
+Needs the Funnels module. Pages made of sections are built with `create_page` / `update_section` (see `list_section_types`).
+
+| Tool | What it does |
+|---|---|
+| `copy_section` | `from_page_id`, `section_id` (from `get_page`), `to_page_id` (the same page makes a copy on it) and optional `position` (0 = top; default the end). The copy gets a new id and goes into the target's draft; returns `sectionId`, `type` and the target's `editorUrl`. Refused for website (HTML) pages and pages already at 40 sections (docs/FUNNELS.md "Copying a section to another page"). |
+
+## Manual actions
+
+The "Manual action" automation step's queue (docs/AUTOMATIONS-MCP.md "Manual actions").
+
+| Tool | What it does |
+| --- | --- |
+| `list_manual_actions` | Calls, WhatsApp messages and emails waiting for the team (`view`: `pending`, `done`, `skipped`; `assignee`: `"me"`, `"unassigned"` or a user id; `contact_id`), with the contact's phone and email, the automation, who it's given to, and who finished it. |
+| `finish_manual_action` | Marks up to 200 actions `done` or `skipped` with an optional `note`; their automations carry on at once. |
 
 ## Global sections
 
@@ -336,3 +354,18 @@ The rest of what the page and funnel editors do. Needs the Funnels module; delet
 | `update_ab_test` | `page_id`, `test_id`, `split_percent` and/or `goal` of the running test. Visitors already split keep their version. |
 | `end_ab_test` | `page_id`, `test_id`, `winner` `a`, `b` or `none`; `promote_b` with winner `b` copies B's design into page A (draft, and live when B is live), which keeps its address, funnel step and code. |
 | `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |
+| `run_custom_report` | Builds and runs a custom report (docs/REPORTING.md "Custom reports"): `source` contacts / deals / appointments / payments, `measure` count or value (deals, payments; paise), `group_by` (none, day, week, month, or per source: source, owner, tag; pipeline, stage, status, owner; calendar, status, assigned; product, provider), `filters` (`pipeline_id`, `deal_status`, `calendar_id`, `appointment_status`, `tag`, `product_id`), `days` 7 / 30 / 90 / 365, `chart`. `save_as` saves it for the team; `report_id` runs a saved one. Counted as the connected person. Returns `title`, `rows` (`label`, `value`), `total`, `report_id` and `url`. |
+| `list_custom_reports` | The account's saved custom reports: `id`, `name`, `shows` (in words), `definition`, `url`. |
+
+## Reputation
+
+Review requests and the reviews widget (docs/REPUTATION.md), with the same permissions as the app (Reputation turned
+on for the person; `reputation.send` to send, `reputation.manage` for settings and showing reviews):
+
+- `list_review_requests`: requests, newest first (optionally for one `contact_id`), with the rating, private feedback,
+  the customer's words for the website (`testimonial`), `public_ok` and `shown`; also the last 30 days' numbers, the
+  settings, and the widget's `widget_url` and `embed_code`.
+- `update_review_settings`: `review_url` (https), `message` (with `{{link}}`), `email_subject`; only what's passed changes.
+- `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
+  lands in their conversation. Returns the request id and the delivery status.
+- `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.

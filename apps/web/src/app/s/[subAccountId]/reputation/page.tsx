@@ -1,12 +1,15 @@
-import { getReviewSettings, listReviewRequests, reviewStats } from "@asr/core";
+import { getReviewSettings, listReviewRequests, reviewsEmbedCode, reviewStats, reviewsWidgetPath } from "@asr/core";
 import { Star } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { QrButton } from "@/components/qr-code";
 import { StatTile } from "@/components/charts";
+import { CopyLink } from "@/components/copy-link";
+import { requestOrigin } from "@/lib/actions";
 import { Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Textarea, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
-import { saveReviewSettingsAction } from "./actions";
+import { saveReviewSettingsAction, setReviewShownAction } from "./actions";
 
 export const metadata = { title: "Reputation" };
 const CHANNEL: Record<string, string> = { email: "Email", whatsapp: "WhatsApp", whatsapp_qr: "WhatsApp (QR)" };
@@ -34,6 +37,8 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
   const ctx = await requireModule(subAccountId, "reputation");
   const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
   const { settings, stats, requests } = await data();
+  const origin = await requestOrigin();
+  const shownCount = requests.filter((r) => r.shownAt).length;
   const pct = (n: number) => (stats.sent ? `${Math.round((n / stats.sent) * 100)}%` : "–");
   return (
     <div className="space-y-6">
@@ -83,7 +88,24 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
                       <span className="block text-xs">{r.reviewClickedAt ? "Went to your review page" : r.openedAt ? "Opened" : "Not opened yet"}</span>
                     </td>
                     <td className={table.td}>{r.rating ? <Stars n={r.rating} /> : <span className="text-muted">–</span>}</td>
-                    <td className={`${table.td} max-w-xs text-sm whitespace-pre-wrap`}>{r.feedback ?? <span className="text-muted">–</span>}</td>
+                    <td className={`${table.td} max-w-xs text-sm`}>
+                      <span className="whitespace-pre-wrap">{r.feedback ?? <span className="text-muted">–</span>}</span>
+                      {r.testimonial ? (
+                        <div className="mt-2 rounded-md bg-surface-muted p-2" data-review={r.id}>
+                          <p className="text-xs font-medium text-muted">{r.publicOk ? "Review (may be shown on your website)" : "Review (private: not allowed on your website)"}</p>
+                          <p className="whitespace-pre-wrap">{r.testimonial}</p>
+                          {r.publicOk && can("reputation.manage") ? (
+                            <ActionForm action={setReviewShownAction.bind(null, subAccountId, r.id, !r.shownAt)} className="mt-1">
+                              <SubmitButton size="sm" variant={r.shownAt ? "secondary" : "primary"} aria-label={`${r.shownAt ? "Hide" : "Show"} ${r.contactName}'s review`}>
+                                {r.shownAt ? "Hide from website" : "Show on website"}
+                              </SubmitButton>
+                            </ActionForm>
+                          ) : r.shownAt ? (
+                            <p className="mt-1 text-xs text-success">Shown on your website</p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -91,8 +113,13 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
           </div>
         </section>
 
+        <div className="space-y-6">
         <Card>
-          <CardHeader title="Settings" description="Where customers post a review, and the message they get." />
+          <CardHeader
+            title="Settings"
+            description="Where customers post a review, and the message they get."
+            actions={settings.reviewUrl ? <QrButton url={settings.reviewUrl} name="review link" /> : undefined}
+          />
           <CardBody>
             <ActionForm action={saveReviewSettingsAction.bind(null, subAccountId)} className="space-y-4">
               <fieldset disabled={!can("reputation.manage")} className="space-y-4">
@@ -107,6 +134,17 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
             </ActionForm>
           </CardBody>
         </Card>
+        <Card>
+          <CardHeader title="Reviews widget" description="Show your customers' reviews on your website." />
+          <CardBody className="space-y-3 text-sm">
+            <p className="text-muted">
+              After rating, customers can write a few words and allow you to show them with their first name. Choose <strong>Show on website</strong> on a review to add it. {shownCount ? `${shownCount} shown.` : "None shown yet."}
+            </p>
+            <CopyLink label="Reviews page link" url={`${origin}${reviewsWidgetPath(subAccountId)}`} />
+            <CopyLink label="Embed code" note="Paste into any website (or a page's custom code section):" url={reviewsEmbedCode(origin, subAccountId)} />
+          </CardBody>
+        </Card>
+        </div>
       </div>
     </div>
   );

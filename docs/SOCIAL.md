@@ -101,6 +101,34 @@ Under the post text, the composer has a box to **Write with AI**. Describe the p
 - Nothing is saved until the person saves the post. Per-platform texts and the first comment stay as they are.
 - Cost: it uses the account's own AI key and counts one AI request against the plan's monthly AI requests (feature `social_post`). Code: `writeSocialPostText` in `packages/core/src/ai-writing.ts` and `writeSocialPostAction`.
 
+## RSS feeds
+
+**Social planner → RSS feeds** turns new items from a blog, YouTube channel or news site into posts (GoHighLevel's RSS
+posting). Needs "Write and edit social posts" (`social.create`); scheduling needs "Schedule and publish social posts".
+
+- **Add a feed**: its https address (WordPress `…/feed`, a YouTube channel's
+  `https://www.youtube.com/feeds/videos.xml?channel_id=…`, any RSS or Atom feed), an optional name (the feed's own title
+  otherwise), the accounts, the post text and what happens to new items:
+  - **Save as drafts**: the team finishes them in the planner (add a picture, pick a time);
+  - **Send for approval**: approvers get the usual alert;
+  - **Schedule**: posted as soon as the item is found, or **one a day** at a time in the account's time zone (the next
+    free day after the feed's latest waiting post, at most two weeks ahead). When the account requires approval, they
+    wait for it first.
+- **Post text**: `{{title}}`, `{{link}}` and `{{summary}}` (the item's description without HTML, about 300 characters).
+  Facebook shows a link preview for the link.
+- **Instagram** needs a picture, so feeds make only drafts for Instagram accounts (the database refuses anything else).
+- Items already in the feed when it's added (or when its address changes) are only remembered. Each later read makes at
+  most 5 posts (the newest; the rest are listed as skipped), so a feed that suddenly republishes everything can't flood
+  the planner. Each feed lists its latest items: already there, post made (with a link) or skipped (and why).
+- Feeds are read about once an hour by the jobs tick (`runSocialFeeds`), **Check now** reads it within a minute, and
+  **Turn off** stops it. A feed that can't be read shows why; it's tried again an hour later.
+- Reading: public https addresses only (private and internal addresses are refused, redirects are checked again, at
+  most 3), 10 seconds and 2 MB at most (`fetchFeed` in `packages/core/src/social-feeds.ts`; RSS 2.0, RSS 1.0 and Atom).
+- Database (0631–0632): `social_feeds` (RLS: everyone with the planner sees them; `social.create` adds, changes and
+  removes them, schedule needs `social.publish`; `app.social_feed_guard` checks the accounts, sets `created_by` and
+  resets the reader's columns) and `social_feed_items` (read-only for people). The jobs tick uses
+  `app.social_feeds_due` and `app.social_feed_record` (app_service only), which adds the posts as their feed's creator.
+
 ## Media
 
 The media library now holds videos too (MP4 / MOV up to 50 MB; images up to 15 MB) in a **Social** folder. Videos go
