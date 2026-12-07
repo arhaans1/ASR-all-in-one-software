@@ -300,10 +300,27 @@ export function SectionSettings(props: {
   formOptions: { id: string; name: string }[];
   calendarOptions: { id: string; name: string }[];
 }) {
+  const { section, onChange } = props;
   return (
     <div className="space-y-5">
       <SectionFields {...props} />
-      <ButtonEvents section={props.section} onChange={props.onChange} />
+      <ButtonEvents section={section} onChange={onChange} />
+      <div>
+        <Label htmlFor={`show-on-${section.id}`}>Show on</Label>
+        <Select
+          id={`show-on-${section.id}`}
+          value={section.hideOn ?? "all"}
+          onChange={(e) => {
+            const { hideOn: _h, ...rest } = section;
+            const v = e.target.value;
+            onChange((v === "mobile" || v === "desktop" ? { ...rest, hideOn: v } : rest) as StoredSection);
+          }}
+        >
+          <option value="all">Phones and computers</option>
+          <option value="desktop">Phones only</option>
+          <option value="mobile">Computers only</option>
+        </Select>
+      </div>
     </div>
   );
 }

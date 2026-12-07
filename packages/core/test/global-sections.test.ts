@@ -49,6 +49,31 @@ afterAll(async () => {
 });
 
 describe("global sections", () => {
+  it("keeps each page's own phone / computer visibility (docs/FUNNELS.md \"Show on phones or computers\")", async () => {
+    const a = await as((tx) => createPage(tx, scope(), { title: "Vis A", slug: "vis-a", content: page("A") }));
+    const b = await as((tx) => createPage(tx, scope(), { title: "Vis B", slug: "vis-b", content: page("B") }));
+    const pa = await as((tx) => getPage(tx, subAccountId, a.id));
+    // Page A shows its footer on computers only; the global section doesn't take that on.
+    await as((tx) => savePageContent(tx, subAccountId, a.id, { ...(pa!.content as PageContent), sections: (pa!.content as PageContent).sections.map((s) => (s.id === "foot" ? { ...s, hideOn: "mobile" as const } : s)) }));
+    expect((await footerOf(a.id)).hideOn).toBe("mobile");
+    const gid = await as((tx) => createGlobalSection(tx, scope(), a.id, "foot", "Vis footer"));
+    const g = (await as((tx) => listGlobalSections(tx, subAccountId))).find((x) => x.id === gid)!;
+    expect(g.section).not.toHaveProperty("hideOn");
+    const pb = await as((tx) => getPage(tx, subAccountId, b.id));
+    const bc = pb!.content as PageContent;
+    await as((tx) => savePageContent(tx, subAccountId, b.id, { ...bc, sections: [...bc.sections.filter((s) => s.type !== "footer"), { ...g.section, id: "b-foot", globalId: gid } as StoredSection] }));
+    // Editing it on A changes B's copy, but B stays visible everywhere and A stays computers-only.
+    const pa2 = await as((tx) => getPage(tx, subAccountId, a.id));
+    await as((tx) => savePageContent(tx, subAccountId, a.id, { ...(pa2!.content as PageContent), sections: (pa2!.content as PageContent).sections.map((s) => (s.globalId === gid ? ({ ...s, body: "New hours" } as StoredSection) : s)) }, { editedGlobals: [gid] }));
+    expect(await footerOf(b.id)).toMatchObject({ body: "New hours" });
+    expect((await footerOf(b.id)).hideOn).toBeUndefined();
+    expect(await footerOf(a.id)).toMatchObject({ body: "New hours", hideOn: "mobile" });
+    // Deleting the global section keeps A's visibility on its own copy.
+    await as((tx) => deleteGlobalSection(tx, subAccountId, gid));
+    expect(await footerOf(a.id)).toMatchObject({ hideOn: "mobile" });
+    expect((await footerOf(a.id)).globalId).toBeUndefined();
+  });
+
   it("shares a section between pages: edits change every draft, publishing changes live pages", async () => {
     const a = await as((tx) => createPage(tx, scope(), { title: "Home", content: page("Home") }));
     const b = await as((tx) => createPage(tx, scope(), { title: "About", slug: "about", content: page("About") }));

@@ -17,10 +17,15 @@ export type GlobalSection = { id: string; name: string; type: SectionType; label
 const nameInput = z.string().trim().min(1, "Give the global section a name.").max(80, "Names can be up to 80 characters.");
 const uuid = z.string().uuid();
 
-/** The part of a page's section that the global section holds: everything but its per-page id and link. */
+/** The part of a page's section that the global section holds: everything but its per-page id, link and device visibility. */
 function body(s: StoredSection): Record<string, unknown> {
-  const { id: _id, globalId: _g, ...rest } = s;
+  const { id: _id, globalId: _g, hideOn: _h, ...rest } = s;
   return rest;
+}
+
+/** A page's copy of a global section: the global section's content with the copy's own id, link and visibility. */
+function copyOf(section: Record<string, unknown>, s: StoredSection): StoredSection {
+  return { ...(section as Section), id: s.id, globalId: s.globalId, ...(s.hideOn ? { hideOn: s.hideOn } : {}) } as StoredSection;
 }
 
 /** JSON with sorted keys, to compare sections whatever order their keys are in. */
@@ -114,7 +119,7 @@ export async function deleteGlobalSection(tx: UserTx, subAccountId: string, id: 
   const strip = (c: unknown) => {
     const content = c as { sections?: StoredSection[] } | null;
     if (!content?.sections?.some((s) => s.globalId === id)) return null;
-    return { ...content, sections: content.sections.map((s) => (s.globalId === id ? ({ ...body(s), id: s.id } as StoredSection) : s)) };
+    return { ...content, sections: content.sections.map((s) => (s.globalId === id ? ({ ...body(s), id: s.id, ...(s.hideOn ? { hideOn: s.hideOn } : {}) } as StoredSection) : s)) };
   };
   let count = 0;
   for (const p of using) {
@@ -173,7 +178,7 @@ export async function syncGlobalSections(
     const want = current.get(g)!;
     if (same(body(s), want)) return s;
     changed = true;
-    return { ...(want as Section), id: s.id, globalId: g } as StoredSection;
+    return copyOf(want, s);
   });
 
   // Other pages: drafts get the changed global sections; with publish, live versions get all of this page's.
@@ -198,7 +203,7 @@ export async function syncGlobalSections(
       const out = content.sections.map((s) => {
         if (!s.globalId || !which.includes(s.globalId) || same(body(s), current.get(s.globalId))) return s;
         hit = true;
-        return { ...(current.get(s.globalId) as Section), id: s.id, globalId: s.globalId } as StoredSection;
+        return copyOf(current.get(s.globalId)!, s);
       });
       return hit ? { ...content, sections: out } : null;
     };

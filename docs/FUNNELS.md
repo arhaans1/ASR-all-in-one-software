@@ -429,6 +429,15 @@ element). **Picture on the** left or right (alternate them down a sales page); o
 Without a picture the live page shows the text alone. Lines are edited on the page or in the section's settings (add,
 change, remove). The AI page builder can write and rewrite this section (with no picture unless one was given).
 
+## Show on phones or computers
+
+Every section's settings end with **Show on**: phones and computers (the default), **phones only** or **computers
+only** (GHL's device visibility). The split is at 768 pixels wide, the same point where the header menu turns into its
+phone menu. The live page leaves the section out on the other kind of screen; the editor still shows it, marked
+"Phones only" or "Computers only" in its top-left corner. It's stored on the page's section as `hideOn: "mobile"`
+(computers only) or `"desktop"` (phones only), which `update_page` / `update_section` can set and keep. On a global
+section it belongs to each page: pages using it choose for themselves.
+
 ## Announcement bar
 
 A thin bar in the page's colour for a short notice (GHL's sticky announcement bar): one line of text ("Limited offer:

@@ -2,7 +2,7 @@
 
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Layers, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical, Unlink } from "lucide-react";
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -160,7 +160,7 @@ export function PageEditor({
     const old = latest.current.sections.find((x) => x.id === id);
     markEdited(old);
     // Rewrites and settings keep the section's link to its global section.
-    change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? { ...s, id, ...(old?.globalId ? { globalId: old.globalId } : {}) } : x)) });
+    change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? { ...s, id, ...(old?.globalId ? { globalId: old.globalId } : {}), ...(old?.hideOn ? { hideOn: old.hideOn } : {}) } : x)) });
   };
   const globalOf = (s: StoredSection) => (s.globalId ? globals.find((g) => g.id === s.globalId) : undefined);
   const detach = (id: string) =>
@@ -189,6 +189,12 @@ export function PageEditor({
   const frame = (s: StoredSection, i: number, children: ReactNode) => (
     <div className="group/section relative">
       <div className="pointer-events-none absolute inset-0 z-10 ring-2 ring-transparent ring-inset transition group-hover/section:ring-brand/50" />
+      {s.hideOn ? (
+        <span className="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-xs font-medium text-muted shadow-sm" data-device-badge>
+          {s.hideOn === "mobile" ? <Monitor className="size-3" /> : <Smartphone className="size-3" />}
+          {s.hideOn === "mobile" ? "Computers only" : "Phones only"}
+        </span>
+      ) : null}
       <div className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 text-ink opacity-0 shadow-md transition group-focus-within/section:opacity-100 group-hover/section:opacity-100">
         <span className="px-2 text-xs font-medium text-muted">{SECTION_LABELS[s.type]}</span>
         {globalOf(s) ? (

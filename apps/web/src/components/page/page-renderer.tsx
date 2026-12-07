@@ -705,7 +705,13 @@ export function PageRenderer({
         );
         // A sticky menu bar or announcement bar sticks to the page (not in the editor, where it would cover the toolbars).
         const sticky = (s.type === "header" || s.type === "bar") && s.sticky && !frame;
-        return <div key={s.id} className={sticky ? "sticky top-0 z-40" : undefined}>{frame ? frame(s, i, body) : body}</div>;
+        // Shown on phones or computers only (the editor shows every section, marked in its toolbar).
+        const device = frame ? undefined : s.hideOn === "mobile" ? "max-md:hidden" : s.hideOn === "desktop" ? "md:hidden" : undefined;
+        return (
+          <div key={s.id} className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame ? undefined : s.hideOn}>
+            {frame ? frame(s, i, body) : body}
+          </div>
+        );
       })}
       {content.sections.some((s) => s.type === "footer") ? null : (
         <footer className="border-t border-current/10 py-10 text-center text-sm opacity-60">

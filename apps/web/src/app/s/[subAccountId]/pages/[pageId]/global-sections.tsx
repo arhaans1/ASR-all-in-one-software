@@ -35,7 +35,7 @@ export function MakeGlobalDialog({
       if (!(await saveFirst())) return;
       const res = await createGlobalSectionAction(subAccountId, pageId, section.id, name);
       if (!res.ok) return void toast.error(res.error);
-      const { id: _id, globalId: _g, ...body } = section;
+      const { id: _id, globalId: _g, hideOn: _h, ...body } = section;
       onCreated({ id: res.data, name: name.trim(), label: SECTION_LABELS[section.type], section: body, pageCount: 1 }, section.id);
       toast.success("Global section saved. Add it to other pages from Add section.");
       onClose();

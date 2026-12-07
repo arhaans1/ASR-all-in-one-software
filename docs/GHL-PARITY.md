@@ -138,6 +138,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Announcement bar | A sticky top bar with a message, countdown and button | "Announcement bar" page section: one line, optional one-line countdown (hidden once over), optional button, sticky by default; can be a global section (docs/FUNNELS.md "Announcement bar") |
 | Evergreen countdown | Countdown timers that start for each visitor | Countdown section and announcement bar: "A set time from each visitor's first visit" (1 minute to 30 days), kept in their browser; or a fixed date and time (docs/FUNNELS.md "Evergreen countdowns") |
 | Image feature | A picture beside text, bullets and a button | "Image and text" page section: picture left or right, heading, paragraph, up to 8 ticked lines, optional button; the AI builder can write it (docs/FUNNELS.md "Image and text section") |
+| Device visibility | Hide an element on mobile or desktop | Every page section: **Show on** phones and computers, phones only or computers only; marked in the editor (docs/FUNNELS.md "Show on phones or computers") |
 | Process, team and social icons | Steps, team and social icon elements | Steps section ("How it works", numbered), Team section (photo, name, role, bio) and Social links section (up to 8 networks as coloured buttons) (docs/FUNNELS.md "Steps, team and social links sections") |
 | Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
 
