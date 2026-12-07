@@ -270,6 +270,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Email report | Reporting → Emails report: sent, delivered, opened, clicked, bounced, failed, unsubscribed by source, email or day, chart, CSV; MCP `get_email_report`; report links on the Reporting page (docs/REPORTING.md "Emails") | none |
 | (next PR) | Form analytics | Forms → Analytics: views, started, submissions, conversion, per-day chart, step-by-step drop-off; beacon from the public form; MCP `get_form_stats` (docs/FORMS.md "Analytics") | 0625 `form_visits`; 0626 `app.record_form_event`, `app.form_visits_prune` |
 | (next PR) | AI writing help | **Suggest a reply** in the inbox composer and **Write with AI** / **Rewrite with AI** in the social composer, with the account's own AI key; nothing is sent or saved by the AI (docs/CONVERSATIONS.md "Suggest a reply", docs/SOCIAL.md "Write with AI") | none |
+| (next PR) | Prospecting | Agency → Prospecting: audit a prospect's website (home page, robots.txt, sitemap.xml; public https only, redirects checked) with 25 weighted checks in four areas and how to fix each miss; saved per agency (RLS), printable report | 0812, 0813 (renumber if taken) |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 
