@@ -71,6 +71,7 @@ to do: file upload on public forms (ever) and CAPTCHA (lead validation instead).
 between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step"). Submissions download as a CSV (docs/FORMS.md "Export submissions").
 Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "Rating questions").
 QR codes for share links (forms, funnel and website pages, payment links, webinars) are done too (docs/FORMS.md "QR codes").
+An AI form builder is done too: **Build with AI** on Forms turns a sentence into a checked form that uses the account's own contact custom fields, on the client's own AI key (docs/FORMS.md "Build with AI").
 Form analytics are done too: views, starts, submissions, conversion and step-by-step drop-off for the last 7, 30 or 90 days (docs/FORMS.md "Analytics").
 
 ## Conversations
@@ -89,6 +90,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
 | Suggestive AI replies | Conversation AI drafts a reply for the team member to edit and send | **Suggest a reply** in the composer: drafts from the last 20 messages, the brand kit and the AI replies settings with the account's own AI key; nothing is sent (docs/CONVERSATIONS.md "Suggest a reply") |
 | Conversation summary | AI summary of a conversation for the team | **Summarise** in the conversation header: bullet points and a next step from the account's own AI; **Add as note** keeps it (docs/CONVERSATIONS.md "Summarise") |
+| Content AI for emails | AI writing help in the email builder | **Write with AI** / **Improve with AI** in the email designer (subject, preview text and words) with the account's own AI key; nothing is sent until the person does (docs/EMAIL-TEMPLATES.md "Write with AI") |
 
 ## Email builder
 

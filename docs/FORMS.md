@@ -19,6 +19,29 @@ and, unless `wire_automations` is false, adds it to the funnel's "Form submitted
 next to the template's own form, so a custom sales form also creates the deal. See docs/CUSTOM-PAGES.md
 "Building it through MCP".
 
+## Build with AI
+
+Forms → **Build with AI** drafts a whole form from a sentence, for example "A free consultation request for a dental
+clinic: name, WhatsApp number, email, the treatment they want and the best time to call". It runs on the client
+account's own AI key (Pages → AI settings; one AI request from the plan, billed to their Claude, ChatGPT, Grok or
+OpenRouter account).
+
+- The AI is given the field kinds, the account's contact custom fields (key, type and choices, so a matching question
+  fills the existing field instead of a new one) and the business facts (custom values). It returns the same shape as
+  the MCP tool `create_form`: the fields (contact details, custom fields, questions with choices, rating, consent,
+  headings and steps, show-if and jumps) and some settings: button label, thank-you message, tags, layout, and, when
+  the description asks for them, scoring with outcomes and disqualify rules.
+- The look, the pop-up header, redirects and the Meta event are left to the person (anything else the AI sends is
+  dropped, and redirect links are cleared).
+- Its answer goes through the form builder's own checks (`checkNewFormSpec`: an email or phone question, custom field
+  keys that exist, choices, show-if and jumps that point at real fields, scoring points on real questions), at most 25
+  fields. If a check fails, the problem is sent back once for a fixed answer; if that fails too, nothing is saved.
+- The form is saved and opens in the form builder with a short summary; it collects nothing until it's on a page or
+  its link is shared.
+
+Code: `packages/core/src/form-ai.ts` (`buildFormWithAi`, `checkAiForm`), the dialog in
+`apps/web/src/app/s/[subAccountId]/forms/build-with-ai.tsx`.
+
 ## Design (theme)
 
 Every form has a **Theme** (form builder → Theme; `settings.theme`, `packages/core/src/form-theme.ts`). Public forms
