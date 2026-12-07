@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetInput, DEFAULT_HANDOFF, embeddedSignupConfig, getConversationAi, listAiCredentials, listChannels, listHostCandidates, listWhatsAppQrNumbers } from "@asr/core";
+import { AI_PROVIDERS, AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetInput, DEFAULT_HANDOFF, embeddedSignupConfig, getConversationAi, listAiCredentials, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -9,6 +9,7 @@ import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, Label, PageHeader
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
+import { KnowledgeField } from "./knowledge-field";
 import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction, saveConversationAiAction } from "../actions";
 import { QrNumbersCard } from "./qr-numbers";
 import { RetryWhatsAppRegistration, WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
@@ -40,7 +41,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
       </>
     );
   }
-  const [ai, aiKeys] = await asUser((tx) => Promise.all([getConversationAi(tx, subAccountId), listAiCredentials(tx, subAccountId).catch(() => [])]));
+  const [ai, aiKeys, knowledgePages] = await asUser((tx) => Promise.all([getConversationAi(tx, subAccountId), listAiCredentials(tx, subAccountId).catch(() => []), listKnowledgePages(tx, subAccountId).catch(() => [])]));
   // The AI uses the account's most recently saved key.
   const aiKey = [...aiKeys].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))[0];
   const email = channels.find((c) => c.kind === "email");
@@ -290,10 +291,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
                 <Label htmlFor="ai-instructions">Instructions</Label>
                 <Textarea id="ai-instructions" name="instructions" rows={4} maxLength={4000} placeholder="Help people choose a treatment and get them to book a free consultation: https://…" defaultValue={ai.instructions} />
               </div>
-              <div>
-                <Label htmlFor="ai-knowledge">Business details</Label>
-                <Textarea id="ai-knowledge" name="knowledge" rows={8} maxLength={20000} placeholder="Services, prices, hours, address, links and common questions. The AI uses only these facts." defaultValue={ai.knowledge} />
-              </div>
+              <KnowledgeField subAccountId={subAccountId} defaultValue={ai.knowledge} pages={knowledgePages.map((p) => ({ id: p.id, title: p.title, published: !!p.publishedAt }))} />
               <div>
                 <Label htmlFor="ai-handoff">Hand-off message</Label>
                 <Textarea id="ai-handoff" name="handoffMessage" rows={2} maxLength={500} placeholder={DEFAULT_HANDOFF} defaultValue={ai.handoffMessage} />

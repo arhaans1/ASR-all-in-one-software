@@ -61,7 +61,7 @@ export function TemplateEditor({ subAccountId, initial, canEdit }: { subAccountI
         </CardBody>
       </Card>
       <fieldset disabled={!canEdit} className="min-w-0">
-        <EmailDesigner value={t.design} onChange={(design) => set({ design })} subject={t.subject} />
+        <EmailDesigner value={t.design} onChange={(design) => set({ design })} subject={t.subject} ai={canEdit ? { subAccountId, onSubject: (subject) => set({ subject }) } : undefined} />
       </fieldset>
       {canEdit ? (
         <div className="flex flex-wrap justify-between gap-2">

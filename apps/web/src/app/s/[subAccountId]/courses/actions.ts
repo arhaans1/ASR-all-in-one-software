@@ -9,6 +9,7 @@ import {
   type QuizQuestion,
   addLesson,
   addModule,
+  buildCourseWithAi,
   createCourse,
   deleteCourse,
   deleteLesson,
@@ -196,5 +197,15 @@ export async function reviewAssignmentAction(sub: string, courseId: string, subm
     const status = formText(form, "status") === "approved" ? "approved" : "changes";
     await asUser((tx) => reviewAssignment(tx, sub, submissionId, { status, feedback: formText(form, "feedback") }));
     revalidatePath(path(sub, courseId));
+  });
+}
+
+/** "Build with AI": a draft course outline from a description, with the account's own AI key (docs/COURSES.md "Build with AI"). */
+export async function buildCourseWithAiAction(sub: string, input: { description: string }): Promise<DataResult<{ id: string; title: string; summary: string; modules: number; lessons: number }>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const out = await buildCourseWithAi(asUser, s, input);
+    revalidatePath(path(sub));
+    return out;
   });
 }
