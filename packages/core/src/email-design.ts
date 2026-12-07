@@ -35,6 +35,18 @@ export const emailBlockSchema = z.discriminatedUnion("type", [
     links: z.array(z.object({ network: z.enum(["facebook", "instagram", "youtube", "linkedin", "x", "whatsapp", "telegram", "website"]), url })).max(8).default([]),
     align: align.default("center"),
   }),
+  // A picture beside a heading, text and an optional button: two columns that stack on phones.
+  z.object({
+    id,
+    type: z.literal("imagetext"),
+    src: url,
+    alt: z.string().max(200).default(""),
+    imageSide: z.enum(["left", "right"]).default("left"),
+    heading: z.string().max(200).default(""),
+    text: z.string().max(2000).default(""),
+    buttonLabel: z.string().max(80).default(""),
+    buttonUrl: url.default(""),
+  }),
   // A countdown timer to a date and time in a time zone (an animated picture, drawn when the email is opened).
   z.object({
     id,
@@ -263,6 +275,24 @@ function blockHtml(b: EmailBlock, d: BlockEmailDesign, fill: Fill): string {
         .join("");
       return td(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="${b.align}" style="margin:0 ${b.align === "center" ? "auto" : "0"} 12px"><tr>${pills}</tr></table>`);
     }
+    case "imagetext": {
+      const src = safeHref(fill(b.src));
+      const img = src && /^https?:/i.test(src) ? `<img src="${src}" alt="${esc(fill(b.alt))}" width="256" style="display:block;width:100%;max-width:256px;height:auto;border:0;border-radius:8px">` : "";
+      const heading = fill(b.heading).trim();
+      const text = fill(b.text).trim();
+      const href = safeHref(fill(b.buttonUrl));
+      const label = fill(b.buttonLabel).trim();
+      const button = href && label ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 0"><tr><td style="border-radius:8px;background:${d.brandColor}"><a href="${href}" style="display:inline-block;padding:10px 20px;font-family:${FONT};font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${esc(label)}</a></td></tr></table>` : "";
+      const words = `${heading ? `<h3 style="margin:0 0 8px;font-family:${FONT};font-size:18px;line-height:1.3;font-weight:700;color:#111111">${inlineHtml(heading, d.brandColor)}</h3>` : ""}${text ? `<p style="margin:0 0 12px;font-family:${FONT};font-size:15px;line-height:1.6;color:#333333">${inlineHtml(text, d.brandColor)}</p>` : ""}${button}`;
+      if (!img && !words) return "";
+      if (!img) return td(words, "padding-bottom:16px");
+      if (!words) return td(img, "padding-bottom:16px");
+      // Hybrid columns: side by side in a 600px email, stacked (picture first) on narrow screens without media queries;
+      // dir="rtl" puts the picture on the right while keeping it first when stacked. Outlook gets a plain two-cell table.
+      const right = b.imageSide === "right";
+      const col = (inner: string, valign = "top") => `<div dir="ltr" style="display:inline-block;width:100%;max-width:280px;vertical-align:${valign};text-align:left"><div style="padding:0 12px 16px">${inner}</div></div>`;
+      return `<tr><td dir="${right ? "rtl" : "ltr"}" style="padding:0 20px;font-size:0;text-align:center"><!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" dir="${right ? "rtl" : "ltr"}"><tr><td width="280" valign="top" dir="ltr"><![endif]-->${col(img)}<!--[if mso]></td><td width="280" valign="middle" dir="ltr"><![endif]-->${col(words, "middle")}<!--[if mso]></td></tr></table><![endif]--></td></tr>`;
+    }
     case "countdown": {
       const src = countdownImageUrl(b, d.brandColor);
       if (!src) return "";
@@ -290,6 +320,11 @@ export function renderEmailText(design: EmailDesign, fill: Fill = (s) => s) {
     else if (b.type === "image" && b.link && safeHref(fill(b.link))) out.push(`${fill(b.alt) || "Image"}: ${fill(b.link).trim()}`);
     else if (b.type === "divider") out.push("—");
     else if (b.type === "countdown" && countdownLabel(b)) out.push(countdownLabel(b));
+    else if (b.type === "imagetext") {
+      const parts = [fill(b.heading).trim(), fill(b.text).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)").replace(/\*\*(.+?)\*\*/g, "$1").trim()];
+      if (b.buttonLabel.trim() && safeHref(fill(b.buttonUrl))) parts.push(`${fill(b.buttonLabel).trim()}: ${fill(b.buttonUrl).trim()}`);
+      if (parts.some(Boolean)) out.push(parts.filter(Boolean).join("\n"));
+    }
     else if (b.type === "video" && safeHref(fill(b.url))) out.push(`${fill(b.caption).replace(/^▶\s*/, "") || "Watch the video"}: ${fill(b.url).trim()}`);
     else if (b.type === "social") {
       const links = b.links.filter((l) => safeHref(fill(l.url))).map((l) => `${SOCIAL_NETWORKS[l.network].label}: ${fill(l.url).trim()}`);
@@ -303,7 +338,7 @@ export function renderEmailText(design: EmailDesign, fill: Fill = (s) => s) {
 export function designText(design: EmailDesign) {
   if (isHtmlDesign(design)) return `${design.html} ${design.preheader}`;
   return design.blocks
-    .map((b) => (b.type === "heading" || b.type === "text" ? b.text : b.type === "button" ? `${b.label} ${b.url}` : b.type === "image" ? `${b.src} ${b.alt} ${b.link}` : b.type === "video" ? `${b.url} ${b.thumbnail} ${b.caption}` : b.type === "social" ? b.links.map((l) => l.url).join(" ") : ""))
+    .map((b) => (b.type === "heading" || b.type === "text" ? b.text : b.type === "button" ? `${b.label} ${b.url}` : b.type === "image" ? `${b.src} ${b.alt} ${b.link}` : b.type === "video" ? `${b.url} ${b.thumbnail} ${b.caption}` : b.type === "social" ? b.links.map((l) => l.url).join(" ") : b.type === "imagetext" ? `${b.src} ${b.alt} ${b.heading} ${b.text} ${b.buttonLabel} ${b.buttonUrl}` : ""))
     .concat(design.preheader)
     .join(" ");
 }
@@ -328,6 +363,8 @@ export function fillDesign(design: EmailDesign, fill: Fill): EmailDesign {
           return { ...b, url: fill(b.url), thumbnail: fill(b.thumbnail), caption: fill(b.caption) };
         case "social":
           return { ...b, links: b.links.map((l) => ({ ...l, url: fill(l.url) })) };
+        case "imagetext":
+          return { ...b, src: fill(b.src), alt: fill(b.alt), heading: fill(b.heading), text: fill(b.text), buttonLabel: fill(b.buttonLabel), buttonUrl: fill(b.buttonUrl) };
         default:
           return b;
       }

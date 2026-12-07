@@ -47,6 +47,15 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
   (`https://instagram.com/{{custom_values.instagram}}`).
 - MCP: `video { url, thumbnail?, caption, align }` and `social { links: [{ network, url }], align }` in block designs.
 
+## Image + text
+
+- An **Image + text** block puts a picture beside a heading, text (**bold**, *italic*, links) and an optional button,
+  with the picture on the left or the right. In the 600 px email they sit side by side (each column 280 px); on phones
+  they stack with the picture on top, without media queries (inline-block columns), and Outlook on Windows gets a
+  two-cell table. Without a picture only the words show, without words only the picture; the button needs a label and a
+  link. Plain text: heading, text, then "Label: link".
+- MCP: `imagetext { src, alt, imageSide left|right, heading, text, buttonLabel, buttonUrl }`.
+
 ## Countdown timer
 
 - A **Countdown** block counts down to a date and time (picked in a time zone, India by default): days, hours,
