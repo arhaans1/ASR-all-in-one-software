@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  chatAwayState,
   chatEmbedCode,
   chatMessages,
   chatScript,
@@ -45,11 +46,48 @@ describe("website chat widget", () => {
   it("is set up by the team; visitors see its look only while it's on", async () => {
     expect(await visitor((tx) => publicChatWidget(tx, "00000000-0000-0000-0000-000000000000"))).toBeNull();
     channelId = await as((tx) => saveChatWidget(tx, scope(), { title: "Talk to us", greeting: "Hi! How can we help?", color: "#16a34a", askPhone: true }));
-    expect(await as((tx) => getChatWidget(tx, subAccountId))).toEqual({ id: channelId, settings: { enabled: true, title: "Talk to us", greeting: "Hi! How can we help?", color: "#16a34a", askPhone: true } });
-    expect(await visitor((tx) => publicChatWidget(tx, channelId))).toEqual({ title: "Talk to us", greeting: "Hi! How can we help?", color: "#16a34a", askPhone: true, business: "Yoga Studio" });
+    expect(await as((tx) => getChatWidget(tx, subAccountId))).toEqual({ id: channelId, settings: expect.objectContaining({ enabled: true, title: "Talk to us", greeting: "Hi! How can we help?", color: "#16a34a", askPhone: true, position: "right", awayMessage: "" }) });
+    expect(await visitor((tx) => publicChatWidget(tx, channelId))).toEqual({
+      title: "Talk to us",
+      greeting: "Hi! How can we help?",
+      color: "#16a34a",
+      askPhone: true,
+      business: "Yoga Studio",
+      position: "right",
+      hoursText: null,
+      away: false,
+      backAt: null,
+      awayMessage: null,
+    });
     await expect(as((tx) => saveChatWidget(tx, scope(), { color: "green" }))).rejects.toThrow("colour");
     expect(chatEmbedCode("https://crm.example.com", channelId)).toBe(`<script src="https://crm.example.com/chat.js" data-chat="${channelId}" async></script>`);
     expect(chatScript("https://crm.example.com")).toContain('"https://crm.example.com"');
+  });
+
+  it("office hours: says when the team is away and when they're back, in the account's time zone (docs/CONVERSATIONS.md \"Office hours\")", async () => {
+    const hours = { on: true, days: ["mon", "tue", "wed", "thu", "fri", "sat"], from: "10:00", to: "19:00" };
+    const ist = (iso: string) => new Date(`${iso}+05:30`);
+    // Monday 3 pm in India: open.
+    expect(chatAwayState(hours, "Asia/Kolkata", "", ist("2026-12-07T15:00:00"))).toEqual({ hoursText: "Mon–Sat, 10:00 am – 7:00 pm (IST)", away: false, backAt: null, awayMessage: null });
+    // Monday 8 pm: away until tomorrow.
+    expect(chatAwayState(hours, "Asia/Kolkata", "", ist("2026-12-07T20:00:00"))).toMatchObject({ away: true, backAt: "tomorrow at 10:00 am", awayMessage: "We're away right now. Leave a message and we'll reply when we're back, tomorrow at 10:00 am." });
+    // Monday 7 am: back today. Saturday night: back Monday. The account's own message wins.
+    expect(chatAwayState(hours, "Asia/Kolkata", "", ist("2026-12-07T07:00:00")).backAt).toBe("today at 10:00 am");
+    expect(chatAwayState(hours, "Asia/Kolkata", "  Closed. Call +91 90000 11111 for emergencies. ", ist("2026-12-12T21:00:00"))).toMatchObject({ backAt: "Mon at 10:00 am", awayMessage: "Closed. Call +91 90000 11111 for emergencies." });
+    // Off, broken or unknown zone: never away / falls back to India.
+    expect(chatAwayState({ ...hours, on: false }, "Asia/Kolkata", "", ist("2026-12-07T23:00:00")).away).toBe(false);
+    expect(chatAwayState({ on: true, days: "mon" }, "Asia/Kolkata", "", ist("2026-12-07T23:00:00")).away).toBe(false);
+    expect(chatAwayState(hours, "Mars/Olympus", "", ist("2026-12-07T20:00:00")).away).toBe(true);
+
+    await expect(as((tx) => saveChatWidget(tx, scope(), { hours: { on: true, days: [], from: "10:00", to: "19:00" } }))).rejects.toThrow("Pick the days");
+    await expect(as((tx) => saveChatWidget(tx, scope(), { hours: { on: true, days: ["mon"], from: "19:00", to: "10:00" } }))).rejects.toThrow("end after they start");
+    // Saved and read back by signed-out visitors (open every day 00:00–00:01 here, so they're away almost always).
+    await as((tx) => saveChatWidget(tx, scope(), { title: "Talk to us", greeting: "Hi! How can we help?", color: "#16a34a", askPhone: true, position: "left", awayMessage: "Back soon!", hours: { on: true, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "00:01" } }));
+    const w = await visitor((tx) => publicChatWidget(tx, channelId, ist("2026-12-07T12:00:00")));
+    expect(w).toMatchObject({ position: "left", away: true, backAt: "tomorrow at 12:00 am", awayMessage: "Back soon!", hoursText: "Every day, 12:00 am – 12:01 am (IST)" });
+    expect((await as((tx) => getChatWidget(tx, subAccountId)))!.settings.hours).toEqual({ on: true, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "00:01" });
+    await as((tx) => saveChatWidget(tx, scope(), { title: "Talk to us", greeting: "Hi! How can we help?", color: "#16a34a", askPhone: true }));
+    expect(await visitor((tx) => publicChatWidget(tx, channelId))).toMatchObject({ position: "right", away: false });
   });
 
   it("a visitor starts a chat, the team replies on the chat channel and the visitor sees it", async () => {

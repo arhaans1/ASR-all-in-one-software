@@ -7,6 +7,7 @@ import { Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseAction } from "./actions";
+import { BuildCourseWithAi } from "./build-with-ai";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Courses" };
@@ -17,9 +18,12 @@ export default async function CoursesPage({ params }: { params: Promise<{ subAcc
   const ctx = await requireModule(subAccountId, "courses");
   const list = await courseList();
   const create = canManage(ctx.level) ? (
-    <FormDialog trigger="New course" title="New course" description="Add modules and lessons next. Videos are embedded from YouTube, Vimeo, Bunny, Loom or Google Drive." action={createCourseAction.bind(null, subAccountId)} submitLabel="Create course">
-      <Field label="Course name" name="title" required autoFocus placeholder="e.g. Conceive Naturally in 90 Days" />
-    </FormDialog>
+    <div className="flex flex-wrap gap-2">
+      <BuildCourseWithAi subAccountId={subAccountId} />
+      <FormDialog trigger="New course" title="New course" description="Add modules and lessons next. Videos are embedded from YouTube, Vimeo, Bunny, Loom or Google Drive." action={createCourseAction.bind(null, subAccountId)} submitLabel="Create course">
+        <Field label="Course name" name="title" required autoFocus placeholder="e.g. Conceive Naturally in 90 Days" />
+      </FormDialog>
+    </div>
   ) : null;
   return (
     <>

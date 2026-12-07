@@ -24,6 +24,24 @@ The filter lives in the address as `f=` (base64url JSON of `ContactFilter`, clea
 can be bookmarked or shared with a teammate. The old `tag=` dropdown and `q=` search still work alongside it. Export
 downloads exactly the contacts the list shows.
 
+## Find with AI
+
+At the top of **Filters** on the contacts list: describe who you want in plain words ("VIP leads from Instagram in the
+last 30 days without a deal", "patients whose renewal date is before 1 January", "contacts Asha owns with an open deal
+in Treatments") and click **Find with AI** (or press Enter). The account's own AI key (Pages → AI settings; one AI request
+from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRouter account) turns it into the list's own filters,
+which fill the dialog for you to check, change and **Apply** (or save as a smart list).
+
+- The AI sees the account's tags, contact fields (with their types), team members and pipelines with stages, as the
+  person (row-level security decides), plus today's date. It never sees contacts.
+- Everything it returns is checked: tags must exist (unknown ones are left out and named under the box), field
+  conditions must fit the field's type (dates, numbers), and owners, pipelines and stages must be real. An answer that
+  doesn't fit gets one more try; then it says what was wrong.
+- Nothing is applied or saved until you click Apply. The AI key lives under Funnels & Websites; a teammate without it
+  is asked to go to an admin.
+
+Code: `packages/core/src/contact-filter-ai.ts` (`findContactsWithAi`, `checkAiFilter`), `contacts/(list)/find-with-ai.tsx`.
+
 ## Smart lists
 
 A smart list is a saved filter (`contact_smart_lists`), shown as tabs above the table with a live count. Members are
@@ -113,6 +131,23 @@ contacts** and **Delete contacts**.
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
 
+## Summarise with AI
+
+The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the
+account's own AI key (Pages → AI settings; one AI request from the plan, billed to the client's Claude, ChatGPT, Grok or
+OpenRouter account) writes 3 to 6 short lines (who they are, what they bought or booked, where a deal stands, what they
+last asked and when, anything open) and one suggested next step.
+
+- What it reads, as the person (row-level security decides, so a teammate without Conversations doesn't send messages
+  to the AI): the contact's details, tags, lead score and Do not disturb, the 15 newest notes, the 30 newest messages,
+  up to 10 deals (stage, pipeline, value, lost reason), appointments, tasks and paid orders.
+- Nothing is saved and nothing is sent to the contact. **Save as note** adds the summary and next step as a note written
+  by the person. **Refresh** writes a new one.
+- The AI key lives under Funnels & Websites; a teammate without it is asked to go to an admin.
+
+Code: `packages/core/src/contact-ai.ts` (`summarizeContact`, `contactAiContext`), the card in
+`apps/web/src/app/s/[subAccountId]/contacts/[contactId]/ai-summary-card.tsx`.
+
 ## Tasks
 
 A task is a follow-up on a contact ("Call back about the quote"): a title, optional notes, an optional due time and
@@ -130,6 +165,8 @@ account with views (all open, overdue, due today, upcoming, no due date, done) a
   account's team."
 - Automations: the **Create task** step (`create_task`) adds one, due a set time after the step runs, given to the
   contact's owner, a chosen person, or nobody (docs/AUTOMATIONS-MCP.md).
+- Calls and messages an automation asks for (its "Manual action" step) have their own queue, **Manual actions**, linked
+  from Tasks (docs/AUTOMATIONS-MCP.md "Manual actions").
 - MCP connector: `list_tasks` (view, assignee "me" / "unassigned" / id, contact), `create_task`, `update_task`
   (fields, or `done: true/false`), `delete_task`, and `list_account_people` for assignee ids.
 
@@ -149,6 +186,34 @@ February; the one after that counts from February. The list shows "Repeats every
   on the team. Stop a task repeating by setting **Repeat** to "Doesn't repeat" before finishing it.
 - MCP connector: `create_task` / `update_task` take `repeat` as `"<every>:<unit>"` (e.g. `"1:weeks"`, `"3:months"`;
   `""` or null to stop), and `list_tasks` returns it.
+
+## Call log
+
+Calls are made on the team's own phones (the app places no calls), so the **Calls** card on a contact's page logs
+them: **Log a call** asks whether it was outgoing or incoming, **How it went** (Connected, No answer, Left a
+voicemail, Busy, Wrong number), minutes (optional), when (now by default, in the account's time zone; not in the
+future) and notes. The card lists the newest first with who logged each one.
+
+- Table `contact_calls` (migrations 0816/0817), tied to the contact (`(contact_id, sub_account_id)` foreign key);
+  deleting the contact deletes its calls, and a merge moves them to the kept contact (`app.merge_contacts`).
+- Who sees what: the same as notes, anyone with Contacts for contacts in their data scope. A call is logged as
+  yourself; only the person who logged it, or an admin of the account, can change or delete it. Changes are audited.
+- MCP connector: `log_contact_call` (outcome, direction, minutes, notes, `called_at`) and `list_contact_calls`.
+
+## Pinned notes
+
+The pin on a note keeps it at the top of the contact's notes (a **Pinned** badge; most recently pinned first), for
+things everyone should see before calling, such as "Prefers WhatsApp" or "Only after 6 pm". The pin again unpins.
+Column `contact_notes.pinned_at` (migration 0816); same access as editing notes.
+
+## Activity
+
+The **Activity** card on a contact's page lists everything that happened with them, newest first (the latest 50):
+messages sent and received (and internal notes), logged calls, notes, tasks added and done, appointments booked
+(with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
+filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
+in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
+Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is.
 
 ## Lead score
 

@@ -121,8 +121,10 @@ images) or an A4 PDF (pdfmake, with its Roboto font embedded: Latin, Greek, Cyri
 prints best with "Print / PDF" in the editor, the browser's print). Images inside the doc are embedded as they are;
 images from links are downloaded like any outside file (public https only, at most 30, re-encoded, at most 1600 px
 wide), and one that can't be fetched becomes its link. Comment highlights aren't exported. The download route
-(`/s/<sub>/docs/<doc>/export?format=docx|pdf`) runs as the person (`docs.view`). pdfmake and pdfkit run unbundled
-(`serverExternalPackages`), since pdfkit reads its own files; nothing is fetched or read from disk while rendering.
+(`/s/<sub>/docs/<doc>/export?format=docx|pdf`) runs as the person (`docs.view`). pdfmake runs unbundled
+(`serverExternalPackages`) and is loaded on the first PDF only. It stays on 0.2: its pdfkit fork is CommonJS throughout,
+while pdfmake 0.3's pdfkit `require()`s ESM-only packages, which the Vercel runtime refuses (that took down every route
+once). Code uses Roboto too: the built-in PDF fonts would be read from disk; nothing is fetched or read while rendering.
 
 ## MCP tools
 
