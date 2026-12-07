@@ -222,3 +222,19 @@ same email (subject, design, text) for the people it was sent to who didn't open
 didn't click a link. Change the subject and send it as usual; the **Resend to** box switches between the two.
 Opens and clicks are only recorded for built-in email (docs/AMAZON_SES.md). Emails sent through a connected
 mailbox have no opens, so everyone counts as "didn't open".
+
+### A/B test
+An email broadcast can test a second version (GHL's A/B test): tick **Test a second version** and give **Subject B**,
+and for plain-text emails optionally **Message B** (empty = the same message with both subjects; designed emails test
+the subject only).
+- **Test on** 10 to 50% of the audience: that share is picked at random when sending starts and split in half, A and
+  B. The rest wait. After **Pick it after** (1 to 72 hours, counted from when sending starts) the jobs tick picks the
+  version with the higher open rate (or click rate, **Winner by**) among the test emails sent, and sends it to everyone
+  who waited. A tie sends A. **Everyone (half A, half B)** has no waiting group; the winner is still shown.
+- The sent broadcast shows each version's test group side by side (sent, opened %, clicked %), the winner, or when it
+  will be picked and how many wait. The winner's later sends aren't counted in its test results.
+- Cancelling skips the people still waiting. Opens and clicks come from built-in email only: with a connected mailbox
+  there's nothing to compare, so A goes out.
+- In the database: `broadcasts.ab_test` (the team edits it), `ab_winner` / `ab_decide_at` and
+  `broadcast_recipients.variant` / status `held` are set only by `app.start_broadcast` and
+  `app.broadcast_ab_decide` (jobs tick, `app_service`).

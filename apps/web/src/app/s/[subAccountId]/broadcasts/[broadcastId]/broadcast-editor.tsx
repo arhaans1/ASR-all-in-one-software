@@ -14,7 +14,12 @@ import { fromLocalInput } from "@/lib/zone-time";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
 
-type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null } };
+type AbTest = { subject: string; body: string; testPercent: number; winnerBy: "opens" | "clicks"; waitHours: number };
+const AB_PERCENTS = [10, 20, 30, 40, 50, 100];
+const AB_HOURS = [1, 2, 4, 8, 12, 24, 48, 72];
+const newAbTest = (): AbTest => ({ subject: "", body: "", testPercent: 20, winnerBy: "opens", waitHours: 4 });
+
+type B = { abTest: AbTest | null; id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null } };
 
 function TagPicker({ label, value, onChange, all }: { label: string; value: string[]; onChange: (v: string[]) => void; all: string[] }) {
   const [draft, setDraft] = useState("");
@@ -139,7 +144,7 @@ export function BroadcastEditor({
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
           <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save draft" : "Saved"}</Button>
-          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || (b.design ? designIsEmpty(b.design) : !b.body.trim()) : !b.template?.name)}><Send /> Send…</Button>
+          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || (b.design ? designIsEmpty(b.design) : !b.body.trim()) || (!!b.abTest && !b.abTest.subject.trim()) : !b.template?.name)}><Send /> Send…</Button>
         </div>
       </div>
       <div className={b.design && b.channel === "email" ? "grid gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
@@ -185,6 +190,52 @@ export function BroadcastEditor({
           </CardBody>
         </Card>
         )}
+        {b.channel === "email" ? (
+          <Card data-broadcast-ab>
+            <CardHeader title="A/B test" description="Try a second subject line on part of the audience, then send the one more people open (or click) to everyone else." />
+            <CardBody className="space-y-4">
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" checked={!!b.abTest} onChange={(e) => set({ abTest: e.target.checked ? newAbTest() : null })} className="size-4 accent-brand" />
+                Test a second version
+              </label>
+              {b.abTest ? (
+                <>
+                  <div><Label htmlFor="ab-subj">Subject B</Label><Input id="ab-subj" value={b.abTest.subject} onChange={(e) => set({ abTest: { ...b.abTest!, subject: e.target.value } })} placeholder="Last chance: Diwali smiles, {{contact.first_name | friend}}" /></div>
+                  {b.design ? null : (
+                    <div><Label htmlFor="ab-body" hint="optional">Message B</Label><Textarea id="ab-body" rows={6} value={b.abTest.body} onChange={(e) => set({ abTest: { ...b.abTest!, body: e.target.value } })} placeholder="Leave empty to send the same message with both subjects." /></div>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <Label htmlFor="ab-percent">Test on</Label>
+                      <Select id="ab-percent" value={String(b.abTest.testPercent)} onChange={(e) => set({ abTest: { ...b.abTest!, testPercent: Number(e.target.value) } })}>
+                        {AB_PERCENTS.map((n) => <option key={n} value={n}>{n === 100 ? "Everyone (half A, half B)" : `${n}% of the audience`}</option>)}
+                      </Select>
+                    </div>
+                    <div>
+                      <Label htmlFor="ab-by">Winner by</Label>
+                      <Select id="ab-by" value={b.abTest.winnerBy} onChange={(e) => set({ abTest: { ...b.abTest!, winnerBy: e.target.value as "opens" } })}>
+                        <option value="opens">More opens</option>
+                        <option value="clicks">More clicks</option>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label htmlFor="ab-wait">Pick it after</Label>
+                      <Select id="ab-wait" value={String(b.abTest.waitHours)} onChange={(e) => set({ abTest: { ...b.abTest!, waitHours: Number(e.target.value) } })}>
+                        {AB_HOURS.map((n) => <option key={n} value={n}>{n === 1 ? "1 hour" : `${n} hours`}</option>)}
+                      </Select>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted">
+                    {b.abTest.testPercent === 100
+                      ? "Half get version A and half version B; the winner is shown on the results."
+                      : `${b.abTest.testPercent / 2}% get version A and ${b.abTest.testPercent / 2}% version B. After ${b.abTest.waitHours === 1 ? "1 hour" : `${b.abTest.waitHours} hours`} the rest get the version with more ${b.abTest.winnerBy}; a tie sends A.`}{" "}
+                    Opens and clicks are counted with the built-in email service; with a connected mailbox there's nothing to compare, so A goes out.
+                  </p>
+                </>
+              ) : null}
+            </CardBody>
+          </Card>
+        ) : null}
         </div>
         <Card className="h-fit">
           <CardHeader title="Who gets it" />
@@ -226,7 +277,7 @@ export function BroadcastEditor({
         </Card>
       </div>
 
-      <Dialog open={confirmSend} onOpenChange={setConfirmSend} title={`Send to ${size} ${size === 1 ? "contact" : "contacts"}?`} description={b.channel === "whatsapp" ? "Messages go out through your WhatsApp API number in batches every minute. You can cancel the rest while it's sending." : "Emails go out from your connected email account in batches every minute. You can cancel the rest while it's sending."}>
+      <Dialog open={confirmSend} onOpenChange={setConfirmSend} title={`Send to ${size} ${size === 1 ? "contact" : "contacts"}?`} description={b.channel === "whatsapp" ? "Messages go out through your WhatsApp API number in batches every minute. You can cancel the rest while it's sending." : `Emails go out from your connected email account in batches every minute. You can cancel the rest while it's sending.${b.abTest && b.abTest.testPercent < 100 ? ` A/B test: ${b.abTest.testPercent}% get version A or B first; the rest get the winner ${b.abTest.waitHours === 1 ? "1 hour" : `${b.abTest.waitHours} hours`} later.` : ""}`}>
         <div className="space-y-4">
           <div>
             <Label htmlFor="when" hint={`optional, in ${timeZone}`}>Schedule for later</Label>

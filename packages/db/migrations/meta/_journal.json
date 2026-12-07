@@ -2521,6 +2521,20 @@
       "when": 1796618200000,
       "tag": "0374_broadcast_audience",
       "breakpoints": true
+    },
+    {
+      "idx": 361,
+      "version": "7",
+      "when": 1796622965332,
+      "tag": "0377_broadcast_ab_test",
+      "breakpoints": true
+    },
+    {
+      "idx": 364,
+      "version": "7",
+      "when": 1796622980834,
+      "tag": "0378_broadcast_ab_test_fns",
+      "breakpoints": true
     }
   ]
 }
