@@ -184,6 +184,7 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 | Tool | What it does |
 |---|---|
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
+| `duplicate_funnel` | `funnel_id`: a draft copy named "<name> (copy)" with its own pages (drafts at addresses based on the new name), forms (paused), automations (drafts), pipeline and webinar, every id and link swapped, like Duplicate in the app. Returns the copy's id, link and steps. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
 
 ## Funnel stats
