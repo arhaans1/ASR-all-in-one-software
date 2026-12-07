@@ -224,6 +224,20 @@ export const headerSection = z.object({
   sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
 });
 
+/** A progress bar for multi-step funnels ("Almost there: step 2 of 2"), filled to a percentage. */
+export const progressSection = z.object({
+  type: z.literal("progress"),
+  label: z.string(),
+  percent: z.number().int().min(0).max(100),
+});
+
+/** An audio player for an https .mp3 / .m4a / .ogg / .wav link (a podcast episode, a guided audio). */
+export const audioSection = z.object({
+  type: z.literal("audio"),
+  heading: z.string().nullable(),
+  audioUrl: z.string().describe('https link to an audio file, or "" if none was given (never invent links)'),
+});
+
 /** A thin announcement bar (an offer, an event, a deadline): a short line, an optional countdown and button; can stay at the top. */
 export const barSection = z.object({
   type: z.literal("bar"),
@@ -276,6 +290,8 @@ export const SECTION_SCHEMAS = [
   headerSection,
   footerSection,
   barSection,
+  progressSection,
+  audioSection,
   codeSection,
 ] as const;
 
@@ -283,9 +299,10 @@ export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
  * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
  * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
- * footer and announcement bar (shared across a site's pages), and the map (a real address).
+ * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
+ * files), and the map (a real address).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, mapSection];
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -317,6 +334,8 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   header: "Header menu",
   footer: "Footer",
   bar: "Announcement bar",
+  progress: "Progress bar",
+  audio: "Audio",
   code: "Custom code",
 };
 
@@ -488,6 +507,10 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Why it works", body: "Say in a sentence or two what makes this different.", bullets: [{ text: "First benefit" }, { text: "Second benefit" }, { text: "Third benefit" }], imageUrl: null, imageSide: "left", ctaLabel: null, ctaHref: "#contact" };
     case "bar":
       return { type, text: "Limited offer: 20% off this week only", endsAt: "", ctaLabel: "Claim offer", ctaHref: POPUP_HREF, sticky: true };
+    case "progress":
+      return { type, label: "Almost there: step 2 of 2", percent: 50 };
+    case "audio":
+      return { type, heading: "Listen", audioUrl: "" };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

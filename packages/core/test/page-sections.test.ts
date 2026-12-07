@@ -70,6 +70,16 @@ describe("gallery and logos sections", () => {
     expect(sectionSchema.safeParse({ ...split, bullets: Array.from({ length: 9 }, (_, i) => ({ text: `L${i}` })) }).success).toBe(false);
   });
 
+  it("progress bar and audio: blank versions pass, 0 to 100%, not offered to the AI", () => {
+    expect(sectionSchema.parse(blankSection("progress"))).toMatchObject({ type: "progress", percent: 50 });
+    expect(sectionSchema.parse(blankSection("audio"))).toMatchObject({ type: "audio", audioUrl: "" });
+    expect(sectionSchema.safeParse({ ...blankSection("progress"), percent: 101 }).success).toBe(false);
+    expect(sectionSchema.safeParse({ ...blankSection("progress"), percent: 33.5 }).success).toBe(false);
+    expect(AI_SECTION_TYPES).not.toContain("progress");
+    expect(AI_SECTION_TYPES).not.toContain("audio");
+    expect([SECTION_LABELS.progress, SECTION_LABELS.audio]).toEqual(["Progress bar", "Audio"]);
+  });
+
   it("evergreen countdowns: 'evergreen:<minutes>' up to 30 days, not a date", () => {
     expect(evergreenMinutes("evergreen:90")).toBe(90);
     expect(evergreenMinutes(" evergreen:1440 ")).toBe(1440);

@@ -429,6 +429,17 @@ element). **Picture on the** left or right (alternate them down a sales page); o
 Without a picture the live page shows the text alone. Lines are edited on the page or in the section's settings (add,
 change, remove). The AI page builder can write and rewrite this section (with no picture unless one was given).
 
+## Progress bar and audio sections
+
+- **Progress bar:** a line of text ("Step 2 of 3") and a bar in the page's colour filled to a percentage (0 to 100),
+  for multi-step funnels (GHL's progress bar element). Screen readers hear it as a progress bar with its value.
+- **Audio:** an optional heading and a player for an https link to an audio file (.mp3, .m4a, .ogg or .wav; a podcast
+  episode, a guided meditation). The file isn't uploaded or copied; the visitor's browser plays it from the link.
+  Without a link the section is left out of the live page.
+
+The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
+`update_page`.
+
 ## Show on phones or computers
 
 Every section's settings end with **Show on**: phones and computers (the default), **phones only** or **computers

@@ -534,6 +534,40 @@ function SectionBody({ s }: { s: StoredSection }) {
         </header>
       );
     }
+    case "progress": {
+      const pct = Math.min(100, Math.max(0, Math.round(s.percent)));
+      return (
+        <section className="py-6">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <div className="mb-2 flex items-baseline justify-between gap-4 text-sm font-semibold">
+              <T as="p" value={s.label} path={["label"]} />
+              <span className="tabular-nums opacity-70">{pct}%</span>
+            </div>
+            <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={s.label} className="h-3 overflow-hidden rounded-full bg-current/10">
+              <div className="h-full rounded-full bg-[var(--p)] transition-[width]" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        </section>
+      );
+    }
+    case "audio": {
+      const src = safeImageUrl(s.audioUrl);
+      if (!src && !editing) return null;
+      return (
+        <section className="py-12">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-6 text-center")} />
+            {src ? (
+              <audio controls preload="metadata" src={src} className="w-full" data-audio-player>
+                <a href={src}>Listen</a>
+              </audio>
+            ) : (
+              <p className="rounded-2xl border-2 border-dashed border-current/20 p-6 text-center text-sm opacity-60">Add the audio file&apos;s https link in section settings.</p>
+            )}
+          </div>
+        </section>
+      );
+    }
     case "bar":
       return (
         <div className="bg-[var(--p)] text-[var(--on-p)]" data-announcement-bar>

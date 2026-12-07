@@ -275,6 +275,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Evergreen countdowns | `endsAt: "evergreen:<minutes>"` on countdown and bar sections; start kept in the visitor's localStorage (`asr_cd_<path>_<section id>`); `timeLeft` ignores it (docs/FUNNELS.md "Evergreen countdowns") | none |
 | (next PR) | Image and text section | Page section `split` (heading, body, bullets `[{text}]` ≤ 8, imageUrl, imageSide, button); in the AI builder's types (docs/FUNNELS.md "Image and text section") | none |
 | (next PR) | Show on phones or computers | Stored section `hideOn` ("mobile" or "desktop") (like `globalId`, not part of the section schema the AI fills); renderer adds `max-md:hidden` / `md:hidden`; per page for global sections (docs/FUNNELS.md "Show on phones or computers") | none |
+| (next PR) | Progress bar and audio sections | Page sections `progress` (label, percent 0–100) and `audio` (heading, https `audioUrl`, hidden live when empty); not for the AI builder (docs/FUNNELS.md "Progress bar and audio sections") | none |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 
