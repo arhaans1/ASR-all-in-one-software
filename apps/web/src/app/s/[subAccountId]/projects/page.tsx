@@ -1,21 +1,28 @@
-import { listAgencyTeam, listProjects, projectStatusLabel, funnelLabel } from "@asr/core";
+import { FINISHED_PROJECT_STATUSES, getFunnelType, listAgencyTeam, listProjects, projectStatusLabel, funnelLabel } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { FolderKanban } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { ProjectFields } from "@/components/projects/fields";
+import { FunnelLaunchCard } from "@/components/projects/funnel-launch";
 import { STAGE_TONE } from "@/components/projects/stage";
 import { Badge, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireModule } from "@/lib/session";
-import { createProjectAction } from "./actions";
+import { createProjectAction, launchProjectAction, setFunnelTypeAction } from "./actions";
 
 export const metadata = { title: "Projects" };
 
 export default async function ProjectsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "projects");
-  const [list, operators] = await asUser((tx) => Promise.all([listProjects(tx, { subAccountId }), listAgencyTeam(tx, ctx.agency.id)]));
+  const [list, operators, funnelType] = await asUser((tx) => Promise.all([listProjects(tx, { subAccountId }), listAgencyTeam(tx, ctx.agency.id), getFunnelType(tx, subAccountId)]));
+  const current = list.filter((p) => !(FINISHED_PROJECT_STATUSES as readonly string[]).includes(p.status)).at(-1) ?? null;
+  const funnel = (
+    <div className="mb-6">
+      <FunnelLaunchCard funnelType={funnelType} hasProject={Boolean(current)} onSave={setFunnelTypeAction.bind(null, subAccountId, current?.id ?? null)} onLaunch={launchProjectAction.bind(null, subAccountId)} />
+    </div>
+  );
   const create = (
     <FormDialog trigger="New project" title="New project" description="Phases and tasks are listed from the template. You can change everything afterwards." action={createProjectAction.bind(null, subAccountId)} submitLabel="Create project" wide>
       <ProjectFields operators={operators} withTemplate />
@@ -24,9 +31,10 @@ export default async function ProjectsPage({ params }: { params: Promise<{ subAc
   return (
     <>
       <PageHeader title="Projects" description="What your team is building for this client, what the client still has to do, and when it's due." actions={create} />
+      {funnel}
       {list.length === 0 ? (
-        <EmptyState icon={FolderKanban} title="No projects yet" action={create}>
-          Start from a VSL, Webinar or CAM template: onboarding steps for the client, then your team's work, with due dates counted in business days.
+        <EmptyState icon={FolderKanban} title="No projects yet">
+          Launch the project from the client&apos;s funnel type: onboarding steps for the client, then your team&apos;s work, with due dates counted in business days.
         </EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

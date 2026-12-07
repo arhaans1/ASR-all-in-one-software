@@ -2731,6 +2731,20 @@
       "when": 1796641659429,
       "tag": "0436_remove_test_superadmin",
       "breakpoints": true
+    },
+    {
+      "idx": 390,
+      "version": "7",
+      "when": 1796646236925,
+      "tag": "0500_funnel_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 391,
+      "version": "7",
+      "when": 1796646237925,
+      "tag": "0501_funnel_types_fns",
+      "breakpoints": true
     }
   ]
 }
