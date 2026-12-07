@@ -311,3 +311,15 @@ on screen, as a table: deal, contact (with email or phone), stage, value, owner,
   refused. Automations for stage and status changes run as they do on the board. Logic in
   `bulkUpdateOpportunities` / `bulkDeleteOpportunities` (`packages/core/src/opportunities.ts`), `bulkAssignDealOwner` /
   `bulkTagDealContacts` / `bulkEnrollDealContacts` (`packages/core/src/deal-bulk.ts`).
+
+## Deal filters
+Like GoHighLevel's opportunity filters: **Filters** above the board and the list opens a row of filters that narrow
+the deals on screen (the pipeline and status chosen):
+- **Owner** (or **No owner**), the contact's **tag** (any case) and **source** (or **No source**), offered from the
+  deals on screen;
+- **Added** in the last 7, 30 or 90 days or the last year;
+- **Value** from / to (₹, either end can be empty).
+
+The stage totals, the count and total in the header and the list's bulk bar follow the filters ("Filters (2)" shows
+how many are set; **Clear filters** removes them). They're kept while you stay on the page. Browser-safe logic in
+`packages/core/src/deal-filter.ts`.

@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./field-types": "./src/field-types.ts",
     "./task-repeat": "./src/task-repeat.ts",
+    "./deal-filter": "./src/deal-filter.ts",
     "./lesson-images": "./src/lesson-images.ts",
     "./goal-metrics": "./src/goal-metrics.ts",
     "./gst-states": "./src/gst-states.ts",
