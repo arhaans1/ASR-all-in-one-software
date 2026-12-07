@@ -55,6 +55,21 @@ export default async function ReportingPage({ params, searchParams }: { params: 
           </CardBody>
         </Card>
       </div>
+      <nav aria-label="Reports" className="mt-6 flex flex-wrap gap-2 text-sm" data-report-links="">
+        {(
+          [
+            ["attribution", "Attribution"],
+            ["appointments", "Appointments"],
+            ["pipeline", "Pipeline"],
+            ["conversations", "Conversations"],
+            ["emails", "Emails"],
+          ] as const
+        ).map(([path, label]) => (
+          <Link key={path} href={`/s/${subAccountId}/reporting/${path}?days=${days}`} className="rounded-full border border-line px-3 py-1.5 font-medium text-ink hover:border-brand hover:text-brand">
+            {label} report
+          </Link>
+        ))}
+      </nav>
     </>
   );
 }
