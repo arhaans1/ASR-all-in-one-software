@@ -1,4 +1,4 @@
-import { getClientIntake, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads } from "@asr/core";
+import { getClientIntake, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads, onboardingSettings } from "@asr/core";
 import { ClipboardList, Table2 } from "lucide-react";
 import Link from "next/link";
 import { IntakeForm } from "@/components/projects/intake-form";
@@ -78,6 +78,7 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
       <IntakeForm
         initial={{ answers: intake.answers, status: intake.status, secretsSaved: intake.secretsSaved, uploads }}
         startStep={sp.step}
+        meta={{ agencyName: ctx.agency.name, businessId: onboardingSettings(ctx.agency.branding).metaBusinessId }}
         onSaveSection={saveIntakeSectionAction.bind(null, subAccountId)}
         onSaveSecret={saveIntakeSecretAction.bind(null, subAccountId)}
         onConnectGateway={connectIntakeGatewayAction.bind(null, subAccountId)}

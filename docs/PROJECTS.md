@@ -28,6 +28,15 @@ The client fills it in on the Dashboard's **Onboarding** tab (`/s/<account>/dash
 `/onboarding` and `/onboarding/intake` addresses redirect there). The team can open the same tab; their changes save
 to the client's answers, and **Responses & logins** shows the team's view below.
 
+- **A step-by-step wizard** (docs/ONBOARDING-REVAMP.md §3): a row of steps across the top (Your details, Your
+  business, Your domain, Payment gateway, Meta access, Sections A–E, Your files), one step at a time with **Back** and
+  **Next**, and Submit on the last step. Each step can be opened from the row; the open step is kept in the address
+  (`?step=<section>`, `files` for the uploads), and without one the form opens at the first step that isn't complete,
+  so the client picks up where they left off. Questions from Section A on show an example as placeholder text, and the
+  pillar map starts with four rows, each with an example (`examples` on the table field).
+- **Meta step**: "Open Meta Business settings" (the Partners page) and **Show me the process**, a five-step guide with
+  an illustration of each screen and the agency's Meta Business ID to copy (Agency settings › Client onboarding).
+  The illustrations are drawn in the app (not screenshots), so they follow light and dark mode.
 - Each section saves itself a moment after the client stops typing. Logins have their own Save button, are sealed on
   save and show only "Saved securely" afterwards. Saved logins count towards completion.
 - **GST:** a GSTIN is checked (format and check digit) and, with the legal name, written into the account's business
