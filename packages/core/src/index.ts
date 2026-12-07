@@ -169,3 +169,4 @@ export * from "./documents";
 export * from "./document-templates";
 export * from "./recurring-invoices";
 export * from "./goals";
+export * from "./share-links";

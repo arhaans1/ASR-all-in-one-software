@@ -381,6 +381,47 @@ browser (Pixel) with the same event id, so Meta counts each once.
   when its trigger overlaps an automatic event; nothing is suppressed silently.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
 
+## Gallery, logos, map, header menu and footer sections
+
+Sections for pages built from sections (Pages → a page → **Add section**), like GoHighLevel's image gallery,
+logo strip, map, navigation menu and footer elements:
+
+- **Gallery:** an optional heading and subheading, then pictures in a grid (two columns on phones, three
+  on wider screens, four when there are exactly four), each with alt text and an optional caption. A picture
+  without an image is left out of the live page.
+- **Logos:** an optional heading ("As featured in" by default) and a row of client or press logos, shown
+  in grey. A logo without a picture shows its name instead.
+- **Map:** an optional heading ("Find us") and the address on Google Maps (Google's public embed, no API key
+  or account needed), the address under it and a **Get directions** link. Zoom: city, area or street. A map
+  without an address is left out of the live page.
+- **Header menu:** the logo (or the business name until one is set), up to 8 links and an optional button.
+  Links go to a section (`#pricing`, `#faq`, `#contact`…), another page or any https address (opened in a
+  new tab); `#popup` opens the page's popup form. **Stay at the top while scrolling** is on by default
+  (not in the editor, where it would cover the toolbars). On phones the links fold into a menu button.
+- **Footer:** a name or tagline, contact lines (address, phone, hours) and up to 12 links, with
+  "© year business name" under them. A page with a Footer section doesn't get the plain "©" line.
+
+Pictures come from the media library or an https link, like every other image field. Text is edited on the
+page; links, pictures and the sticky switch in the section's settings. The AI page builder doesn't add
+these sections itself (it has no real pictures or address, and the menu and footer are the same across a site's pages);
+add them in the editor or through MCP `update_page` (`list_section_types` describes them).
+
+## Steps, team and social links sections
+
+Three more sections for pages built from sections, like GoHighLevel's process, team and social icons elements:
+
+- **Steps:** a heading ("How it works"), an optional subheading and numbered steps (title and a sentence each),
+  side by side on wider screens and one under another on phones. The AI page builder can write and rewrite this one.
+- **Team:** an optional heading and subheading, then each person's photo (round), name, optional role and optional
+  short bio. A person without a photo shows the first letter of their name.
+- **Social links:** an optional heading ("Follow us") and up to 8 buttons in each network's colour: Facebook,
+  Instagram, YouTube, LinkedIn, X, WhatsApp (a `https://wa.me/91…` link), Telegram or Website (the page's colour).
+  Pick the network and paste the profile link in the section's settings; links open in a new tab. A network
+  without a link is left out of the live page, and the section too when none has one.
+
+Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
+editor or through MCP `update_page`.
+
 ## Website (HTML) pages
 
 Besides pages built from sections, a page can be a whole HTML document: a custom website page written

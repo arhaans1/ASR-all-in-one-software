@@ -1,9 +1,9 @@
 "use client";
 
 import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import type { PageContent, StoredSection } from "@asr/core/page-schema";
+import { mapLinks, SOCIAL_NETWORKS, type PageContent, type StoredSection } from "@asr/core/page-schema";
 import {
-  Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap,
+  Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
@@ -100,9 +100,31 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 
+/** A menu or footer link: text edited on the page, the link in section settings (a span while editing). */
+function MenuLink({ label, href, path }: { label: string; href: string; path: (string | number)[] }) {
+  const editing = useEditing();
+  const popup = usePopup();
+  const text = <T value={label} path={path} placeholder="Link text" />;
+  if (editing) return <span>{text}</span>;
+  if (href.trim() === POPUP_HREF && popup.enabled) {
+    return (
+      <button type="button" className="text-left hover:text-[var(--p-text)]" onClick={() => popup.open()}>
+        {text}
+      </button>
+    );
+  }
+  const safe = safeHref(href.trim() === POPUP_HREF ? "#contact" : href);
+  if (!safe) return <span>{text}</span>;
+  return (
+    <a href={safe} className="hover:text-[var(--p-text)]" {...(safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+      {text}
+    </a>
+  );
+}
+
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
-const PageThemeContext = createContext<{ dark: boolean; serif: boolean }>({ dark: false, serif: false });
+const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string }>({ dark: false, serif: false, businessName: "" });
 const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string; look?: PageLook }>({ forms: {}, calendars: {}, color: "#4f46e5" });
 
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
@@ -294,6 +316,207 @@ function SectionBody({ s }: { s: StoredSection }) {
           </figure>
         </section>
       );
+    case "gallery":
+      return (
+        <section className="py-16">
+          <div className={wrap}>
+            <div className="mb-10 text-center empty:hidden">
+              <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+            </div>
+            <div className={cn("grid gap-4", s.items.length === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-2 lg:grid-cols-3")}>
+              {s.items.map((it, i) =>
+                // On the live page a picture without an image is left out (in the editor it shows where to add one).
+                editing || safeImageUrl(it.imageUrl) ? (
+                  <figure key={i}>
+                    <Img src={it.imageUrl} alt={it.alt} className="aspect-square w-full" />
+                    <T as="figcaption" value={it.caption} path={["items", i, "caption"]} optional className="mt-2 text-center text-sm opacity-60" />
+                  </figure>
+                ) : null,
+              )}
+            </div>
+          </div>
+        </section>
+      );
+    case "logos":
+      return (
+        <section className="py-12">
+          <div className={wrap}>
+            <T as="p" value={s.heading} path={["heading"]} optional className="mb-8 text-center text-sm font-semibold tracking-wide uppercase opacity-60" />
+            <ul className="flex flex-wrap items-center justify-center gap-x-10 gap-y-6">
+              {s.items.map((it, i) => (
+                <li key={i} className="flex h-12 items-center">
+                  {safeImageUrl(it.imageUrl) ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- user-provided remote images
+                    <img src={safeImageUrl(it.imageUrl)!} alt={it.alt} loading="lazy" className="max-h-12 w-auto max-w-[9rem] object-contain opacity-70 grayscale transition hover:opacity-100 hover:grayscale-0" />
+                  ) : (
+                    <span className="text-lg font-semibold opacity-50">{it.alt}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      );
+    case "steps":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <div className="mx-auto mb-12 max-w-2xl text-center">
+              <T as="h2" value={s.heading} path={["heading"]} className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-4 text-lg opacity-70" />
+            </div>
+            <ol className={cn("grid gap-8 sm:grid-cols-2", s.items.length === 3 && "lg:grid-cols-3", s.items.length >= 4 && "lg:grid-cols-4")}>
+              {s.items.map((it, i) => (
+                <li key={i} className="relative text-center">
+                  <span aria-hidden className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-[var(--p)] text-lg font-bold text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25">
+                    {i + 1}
+                  </span>
+                  <T as="h3" value={it.title} path={["items", i, "title"]} className="text-lg font-semibold" />
+                  <T as="p" value={it.description} path={["items", i, "description"]} multiline className="mt-2 opacity-70" />
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      );
+    case "team":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <div className="mx-auto mb-12 max-w-2xl text-center empty:hidden">
+              <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-4 text-lg opacity-70" />
+            </div>
+            <ul className={cn("grid gap-8 sm:grid-cols-2", s.items.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+              {s.items.map((it, i) => (
+                <li key={i} className="text-center">
+                  {safeImageUrl(it.imageUrl) || editing ? (
+                    <Img src={it.imageUrl} alt={it.name} className="mx-auto mb-4 aspect-square w-40 rounded-full" />
+                  ) : (
+                    <span aria-hidden className="mx-auto mb-4 flex size-40 items-center justify-center rounded-full bg-[var(--p)]/12 text-4xl font-bold text-[var(--p-text)]">
+                      {it.name.trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <T as="h3" value={it.name} path={["items", i, "name"]} className="text-lg font-semibold" />
+                  <T as="p" value={it.role} path={["items", i, "role"]} optional className="text-sm font-medium text-[var(--p-text)]" />
+                  <T as="p" value={it.bio} path={["items", i, "bio"]} optional multiline className="mt-2 text-sm opacity-70" />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      );
+    case "social": {
+      // On the live page a network without a link is left out, and the section too when none has one.
+      const links = s.links.map((l, i) => ({ ...l, i, safe: safeHref(l.href) })).filter((l) => editing || l.safe);
+      if (!links.length) return null;
+      return (
+        <section className="py-12">
+          <div className={cn(wrap, "text-center")}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className="mb-6 text-2xl font-bold tracking-tight" />
+            <ul className="flex flex-wrap justify-center gap-3">
+              {links.map((l) => {
+                const n = SOCIAL_NETWORKS[l.network];
+                const cls = cn("inline-flex rounded-full px-5 py-2.5 text-sm font-semibold", n.color ? "text-white" : "bg-[var(--p)] text-[var(--on-p)]");
+                const style = n.color ? { backgroundColor: n.color } : undefined;
+                return (
+                  <li key={l.i}>
+                    {editing || !l.safe ? (
+                      <span className={cn(cls, !l.safe && "opacity-50")} style={style}>{n.label}</span>
+                    ) : (
+                      <a href={l.safe} className={cls} style={style} {...(l.safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+                        {n.label}
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+      );
+    }
+    case "map": {
+      const links = mapLinks(s.address, s.zoom);
+      if (!links && !editing) return null;
+      return (
+        <section className="py-16">
+          <div className={wrap}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8 text-center")} />
+            {links ? (
+              <>
+                <iframe
+                  title={`Map: ${s.address}`}
+                  src={links.embed}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className={cn("aspect-[16/9] w-full rounded-2xl border-0 ring-1 ring-current/10", editing && "pointer-events-none")}
+                />
+                <p className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
+                  <span className="opacity-70">{s.address}</span>
+                  {editing ? null : (
+                    <a href={links.directions} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--p-text)] hover:underline">
+                      Get directions
+                    </a>
+                  )}
+                </p>
+              </>
+            ) : (
+              <div className="flex aspect-[16/9] w-full items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60">
+                <MapPin className="mr-2 size-4" /> Add the address in section settings
+              </div>
+            )}
+          </div>
+        </section>
+      );
+    }
+    case "header": {
+      const logo = safeImageUrl(s.imageUrl);
+      const links = s.links.map((l, i) => <MenuLink key={i} label={l.label} href={l.href} path={["links", i, "label"]} />);
+      return (
+        <header className={cn("border-b border-current/10 backdrop-blur", theme.dark ? "bg-[#0b0b10]/90" : "bg-white/90")}>
+          <div className={cn(wrap, "flex h-16 items-center gap-6")}>
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element -- user-provided remote images
+              <img src={logo} alt={s.brandName} className="max-h-10 w-auto max-w-[10rem] object-contain" />
+            ) : (
+              <T as="span" value={s.brandName} path={["brandName"]} className="text-lg font-bold tracking-tight" />
+            )}
+            <nav aria-label="Main" className="ml-auto hidden items-center gap-6 text-sm font-medium md:flex">{links}</nav>
+            <div className="ml-auto hidden md:ml-0 md:block [&>*]:px-5 [&>*]:py-2">
+              <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+            </div>
+            {/* Phones: the links and the button in a menu that opens below the bar. */}
+            <details className="group relative ml-auto md:hidden">
+              <summary aria-label="Menu" className="flex size-10 cursor-pointer list-none items-center justify-center rounded-lg ring-1 ring-current/15 [&::-webkit-details-marker]:hidden">
+                <Menu className="size-5 group-open:hidden" />
+                <X className="hidden size-5 group-open:block" />
+              </summary>
+              <nav aria-label="Main" className={cn("absolute right-0 z-50 mt-2 flex w-56 flex-col gap-3 rounded-xl p-4 text-sm font-medium shadow-xl ring-1 ring-current/10", theme.dark ? "bg-[#16161d]" : "bg-white")}>
+                {links}
+                {s.ctaLabel ? <div className="pt-1 [&>*]:w-full"><Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" /></div> : null}
+              </nav>
+            </details>
+          </div>
+        </header>
+      );
+    }
+    case "footer":
+      return (
+        <footer className="border-t border-current/10 py-12">
+          <div className={cn(wrap, "grid gap-8 sm:grid-cols-2")}>
+            <div>
+              <T as="p" value={s.heading} path={["heading"]} optional className="text-lg font-bold tracking-tight" />
+              <T as="p" value={s.body} path={["body"]} optional multiline className="mt-2 text-sm whitespace-pre-line opacity-70" />
+            </div>
+            <nav aria-label="Footer" className="flex flex-wrap content-start gap-x-6 gap-y-2 text-sm opacity-80 sm:justify-end">
+              {s.links.map((l, i) => <MenuLink key={i} label={l.label} href={l.href} path={["links", i, "label"]} />)}
+            </nav>
+          </div>
+          <p className={cn(wrap, "mt-8 text-sm opacity-60")}>© {new Date().getFullYear()} {theme.businessName}</p>
+        </footer>
+      );
     case "booking":
       return (
         <section className="py-20">
@@ -407,7 +630,7 @@ export function PageRenderer({
     ...(content.theme.font === "serif" ? { font: "serif" } : {}),
   };
   return (
-    <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif" }}>
+    <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
     <FormsContext.Provider value={{ forms, calendars, color: p, look }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
@@ -434,11 +657,15 @@ export function PageRenderer({
           </ButtonEventsContext.Provider>
           </SectionIdContext.Provider>
         );
-        return <div key={s.id}>{frame ? frame(s, i, body) : body}</div>;
+        // A sticky menu bar sticks to the page (not in the editor, where it would cover the toolbars).
+        const sticky = s.type === "header" && s.sticky && !frame;
+        return <div key={s.id} className={sticky ? "sticky top-0 z-40" : undefined}>{frame ? frame(s, i, body) : body}</div>;
       })}
-      <footer className="border-t border-current/10 py-10 text-center text-sm opacity-60">
-        © {new Date().getFullYear()} {businessName}
-      </footer>
+      {content.sections.some((s) => s.type === "footer") ? null : (
+        <footer className="border-t border-current/10 py-10 text-center text-sm opacity-60">
+          © {new Date().getFullYear()} {businessName}
+        </footer>
+      )}
     </div>
     </PopupProvider>
     </FormsContext.Provider>

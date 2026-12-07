@@ -1,6 +1,6 @@
 "use client";
 
-import type { getConversation, MessageAttachment, TemplateChoice } from "@asr/core";
+import type { getConversation, MessageAttachment, ShareLinkKind, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Star, X } from "lucide-react";
 import Link from "next/link";
@@ -40,6 +40,15 @@ function StatusIcon({ status }: { status: string }) {
   return <Check className="size-3" aria-label="Sent" />;
 }
 
+/** The "Links" menu's groups, in order. */
+const LINK_GROUPS: [ShareLinkKind, string][] = [
+  ["product", "Payment links"],
+  ["calendar", "Booking calendars"],
+  ["form", "Forms"],
+  ["page", "Pages"],
+  ["webinar", "Webinars"],
+];
+
 export function Thread({
   subAccountId,
   conversation: c,
@@ -48,6 +57,7 @@ export function Thread({
   templates = [],
   team = [],
   snippets = [],
+  links = [],
   meId,
   timezone = "Asia/Kolkata",
   canManage = false,
@@ -62,6 +72,8 @@ export function Thread({
   team?: { userId: string; name: string }[];
   /** Saved replies (docs/CONVERSATIONS.md "Snippets"). */
   snippets?: { id: string; name: string }[];
+  /** The account's public links (docs/CONVERSATIONS.md "Insert a link"): checkout, booking, form, page and webinar addresses. */
+  links?: { kind: ShareLinkKind; name: string; url: string }[];
   meId?: string;
   /** The account's time zone: "Send later" times are in it. */
   timezone?: string;
@@ -129,16 +141,25 @@ export function Thread({
     const r = await fillSnippetAction(subAccountId, id, c.contactId);
     setFilling(false);
     if (!r.ok) return void toast.error(r.error);
+    insertText(r.data.body);
+    if (channel === "email" && !subject.trim() && r.data.subject) setSubject(r.data.subject);
+  };
+  /** Puts text in at the cursor (replacing a selection) and leaves the cursor after it. */
+  const insertText = (text: string) => {
     const el = bodyBox.current;
     const at = el ? el.selectionStart : body.length;
     const end = el ? el.selectionEnd : body.length;
-    const next = body.slice(0, at) + r.data.body + body.slice(end);
-    setBody(next);
-    if (channel === "email" && !subject.trim() && r.data.subject) setSubject(r.data.subject);
+    setBody(body.slice(0, at) + text + body.slice(end));
     requestAnimationFrame(() => {
       el?.focus();
-      el?.setSelectionRange(at + r.data.body.length, at + r.data.body.length);
+      el?.setSelectionRange(at + text.length, at + text.length);
     });
+  };
+  /** A link on its own, with a space before it when it would run into the text. */
+  const insertLink = (url: string) => {
+    const el = bodyBox.current;
+    const before = body.slice(0, el ? el.selectionStart : body.length);
+    insertText((before && !/\s$/.test(before) ? " " : "") + url);
   };
   const canAttach = !templateMode && channel !== "chat" && !social;
   /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
@@ -465,6 +486,28 @@ export function Thread({
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
               <option value="manage">{snippets.length ? "Manage snippets…" : "Add snippets…"}</option>
+            </Select>
+          ) : null}
+          {!templateMode && links.length ? (
+            <Select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) insertLink(e.target.value);
+              }}
+              aria-label="Insert a link"
+              className="h-8 w-auto text-xs"
+            >
+              <option value="">Links</option>
+              {LINK_GROUPS.map(([kind, label]) => {
+                const group = links.filter((l) => l.kind === kind);
+                return group.length ? (
+                  <optgroup key={kind} label={label}>
+                    {group.map((l) => (
+                      <option key={l.url} value={l.url}>{l.name}</option>
+                    ))}
+                  </optgroup>
+                ) : null;
+              })}
             </Select>
           ) : null}
           {channel === "whatsapp" ? (

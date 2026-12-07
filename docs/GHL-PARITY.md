@@ -72,6 +72,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | --- | --- | --- |
 | Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
+| Links in messages | Payment link and calendar link buttons in the composer | A **Links** menu in the composer: payment (checkout), booking, form, page and webinar links, put in at the cursor (docs/CONVERSATIONS.md "Insert a link") |
 | Email campaigns | Audience by smart list or tags, resend to non-openers, campaign stats, test email | Same: a smart list and / or tags (with exclusions), "Resend to non-openers / non-clickers" as a new draft, and sent / delivered / opened / clicked / bounced / unsubscribed per broadcast, and "Send test" to you or your team (docs/CONVERSATIONS.md "Broadcasts") |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
@@ -80,6 +81,8 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
+| Video and social | Video element (thumbnail linking to the video), social icons | Same: a Video block (a YouTube video's own picture, or yours, with a "Watch" link) and Social links (up to 8 networks as coloured buttons that show even with images off) (docs/EMAIL-TEMPLATES.md "Video and social links") |
+| Columns | Multi-column rows (image beside text) | Image + text block: a picture on the left or right of a heading, text and button, side by side on computers and stacked on phones, also in Outlook (docs/EMAIL-TEMPLATES.md "Image + text") |
 | Countdown timer | Countdown timer element in emails | Same: a Countdown block (date, time zone, colour, message once it's over), a live picture worked out each time the email is opened, also usable in Custom HTML (docs/EMAIL-TEMPLATES.md "Countdown timer") |
 
 ## Calendars
@@ -114,6 +117,10 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Sitemap and robots.txt | Generated sitemap, editable robots.txt | Same: `/sitemap.xml` lists every published page, `/robots.txt` is the domain's own text or "allow all", with the sitemap line added |
 | Page SEO | Title, description, social image, "hide from search engines" per page | Same: share image for WhatsApp / Facebook / LinkedIn previews and a noindex switch that also leaves the page out of the sitemap (docs/FUNNELS.md "Site settings") |
 | Favicon and 404 page | Favicon and a custom 404 page per site | Per connected domain: an https favicon on every page, and one of the account's pages shown at missing addresses, still answering 404 |
+| Image gallery and logos | Gallery and logo-strip page elements | Gallery section (pictures in a grid with captions) and Logos section (a grey row of logos, the name when there is no picture) in the page editor (docs/FUNNELS.md "Gallery, logos, map, header menu and footer sections") |
+| Navigation menu and footer | Menu and footer elements on website pages | Header menu section (logo or name, up to 8 links, a button, sticky by default, a menu button on phones) and Footer section (tagline, contact lines, links, "©" line) (same section of docs/FUNNELS.md) |
+| Process, team and social icons | Steps, team and social icon elements | Steps section ("How it works", numbered), Team section (photo, name, role, bio) and Social links section (up to 8 networks as coloured buttons) (docs/FUNNELS.md "Steps, team and social links sections") |
+| Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
 
 ## Everyday tools
 
