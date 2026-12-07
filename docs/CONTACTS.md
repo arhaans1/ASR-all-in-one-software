@@ -54,6 +54,12 @@ Tick rows (or the header box for the page) to:
 
 - **Add tag** / **Remove tag**
 - **Assign owner**: a person on the account's team, or clear the owner
+- **Update field** (Edit contacts): set **Company**, **Source** or any contact custom field to one value, or tick
+  "Clear this field instead". The value box follows the field's type (choices for dropdowns and checkboxes, a date or
+  time picker, Yes / No); values are checked the same way as on a contact's page and in a CSV import, and read-only
+  fields the app fills (tracking) aren't offered. Only contacts whose value actually changes are updated, so "Contact
+  changed" automations start just for those; the message says how many already had it. `bulkSetField`
+  (packages/core/src/contact-bulk-field.ts), as the person (RLS).
 - **Add to automation**: starts an active automation for each contact at its first step, whatever its trigger.
   Contacts already in a live run of it are skipped. Needs **Edit automations**; goes through
   `app.enroll_contacts_manually()`, which only takes contacts the person can see in that account and logs a

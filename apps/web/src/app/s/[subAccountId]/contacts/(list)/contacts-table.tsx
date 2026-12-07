@@ -1,15 +1,15 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { BellOff, Kanban, Merge, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { BellOff, Kanban, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
-import { Select } from "@/components/ui/form";
+import { Select, Textarea } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
-import { bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
+import { bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkFieldAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
 import { MergePicker } from "../duplicates/merge-group";
 import { bulkReviewRequestAction } from "../../reputation/actions";
 
@@ -143,6 +143,130 @@ function PickDialog({
   );
 }
 
+/** A field "Update field" can change: Company, Source, or a contact custom field ("cf:<key>") with its type and choices. */
+export type BulkField = { key: string; label: string; type: string; options: string[] };
+
+/** The value box for a field's type; the server checks the value the same way as on a contact's page. */
+function FieldValue({ field, value, onChange }: { field: BulkField; value: string; onChange: (v: string) => void }) {
+  const label = `New ${field.label}`;
+  switch (field.type) {
+    case "select":
+    case "radio":
+      return (
+        <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="w-full">
+          <option value="">Pick one…</option>
+          {field.options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </Select>
+      );
+    case "multi_select": {
+      const picked = value ? value.split("\n") : [];
+      return (
+        <fieldset aria-label={label} className="space-y-1.5">
+          {field.options.map((o) => (
+            <label key={o} className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={picked.includes(o)}
+                onChange={(e) => onChange((e.target.checked ? [...picked, o] : picked.filter((p) => p !== o)).join("\n"))}
+              />
+              {o}
+            </label>
+          ))}
+        </fieldset>
+      );
+    }
+    case "checkbox":
+      return (
+        <Select aria-label={label} value={value || "yes"} onChange={(e) => onChange(e.target.value)} className="w-full">
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </Select>
+      );
+    case "textarea":
+    case "list":
+      return <Textarea aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} rows={3} placeholder={field.type === "list" ? "One entry per line" : undefined} />;
+    case "date":
+    case "time":
+      return <Input aria-label={label} type={field.type} value={value} onChange={(e) => onChange(e.target.value)} />;
+    case "datetime":
+      return <Input aria-label={label} type="datetime-local" value={value} onChange={(e) => onChange(e.target.value)} />;
+    case "number":
+    case "monetary":
+      return <Input aria-label={label} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} />;
+    default:
+      return <Input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />;
+  }
+}
+
+function FieldDialog({
+  count,
+  fields,
+  pending,
+  onClose,
+  onSubmit,
+}: {
+  count: number;
+  fields: BulkField[];
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (field: string, value: string | null) => void;
+}) {
+  const [key, setKey] = useState(fields[0]?.key ?? "");
+  const [value, setValue] = useState("");
+  const [clear, setClear] = useState(false);
+  const field = fields.find((f) => f.key === key);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Update a field on ${plural(count)}`}
+      description="Sets the same value on every selected contact, or clears it. Contacts that already have it are left alone; “Contact changed” automations start for the rest."
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (field) onSubmit(field.key, clear ? null : field.type === "checkbox" ? value || "yes" : value);
+        }}
+      >
+        <Select
+          autoFocus
+          aria-label="Field"
+          value={key}
+          onChange={(e) => {
+            setKey(e.target.value);
+            setValue("");
+          }}
+          className="w-full"
+        >
+          {fields.map((f) => (
+            <option key={f.key} value={f.key}>
+              {f.label}
+            </option>
+          ))}
+        </Select>
+        {field && !clear ? <FieldValue key={field.key} field={field} value={value} onChange={setValue} /> : null}
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} />
+          Clear this field instead
+        </label>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending || !field || (!clear && field.type !== "checkbox" && !value.trim())}>
+            {clear ? "Clear field" : "Update"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** Same as BULK_LIMIT in @asr/core (the server checks it). */
 const BULK_MAX = 5000;
 /** Same as REVIEW_BULK_LIMIT in @asr/core. */
@@ -164,7 +288,7 @@ const DND_OPTIONS: Option[] = [
 const plural = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
 
 /**
- * Contacts table with row selection and bulk actions (tag, untag, owner, automation, pipeline, Do not disturb, delete). With every row on the
+ * Contacts table with row selection and bulk actions (tag, untag, owner, update field, automation, pipeline, Do not disturb, delete). With every row on the
  * page ticked, "Select all matching" applies the action to every contact matching the filters (up to 5,000).
  */
 export function ContactsTable({
@@ -180,6 +304,7 @@ export function ContactsTable({
   workflows,
   stages = null,
   canAskReview = false,
+  fields = [],
   columns,
 }: {
   subAccountId: string;
@@ -201,11 +326,13 @@ export function ContactsTable({
   stages?: Option[] | null;
   /** Reputation is on and the person has "Send review requests". */
   canAskReview?: boolean;
+  /** Fields "Update field" offers (shown to people who can edit contacts). */
+  fields?: BulkField[];
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
@@ -252,6 +379,11 @@ export function ContactsTable({
           {canEdit ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog("owner")} disabled={pending}>
               <UserRound /> Assign owner
+            </Button>
+          ) : null}
+          {canEdit && fields.length ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("field")} disabled={pending}>
+              <PenLine /> Update field
             </Button>
           ) : null}
           {workflows ? (
@@ -460,6 +592,15 @@ export function ContactsTable({
           submitLabel="Add deals"
           pending={pending}
           onSubmit={(stageId) => run(() => bulkPipelineAction(subAccountId, target(), stageId))}
+        />
+      ) : null}
+      {dialog === "field" ? (
+        <FieldDialog
+          count={count}
+          fields={fields}
+          pending={pending}
+          onClose={() => setDialog(null)}
+          onSubmit={(field, value) => run(() => bulkFieldAction(subAccountId, target(), field, value))}
         />
       ) : null}
       {dialog === "dnd" ? (
