@@ -188,6 +188,8 @@ export * from "./documents";
 export * from "./document-templates";
 export * from "./recurring-invoices";
 export * from "./goals";
+export * from "./docs";
+export * from "./doc-format";
 export * from "./share-links";
 export * from "./social-import";
 export * from "./email-signature";
