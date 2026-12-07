@@ -160,7 +160,7 @@ export function PageEditor({
     const old = latest.current.sections.find((x) => x.id === id);
     markEdited(old);
     // Rewrites and settings keep the section's link to its global section.
-    change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? { ...s, id, ...(old?.globalId ? { globalId: old.globalId } : {}), ...(old?.hideOn ? { hideOn: old.hideOn } : {}) } : x)) });
+    change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? { ...s, id, ...(old?.globalId ? { globalId: old.globalId } : {}), ...(old?.hideOn ? { hideOn: old.hideOn } : {}), ...(old?.tone ? { tone: old.tone } : {}) } : x)) });
   };
   const globalOf = (s: StoredSection) => (s.globalId ? globals.find((g) => g.id === s.globalId) : undefined);
   const detach = (id: string) =>

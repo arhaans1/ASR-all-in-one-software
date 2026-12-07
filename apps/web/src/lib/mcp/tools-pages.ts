@@ -266,7 +266,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         } else if (section_id) {
           const i = sections.findIndex((s) => s.id === section_id);
           if (i < 0) throw new UserFacingError("No section with that id on this page.");
-          sections[i] = { ...given, id: section_id, ...(sections[i]!.globalId ? { globalId: sections[i]!.globalId } : {}), ...(sections[i]!.hideOn ? { hideOn: sections[i]!.hideOn } : {}) };
+          sections[i] = { ...given, id: section_id, ...(sections[i]!.globalId ? { globalId: sections[i]!.globalId } : {}), ...(sections[i]!.hideOn ? { hideOn: sections[i]!.hideOn } : {}), ...(sections[i]!.tone ? { tone: sections[i]!.tone } : {}) };
         } else {
           const [added] = withIds([given]);
           id = added!.id;

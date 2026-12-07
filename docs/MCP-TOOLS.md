@@ -192,7 +192,7 @@ Needs the Funnels module (docs/FUNNELS.md "Global sections").
 
 | Tool | What it does |
 |---|---|
-| `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section. |
+| `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section; its `tone` (background: `soft`, `brand`, `dark`, `light`) goes with the global section. |
 
 ## Funnel stats
 

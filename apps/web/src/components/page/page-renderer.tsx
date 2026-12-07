@@ -1,7 +1,7 @@
 "use client";
 
 import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import { mapLinks, SOCIAL_NETWORKS, type PageContent, type StoredSection } from "@asr/core/page-schema";
+import { mapLinks, SOCIAL_NETWORKS, type PageContent, type SectionTone, type StoredSection } from "@asr/core/page-schema";
 import {
   Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
@@ -679,6 +679,38 @@ function SectionBody({ s }: { s: StoredSection }) {
 }
 
 /** Renders a page. Inside <EditContext> the text becomes editable; `frame` wraps each section (editor toolbars). */
+/**
+ * A section's own background (docs/FUNNELS.md "Section backgrounds"): a light tint of the brand colour, the brand
+ * colour, dark or light. Text, buttons, the header and forms set to "Match page" follow it.
+ */
+function Toned({ tone, p, children }: { tone: SectionTone | undefined; p: string; children: ReactNode }) {
+  const theme = useContext(PageThemeContext);
+  const forms = useContext(FormsContext);
+  if (!tone) return <>{children}</>;
+  const pageBg = theme.dark ? "#0b0b10" : "#ffffff";
+  const on = onColor(p);
+  const t =
+    tone === "soft"
+      ? { bg: `color-mix(in srgb, ${p} 8%, ${pageBg})`, text: theme.dark ? "#ffffff" : "#0b0b10", dark: theme.dark, vars: {} }
+      : tone === "brand"
+        ? { bg: p, text: on, dark: on === "#ffffff", vars: { "--p": on, "--on-p": p, "--p-text": on } }
+        : tone === "dark"
+          ? { bg: "#0b0b10", text: "#ffffff", dark: true, vars: { "--p-text": on === "#ffffff" ? "#ffffff" : p } }
+          : { bg: "#ffffff", text: "#0b0b10", dark: false, vars: { "--p-text": p } };
+  const look = forms.look
+    ? { ...forms.look, dark: t.dark, background: tone === "soft" ? forms.look.background : t.bg, text: t.text, ...(tone === "brand" ? { buttonBg: on, buttonText: p } : {}) }
+    : undefined;
+  return (
+    <PageThemeContext.Provider value={{ ...theme, dark: t.dark }}>
+      <FormsContext.Provider value={{ ...forms, ...(tone === "brand" ? { color: on } : {}), look }}>
+        <div style={{ background: t.bg, color: t.text, ...t.vars } as CSSProperties} data-tone={tone}>
+          {children}
+        </div>
+      </FormsContext.Provider>
+    </PageThemeContext.Provider>
+  );
+}
+
 export function PageRenderer({
   content,
   businessName,
@@ -732,7 +764,9 @@ export function PageRenderer({
           <ButtonEventsContext.Provider value={s.events}>
             {i === content.sections.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
             <div id={firstOfType ? s.type : undefined} className="scroll-mt-4">
-              <SectionBody s={s} />
+              <Toned tone={s.tone} p={p}>
+                <SectionBody s={s} />
+              </Toned>
             </div>
           </ButtonEventsContext.Provider>
           </SectionIdContext.Provider>

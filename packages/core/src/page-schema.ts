@@ -375,9 +375,14 @@ export const aiSectionSchema = z.object({ section: aiSectionUnion });
 export const buttonEventsSchema = z.unknown().transform(cleanButtonEvents);
 
 /** A stored section: the same fields plus a stable id for editing (and its buttons' Meta events, if any). */
+/** A section's own background (docs/FUNNELS.md "Section backgrounds"); none = the page's. */
+export const SECTION_TONES = ["soft", "brand", "dark", "light"] as const;
+export type SectionTone = (typeof SECTION_TONES)[number];
+
 /** `globalId`: the global section this is a copy of (docs/FUNNELS.md "Global sections"). */
 /** `hideOn`: left out of the live page on phones or on computers (docs/FUNNELS.md "Show on phones or computers"). */
-export type StoredSection = Section & { id: string; events?: ButtonEvents; globalId?: string; hideOn?: "mobile" | "desktop" };
+/** `tone`: the section's own background. */
+export type StoredSection = Section & { id: string; events?: ButtonEvents; globalId?: string; hideOn?: "mobile" | "desktop"; tone?: SectionTone };
 
 /** A page's popup form: buttons linking to "#popup" open it (a dialog on desktop, a bottom sheet on phones). */
 export const popupSchema = z.object({
@@ -436,7 +441,7 @@ export const pageContentSchema = z.object({
     .array(
       z.intersection(
         sectionSchema,
-        z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional() }),
+        z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), tone: z.enum(SECTION_TONES).optional() }),
       ),
     )
     .max(40),

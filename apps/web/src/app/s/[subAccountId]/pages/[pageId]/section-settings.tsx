@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -305,6 +305,24 @@ export function SectionSettings(props: {
     <div className="space-y-5">
       <SectionFields {...props} />
       <ButtonEvents section={section} onChange={onChange} />
+      <div>
+        <Label htmlFor={`tone-${section.id}`}>Background</Label>
+        <Select
+          id={`tone-${section.id}`}
+          value={section.tone ?? "none"}
+          onChange={(e) => {
+            const { tone: _t, ...rest } = section;
+            const v = e.target.value as SectionTone | "none";
+            onChange((v === "none" ? rest : { ...rest, tone: v }) as StoredSection);
+          }}
+        >
+          <option value="none">The page&apos;s</option>
+          <option value="soft">Light tint of the brand colour</option>
+          <option value="brand">Brand colour</option>
+          <option value="dark">Dark</option>
+          <option value="light">White</option>
+        </Select>
+      </div>
       <div>
         <Label htmlFor={`show-on-${section.id}`}>Show on</Label>
         <Select

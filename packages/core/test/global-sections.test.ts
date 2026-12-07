@@ -68,6 +68,11 @@ describe("global sections", () => {
     expect(await footerOf(b.id)).toMatchObject({ body: "New hours" });
     expect((await footerOf(b.id)).hideOn).toBeUndefined();
     expect(await footerOf(a.id)).toMatchObject({ body: "New hours", hideOn: "mobile" });
+    // A background goes with the global section (listed with it, so new copies get it too).
+    const pa3 = await as((tx) => getPage(tx, subAccountId, a.id));
+    await as((tx) => savePageContent(tx, subAccountId, a.id, { ...(pa3!.content as PageContent), sections: (pa3!.content as PageContent).sections.map((s) => (s.globalId === gid ? ({ ...s, tone: "dark" } as StoredSection) : s)) }, { editedGlobals: [gid] }));
+    expect((await footerOf(b.id)).tone).toBe("dark");
+    expect(((await as((tx) => listGlobalSections(tx, subAccountId))).find((x) => x.id === gid)!.section as StoredSection).tone).toBe("dark");
     // Deleting the global section keeps A's visibility on its own copy.
     await as((tx) => deleteGlobalSection(tx, subAccountId, gid));
     expect(await footerOf(a.id)).toMatchObject({ hideOn: "mobile" });

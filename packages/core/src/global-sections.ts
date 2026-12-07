@@ -2,7 +2,7 @@ import { globalSections, pages, type UserTx } from "@asr/db";
 import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { SECTION_LABELS, sectionSchema, type Section, type SectionType, type StoredSection } from "./page-schema";
+import { SECTION_LABELS, SECTION_TONES, sectionSchema, type Section, type SectionType, type StoredSection } from "./page-schema";
 
 /**
  * Global sections (docs/FUNNELS.md "Global sections"; GHL's global sections): a page section (a header menu, footer,
@@ -61,7 +61,10 @@ export async function listGlobalSections(tx: UserTx, subAccountId: string): Prom
   return rows.flatMap((r) => {
     const parsed = sectionSchema.safeParse(r.section);
     if (!parsed.success) return [];
-    return [{ id: r.id, name: r.name, type: parsed.data.type, label: SECTION_LABELS[parsed.data.type], section: parsed.data, pageCount: Number(r.pageCount), updatedAt: r.updatedAt }];
+    // The background goes with the global section (the section schema alone would drop it).
+    const tone = (r.section as { tone?: unknown }).tone;
+    const section = (SECTION_TONES as readonly unknown[]).includes(tone) ? ({ ...parsed.data, tone } as unknown as Section) : parsed.data;
+    return [{ id: r.id, name: r.name, type: parsed.data.type, label: SECTION_LABELS[parsed.data.type], section, pageCount: Number(r.pageCount), updatedAt: r.updatedAt }];
   });
 }
 

@@ -440,6 +440,14 @@ change, remove). The AI page builder can write and rewrite this section (with no
 The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
 `update_page`.
 
+## Section backgrounds
+
+Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
+colour, dark or white (GHL's section background). Text, links, buttons, the header menu and forms set to "Match page"
+follow it: on the brand colour, buttons turn white with brand-coloured text. It's stored on the page's section as
+`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`), which `update_page` / `update_section` can set and keep. On a
+global section the background is part of the global section, so every page using it shows the same.
+
 ## Show on phones or computers
 
 Every section's settings end with **Show on**: phones and computers (the default), **phones only** or **computers
