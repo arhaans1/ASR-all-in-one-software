@@ -69,6 +69,7 @@ to do: file upload on public forms (ever) and CAPTCHA (lead validation instead).
 between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step"). Submissions download as a CSV (docs/FORMS.md "Export submissions").
 Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "Rating questions").
 QR codes for share links (forms, funnel and website pages, payment links, webinars) are done too (docs/FORMS.md "QR codes").
+An AI form builder is done too: **Build with AI** on Forms turns a sentence into a checked form that uses the account's own contact custom fields, on the client's own AI key (docs/FORMS.md "Build with AI").
 Form analytics are done too: views, starts, submissions, conversion and step-by-step drop-off for the last 7, 30 or 90 days (docs/FORMS.md "Analytics").
 
 ## Conversations
