@@ -2,7 +2,7 @@
 
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink } from "lucide-react";
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -14,6 +14,7 @@ import { PageRenderer, type PageReviews } from "@/components/page/page-renderer"
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { changeKey, emptyHistory, isTextTarget, recordChange, redoStep, undoStep } from "@/lib/edit-history";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { addPopupFormAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
@@ -76,6 +77,8 @@ export function PageEditor({
   const [addAt, setAddAt] = useState<number | null>(null);
   const [details, setDetails] = useState(false);
   const [popupOpen, setPopupOpen] = useState(false);
+  // "Phone preview" (docs/FUNNELS.md "Undo and redo, phone preview"): the saved draft in a phone-sized frame.
+  const [phoneAt, setPhoneAt] = useState<number | null>(null);
   const [creatingPopup, startCreatingPopup] = useTransition();
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -128,7 +131,8 @@ export function PageEditor({
     return res.ok === true;
   }, [subAccountId, pageId]);
 
-  const change = useCallback(
+  // Shows a value and saves it shortly after (every edit, undo and redo goes through here).
+  const apply = useCallback(
     (next: PageContent) => {
       latest.current = next;
       setContent(next);
@@ -139,6 +143,49 @@ export function PageEditor({
     },
     [flush],
   );
+
+  // Undo / redo (docs/FUNNELS.md "Undo and redo, phone preview"): this visit's edits, typing in one field merged into one step.
+  const history = useRef(emptyHistory<PageContent>());
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const syncHistory = () => {
+    setCanUndo(history.current.past.length > 0);
+    setCanRedo(history.current.future.length > 0);
+  };
+  const change = useCallback(
+    (next: PageContent) => {
+      history.current = recordChange(history.current, latest.current, changeKey(latest.current, next), Date.now());
+      syncHistory();
+      apply(next);
+    },
+    [apply],
+  );
+  const step = useCallback(
+    (dir: "undo" | "redo") => {
+      const res = (dir === "undo" ? undoStep : redoStep)(history.current, latest.current);
+      if (!res) return;
+      history.current = res.history;
+      syncHistory();
+      // Global sections whose copy this brings back count as edited, so saving updates them too.
+      for (const s of res.value.sections) markEdited(s);
+      apply(res.value);
+    },
+    // markEdited only touches a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [apply],
+  );
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || isTextTarget(e.target)) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) step("undo");
+      else if ((k === "z" && e.shiftKey) || k === "y") step("redo");
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step]);
 
   // Warn before leaving with unsaved edits.
   useEffect(() => {
@@ -232,6 +279,10 @@ export function PageEditor({
     <div>
       <div className="sticky top-14 z-30 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:px-8">
         <SaveBadge state={save} />
+        <div className="flex items-center" data-undo-redo>
+          <ToolButton label="Undo" hint="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => step("undo")}><Undo2 /></ToolButton>
+          <ToolButton label="Redo" hint="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => step("redo")}><Redo2 /></ToolButton>
+        </div>
         <div className="mx-1 h-5 w-px bg-line" />
         <label className="flex items-center gap-1.5 text-xs text-muted">
           Colour
@@ -285,6 +336,16 @@ export function PageEditor({
           >
             <Eye className="size-3.5" /> Preview
           </a>
+          <button
+            type="button"
+            onClick={async () => {
+              if (save !== "saved" && !(await flush())) return;
+              setPhoneAt(Date.now());
+            }}
+            className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"
+          >
+            <Smartphone className="size-3.5" /> Phone preview
+          </button>
           {live.at ? (
             <a href={liveUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
               View live <ExternalLink className="size-3.5" />
@@ -546,6 +607,28 @@ export function PageEditor({
         </div>
       </Dialog>
 
+      <Dialog open={phoneAt !== null} onOpenChange={(o) => !o && setPhoneAt(null)} title="Phone preview" description="Your saved draft at phone width (390 px). Links and forms work as on the live page.">
+        {phoneAt !== null ? (
+          <div className="flex flex-col items-center gap-2">
+            <iframe
+              key={phoneAt}
+              title="Phone preview"
+              src={`/preview/${subAccountId}/${pageId}?t=${phoneAt}`}
+              className="h-[min(70vh,740px)] w-[390px] max-w-full rounded-2xl border-4 border-ink/80 bg-white"
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                if (save !== "saved" && !(await flush())) return;
+                setPhoneAt(Date.now());
+              }}
+            >
+              Reload
+            </Button>
+          </div>
+        ) : null}
+      </Dialog>
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this page?" description="It goes offline immediately. This can't be undone.">
         <ActionForm action={deletePageAction.bind(null, subAccountId, pageId)}>
           <div className="flex justify-end gap-2">
@@ -603,9 +686,9 @@ export function PageEditor({
   );
 }
 
-function ToolButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+function ToolButton({ label, hint, onClick, disabled, children }: { label: string; hint?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">
+    <button type="button" title={hint ?? label} aria-label={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">
       {children}
     </button>
   );

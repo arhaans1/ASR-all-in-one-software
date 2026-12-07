@@ -514,6 +514,19 @@ Buttons still open it any time. The choice is stored on the page's `popup` (`aut
 (`asr_popup_<form id>` in session and local storage). The AI connector sets it with `set_page_popup` (`auto_open`,
 `auto_delay_seconds`, `auto_scroll_percent`, `auto_repeat`).
 
+## Undo and redo, phone preview
+
+The page editor's toolbar has **Undo** and **Redo** next to the save badge; Ctrl+Z (Cmd+Z on a Mac) undoes and
+Ctrl+Shift+Z or Ctrl+Y redoes while the focus isn't in a text box (text boxes keep their own undo). Every edit in this
+visit counts: text, section settings, adding, moving, duplicating and deleting sections, colour, font and style, SEO and
+the pop-up. Changes to the same field within a second (dragging the colour picker, typing in one settings box) are one
+step. An undo is saved like any other edit, so it reaches the live page when you publish. Up to 100 steps; the history
+starts fresh when the editor is opened again. The MCP has no undo: `get_page` / `update_page` read and set the content
+directly.
+
+**Phone preview** (next to Preview) saves any pending edits and shows the draft in a 390 px wide frame inside the
+editor, the layout phones get; **Reload** after more edits. Preview still opens the full-width draft in a new tab.
+
 ## Global sections
 
 A section used on several pages, such as the header menu, the footer or a testimonials block, can be a **global

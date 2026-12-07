@@ -275,6 +275,12 @@ Conversations → Channels → **AI replies** (admins).
   e.g. "help people choose a treatment and get them to book a free consultation: <booking link>") and
   **business details** (services, prices, hours, address, links, FAQs). It uses only these facts and never invents
   prices, offers or promises.
+- **Add from a page** (under Business details): pick one of the account's pages (what's published, else the draft) or
+  paste a public website address, then **Add text**. The page's words (headings, text, prices, FAQ answers; never links,
+  images or settings) are added at the end of the box under "From <page title>:", at most 8,000 characters per page and
+  20,000 in all, for the team to trim before **Save**. Website addresses must be https and public (checked again on
+  every redirect, 2 MB at most); pages that only show text with JavaScript have nothing to read
+  (`packages/core/src/ai-knowledge-import.ts`).
 - **Handing off**: when the person asks for a human, is upset, has a payment or refund problem, needs advice the
   details don't cover, or after the set number of AI replies in one conversation (10 by default), the AI hands the
   conversation to the team: it sends the hand-off message ("Someone from our team will reply shortly") if it has
