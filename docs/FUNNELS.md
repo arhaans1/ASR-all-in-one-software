@@ -475,6 +475,19 @@ and the month. The live page leaves the section out until there's a review to sh
 editor says what to do instead. Read signed out through `app.public_reviews` (`loadPageReviews` in
 `apps/web/src/lib/page-forms.ts`). Not for the AI builder (real customers' words only).
 
+## Order confirmation
+
+**Order confirmation** goes on the thank-you page a checkout sends buyers to. After a payment it shows the order: number
+and date, the product, the order bump, upsells and downsells taken after it, the coupon discount, GST and the total paid;
+for a subscription or instalment plan, how it renews (and when a free trial ends). The heading may use `{{first_name}}`
+(the buyer's first name, "there" without one); a note goes under the total. The checkout's return address carries the
+signed thank-you reference (`asr_ty`, the one the browser Purchase event uses); the page server checks it
+(`thankYouOrder` in `packages/core/src/order-confirmation.ts`) and reads the order with `app.thankyou_order`
+(withService), shown only when it's a payment of the page's own account made in the last two days. No email or phone is
+shown, so a forwarded link shows little. Anyone who opens the page without paying sees nothing in its place; the editor
+and preview show a sample order. Not for the AI builder (a real order only). From the MCP it's a section like any other
+(`list_section_types`, `update_section`).
+
 ## Section backgrounds
 
 Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand

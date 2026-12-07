@@ -1,4 +1,4 @@
-import { getPage, usesFormsScript } from "@asr/core";
+import { getPage, SAMPLE_ORDER, usesFormsScript } from "@asr/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import Script from "next/script";
@@ -35,7 +35,7 @@ export default async function PagePreview({ params }: { params: Params }) {
           Back to editor
         </Link>
       </div>
-      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} reviews={reviews} />
+      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} reviews={reviews} order={SAMPLE_ORDER} />
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>
   );
