@@ -82,7 +82,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           subAccountId={subAccountId}
           courseId={courseId}
           canEdit={manager}
-          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment) })) }))}
+          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
         />
       ) : null}
 

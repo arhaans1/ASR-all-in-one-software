@@ -74,7 +74,7 @@ type Op =
   | { op: "deleteModule"; id: string }
   | { op: "move"; kind: "module" | "lesson"; id: string; direction: -1 | 1 }
   | { op: "addLesson"; moduleId: string; title: string }
-  | { op: "updateLesson"; id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz?: Quiz | null; assignment?: Assignment | null }
+  | { op: "updateLesson"; id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz?: Quiz | null; assignment?: Assignment | null; freePreview?: boolean }
   | { op: "deleteLesson"; id: string };
 
 /** All content edits from the course builder. */

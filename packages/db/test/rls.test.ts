@@ -1415,6 +1415,23 @@ describe("courses", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", pollOptions: ["Only"] })))).toBe("23514");
   });
 
+  it("free preview lessons are opened only by the server for the account's own contacts", async () => {
+    const { courses, courseModules, courseLessons } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await t.admin.insert(courses).values({ ...base, title: "Preview course", status: "published" }).returning();
+    const [m] = await t.admin.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning();
+    const [l] = await t.admin.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Free one", freePreview: true }).returning();
+    const [stu] = await t.admin.insert(contacts).values({ ...base, firstName: "Asha", email: "asha.preview@example.com" }).returning();
+    const open = (sub: string) =>
+      service((tx) => tx.execute<{ p: { lesson: { id: string } | null } | null }>(sql`select app.student_course_preview(${sub}, ${stu!.id}, ${course!.id}, ${l!.id}) as p`)).then((r) => r[0]!.p);
+    expect((await open(ids.subA1))?.lesson?.id).toBe(l!.id);
+    expect(await open(ids.subB1)).toBeNull();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
+  });
+
   it("certificates are issued only by the database, read by the team, and checked publicly by code", async () => {
     const { courses, courseModules, courseLessons, courseEnrollments, courseCertificates } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);

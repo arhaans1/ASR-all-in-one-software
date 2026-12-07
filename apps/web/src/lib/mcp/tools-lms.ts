@@ -48,6 +48,7 @@ const lessonShape = z.object({
     .nullable()
     .optional()
     .describe("A written assignment the team reviews in the course's Assignments tab; null removes it"),
+  free_preview: z.boolean().optional().describe("Free preview: anyone signed in to the portal can watch this lesson before buying the course"),
 });
 const moduleShape = z.object({
   title: z.string().trim().min(1).max(200),
@@ -93,12 +94,12 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       adminUrl: `${ctx.origin}/s/${sub}/courses/${c.id}`,
       portalUrl: `${ctx.origin}/learn/${sub}/c/${c.id}`,
       group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/community/${c.group.id}`, portalUrl: `${ctx.origin}/learn/${sub}/community/${c.group.id}` } : null,
-      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment })) })),
+      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
     };
   }
 
   async function saveLesson(tx: UserTx, sub: string, stored: { id: string; title: string; videoUrl: string | null; body: string | null; attachments: { name: string; url: string }[] }, l: Lesson) {
-    const changed = l.video_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.assignment !== undefined || l.title !== stored.title;
+    const changed = l.video_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.assignment !== undefined || l.free_preview !== undefined || l.title !== stored.title;
     if (!changed) return;
     // Images are kept as attachments (the portal shows image links as pictures); passing images replaces only those.
     const files = l.attachments ?? stored.attachments.filter((a) => !isImage(a));
@@ -119,6 +120,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
             },
           }),
       ...(l.assignment === undefined ? {} : { assignment: l.assignment && { prompt: l.assignment.prompt, required: l.assignment.required ?? false } }),
+      ...(l.free_preview === undefined ? {} : { freePreview: l.free_preview }),
     });
   }
 

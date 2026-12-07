@@ -75,6 +75,8 @@ export const courseLessons = pgTable(
     attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().notNull().default([]),
     /** A quiz at the end of the lesson (packages/core/src/course-quiz.ts); null = none. Correct answers never reach students. */
     quiz: jsonb("quiz").$type<Record<string, unknown>>(),
+    /** Anyone signed in to the portal can open it from the locked course page, before buying (docs/COURSES.md "Free preview"). */
+    freePreview: boolean("free_preview").notNull().default(false),
     /** A written assignment students hand in for the team to review (packages/core/src/course-assignment.ts); null = none. */
     assignment: jsonb("assignment").$type<Record<string, unknown>>(),
     ...timestamps,

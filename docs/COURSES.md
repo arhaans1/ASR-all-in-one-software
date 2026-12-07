@@ -67,6 +67,20 @@ How it works:
   approval. Answers are audited.
 - AI connector: `create_course` lessons take `assignment: { prompt, required }` (null removes it).
 
+## Free preview
+
+Tick **Free preview** in the lesson editor to let people try a lesson before buying (the lesson list shows a
+"Free preview" badge). When a contact signed in to the portal opens a published course they don't have, the locked
+page lists the free lessons under **Watch free** above the price and Pay button; opening one shows its video, notes,
+pictures and downloads. Quizzes, assignments, comments and progress stay for students with the course. Anyone with
+the course sees free lessons like any other lesson (drip still applies to them).
+
+- Stored as `course_lessons.free_preview` (migration 0386). The portal reads previews through
+  `app.student_course_preview(sub, contact, course, lesson)` (migration 0387; server only, `withService` after the
+  signed student session), which returns nothing unless the course is published in that account and the contact
+  belongs to it, and opens only lessons marked free.
+- AI connector: `create_course` lessons take `free_preview: true|false`.
+
 ## Certificates
 
 Course → Settings → **Certificate of completion**: turn it on and, optionally, add the name under the signature

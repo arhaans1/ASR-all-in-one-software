@@ -103,7 +103,8 @@ Modules and lessons are matched by title: missing ones are added, existing ones 
 and nothing is deleted, so the same build can run again. A new course's empty "Module 1" becomes the first
 module. `drip_days` opens a module that many days after enrolling. Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
-adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it.
+adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
+signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview").
 
 Channels are matched by name (missing ones added, `team_only` updated). `course_id` makes the community that
 course's group (null unlinks). To sell access, link a product with `set_product_access` (Products below).

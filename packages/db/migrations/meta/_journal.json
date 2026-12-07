@@ -2605,6 +2605,20 @@
       "when": 1796636651432,
       "tag": "0385_community_polls_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
+      "when": 1796637147444,
+      "tag": "0386_lesson_free_preview",
+      "breakpoints": true
+    },
+    {
+      "idx": 373,
+      "version": "7",
+      "when": 1796637159112,
+      "tag": "0387_lesson_free_preview_fn",
+      "breakpoints": true
     }
   ]
 }

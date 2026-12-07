@@ -156,13 +156,15 @@ export const lessonInput = z.object({
   quiz: quizSchema.nullable().optional(),
   /** null removes the assignment; left out keeps it. */
   assignment: assignmentSchema.nullable().optional(),
+  /** Anyone signed in to the portal can open it before buying (docs/COURSES.md "Free preview"). */
+  freePreview: z.boolean().optional(),
 });
 
 export async function updateLesson(tx: UserTx, subAccountId: string, lessonId: string, input: z.input<typeof lessonInput>) {
   const d = lessonInput.parse(input);
   await tx
     .update(courseLessons)
-    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}) })
+    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}), ...(d.freePreview !== undefined ? { freePreview: d.freePreview } : {}) })
     .where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.id, lessonId)))
     .catch(denied);
 }
@@ -314,6 +316,19 @@ export async function studentCourse(tx: UserTx, subAccountId: string, contactId:
   const [row] = await tx.execute<{ c: StudentCourse | null }>(sql`select app.student_course(${subAccountId}, ${contactId}, ${courseId}) as c`);
   return row?.c ?? null;
 }
+/** A locked course's free preview lessons, and one of them opened (portal, `withService` after the signed session). */
+export type StudentCoursePreview = {
+  lessons: { id: string; title: string; module_title: string }[];
+  lesson: { id: string; title: string; video_url: string | null; body: string | null; attachments: { name: string; url: string }[] } | null;
+};
+export async function studentCoursePreview(tx: UserTx, subAccountId: string, contactId: string, courseId: string, lessonId?: string | null): Promise<StudentCoursePreview | null> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuid.test(courseId)) return null;
+  const lesson = lessonId && uuid.test(lessonId) ? lessonId : null;
+  const [row] = await tx.execute<{ p: StudentCoursePreview | null }>(sql`select app.student_course_preview(${subAccountId}, ${contactId}, ${courseId}, ${lesson}::uuid) as p`);
+  return row?.p ?? null;
+}
+
 export async function studentLesson(tx: UserTx, subAccountId: string, contactId: string, lessonId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(lessonId)) return null;
   const [row] = await tx.execute<{ l: StudentLesson | null }>(sql`select app.student_lesson(${subAccountId}, ${contactId}, ${lessonId}) as l`);
