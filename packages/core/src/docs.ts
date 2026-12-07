@@ -2,7 +2,7 @@ import type { UserTx } from "@asr/db";
 import { docs, docVersions, profiles } from "@asr/db/schema";
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { cleanDocTitle, DOC_MAX_HTML_BYTES, docHtmlToText, docSnippet, markdownToDocHtml, sanitizeDocHtml, textToDocHtml, titleFromDoc } from "./doc-format";
+import { cleanDocTitle, DOC_MAX_HTML_BYTES, docHtmlToText, docSnippet, markdownToDocHtml, sanitizeDocHtml, stripCommentMarks, textToDocHtml, titleFromDoc } from "./doc-format";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
 /**
@@ -10,7 +10,8 @@ import { isPermissionDenied, UserFacingError } from "./errors";
  * docs.view reads, docs.edit writes, docs.delete bins and deletes) and the audit trigger logs it.
  */
 
-type Scope = { agencyId: string; subAccountId: string; userId: string };
+export type DocScope = { agencyId: string; subAccountId: string; userId: string };
+type Scope = DocScope;
 export type DocSource = "editor" | "markdown" | "html" | "docx" | "google_doc";
 export type DocFormat = "html" | "markdown" | "text";
 
@@ -33,6 +34,8 @@ export type DocListItem = {
   folderId: string | null;
   libraryFolder: string | null;
   updatedAt: Date;
+  /** When the title or text last changed (comment highlights don't count). */
+  editedAt: Date;
   createdAt: Date;
   updatedByName: string | null;
   archivedAt: Date | null;
@@ -58,6 +61,7 @@ export async function listDocs(
       folderId: docs.folderId,
       libraryFolder: docs.libraryFolder,
       updatedAt: docs.updatedAt,
+      editedAt: docs.editedAt,
       createdAt: docs.createdAt,
       archivedAt: docs.archivedAt,
       originalPath: docs.originalPath,
@@ -93,7 +97,11 @@ export type Doc = {
   originalName: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /** When the title or text last changed, and by whom (updatedByName); comment highlights don't count. */
+  editedAt: Date;
   archivedAt: Date | null;
+  /** Off: no new comments or replies ("view only"). */
+  allowComments: boolean;
   createdByName: string | null;
   updatedByName: string | null;
 };
@@ -114,7 +122,9 @@ export async function getDoc(tx: UserTx, subAccountId: string, docId: string): P
       originalName: docs.originalName,
       createdAt: docs.createdAt,
       updatedAt: docs.updatedAt,
+      editedAt: docs.editedAt,
       archivedAt: docs.archivedAt,
+      allowComments: docs.allowComments,
       createdByName: sql<string | null>`coalesce(nullif(${creator.fullName}, ''), ${creator.email})`,
       updatedByName: sql<string | null>`coalesce(nullif(${editor.fullName}, ''), ${editor.email})`,
     })
@@ -217,20 +227,20 @@ export type SaveDocInput = {
  * Saves the title and/or body. With `baseRevision`, a doc saved by someone else in between is refused
  * (DocConflictError, nothing changes). Returns the new revision and time.
  */
-export async function saveDoc(tx: UserTx, scope: Scope, docId: string, input: SaveDocInput, opts: { snapshot?: boolean } = {}): Promise<{ revision: number; updatedAt: Date; title: string }> {
+export async function saveDoc(tx: UserTx, scope: Scope, docId: string, input: SaveDocInput, opts: { snapshot?: boolean } = {}): Promise<{ revision: number; updatedAt: Date; editedAt: Date; title: string }> {
   const current = await requireDoc(tx, scope.subAccountId, docId);
   if (current.archivedAt) throw new UserFacingError("This doc is in the bin. Restore it first.");
   if (input.baseRevision !== undefined && input.baseRevision !== current.revision) throw new DocConflictError(current.revision);
   const html = input.html !== undefined ? docContentToHtml(input.html, "html") : current.html;
   const title = input.title !== undefined ? cleanDocTitle(input.title) : current.title;
-  if (html === current.html && title === current.title) return { revision: current.revision, updatedAt: current.updatedAt, title };
-  let row: { revision: number; updatedAt: Date } | undefined;
+  if (html === current.html && title === current.title) return { revision: current.revision, updatedAt: current.updatedAt, editedAt: current.editedAt, title };
+  let row: { revision: number; updatedAt: Date; editedAt: Date } | undefined;
   try {
     [row] = await tx
       .update(docs)
       .set({ title, html, text: html === current.html ? current.text : docHtmlToText(html), revision: sql`${docs.revision} + 1` })
       .where(and(eq(docs.id, docId), eq(docs.subAccountId, scope.subAccountId), eq(docs.revision, current.revision)))
-      .returning({ revision: docs.revision, updatedAt: docs.updatedAt });
+      .returning({ revision: docs.revision, updatedAt: docs.updatedAt, editedAt: docs.editedAt });
   } catch (error) {
     denied(error, "You can view this doc but not edit it.");
   }
@@ -240,7 +250,9 @@ export async function saveDoc(tx: UserTx, scope: Scope, docId: string, input: Sa
     if (again && again.revision !== current.revision) throw new DocConflictError(again.revision);
     throw new UserFacingError("You can view this doc but not edit it.");
   }
-  if (opts.snapshot !== false) await snapshot(tx, scope, docId, row.revision, title, html);
+  // Adding or removing a comment highlight isn't an edit: no new version for it.
+  const marksOnly = title === current.title && stripCommentMarks(html) === stripCommentMarks(current.html);
+  if (opts.snapshot !== false && !marksOnly) await snapshot(tx, scope, docId, row.revision, title, html);
   return { ...row, title };
 }
 

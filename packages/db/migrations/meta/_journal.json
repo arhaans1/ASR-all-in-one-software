@@ -2941,6 +2941,20 @@
       "when": 1796663577666,
       "tag": "0801_docs_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1796664973781,
+      "tag": "0802_doc_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1796664994367,
+      "tag": "0803_doc_comments_fns",
+      "breakpoints": true
     }
   ]
 }

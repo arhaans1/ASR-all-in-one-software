@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanDocTitle, docHtmlToMarkdown, docHtmlToText, docSnippet, markdownToDocHtml, sanitizeDocHtml, textToDocHtml, titleFromDoc } from "../src/doc-format";
+import { anchorCommentInHtml, cleanDocTitle, commentIdsInHtml, removeCommentMark, stripCommentMarks, docHtmlToMarkdown, docHtmlToText, docSnippet, markdownToDocHtml, sanitizeDocHtml, textToDocHtml, titleFromDoc } from "../src/doc-format";
 
 describe("sanitizeDocHtml", () => {
   it("keeps the editor's tags and drops everything else", () => {
@@ -84,5 +84,28 @@ describe("text", () => {
     expect(titleFromDoc("<p>First line</p>")).toBe("First line");
     expect(titleFromDoc("")).toBe("Untitled document");
     expect(cleanDocTitle("  a\n b ")).toBe("a b");
+  });
+});
+
+describe("comment highlights", () => {
+  const id = "3f6a4f0e-0000-4000-8000-000000000001";
+  const id2 = "3f6a4f0e-0000-4000-8000-000000000002";
+  it("keeps comment spans and unwraps other spans", () => {
+    expect(sanitizeDocHtml(`<p><span style="color:red">a</span> <span data-comment="${id.toUpperCase()}">b</span> <span data-comment="x">c</span></p>`)).toBe(`<p>a <span data-comment="${id}">b</span> c</p>`);
+  });
+  it("anchors a quote across marks and entities, changing only spans", () => {
+    const html = "<h2>Price</h2><p>Buy the <strong>₹699 course</strong> &amp; save&nbsp;today</p>";
+    const out = anchorCommentInHtml(html, id, "the  ₹699 course\nmore")!;
+    expect(out).toBe(`<h2>Price</h2><p>Buy <span data-comment="${id}">the </span><strong><span data-comment="${id}">₹699 course</span></strong> &amp; save&nbsp;today</p>`);
+    expect(stripCommentMarks(out)).toBe(html);
+    expect(anchorCommentInHtml(html, id, "& save today")).toBe(`<h2>Price</h2><p>Buy the <strong>₹699 course</strong> <span data-comment="${id}">&amp; save&nbsp;today</span></p>`);
+    expect(anchorCommentInHtml(html, id, "Price Buy")).toBeNull();
+    expect(anchorCommentInHtml(html, id, "missing")).toBeNull();
+  });
+  it("lists and removes highlights, leaving nested ones", () => {
+    const html = `<p><span data-comment="${id}">a <span data-comment="${id2}">b</span></span> c</p>`;
+    expect([...commentIdsInHtml(html)]).toEqual([id, id2]);
+    expect(removeCommentMark(html, id)).toBe(`<p>a <span data-comment="${id2}">b</span> c</p>`);
+    expect(removeCommentMark(html, id2)).toBe(`<p><span data-comment="${id}">a b</span> c</p>`);
   });
 });
