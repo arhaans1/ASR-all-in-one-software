@@ -3,6 +3,7 @@ import { FileText, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DocImport } from "@/components/docs/doc-import";
 import { EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { docAccess } from "@/lib/docs";
@@ -45,8 +46,15 @@ export default async function DocsPage({ params, searchParams }: { params: Promi
     <>
       <PageHeader
         title="Docs"
-        description="Write, paste from Google Docs or Word, and share documents with your team. AI apps can add docs here too."
-        actions={newDoc}
+        description="Write, paste or import from Google Docs or Word, and share documents with your team. AI apps can add docs here too."
+        actions={
+          newDoc ? (
+            <div className="flex flex-wrap gap-2">
+              <DocImport subAccountId={subAccountId} />
+              {newDoc}
+            </div>
+          ) : null
+        }
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Docs views" className="flex gap-1">
