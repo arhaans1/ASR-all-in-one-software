@@ -32,6 +32,18 @@ directly, and restoring needs the right to edit automations. The connector has `
 `restore_workflow_version`. Changes made through the connector (`update_workflow`) or by a funnel's setup are
 saves too, so they make versions as well.
 
+**Test run.** **Test** in the builder runs the automation as saved for one contact (GHL's "Test workflow"), even
+while it's a draft or paused: pick a contact (search by name, email or phone) and the runner starts it within a
+minute. Waits are skipped: Wait, Drip, Wait for an event, Wait until and Wait for a time window each show as
+"skipped in a test run" in the activity, so the whole automation runs straight through (Go to step still stops at
+its limit). Everything else really happens: messages are sent, tags and fields change, deals move. So test on
+yourself or a team member. Unsaved changes are saved first. A contact who is already going through the
+automation can't be tested on until their run ends or is cancelled under Activity. The run's first activity line
+is "test run"; otherwise it shows like any other run, and it doesn't fire the automation's trigger. Starting one
+needs the right to edit automations and to see the contact (`app.test_workflow`, SECURITY DEFINER, migration
+0624); runs are marked `context.test` and the runner claims those of automations that aren't on with
+`app.claim_test_enrollments` (app_service). The connector has `test_workflow`.
+
 Every step is checked before anything is saved (`packages/core/src/workflow-check.ts`): an error names the
 step, its type and the field, e.g. `Step 2 (send_whatsapp) template: Template names are lowercase…`,
 `Step 1 yes 1 (add_tag) tag: …` inside an If / else, or `unknown step type "send_sms". Types: …`. Up to five

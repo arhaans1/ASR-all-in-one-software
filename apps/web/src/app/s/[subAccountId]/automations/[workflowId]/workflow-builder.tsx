@@ -21,6 +21,7 @@ import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-acti
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
 import { cancelEnrollmentAction, deleteWorkflowAction, duplicateWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 import { DuplicateButton } from "@/components/duplicate-button";
+import { TestRun } from "./test-run";
 import { VersionHistory } from "./version-history";
 
 type Opt = { id: string; name: string };
@@ -175,6 +176,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
       if (res.data.warning) toast.warning(`Workflow saved, but it can't be turned on yet. ${res.data.warning}`, { duration: 12_000 });
       else toast.success("Workflow saved.");
     });
+  /** Saves unsaved changes before a test run; false (with an error shown) when the save fails. */
+  const saveFirst = async () => {
+    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    setDirty(false);
+    setSavedTick((n) => n + 1);
+    return true;
+  };
   const toggle = () =>
     start(async () => {
       if (dirty) {
@@ -333,6 +345,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 setSavedTick((n) => n + 1);
               }}
             />
+            <TestRun subAccountId={subAccountId} workflowId={workflow.id} dirty={dirty} saveFirst={saveFirst} />
             <DuplicateButton action={duplicateWorkflowAction.bind(null, subAccountId, workflow.id)} dirty={dirty} />
             <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}</Button>
             <Button size="sm" onClick={toggle} disabled={pending}><Zap /> {status === "active" ? "Pause" : "Turn on"}</Button>

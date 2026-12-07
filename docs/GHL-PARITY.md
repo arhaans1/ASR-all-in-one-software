@@ -159,6 +159,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Page view trigger | Funnel / website page view starts a workflow | Same: the **Visited a page** trigger (one page or any page) for contacts we know from an earlier form, booking or order in that browser, once a day per page (docs/AUTOMATIONS-MCP.md "Visited a page") |
 | Workflow recipes | Ready-made workflow recipes to start from | Same: **Start from** a recipe in the New workflow dialog (8 recipes: new lead, reviews, after purchase, abandoned checkout, no-show, failed payment, course completed, sales page visit), filled in as a draft to edit (docs/AUTOMATIONS-MCP.md "Recipes") |
 | Workflow version history | See earlier versions of a workflow and restore one | Same: **History** in the builder lists the versions earlier saves replaced (newest 50: name, trigger, steps, who and when) and **Restore** puts one back, itself undoable; MCP `list_workflow_versions` / `restore_workflow_version` (docs/AUTOMATIONS-MCP.md "Version history") |
+| Test workflow | Run a workflow on a test contact, skipping waits | Same: **Test** in the builder runs it as saved for a contact you pick, even as a draft or paused, with the waits skipped and every step really done; MCP `test_workflow` (docs/AUTOMATIONS-MCP.md "Test run") |
 
 ## Reporting
 

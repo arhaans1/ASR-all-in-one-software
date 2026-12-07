@@ -1,6 +1,6 @@
 "use server";
 
-import { applyWorkflowRecipe, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listWorkflowVersions, restoreWorkflowVersion, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { applyWorkflowRecipe, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -63,6 +63,25 @@ export async function restoreWorkflowVersionAction(subAccountId: string, workflo
     });
     revalidatePath(base(subAccountId));
     return out;
+  });
+}
+
+/** Contacts to test with (name, email or phone), up to 8. */
+export async function findTestContactsAction(subAccountId: string, q: string): Promise<DataResult<{ id: string; name: string; detail: string }[]>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const { rows } = await asUser((tx) => listContacts(tx, subAccountId, { q: q.trim().slice(0, 200) || undefined, limit: 8 }));
+    return rows.map((c) => ({ id: c.id, name: [c.firstName, c.lastName].filter(Boolean).join(" ") || c.email || c.phone || "No name", detail: [c.email, c.phone].filter(Boolean).join(" · ") }));
+  });
+}
+
+/** Test run: the saved automation for one contact on the next tick, waits skipped (docs/AUTOMATIONS-MCP.md "Test run"). */
+export async function testWorkflowAction(subAccountId: string, workflowId: string, contactId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    await asUser((tx) => testWorkflow(tx, workflowId, contactId));
+    revalidatePath(`${base(subAccountId)}/${workflowId}`);
+    return null;
   });
 }
 

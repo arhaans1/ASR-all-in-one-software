@@ -78,3 +78,22 @@ export async function restoreWorkflowVersion(tx: UserTx, subAccountId: string, w
   const { warning } = await saveWorkflow(tx, subAccountId, workflowId, { name: v.name, trigger: trigger.data, steps: steps.data, exitOn: exitOn.data });
   return { name: v.name, warning };
 }
+
+/**
+ * Test run (docs/AUTOMATIONS-MCP.md "Test run"; GHL's "Test workflow"): runs the automation as saved for one contact
+ * on the runner's next tick, even while it's a draft or paused, skipping the waits. The steps really happen (messages
+ * are sent). Returns the run's id; its steps show in the automation's activity like any other run.
+ */
+export async function testWorkflow(tx: UserTx, workflowId: string, contactId: string): Promise<string> {
+  if (!z.string().uuid().safeParse(contactId).success) throw new UserFacingError("Pick a contact to test with.");
+  try {
+    const [r] = await tx.execute<{ id: string }>(sql`select app.test_workflow(${workflowId}::uuid, ${contactId}::uuid) as id`);
+    return r!.id;
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "23505") throw new UserFacingError("That contact is already going through this automation. Cancel their run under Activity, or pick another contact.");
+    if (cause?.code === "22023") throw new UserFacingError(cause.message === "add at least one step first" ? "Add at least one step and save before testing." : "Contact not found.");
+    if (cause?.code === "42501") throw new UserFacingError("Only people who can edit automations (and see contacts) can run a test.");
+    throw error;
+  }
+}

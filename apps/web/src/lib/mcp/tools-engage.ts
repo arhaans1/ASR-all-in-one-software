@@ -43,6 +43,7 @@ import {
   moveWorkflowsToFolder,
   listWorkflowVersions,
   restoreWorkflowVersion,
+  testWorkflow,
   openConversation,
   queueMessage,
   listWhatsAppQrNumbers,
@@ -407,6 +408,19 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const { name, warning } = await ctx.as((tx) => restoreWorkflowVersion(tx, a.scope.subAccountId, workflow_id, version_id));
       return { ok: true, name, warning, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
+    },
+  );
+  tool(
+    "test_workflow",
+    "Test an automation on one contact: runs it as saved within a minute, even while it's a draft or paused, skipping waits (Wait, Drip, Wait for event / until / time window). The steps really happen (messages are sent, the contact is changed), so test on a team member's own contact. Fails if the contact is already going through it. Its steps show in the automation's recent activity (get_workflow).",
+    { ...subArg, workflow_id: z.uuid(), contact_id: z.uuid() },
+    async ({ sub_account_id, workflow_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as(async (tx) => {
+        if (!(await getWorkflow(tx, a.scope.subAccountId, workflow_id))) throw new UserFacingError("Workflow not found.");
+      });
+      const run_id = await ctx.as((tx) => testWorkflow(tx, workflow_id, contact_id));
+      return { ok: true, run_id, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
     },
   );
 
