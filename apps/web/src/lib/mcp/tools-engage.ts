@@ -44,6 +44,8 @@ import {
   listWorkflowVersions,
   restoreWorkflowVersion,
   testWorkflow,
+  formStats,
+  formConversion,
   openConversation,
   queueMessage,
   listWhatsAppQrNumbers,
@@ -57,6 +59,7 @@ import {
   UserFacingError,
   workflowProgress,
 } from "@asr/core";
+import { formSteps } from "@asr/core/form-steps";
 import { getDatabase, withAnon } from "@asr/db";
 import { z } from "zod";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
@@ -739,4 +742,33 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     const rows = await ctx.as((tx) => listSubmissions(tx, a.scope.subAccountId, form_id, limit));
     return (rows as { createdAt?: Date }[]).map((r) => ({ ...r, createdAt: iso(r.createdAt) }));
   }, { readOnly: true });
+
+  tool(
+    "get_form_stats",
+    "A form's analytics for the last 7, 30 or 90 days: views, people who saw it, started it and sent it, submissions, conversion (submissions out of people who saw it), per day, and for forms with steps how many people reached each step. Views and steps are counted by the form on hosted links, embeds and pages (not previews).",
+    { ...subArg, form_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, form_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const f = await getForm(tx, a.scope.subAccountId, form_id);
+        if (!f) throw new UserFacingError("No form with that id.");
+        const steps = formSteps(f.fields, {}, f.settings.layout);
+        const s = await formStats(tx, a.scope.subAccountId, form_id, days, steps.length);
+        const conversion = formConversion(s);
+        return {
+          days: s.days,
+          views: s.views,
+          visitors: s.visitors,
+          starts: s.starts,
+          submissions: s.submissions,
+          conversion_pct: conversion == null ? null : Math.round(conversion * 1000) / 10,
+          by_day: s.byDay,
+          steps: s.steps.map((x, i) => ({ step: x.step, title: steps[i]?.title ?? null, reached: x.reached })),
+          sent_by_counted_visitors: s.submittedVisitors,
+          url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${form_id}/analytics?days=${days}`,
+        };
+      });
+    },
+    { readOnly: true },
+  );
 }

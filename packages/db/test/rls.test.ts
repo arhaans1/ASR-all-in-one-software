@@ -4583,6 +4583,37 @@ describe("page views (docs/FUNNELS.md \"Stats\")", () => {
   });
 });
 
+describe("form views (docs/FORMS.md \"Analytics\")", () => {
+  it("only the server records them; the account's Funnels users read them; a cascade is audited", async () => {
+    const { forms, formVisits } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [f] = await t.admin.insert(forms).values({ ...base, name: "Stats form" }).returning();
+    const visitor = "00000000-0000-4000-8000-000000000002";
+    const record = (e: string, step: number | null = null) => sql`select app.record_form_event(${f!.id}::uuid, ${visitor}::uuid, ${e}, ${step}::int)`;
+    await withService(t.admin, (tx) => tx.execute(record("view")));
+    await withService(t.admin, (tx) => tx.execute(record("start")));
+    await withService(t.admin, (tx) => tx.execute(record("step", 2)));
+    const [row] = await t.admin.select().from(formVisits).where(eq(formVisits.formId, f!.id));
+    expect(row).toMatchObject({ views: 1, started: true, maxStep: 2, submitted: false });
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(formVisits))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(formVisits))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(formVisits))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(formVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(formVisits).values({ ...base, formId: f!.id, visitorId: visitor, day: "2026-01-01" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(formVisits).set({ views: 99 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(formVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(record("view"))))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(record("view"))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.form_visits_prune(10)`)))).toBe("42501");
+
+    await as(ids.ownerA, (tx) => tx.delete(forms).where(eq(forms.id, f!.id)));
+    expect(await t.admin.select().from(formVisits).where(eq(formVisits.formId, f!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "form_visits"), eq(auditLog.subAccountId, ids.subA1)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
+});
+
 describe("client-account logo uploads (branding bucket)", () => {
   // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
   const canWrite = (userId: string, path: string) =>
