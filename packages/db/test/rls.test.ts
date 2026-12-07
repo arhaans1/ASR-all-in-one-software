@@ -1651,6 +1651,153 @@ describe("community", () => {
     expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
   });
 
+  it("scheduled community posts: the team's own account only, posted as yourself, only the jobs runner posts them", async () => {
+    const { communities, communityChannels, communityScheduledPosts, subAccountMembers } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [cm] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Scheduled circle", status: "published" }).returning());
+    const [ch] = await as(ids.clientAdmin, (tx) => tx.insert(communityChannels).values({ ...base, communityId: cm!.id, name: "General" }).returning());
+    const publishAt = new Date(Date.now() + 3_600_000);
+    const row = { ...base, communityId: cm!.id, channelId: ch!.id, body: "Soon", publishAt };
+    const [sp] = await as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientAdmin }).returning());
+    // Only as yourself, only in your account, only with the Community module.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.ownerA })))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientUser })))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(communityScheduledPosts))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityScheduledPosts))).toEqual([]);
+    // Posts, comments and the rest belong to their community's account (they used to only check the account on the row).
+    const { communityPosts: cp, communityComments: cc } = await import("../src/schema");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(cp).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, communityId: cm!.id, channelId: ch!.id, authorUserId: ids.ownerA, body: "x" })))).toBe("23503");
+    const [p0] = await as(ids.clientAdmin, (tx) => tx.insert(cp).values({ ...base, communityId: cm!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "y" }).returning());
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(cc).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, postId: p0!.id, authorUserId: ids.ownerA, body: "x" })))).toBe("23503");
+    await as(ids.clientAdmin, (tx) => tx.delete(cp).where(eq(cp.id, p0!.id)));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(communityScheduledPosts).values({ ...row, subAccountId: ids.subA2, authorUserId: ids.ownerA })))).toBe("23503");
+    expect(await pgError(anon((tx) => tx.select().from(communityScheduledPosts)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, body: "", authorUserId: ids.clientAdmin })))).toBe("23514");
+    // A teammate given the Community module (which includes moderating, as for posts) sees and manages them.
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "community"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect((await as(ids.clientUser, (tx) => tx.select().from(communityScheduledPosts))).map((r) => r.id)).toEqual([sp!.id]);
+    const [mine] = await as(ids.clientUser, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientUser }).returning());
+    expect(await as(ids.clientUser, (tx) => tx.delete(communityScheduledPosts).where(eq(communityScheduledPosts.id, mine!.id)).returning())).toHaveLength(1);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    // Edits keep updated_at fresh and everything is audited.
+    await as(ids.clientAdmin, (tx) => tx.update(communityScheduledPosts).set({ body: "Soon (edited)" }).where(eq(communityScheduledPosts.id, sp!.id)));
+    const [after] = await t.admin.select().from(communityScheduledPosts).where(eq(communityScheduledPosts.id, sp!.id));
+    expect(after!.updatedAt.getTime()).toBeGreaterThanOrEqual(sp!.updatedAt.getTime());
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_scheduled_posts'`);
+    expect(audit!.n).toBe(4);
+    // Posting them is for the jobs runner only.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_publish_due(10)`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.community_publish_due(10)`)))).toBe("42501");
+    await t.admin.update(communityScheduledPosts).set({ publishAt: new Date(Date.now() - 60_000) }).where(eq(communityScheduledPosts.id, sp!.id));
+    const [r] = await service((tx) => tx.execute<{ n: number }>(sql`select app.community_publish_due(10) as n`));
+    expect(r!.n).toBe(1);
+    const [posted] = await t.admin.execute<{ author_user_id: string; body: string }>(sql`select author_user_id, body from public.community_posts where community_id = ${cm!.id}`);
+    expect(posted).toEqual({ author_user_id: ids.clientAdmin, body: "Soon (edited)" });
+    expect(await t.admin.select().from(communityScheduledPosts)).toEqual([]);
+  });
+
+  it("pending community posts: only the portal's server function writes them; the team sees and decides in its own account", async () => {
+    const { communities, communityChannels, communityMembers, communityPendingPosts, contacts } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [cm] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Checked circle", status: "published", postApproval: true }).returning());
+    const [ch] = await as(ids.clientAdmin, (tx) => tx.insert(communityChannels).values({ ...base, communityId: cm!.id, name: "General" }).returning());
+    const [who] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values({ ...base, firstName: "Waiting" }).returning());
+    await t.admin.insert(communityMembers).values({ ...base, communityId: cm!.id, contactId: who!.id });
+    const row = { ...base, communityId: cm!.id, channelId: ch!.id, authorContactId: who!.id, body: "Let me in" };
+    // Nobody signed in writes them, even the account's admin; anon can't read.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPendingPosts).values(row)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(communityPendingPosts)))).toBe("42501");
+    // The portal's functions are for the server only.
+    const submit = sql`select app.community_submit_post(${ids.subA1}::uuid, ${who!.id}::uuid, ${ch!.id}::uuid, 'T', 'Hello', null) as r`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(submit)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(submit)))).toBe("42501");
+    for (const f of [sql`app.student_pending_posts(${ids.subA1}::uuid, ${who!.id}::uuid, ${cm!.id}::uuid)`, sql`app.community_delete_own_pending(${ids.subA1}::uuid, ${who!.id}::uuid, ${who!.id}::uuid)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${f}`)))).toBe("42501");
+    }
+    const [rRow] = await service((tx) => tx.execute<{ r: { id: string; pending: boolean } }>(submit));
+    const r = rRow!.r;
+    expect(r.pending).toBe(true);
+    // The old function can't skip the queue.
+    const [directRow] = await service((tx) => tx.execute<{ id: string | null }>(sql`select app.community_create_post(${ids.subA1}::uuid, ${who!.id}::uuid, ${ch!.id}::uuid, 'T', 'Skip', null) as id`));
+    const direct = directRow!.id;
+    expect(direct).toBeNull();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPendingPosts).set({ body: "edited" }).where(eq(communityPendingPosts.id, r.id))))).toBe("42501");
+    // Other accounts and teammates without the module see nothing, can't decline and can't approve.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityPendingPosts))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(communityPendingPosts))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(communityPendingPosts).where(eq(communityPendingPosts.id, r.id)).returning())).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(communityPendingPosts).where(eq(communityPendingPosts.id, r.id)).returning())).toEqual([]);
+    const approve = sql`select app.community_approve_post(${ids.subA1}::uuid, ${r.id}::uuid) as id`;
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(approve)))).toBe("42501");
+    // The account's admin sees it and approves it: it becomes the member's post.
+    expect((await as(ids.clientAdmin, (tx) => tx.select().from(communityPendingPosts))).map((x) => x.id)).toEqual([r.id]);
+    const [postIdRow] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(approve));
+    const postId = postIdRow!.id;
+    const [posted] = await t.admin.execute<{ author_contact_id: string; body: string }>(sql`select author_contact_id, body from public.community_posts where id = ${postId}`);
+    expect(posted).toEqual({ author_contact_id: who!.id, body: "Hello" });
+    // Approving the same one again does nothing; declining is a delete under RLS. All of it is audited.
+    const [againRow] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string | null }>(approve));
+    const again = againRow!.id;
+    expect(again).toBeNull();
+    const [r2Row] = await service((tx) => tx.execute<{ r: { id: string } }>(submit));
+    const r2 = r2Row!.r;
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(communityPendingPosts).where(eq(communityPendingPosts.id, r2.id)).returning())).toHaveLength(1);
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_pending_posts'`);
+    expect(audit!.n).toBe(4);
+    // A pending post belongs to its community's account.
+    expect(await pgError(t.admin.insert(communityPendingPosts).values({ ...row, subAccountId: ids.subA2 }))).toBe("23503");
+  });
+
+  it("group join requests: only the portal's server functions write them; the team sees and decides in its own account", async () => {
+    const { communities, communityJoinRequests, communityMembers, contacts, courseEnrollments, courses } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [grp] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Ask circle", status: "published", joinMode: "request", joinQuestions: ["Why?"] }).returning());
+    // Only groups without a course, and never the main community, can be joined this way.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Main-ish", kind: "general", joinMode: "open" })))).toBe("23514");
+    // A contact with portal access (a published course).
+    const [who] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values({ ...base, firstName: "Asker" }).returning());
+    const [co] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Join access", status: "published" }).returning());
+    await t.admin.insert(courseEnrollments).values({ ...base, courseId: co!.id, contactId: who!.id });
+    const row = { ...base, communityId: grp!.id, contactId: who!.id };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityJoinRequests).values(row)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(communityJoinRequests)))).toBe("42501");
+    const join = sql`select app.student_join_group(${ids.subA1}::uuid, ${who!.id}::uuid, ${grp!.id}::uuid, array['Because']) as r`;
+    for (const q of [join, sql`select app.student_join_info(${ids.subA1}::uuid, ${who!.id}::uuid, ${grp!.id}::uuid)`, sql`select app.student_cancel_join(${ids.subA1}::uuid, ${who!.id}::uuid, ${grp!.id}::uuid)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    const [res] = await service((tx) => tx.execute<{ r: string }>(join));
+    expect(res!.r).toBe("requested");
+    const [req] = await t.admin.select().from(communityJoinRequests).where(eq(communityJoinRequests.contactId, who!.id));
+    expect(req).toMatchObject({ questions: ["Why?"], answers: ["Because"] });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityJoinRequests).set({ answers: ["edited"] }).where(eq(communityJoinRequests.id, req!.id))))).toBe("42501");
+    // Other accounts and teammates without the module see nothing and can't decide.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityJoinRequests))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(communityJoinRequests))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(communityJoinRequests).where(eq(communityJoinRequests.id, req!.id)).returning())).toEqual([]);
+    const approve = sql`select app.community_approve_join(${ids.subA1}::uuid, ${req!.id}::uuid) as id`;
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(approve)))).toBe("42501");
+    // The admin approves: a member of the group.
+    const [ok] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(approve));
+    expect(ok!.id).toBe(who!.id);
+    const [m] = await t.admin.select().from(communityMembers).where(eq(communityMembers.communityId, grp!.id));
+    expect(m).toMatchObject({ contactId: who!.id, status: "active", source: "join" });
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_join_requests'`);
+    expect(audit!.n).toBe(2);
+    // A request belongs to its group's account.
+    expect(await pgError(t.admin.insert(communityJoinRequests).values({ ...row, subAccountId: ids.subA2 }))).toBe("23503");
+  });
+
   it("member chat: private to the two members; nobody signed in reads or writes it; only the server's portal functions", async () => {
     const { communities, contacts } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
@@ -1813,7 +1960,7 @@ describe("projects", () => {
 
     // Without the projects module nobody can create one.
     expect(await pgError(as(portalClient, (tx) => tx.insert(projects).values({ ...base, name: "x" })))).toBe("42501");
-    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Webinar funnel", funnelType: "Webinar" }).returning());
+    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Webinar funnel", funnelType: "free_webinar" }).returning());
     await as(ids.ownerA, (tx) => tx.insert(projectNotes).values({ ...base, projectId: project!.id, notes: "Client is price sensitive" }));
     const [phase] = await as(ids.ownerA, (tx) => tx.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Onboarding", dueAfter: "onboarding", dueDays: 3 }).returning());
     const [clientTask, teamTask] = await as(ids.ownerA, (tx) =>
@@ -2332,6 +2479,10 @@ describe("funnels", () => {
     expect(await pgError(as(ids.ownerB, (tx) => tx.insert(funnels).values({ ...base, name: "Sneaky", type: "free_webinar" })))).toBe("42501");
     // Steps must belong to a funnel of the same client account.
     expect(await pgError(as(ids.ownerA, (tx) => tx.insert(funnelSteps).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, funnelId: f!.id, position: 0, key: "x", name: "X", kind: "link" })))).toBe("23503");
+    // …and a step's page must be one of that account's own pages (even for someone who manages both accounts).
+    const [f2] = await as(ids.ownerA, (tx) => tx.insert(funnels).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Other account", type: "free_webinar" }).returning());
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(funnelSteps).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, funnelId: f2!.id, position: 0, key: "registration", name: "R", kind: "page", pageId: p!.id })))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.delete(funnels).where(eq(funnels.id, f2!.id)));
     // Funnel names are unique per client account; types are checked.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(funnels).values({ ...base, name: "March class", type: "free_webinar" })))).toBe("23505");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(funnels).values({ ...base, name: "Odd", type: "mlm" })))).toBe("23514");
