@@ -5,6 +5,7 @@ import {
   contactCells,
   contactColumnOptions,
   contactColumnsCookie,
+  contactSortCookie,
   contactDisplayName,
   decodeFilter,
   describeFilter,
@@ -12,6 +13,7 @@ import {
   formatCustomValue,
   listAccountPeople,
   listContacts,
+  parseContactSort,
   listCustomFields,
   listPipelinesWithStages,
   listSmartLists,
@@ -65,7 +67,9 @@ export default async function ContactsPage({
       const saveFilter = cleanFilter(tag ? { ...filter, tagsAll: [...(filter.tagsAll ?? []), tag] } : filter);
       const dirty = Boolean(active && encodeFilter(saveFilter) !== encodeFilter(active.filter));
       const query = { ...filter, ...(tag ? { tag } : {}) };
-      return { lists, active, filter, saveFilter, dirty, query, result: await listContacts(tx, subAccountId, { ...query, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }) };
+      // A header click's sort, kept in a cookie like the columns (docs/CONTACTS.md "Sort").
+      const sort = parseContactSort((await cookies()).get(contactSortCookie(subAccountId))?.value);
+      return { lists, active, filter, saveFilter, dirty, query, sort, result: await listContacts(tx, subAccountId, { ...query, sort, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }) };
     }),
   );
   const tagsLoad = startLoading(asUser((tx) => listTags(tx, subAccountId)));
@@ -79,7 +83,7 @@ export default async function ContactsPage({
   const canBroadcast = manager && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations");
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
 
-  const [{ lists, active, filter, saveFilter, dirty, query, result }, tags, { fields, people, workflows, pipelines }] = await Promise.all([
+  const [{ lists, active, filter, saveFilter, dirty, query, sort, result }, tags, { fields, people, workflows, pipelines }] = await Promise.all([
     listLoad(),
     tagsLoad(),
     asUser(async (tx) => {
@@ -247,7 +251,7 @@ export default async function ContactsPage({
       ) : (
         <>
           <ContactsTable
-            key={`${here}|${pageNum}`}
+            key={`${here}|${pageNum}|${sort.key}|${sort.desc}`}
             subAccountId={subAccountId}
             canDelete={manager}
             canEdit={canEdit}
@@ -260,6 +264,7 @@ export default async function ContactsPage({
             canAskReview={canAskReview}
             canBroadcast={canBroadcast}
             exportHref={`${base}/export?${exportParams}`}
+            sort={sort}
             fields={[
               ...BULK_BUILTIN_FIELDS.map((f) => ({ key: f.key, label: f.label, type: "text", options: [] })),
               ...fields.filter((f) => !f.readOnly).map((f) => ({ key: `cf:${f.key}`, label: f.label, type: f.type, options: f.options })),
