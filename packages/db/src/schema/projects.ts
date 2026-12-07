@@ -18,7 +18,7 @@ export const projects = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
     name: text("name").notNull(),
-    /** The template it was started from: VSL, Webinar or CAM (Community Ascension Model). */
+    /** The funnel type (template) it was started from: packages/core/src/project-templates.ts FUNNEL_TYPES. */
     funnelType: text("funnel_type"),
     status: text("status").notNull().default("onboarding"),
     /** The agency team member running it (project manager / "operator"). */
@@ -34,8 +34,8 @@ export const projects = pgTable(
   (t) => [
     foreignKey({ name: "projects_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("projects_id_sub_account_key").on(t.id, t.subAccountId),
-    check("projects_funnel_type_check", sql`${t.funnelType} in ('VSL', 'Webinar', 'CAM')`),
-    check("projects_status_check", sql`${t.status} in ('onboarding', 'in_progress', 'pending_approval', 'on_hold', 'launched', 'closed', 'archived')`),
+    check("projects_funnel_type_check", sql`${t.funnelType} in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')`),
+    check("projects_status_check", sql`${t.status} in ('onboarding', 'in_progress', 'pending_approval', 'ready_to_launch', 'on_hold', 'launched', 'closed', 'archived')`),
     index("projects_operator_idx").on(t.operatorId),
   ],
 );
