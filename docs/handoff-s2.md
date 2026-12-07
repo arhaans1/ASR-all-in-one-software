@@ -269,6 +269,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Automation test runs | **Test** in the workflow builder: runs it for one contact now (drafts and paused too), waits skipped, steps real; MCP `test_workflow` (docs/AUTOMATIONS-MCP.md "Test run") | 0624 `app.test_workflow`, `app.claim_test_enrollments`, `app.test_enrollment_ids` |
 | (next PR) | Email report | Reporting → Emails report: sent, delivered, opened, clicked, bounced, failed, unsubscribed by source, email or day, chart, CSV; MCP `get_email_report`; report links on the Reporting page (docs/REPORTING.md "Emails") | none |
 | (next PR) | Form analytics | Forms → Analytics: views, started, submissions, conversion, per-day chart, step-by-step drop-off; beacon from the public form; MCP `get_form_stats` (docs/FORMS.md "Analytics") | 0625 `form_visits`; 0626 `app.record_form_event`, `app.form_visits_prune` |
+| (next PR) | Build with AI (automations) | Describe an automation; the account's AI writes it, checked like MCP `create_workflow` (account ids only, no destructive or outside-service steps, one retry), saved as a draft with a "Built with AI" note (docs/AUTOMATIONS-MCP.md "Build with AI") | none |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 
