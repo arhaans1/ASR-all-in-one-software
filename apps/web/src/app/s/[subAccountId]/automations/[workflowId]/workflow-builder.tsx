@@ -51,12 +51,14 @@ function updateDeep(steps: WorkflowStep[], id: string, patch: Partial<WorkflowSt
 const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
 /** Switching an If / else condition: the field / value boxes mean different things per condition, so reset them. */
-const ID_CONDITIONS: BranchCondition[] = ["dnd_on", "in_stage", "has_course", "opened_email", "clicked_email"];
+const ID_CONDITIONS: BranchCondition[] = ["dnd_on", "in_stage", "has_course", "has_community", "deal_status", "opened_email", "clicked_email"];
 function conditionPatch(s: { condition: BranchCondition; field: string; value: string }, condition: BranchCondition) {
   const patch: { condition: BranchCondition; field?: string; value?: string } = { condition };
   if (condition === "dnd_on") patch.field = "whatsapp";
   else if (ID_CONDITIONS.includes(condition) || ID_CONDITIONS.includes(s.condition)) patch.field = "";
   if (condition === "random" && !/^\d{1,2}$/.test(s.value)) patch.value = "50";
+  if (condition === "deal_status") patch.value = "won";
+  else if (s.condition === "deal_status") patch.value = "";
   return patch;
 }
 
@@ -1300,11 +1302,41 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               </Select>
             </div>
           ) : null}
+          {s.condition === "has_community" ? (
+            <div>
+              <Label htmlFor={f("community")}>Community</Label>
+              <Select id={f("community")} value={s.field} disabled={disabled} onChange={(e) => onChange({ field: e.target.value })}>
+                <option value="">Choose…</option>
+                {options.communities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            </div>
+          ) : null}
+          {s.condition === "deal_status" ? (
+            <>
+              <div>
+                <Label htmlFor={f("dstat")}>Status</Label>
+                <Select id={f("dstat")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })}>
+                  <option value="">Choose…</option>
+                  <option value="open">Open</option>
+                  <option value="won">Won</option>
+                  <option value="lost">Lost</option>
+                  <option value="abandoned">Abandoned</option>
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor={f("dpipe")}>Pipeline</Label>
+                <Select id={f("dpipe")} value={s.field} disabled={disabled} onChange={(e) => onChange({ field: e.target.value })}>
+                  <option value="">Any pipeline</option>
+                  {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Select>
+              </div>
+            </>
+          ) : null}
           {s.condition === "opened_email" || s.condition === "clicked_email" ? emailPicker(s.field, (field) => onChange({ field })) : null}
           {s.condition === "field_equals" ? <div><Label htmlFor={f("val")}>Equals</Label><Input id={f("val")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
           {s.condition === "random" ? <div className="w-28"><Label htmlFor={f("val")} hint="% go to Yes">Split</Label><Input id={f("val")} type="number" min={1} max={99} value={s.value} disabled={disabled} placeholder="50" onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
           {s.condition === "field_at_least" ? <div className="w-28"><Label htmlFor={f("val")}>At least</Label><Input id={f("val")} type="number" value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
-          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”. A deal counts while it&apos;s open; course access counts however they got it. Opened / clicked: an email this automation sent them during this run (sent with the built-in email, which tracks opens and clicks).</p>
+          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”. “Open deal in a stage” counts open deals only; course and community access count however they got it. Opened / clicked: an email this automation sent them during this run (sent with the built-in email, which tracks opens and clicks).</p>
         </div>
       );
     case "wait_event":
@@ -1371,6 +1403,30 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
             {options.webinars.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </Select>
           <p className="mt-1 text-xs text-muted">Registers them for its next session (a live webinar: its start time). They get their own room link ({"{{funnel.join_link}}"} in a funnel) and attendance is tracked.</p>
+        </div>
+      );
+    case "remove_opportunity":
+      return (
+        <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
+          <div>
+            <Label htmlFor={f("pipeline")}>Pipeline</Label>
+            <Select id={f("pipeline")} value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value })}>
+              <option value="">Any pipeline</option>
+              {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor={f("rmwhich")}>Remove</Label>
+            <Select id={f("rmwhich")} value={s.all ? "all" : "latest"} disabled={disabled} onChange={(e) => onChange({ all: e.target.value === "all" })}>
+              <option value="latest">Their latest deal</option>
+              <option value="all">All their deals</option>
+            </Select>
+          </div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" checked={s.openOnly} disabled={disabled} onChange={(e) => onChange({ openOnly: e.target.checked })} />
+            Only open deals (keep won, lost and abandoned ones)
+          </label>
+          <p className="text-xs text-muted sm:col-span-2">Deletes the deal from the pipeline, like &ldquo;Delete&rdquo; on the deal. This can&apos;t be undone. Skipped when they have none.</p>
         </div>
       );
     case "set_opportunity_status":

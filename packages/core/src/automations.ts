@@ -58,6 +58,8 @@ export const workflowInput = z
         if (s.condition === "dnd_on" && !["email", "whatsapp", "any"].includes(s.field)) ctx.addIssue({ code: "custom", message: "Choose email, WhatsApp or either for the “If / else” step", path: ["steps"] });
         if (s.condition === "in_stage" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the stage for the “If / else” step", path: ["steps"] });
         if (s.condition === "has_course" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the course for the “If / else” step", path: ["steps"] });
+        if (s.condition === "has_community" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the community for the “If / else” step", path: ["steps"] });
+        if (s.condition === "deal_status" && (!["open", "won", "lost", "abandoned"].includes(s.value) || (s.field !== "" && !UUID.test(s.field)))) ctx.addIssue({ code: "custom", message: "Choose the deal status for the “If / else” step", path: ["steps"] });
         if (s.condition === "random" && !(/^\d{1,2}$/.test(s.value) && Number(s.value) >= 1)) ctx.addIssue({ code: "custom", message: "Enter the percent (1-99) that goes down “Yes” in the “If / else” step", path: ["steps"] });
       }
       ids.add(s.id);
@@ -663,6 +665,13 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
         case "move_opportunity": {
           const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}) as r`));
           detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : "no deal to move"}`;
+          break;
+        }
+        case "remove_opportunity": {
+          const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.workflow_remove_opportunity(${e.id}, ${step.pipelineId || null}::uuid, ${step.all}, ${step.openOnly}) as n`));
+          const n = Number(row?.n ?? 0);
+          if (n === 0) kind = "skipped";
+          detail = `${describeStep(step)}: ${n === 0 ? "no deal" : n === 1 ? "1 deal removed" : `${n} deals removed`}`;
           break;
         }
         case "set_opportunity_status": {
