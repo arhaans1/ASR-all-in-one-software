@@ -4100,3 +4100,24 @@ describe("page views (docs/FUNNELS.md \"Stats\")", () => {
     expect(audits.map((a) => a.action)).toEqual(["delete"]);
   });
 });
+
+describe("client-account logo uploads (branding bucket)", () => {
+  // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
+  const canWrite = (userId: string, path: string) =>
+    as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.branding_account_can_write(${path}) as ok`))[0]!.ok);
+
+  it("lets people who edit the account's settings upload under <agency>/<account>/, nobody else", async () => {
+    const logo = `${ids.agencyA}/${ids.subA1}/logo-1.png`;
+    // The client account's admin (not the agency owner): this used to be refused because the policy compared the
+    // business name instead of the file path.
+    expect(await canWrite(ids.clientAdmin, logo)).toBe(true);
+    expect(await canWrite(ids.ownerA, logo)).toBe(true);
+    // No settings permission, another account, another agency's path, or a path that isn't an account's.
+    expect(await canWrite(ids.clientUser, logo)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, `${ids.agencyA}/${ids.subA2}/logo-1.png`)).toBe(false);
+    expect(await canWrite(ids.ownerB, logo)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, `${ids.agencyB}/${ids.subA1}/logo-1.png`)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, `${ids.agencyA}/logo-1.png`)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, "not-a-path")).toBe(false);
+  });
+});
