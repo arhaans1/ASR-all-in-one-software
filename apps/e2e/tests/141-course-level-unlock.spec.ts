@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { db, newWorkspace, studentSignIn, unique } from "./helpers";
 
 // docs/COURSES.md "Unlock at a level": a course members open themselves, free, once their community level gets there.
-test("unlock at a level: the course shows points to go, then an Unlock button that gives access", async ({ page, browser }) => {
+test("unlock at a level: the course shows points to go, then an Unlock button that gives access; course Progress tab", async ({ page, browser }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "Levels");
   // A student with a published starter course of five lessons.
   const email = `${unique("meena")}@gmail.com`;
@@ -48,4 +48,12 @@ test("unlock at a level: the course shows points to go, then an Unlock button th
   await expect(student.getByText("Please purchase to access this course and group.")).toHaveCount(0);
   const [e] = await db<{ source: string; status: string }[]>`select source, status from course_enrollments where course_id = ${vipId} and contact_id = ${c!.id}`;
   expect(e).toEqual({ source: "level", status: "active" });
+
+  // docs/COURSES.md "Progress": the starter course's students and lessons.
+  await page.goto(`/s/${subAccountId}/courses/${starter!.id}?tab=progress`);
+  const progress = page.locator("[data-course-progress]");
+  await expect(progress).toContainText("Students1");
+  await expect(progress).toContainText("Finished1100% did every lesson");
+  await expect(progress).toContainText("Average progress100%");
+  await expect(page.locator('[data-progress-lesson="Lesson 3"] td').nth(2)).toHaveText("1");
 });

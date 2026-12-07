@@ -215,6 +215,48 @@ export async function listStudents(tx: UserTx, courseId: string) {
     .limit(500);
 }
 
+/**
+ * The course's progress report (docs/COURSES.md "Progress"): students with access now, how many started and finished,
+ * the average progress, and how many finished each lesson, in course order (where students drop off). Read as the
+ * signed-in person (RLS: the Courses module).
+ */
+export type CourseProgress = {
+  students: number;
+  started: number;
+  finished: number;
+  /** Average share of lessons done across students with access (0-1), null without students or lessons. */
+  average: number | null;
+  lessons: { id: string; title: string; moduleTitle: string; done: number }[];
+};
+
+export async function courseProgress(tx: UserTx, courseId: string): Promise<CourseProgress> {
+  const lessons = (await tx.execute<{ id: string; title: string; module_title: string; done: number }>(sql`
+    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active')
+    select l.id, l.title, m.title as module_title,
+      (select count(*)::int from lesson_progress p join e on e.id = p.enrollment_id where p.lesson_id = l.id) as done
+    from course_lessons l join course_modules m on m.id = l.module_id
+    where l.course_id = ${courseId}
+    order by m.position, m.created_at, l.position, l.created_at
+  `)) as unknown as { id: string; title: string; module_title: string; done: number }[];
+  const [t] = (await tx.execute<{ students: number; started: number; finished: number; average: number | null }>(sql`
+    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active'),
+    n as (select count(*)::int as lessons from course_lessons where course_id = ${courseId}),
+    per as (select e.id, (select count(*) from lesson_progress p join course_lessons l on l.id = p.lesson_id
+        where p.enrollment_id = e.id and l.course_id = ${courseId})::int as done from e)
+    select (select count(*)::int from per) as students,
+      (select count(*)::int from per where done > 0) as started,
+      (select count(*)::int from per, n where n.lessons > 0 and done >= n.lessons) as finished,
+      (select avg(least(done::numeric / n.lessons, 1))::float8 from per, n where n.lessons > 0) as average
+  `)) as unknown as { students: number; started: number; finished: number; average: number | null }[];
+  return {
+    students: t?.students ?? 0,
+    started: t?.started ?? 0,
+    finished: t?.finished ?? 0,
+    average: t?.average == null ? null : Number(t.average),
+    lessons: lessons.map((l) => ({ id: l.id, title: l.title, moduleTitle: l.module_title, done: Number(l.done) })),
+  };
+}
+
 /** Adds a student by email (creating the contact if needed). */
 export async function enrollByEmail(tx: UserTx, scope: Scope, courseId: string, input: { email: string; name?: string }) {
   const email = z.email("Enter a valid email").parse(input.email.trim().toLowerCase());

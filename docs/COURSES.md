@@ -30,6 +30,14 @@ it again; turning the setting off opens everything that has dripped.
 - AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
   `drip_days`).
 
+## Progress
+
+The course's **Progress** tab (GHL's course analytics): students with access now, how many **started** (finished at
+least one lesson), how many **finished** every lesson, and the **average progress**; then every lesson in course order
+with how many of those students finished it and the share, so a big drop shows where students stop. Students whose
+access was removed or ended don't count. Code: `courseProgress` in `packages/core/src/courses.ts` (read as the signed-in
+person: Courses module).
+
 ## Unlock at a level
 
 GHL / Skool-style gamification: course **Settings → Unlock at a community level** (Off, or level 2 to 9). Members of

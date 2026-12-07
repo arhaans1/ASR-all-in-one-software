@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   addLesson,
+  courseProgress,
   createAgency,
   createCourse,
   createSubAccount,
@@ -93,5 +94,29 @@ describe("Unlock at a level", () => {
     const [stranger] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Stranger" }).returning();
     const strangerId = stranger!.id;
     expect(await server((tx) => studentLevelUnlocks(tx, subAccountId, strangerId))).toBeNull();
+  });
+});
+
+describe("Course progress", () => {
+  it("counts students with access, started, finished, average progress and each lesson", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const second = await as(owner, (tx) => enrollByEmail(tx, scope, starterId, { email: "asha@example.com", name: "Asha" }));
+    await server((tx) => setLessonDone(tx, subAccountId, second, lessons[0]!, true));
+    await server((tx) => setLessonDone(tx, subAccountId, second, lessons[1]!, true));
+    const third = await as(owner, (tx) => enrollByEmail(tx, scope, starterId, { email: "noor@example.com", name: "Noor" }));
+    const p = await as(owner, (tx) => courseProgress(tx, starterId));
+    expect(p).toMatchObject({ students: 3, started: 2, finished: 1 });
+    expect(p.average).toBeCloseTo((1 + 0.4 + 0) / 3);
+    expect(p.lessons.map((l) => [l.title, l.moduleTitle, l.done])).toEqual([
+      ["Lesson 1", "Module 1", 2],
+      ["Lesson 2", "Module 1", 2],
+      ["Lesson 3", "Module 1", 1],
+      ["Lesson 4", "Module 1", 1],
+      ["Lesson 5", "Module 1", 1],
+    ]);
+    // Students whose access was removed don't count.
+    const [e] = await t.admin.select().from(courseEnrollments).where(and(eq(courseEnrollments.courseId, starterId), eq(courseEnrollments.contactId, third)));
+    await as(owner, (tx) => setEnrollmentStatus(tx, subAccountId, e!.id, "revoked"));
+    expect(await as(owner, (tx) => courseProgress(tx, starterId))).toMatchObject({ students: 2, started: 2, finished: 1 });
   });
 });

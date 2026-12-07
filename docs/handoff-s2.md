@@ -248,6 +248,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Drip by date, lessons in order | A module opens days after enrolling or on a date (account's time zone); course setting "Lessons in order" opens each lesson once the ones before are complete; MCP `drip_on`, `lessons_in_order` | 0388 (`course_modules.drip_on`, `courses.lessons_in_order`), 0389 (`app.module_unlock_at`, `app.student_lesson_open`; six student functions replaced to use it) |
 | (next PR) | Pipeline report | Reporting → Pipeline report: per stage reached, moved on, conversion, average days in stage and open deals, with new / won / win rate tiles | 0390 (`deal_stage_moves`), 0391 (RLS, `app.opportunity_stage_move` trigger on opportunities) |
 | (next PR) | Unlock courses at a community level | Course setting "Unlock at a community level" (2-9); members at that level open the course themselves from the portal (Learning label, Unlock button, points to go); MCP `unlock_level` | 0392 (`courses.unlock_level`), 0393 (`app.student_points`, `app.student_level_unlocks`, `app.student_unlock_course`) |
+| (next PR) | Course progress tab | Students, started, finished, average progress and per-lesson completion (drop-off) | none |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 
