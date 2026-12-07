@@ -88,6 +88,7 @@ const WEBSITE_TRIGGERS = new Set([
   "webinar_registered",
   "webinar_offer_clicked",
   "trigger_link_clicked",
+  "page_visited",
 ]);
 export function defaultActionSource(triggerType: string): MetaActionSource {
   return WEBSITE_TRIGGERS.has(triggerType) ? "website" : "system_generated";

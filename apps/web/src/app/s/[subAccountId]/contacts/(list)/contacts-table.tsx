@@ -1,12 +1,12 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { BellOff, Kanban, Megaphone, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { BellOff, Download, Kanban, Megaphone, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
+import { Avatar, Badge, Button, buttonClass, cn, Input, table } from "@/components/ui";
 import { Select, Textarea } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { bulkBroadcastAction, bulkDeleteAction, bulkDndAction, bulkEnrollAction, bulkFieldAction, bulkOwnerAction, bulkPipelineAction, bulkTagAction, type BulkTarget } from "../actions";
@@ -305,6 +305,7 @@ export function ContactsTable({
   stages = null,
   canAskReview = false,
   fields = [],
+  exportHref,
   columns,
   canBroadcast = false,
 }: {
@@ -331,6 +332,8 @@ export function ContactsTable({
   fields?: BulkField[];
   /** May create broadcasts (admins, with Conversations on): "Send broadcast" to the ticked contacts. */
   canBroadcast?: boolean;
+  /** The filtered CSV export (used for "Export" with every matching contact selected). */
+  exportHref?: string;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -419,6 +422,19 @@ export function ContactsTable({
               <Merge /> Merge
             </Button>
           ) : null}
+          {allMatching && exportHref ? (
+            <a href={exportHref} download className={buttonClass("secondary", "sm")}>
+              <Download /> Export
+            </a>
+          ) : (
+            // A form POST so thousands of ticked ids fit; the CSV downloads and the page stays put.
+            <form method="post" action={`/s/${subAccountId}/contacts/export`}>
+              <input type="hidden" name="ids" value={[...selected].join(",")} />
+              <Button size="sm" variant="secondary" type="submit" disabled={pending}>
+                <Download /> Export
+              </Button>
+            </form>
+          )}
           {canDelete ? (
             <Button size="sm" variant="danger" onClick={() => setDialog("delete")} disabled={pending}>
               <Trash2 /> Delete
