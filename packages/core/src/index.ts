@@ -50,6 +50,7 @@ export * from "./headless-forms";
 export * from "./forms-script";
 export * from "./contact-filter";
 export * from "./smart-lists";
+export * from "./tag-manager";
 export * from "./contact-merge";
 export * from "./agency-billing";
 export * from "./calendar-sync";
