@@ -277,6 +277,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Show on phones or computers | Stored section `hideOn` ("mobile" or "desktop") (like `globalId`, not part of the section schema the AI fills); renderer adds `max-md:hidden` / `md:hidden`; per page for global sections (docs/FUNNELS.md "Show on phones or computers") | none |
 | (next PR) | Section backgrounds | Stored section `tone` (soft, brand, dark, light; `SECTION_TONES`), rendered by `Toned` in page-renderer with nested theme and form look; shared by global sections (docs/FUNNELS.md "Section backgrounds") | none |
 | (next PR) | Progress bar and audio sections | Page sections `progress` (label, percent 0–100) and `audio` (heading, https `audioUrl`, hidden live when empty); not for the AI builder (docs/FUNNELS.md "Progress bar and audio sections") | none |
+| (next PR) | AI writing help | **Suggest a reply** in the inbox composer and **Write with AI** / **Rewrite with AI** in the social composer, with the account's own AI key; nothing is sent or saved by the AI (docs/CONVERSATIONS.md "Suggest a reply", docs/SOCIAL.md "Write with AI") | none |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 

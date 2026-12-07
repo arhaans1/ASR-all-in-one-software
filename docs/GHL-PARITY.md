@@ -82,6 +82,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
 | Inbox filters | Filter by channel, status, assignment | Open, mine, unassigned, unread, starred, closed, plus a channel row (email, WhatsApp, website chat, Facebook / Instagram) with search (docs/CONVERSATIONS.md "Filter by channel") |
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
+| Suggestive AI replies | Conversation AI drafts a reply for the team member to edit and send | **Suggest a reply** in the composer: drafts from the last 20 messages, the brand kit and the AI replies settings with the account's own AI key; nothing is sent (docs/CONVERSATIONS.md "Suggest a reply") |
 
 ## Email builder
 
@@ -175,6 +176,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
 | Bulk scheduling (CSV) | Upload a CSV of posts with dates and times; review, then schedule | Same for Facebook Pages and Instagram: up to 100 posts per file (date, time, text, first comment, pictures or videos from the media library), added as drafts, sent for approval or scheduled in the account's time zone; rows with problems are listed by row number and the rest are added (docs/SOCIAL.md "Bulk upload (CSV)") |
+| Content AI in the planner | Write or rewrite a post with AI in the composer | **Write with AI** / **Rewrite with AI** under the post text: platform-aware hashtags, brand kit voice and facts, the account's own AI key (docs/SOCIAL.md "Write with AI") |
 
 ## Agency white-label
 
