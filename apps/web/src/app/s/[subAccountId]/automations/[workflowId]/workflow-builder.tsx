@@ -212,7 +212,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{addSuffix}</Button>}>
           {(Object.keys(STEP_TYPES) as StepType[])
             .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
-            .filter((k) => key.parent === null || k !== "if_else") // one level of branching
+            .filter((k) => key.parent === null || (k !== "if_else" && k !== "goal")) // one level of branching; goals are main steps
             .map((k) => (
               <DropdownItem key={k} onSelect={() => add(key, k)}>
                 {STEP_TYPES[k]}
@@ -1355,6 +1355,29 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
         </div>
       );
     }
+    case "goal":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("goal")}>Goal</Label>
+              <Select id={f("goal")} value={s.goal} disabled={disabled} onChange={(e) => onChange({ goal: e.target.value as "appointment_booked" })}>
+                {Object.entries(EXIT_GOALS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </div>
+            {s.goal === "tag_added" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} placeholder="e.g. booked-call" /></div> : null}
+            <div>
+              <Label htmlFor={f("notmet")}>If they get here without it</Label>
+              <Select id={f("notmet")} value={s.ifNotMet} disabled={disabled} onChange={(e) => onChange({ ifNotMet: e.target.value as "continue" })}>
+                <option value="continue">Go on with the next step</option>
+                <option value="wait">Wait here until they reach it</option>
+                <option value="end">End the workflow</option>
+              </Select>
+            </div>
+          </div>
+          <p className="text-xs text-muted">When the contact reaches the goal while on an earlier step (a wait included), they jump straight here and go on with the step after it, skipping the rest in between. Use it to stop reminders once they book or pay, and continue with what comes next.</p>
+        </div>
+      );
     case "go_to":
       return (
         <div className={cn(box, "space-y-3")}>

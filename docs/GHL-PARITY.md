@@ -52,6 +52,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | A/B split in workflows | Split by percentage | If / else "a random split (A/B test)": 1-99% go down Yes |
 | Multi-branch If / else | If / else with several branches (segments) | "Add else if" on an If / else: up to 8 branches between Yes and No, each with its own condition and steps; the first that matches runs, No runs when none does |
 | Workflow re-entry | "Allow re-entry" setting | "Contacts can go through it more than once" in the builder (on by default); off, a contact who went through it once is never started again (enforced in the database; test runs don't count) |
+| Goal event | "Goal event" action: jump ahead when a goal is met | "Goal event" step: when the contact books, pays, replies, submits a form or gets a tag, they jump to it from any earlier step (waits included); reached without the goal it goes on, waits for it or ends the run |
 | Inbound webhook trigger | Yes (premium action) | Yes, free: own URL per automation, contact matched or created, `{{webhook.*}}` fields (docs/AUTOMATIONS-MCP.md "Inbound webhook") |
 | Custom webhook action (method, headers, body, use the response) | Yes (premium action) | Yes, free: GET / POST / PUT / PATCH / DELETE, headers, JSON / form / text body with merge fields; the answer is `{{webhook_response.*}}` in later steps and can fill contact fields (docs/AUTOMATIONS-MCP.md `custom_webhook`) |
 

@@ -3137,6 +3137,13 @@
       "when": 1796684362393,
       "tag": "0827_workflow_reentry_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 448,
+      "version": "7",
+      "when": 1796685546342,
+      "tag": "0828_workflow_goal_step",
+      "breakpoints": true
     }
   ]
 }
