@@ -29,7 +29,7 @@ export function ProjectPeek({ agencyId, project, team }: { agencyId: string; pro
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge tone={STAGE_TONE[s.stage.key]}>{s.stage.label}</Badge>
         <span className="text-muted">{[project.name, funnelLabel(project.funnelType), projectStatusLabel(project.status)].filter(Boolean).join(" · ")}</span>
-        <Link href={`/s/${project.subAccountId}/projects/${project.id}`} className={buttonClass("secondary", "sm", "ml-auto")}>Open full project</Link>
+        <Link href={`/s/${project.subAccountId}/dashboard/project?project=${project.id}`} className={buttonClass("secondary", "sm", "ml-auto")}>Open full project</Link>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">

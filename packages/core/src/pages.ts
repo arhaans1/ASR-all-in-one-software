@@ -19,9 +19,9 @@ import { descNullsLast } from "./sql-order";
 
 export const withIds = (sections: Section[]): StoredSection[] => sections.map((s) => ({ ...s, id: randomUUID().slice(0, 8) }));
 
-export function emptyPage(primaryColor = "#4f46e5"): PageContent {
+export function emptyPage(primaryColor = "#4f46e5", font: "sans" | "serif" = "sans"): PageContent {
   return {
-    theme: { primaryColor, style: "light", font: "sans" },
+    theme: { primaryColor, style: "light", font },
     seo: { title: "", description: "" },
     sections: withIds([blankSection("hero"), blankSection("features"), blankSection("cta")]),
   };

@@ -69,7 +69,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, teamName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
       ).catch((error) => console.error("onboarding invite email failed", error));
     }
-    target = r.token ? `/s/${r.subAccountId}/team` : `/s/${r.subAccountId}/projects`;
+    target = r.token ? `/s/${r.subAccountId}/team` : `/s/${r.subAccountId}/dashboard/project`;
   });
   if (result?.ok) {
     revalidatePath(`/agency/${agencyId}`);

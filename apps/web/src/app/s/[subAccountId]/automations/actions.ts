@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { applyWorkflowRecipe, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -13,7 +13,12 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
   let id = "";
   const state = await runAction(async () => {
     const ctx = await requireModule(subAccountId, "automations");
-    id = await asUser((tx) => createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), formText(form, "folder")));
+    const recipe = formText(form, "recipe");
+    id = await asUser(async (tx) => {
+      const created = await createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), formText(form, "folder"));
+      if (recipe) await applyWorkflowRecipe(tx, subAccountId, created, recipe);
+      return created;
+    });
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
