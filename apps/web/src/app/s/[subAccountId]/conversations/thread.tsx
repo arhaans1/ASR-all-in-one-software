@@ -47,6 +47,7 @@ const LINK_GROUPS: [ShareLinkKind, string][] = [
   ["form", "Forms"],
   ["page", "Pages"],
   ["webinar", "Webinars"],
+  ["trigger_link", "Trigger links (tracked)"],
 ];
 
 export function Thread({
@@ -72,7 +73,7 @@ export function Thread({
   team?: { userId: string; name: string }[];
   /** Saved replies (docs/CONVERSATIONS.md "Snippets"). */
   snippets?: { id: string; name: string }[];
-  /** The account's public links (docs/CONVERSATIONS.md "Insert a link"): checkout, booking, form, page and webinar addresses. */
+  /** The account's public links (docs/CONVERSATIONS.md "Insert a link"): checkout, booking, form, page and webinar addresses, and trigger links signed for this contact. */
   links?: { kind: ShareLinkKind; name: string; url: string }[];
   meId?: string;
   /** The account's time zone: "Send later" times are in it. */

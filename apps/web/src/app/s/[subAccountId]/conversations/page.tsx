@@ -1,4 +1,4 @@
-import { canManage, canSendEmail, oneByOne, getConversation, getConversationAi, listChannels, listConversations, listHostCandidates, listShareLinks, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { canManage, canSendEmail, oneByOne, getConversation, getConversationAi, listChannels, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
@@ -123,7 +123,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinks.map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinksForContact(shareLinks, thread.contactId).map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>
