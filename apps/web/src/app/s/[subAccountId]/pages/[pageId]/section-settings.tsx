@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, type ButtonEvent, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -27,12 +27,14 @@ const LABELS: Record<string, string> = {
   caption: "Caption",
   href: "Link",
   sticky: "Stay at the top while scrolling",
+  bio: "Short bio",
+  network: "Network",
 };
 
 /** Fields that are easier to edit in a form than by clicking on the page. */
-const FORM_ONLY = new Set(["ctaHref", "secondaryCtaHref", "imageUrl", "align", "icon", "highlighted", "alt", "href"]);
+const FORM_ONLY = new Set(["ctaHref", "secondaryCtaHref", "imageUrl", "align", "icon", "highlighted", "alt", "href", "network"]);
 /** Optional texts that can be switched on/off here. */
-const OPTIONAL_TEXT = new Set(["eyebrow", "subheading", "secondaryCtaLabel", "role", "period", "caption", "heading"]);
+const OPTIONAL_TEXT = new Set(["eyebrow", "subheading", "secondaryCtaLabel", "role", "period", "caption", "heading", "bio"]);
 
 function FieldEditor({ name, value, onChange, nullable }: { name: string; value: unknown; onChange: (v: unknown) => void; nullable: boolean }) {
   const label = LABELS[name] ?? name;
@@ -55,6 +57,20 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
           {ICONS.map((i) => (
             <option key={i} value={i}>
               {i}
+            </option>
+          ))}
+        </Select>
+      </div>
+    );
+  }
+  if (name === "network") {
+    return (
+      <div>
+        <Label>{label}</Label>
+        <Select aria-label={label} value={String(value)} onChange={(e) => onChange(e.target.value)}>
+          {SOCIAL_NETWORK_KEYS.map((n) => (
+            <option key={n} value={n}>
+              {SOCIAL_NETWORKS[n].label}
             </option>
           ))}
         </Select>
@@ -379,7 +395,7 @@ function SectionFields({
             <div key={i} className="space-y-3 rounded-lg border border-line p-3">
               <div className="flex items-center justify-between text-xs font-medium text-muted">
                 <span>
-                  {(item.title ?? item.name ?? item.question ?? item.label ?? (item.alt || `Item ${i + 1}`)) as string}
+                  {(item.title ?? item.name ?? item.question ?? item.label ?? (item.network ? SOCIAL_NETWORKS[item.network as SocialNetwork]?.label : null) ?? (item.alt || `Item ${i + 1}`)) as string}
                 </span>
                 <button
                   type="button"

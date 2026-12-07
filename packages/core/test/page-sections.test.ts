@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_SECTION_TYPES, aiSectionSchema, blankSection, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema } from "../src/page-schema";
+import { AI_SECTION_TYPES, aiSectionSchema, blankSection, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
 
 describe("gallery and logos sections", () => {
   it("have blank versions the editor can add, which pass the schema", () => {
@@ -64,5 +64,23 @@ describe("gallery and logos sections", () => {
     expect(mapLinks("Pune", 99)?.embed).toContain("&z=20&");
     expect(sectionSchema.safeParse({ type: "map", heading: null, address: "x".repeat(301), zoom: 15 }).success).toBe(false);
     expect(AI_SECTION_TYPES).not.toContain("map");
+  });
+
+  it("steps, team and social links: blank versions pass; only steps goes to the AI", () => {
+    const steps = blankSection("steps");
+    const team = blankSection("team");
+    const social = blankSection("social");
+    expect(sectionSchema.parse(steps)).toMatchObject({ type: "steps", heading: "How it works", items: [{ title: "Book a call" }, {}, {}] });
+    expect(sectionSchema.parse(team)).toMatchObject({ type: "team", items: [{ name: "Name 1", role: "Role", bio: null, imageUrl: "" }, {}, {}] });
+    expect(sectionSchema.parse(social)).toMatchObject({ type: "social", links: [{ network: "instagram", href: "" }, { network: "facebook" }, { network: "youtube" }] });
+    expect(aiSectionSchema.safeParse({ section: steps }).success).toBe(true);
+    expect(AI_SECTION_TYPES).toContain("steps");
+    expect(AI_SECTION_TYPES).not.toContain("team");
+    expect(AI_SECTION_TYPES).not.toContain("social");
+    expect([SECTION_LABELS.steps, SECTION_LABELS.team, SECTION_LABELS.social]).toEqual(["Steps", "Team", "Social links"]);
+    // Only the known networks, at most 8 links.
+    expect(sectionSchema.safeParse({ ...social, links: [{ network: "myspace", href: "https://myspace.com/x" }] }).success).toBe(false);
+    expect(sectionSchema.safeParse({ ...social, links: Array.from({ length: 9 }, () => ({ network: "x", href: "https://x.com/a" })) }).success).toBe(false);
+    expect(SOCIAL_NETWORKS.whatsapp.label).toBe("WhatsApp");
   });
 });

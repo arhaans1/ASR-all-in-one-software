@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
 import { youtubeId } from "./course-video";
+import { SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS } from "./social-networks";
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 const url = z
@@ -32,7 +33,7 @@ export const emailBlockSchema = z.discriminatedUnion("type", [
   z.object({
     id,
     type: z.literal("social"),
-    links: z.array(z.object({ network: z.enum(["facebook", "instagram", "youtube", "linkedin", "x", "whatsapp", "telegram", "website"]), url })).max(8).default([]),
+    links: z.array(z.object({ network: z.enum(SOCIAL_NETWORK_KEYS), url })).max(8).default([]),
     align: align.default("center"),
   }),
   // A picture beside a heading, text and an optional button: two columns that stack on phones.
@@ -168,16 +169,7 @@ function fmt(s: string) {
 
 // ── Video and social links ─────────────────────────────────────────────────────────────
 
-export const SOCIAL_NETWORKS = {
-  facebook: { label: "Facebook", color: "#1877F2" },
-  instagram: { label: "Instagram", color: "#E4405F" },
-  youtube: { label: "YouTube", color: "#FF0000" },
-  linkedin: { label: "LinkedIn", color: "#0A66C2" },
-  x: { label: "X", color: "#000000" },
-  whatsapp: { label: "WhatsApp", color: "#1DA851" },
-  telegram: { label: "Telegram", color: "#229ED9" },
-  website: { label: "Website", color: "" },
-} as const;
+export { SOCIAL_NETWORKS };
 
 /** The picture shown for a video block: its own, or the YouTube video's. */
 export function videoThumbnail(b: { url: string; thumbnail: string }) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import { mapLinks, type PageContent, type StoredSection } from "@asr/core/page-schema";
+import { mapLinks, SOCIAL_NETWORKS, type PageContent, type StoredSection } from "@asr/core/page-schema";
 import {
   Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
@@ -358,6 +358,85 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "steps":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <div className="mx-auto mb-12 max-w-2xl text-center">
+              <T as="h2" value={s.heading} path={["heading"]} className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-4 text-lg opacity-70" />
+            </div>
+            <ol className={cn("grid gap-8 sm:grid-cols-2", s.items.length === 3 && "lg:grid-cols-3", s.items.length >= 4 && "lg:grid-cols-4")}>
+              {s.items.map((it, i) => (
+                <li key={i} className="relative text-center">
+                  <span aria-hidden className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-[var(--p)] text-lg font-bold text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25">
+                    {i + 1}
+                  </span>
+                  <T as="h3" value={it.title} path={["items", i, "title"]} className="text-lg font-semibold" />
+                  <T as="p" value={it.description} path={["items", i, "description"]} multiline className="mt-2 opacity-70" />
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      );
+    case "team":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <div className="mx-auto mb-12 max-w-2xl text-center empty:hidden">
+              <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-4 text-lg opacity-70" />
+            </div>
+            <ul className={cn("grid gap-8 sm:grid-cols-2", s.items.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+              {s.items.map((it, i) => (
+                <li key={i} className="text-center">
+                  {safeImageUrl(it.imageUrl) || editing ? (
+                    <Img src={it.imageUrl} alt={it.name} className="mx-auto mb-4 aspect-square w-40 rounded-full" />
+                  ) : (
+                    <span aria-hidden className="mx-auto mb-4 flex size-40 items-center justify-center rounded-full bg-[var(--p)]/12 text-4xl font-bold text-[var(--p-text)]">
+                      {it.name.trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <T as="h3" value={it.name} path={["items", i, "name"]} className="text-lg font-semibold" />
+                  <T as="p" value={it.role} path={["items", i, "role"]} optional className="text-sm font-medium text-[var(--p-text)]" />
+                  <T as="p" value={it.bio} path={["items", i, "bio"]} optional multiline className="mt-2 text-sm opacity-70" />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      );
+    case "social": {
+      // On the live page a network without a link is left out, and the section too when none has one.
+      const links = s.links.map((l, i) => ({ ...l, i, safe: safeHref(l.href) })).filter((l) => editing || l.safe);
+      if (!links.length) return null;
+      return (
+        <section className="py-12">
+          <div className={cn(wrap, "text-center")}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className="mb-6 text-2xl font-bold tracking-tight" />
+            <ul className="flex flex-wrap justify-center gap-3">
+              {links.map((l) => {
+                const n = SOCIAL_NETWORKS[l.network];
+                const cls = cn("inline-flex rounded-full px-5 py-2.5 text-sm font-semibold", n.color ? "text-white" : "bg-[var(--p)] text-[var(--on-p)]");
+                const style = n.color ? { backgroundColor: n.color } : undefined;
+                return (
+                  <li key={l.i}>
+                    {editing || !l.safe ? (
+                      <span className={cn(cls, !l.safe && "opacity-50")} style={style}>{n.label}</span>
+                    ) : (
+                      <a href={l.safe} className={cls} style={style} {...(l.safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+                        {n.label}
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+      );
+    }
     case "map": {
       const links = mapLinks(s.address, s.zoom);
       if (!links && !editing) return null;

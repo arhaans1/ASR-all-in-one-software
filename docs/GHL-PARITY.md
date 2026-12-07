@@ -118,6 +118,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Favicon and 404 page | Favicon and a custom 404 page per site | Per connected domain: an https favicon on every page, and one of the account's pages shown at missing addresses, still answering 404 |
 | Image gallery and logos | Gallery and logo-strip page elements | Gallery section (pictures in a grid with captions) and Logos section (a grey row of logos, the name when there is no picture) in the page editor (docs/FUNNELS.md "Gallery, logos, map, header menu and footer sections") |
 | Navigation menu and footer | Menu and footer elements on website pages | Header menu section (logo or name, up to 8 links, a button, sticky by default, a menu button on phones) and Footer section (tagline, contact lines, links, "©" line) (same section of docs/FUNNELS.md) |
+| Process, team and social icons | Steps, team and social icon elements | Steps section ("How it works", numbered), Team section (photo, name, role, bio) and Social links section (up to 8 networks as coloured buttons) (docs/FUNNELS.md "Steps, team and social links sections") |
 | Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
 
 ## Reporting

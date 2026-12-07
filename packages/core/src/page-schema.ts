@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
+import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 
 export { buttonEventOf, cleanButtonEvents, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
+export { SOCIAL_NETWORKS, SOCIAL_NETWORK_KEYS, type SocialNetwork } from "./social-networks";
 
 /**
  * Pages are a list of typed sections that our components render (no drag-and-drop canvas).
@@ -152,6 +154,32 @@ export const logosSection = z.object({
   items: z.array(z.object({ imageUrl, alt: z.string().describe("The company's name") })).max(16).describe("3 to 8 logos"),
 });
 
+/** "How it works": numbered steps, each with a title and a sentence. */
+export const stepsSection = z.object({
+  type: z.literal("steps"),
+  heading: z.string(),
+  subheading: z.string().nullable(),
+  items: z.array(z.object({ title: z.string(), description: z.string() })).describe("3 to 5 steps, in order"),
+});
+
+/** The team: a photo, name, role and a short bio per person. */
+export const teamSection = z.object({
+  type: z.literal("team"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  items: z
+    .array(z.object({ imageUrl, name: z.string(), role: z.string().nullable(), bio: z.string().nullable() }))
+    .max(24)
+    .describe("1 to 8 people"),
+});
+
+/** The business's social profiles as coloured buttons. */
+export const socialSection = z.object({
+  type: z.literal("social"),
+  heading: z.string().nullable(),
+  links: z.array(z.object({ network: z.enum(SOCIAL_NETWORK_KEYS), href })).max(8),
+});
+
 /** A Google map of the business's address (no API key: Google's public embed), with a "Get directions" link. */
 export const mapSection = z.object({
   type: z.literal("map"),
@@ -218,6 +246,9 @@ export const SECTION_SCHEMAS = [
   countdownSection,
   gallerySection,
   logosSection,
+  stepsSection,
+  teamSection,
+  socialSection,
   mapSection,
   headerSection,
   footerSection,
@@ -227,14 +258,15 @@ export const SECTION_SCHEMAS = [
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
  * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
- * logos), which need the account's real pictures, the site's menu bar and footer (shared across a site's pages), and the map (a real address).
+ * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar
+ * and footer (shared across a site's pages), and the map (a real address).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, headerSection, footerSection, mapSection];
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, mapSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export const SECTION_TYPES = SECTION_SCHEMAS.map((s) => s.shape.type.value) as SectionType[];
-/** The section types the AI page builder can write (not custom code, gallery, logos, header, footer or map). */
+/** The section types the AI page builder can write (not custom code, gallery, logos, team, social links, header, footer or map). */
 export const AI_SECTION_TYPES = SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)).map((s) => s.shape.type.value) as SectionType[];
 
 export const SECTION_LABELS: Record<SectionType, string> = {
@@ -253,6 +285,9 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   countdown: "Countdown",
   gallery: "Gallery",
   logos: "Logos",
+  steps: "Steps",
+  team: "Team",
+  social: "Social links",
   map: "Map",
   header: "Header menu",
   footer: "Footer",
@@ -388,6 +423,16 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Gallery", subheading: null, items: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })) };
     case "logos":
       return { type, heading: "As featured in", items: [1, 2, 3, 4].map((n) => ({ imageUrl: "", alt: `Company ${n}` })) };
+    case "steps":
+      return { type, heading: "How it works", subheading: null, items: [
+        { title: "Book a call", description: "Pick a time that suits you." },
+        { title: "Get your plan", description: "We work out what you need." },
+        { title: "See results", description: "We do the work and keep you posted." },
+      ] };
+    case "team":
+      return { type, heading: "Meet the team", subheading: null, items: [1, 2, 3].map((n) => ({ imageUrl: "", name: `Name ${n}`, role: "Role", bio: null })) };
+    case "social":
+      return { type, heading: "Follow us", links: [{ network: "instagram", href: "" }, { network: "facebook", href: "" }, { network: "youtube", href: "" }] };
     case "map":
       return { type, heading: "Find us", address: "", zoom: 15 };
     case "header":
