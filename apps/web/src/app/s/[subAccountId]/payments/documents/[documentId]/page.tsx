@@ -1,4 +1,4 @@
-import { documentLink, documentProductChoices, documentRecurring, listDocumentTemplates, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
+import { documentContactChoices, documentLink, documentSignReminders, listDocumentSigners, signerLink, documentProductChoices, documentRecurring, listDocumentTemplates, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
 import { CONVERTS_TO, dueNow, everyLabel, isOverdue, KIND_LABEL, nextDueDate, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -11,10 +11,11 @@ import { FormDialog } from "@/components/form-dialog";
 import { Card, CardBody, CardHeader, Field, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { publishDocumentAction, recordPaymentAction, saveAsTemplateAction, sendDocumentAction, updateDocumentAction } from "../actions";
+import { addSignerAction, countersignAction, publishDocumentAction, recordPaymentAction, saveAsTemplateAction, sendDocumentAction, sendToSignerAction, updateDocumentAction } from "../actions";
 import { StatusBadge } from "../status-badge";
 import { ClearPaymentButton, ConvertButton, DeleteButton, RefreshClientButton, RemovePaymentButton, VoidButton } from "./document-buttons";
 import { DocumentEditor } from "./document-editor";
+import { CountersignFields, RemoveSignerButton } from "./signer-parts";
 
 export const metadata = { title: "Document" };
 
@@ -32,18 +33,27 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   );
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
-  const [[doc, settings, rec], products, templates] = await Promise.all([
+  const [[doc, settings, rec], products, templates, signers, contactChoices, signReminders] = await Promise.all([
     loaded(),
     canManage ? asUser((tx) => documentProductChoices(tx, subAccountId)) : [],
     canManage ? asUser((tx) => listDocumentTemplates(tx, subAccountId)) : [],
+    asUser((tx) => listDocumentSigners(tx, documentId)),
+    canManage ? asUser((tx) => documentContactChoices(tx, subAccountId)) : [],
+    asUser((tx) => documentSignReminders(tx, documentId)),
   ]);
   if (!doc) notFound();
   const base = `/s/${subAccountId}/payments/documents`;
   const kind = doc.kind as DocumentKind;
   const status = doc.status as DocumentStatus;
-  const editable = canManage && EDITABLE.includes(status);
+  const out = status === "sent" || status === "viewed";
+  // Once anyone has signed, nothing on it can change (the database refuses too).
+  const anySigned = out && Boolean(doc.signature || doc.countersignedAt || signers.some((s) => s.signedAt));
+  const editable = canManage && EDITABLE.includes(status) && !anySigned;
+  const multiSign = doc.requiresSignature && (doc.countersign || signers.length > 0);
+  const signersEditable = canManage && kind !== "invoice" && doc.requiresSignature && (status === "draft" || status === "declined" || (out && !anySigned));
+  const origin = await requestOrigin();
   const seller = doc.seller as DocumentSeller;
-  const link = status !== "draft" ? documentLink(await requestOrigin(), doc.id) : null;
+  const link = status !== "draft" ? documentLink(origin, doc.id) : null;
   const p = { subAccountId, documentId: doc.id };
   const payable = kind !== "proposal" && status !== "void";
   const due = doc.paidAt ? 0 : dueNow(doc.total, doc.paymentSchedule, doc.amountPaid);
@@ -64,6 +74,16 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
     payOnline: false,
     dueNow: due,
     recurring: rec.recurring,
+    signing: multiSign
+      ? {
+          clientSigned: Boolean(doc.signature),
+          signers: signers.map((s) => ({ name: s.name, signedAt: s.signedAt?.toISOString() ?? null, signerName: s.signerName, signature: s.signature })),
+          countersign: doc.countersign,
+          countersignedAt: doc.countersignedAt?.toISOString() ?? null,
+          countersignerName: doc.countersignerName,
+          countersignature: doc.countersignature,
+        }
+      : null,
     bank:
       doc.showBankDetails && (settings.bankAccountNumber || settings.upiId)
         ? { accountName: settings.bankAccountName, accountNumber: settings.bankAccountNumber, ifsc: settings.bankIfsc, bankName: settings.bankName, branch: settings.bankBranch, upiId: settings.upiId, note: settings.paymentNote }
@@ -163,6 +183,28 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
               )}
               {doc.sentAt ? <p className="text-muted">Sent {DATE.format(doc.sentAt)}</p> : null}
               {doc.viewedAt ? <p className="text-muted">Opened {DATE.format(doc.viewedAt)}</p> : null}
+              {kind !== "invoice" && out ? (
+                <div className="text-muted" data-sign-reminders="">
+                  {!settings.signRemindersEnabled ? (
+                    <p>Reminders to {doc.requiresSignature ? "sign" : "accept"} are off in Document settings.</p>
+                  ) : !doc.reminders ? (
+                    <p>Reminders to {doc.requiresSignature ? "sign" : "accept"} are off for this {kind}.</p>
+                  ) : (
+                    <p>
+                      Reminders to {doc.requiresSignature ? "sign" : "accept"}: every {settings.signReminderEvery === 1 ? "day" : `${settings.signReminderEvery} days`}, up to {settings.signReminderMax} per person.
+                    </p>
+                  )}
+                  {signReminders.length ? (
+                    <ul className="mt-1 space-y-0.5">
+                      {signReminders.map((r) => (
+                        <li key={r.id}>
+                          Reminder {r.n} to {r.signerId ? (signers.find((x) => x.id === r.signerId)?.name ?? "a signer") : doc.client.name || "the client"} sent {DATE.format(r.sentAt)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
               {doc.respondedAt ? (
                 <p className="text-muted">
                   {status === "declined" ? "Declined" : status === "signed" ? `Signed by ${doc.signerName}` : "Accepted"} {DATE.format(doc.respondedAt)}
@@ -172,6 +214,76 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
               {editable && doc.contactId ? <RefreshClientButton {...p} /> : null}
             </CardBody>
           </Card>
+
+          {kind !== "invoice" && doc.requiresSignature && (multiSign || signersEditable) ? (
+            <Card data-document-signers="">
+              <CardHeader title="Signers" description={multiSign ? "It's signed once everyone below has signed." : "Add people who sign it too, each on their own link."} />
+              <CardBody className="space-y-3 text-sm">
+                <ul className="divide-y divide-line">
+                  <li className="flex items-center justify-between gap-2 py-1.5">
+                    <span>
+                      <span className="font-medium text-ink">{doc.client.name || doc.client.companyName || "The client"}</span> <span className="text-muted">(client, main link)</span>
+                    </span>
+                    <span className={doc.signature ? "text-success" : "text-muted"}>{doc.signature ? "Signed" : "Not yet"}</span>
+                  </li>
+                  {signers.map((s) => (
+                    <li key={s.id} className="space-y-1.5 py-1.5" data-signer={s.name}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-ink">{s.name}</span>
+                        <span className="flex items-center gap-1">
+                          <span className={s.signedAt ? "text-success" : "text-muted"}>{s.signedAt ? `Signed ${DATE.format(s.signedAt)}` : "Not yet"}</span>
+                          {signersEditable ? <RemoveSignerButton subAccountId={subAccountId} documentId={doc.id} signerId={s.id} name={s.name} /> : null}
+                        </span>
+                      </div>
+                      {out && !s.signedAt && canManage ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <CopyLink url={signerLink(origin, s.id)} label={`${s.name}'s link`} />
+                          {s.contactId ? (
+                            <FormDialog trigger="Send" triggerVariant="secondary" triggerSize="sm" plusIcon={false} triggerLabel={`Send ${s.name} their link`} title={`Send ${s.name} their link`} description="They get a message with their own link to read and sign it." action={sendToSignerAction.bind(null, subAccountId, doc.id, s.id)} submitLabel="Send">
+                              <SelectField label="Send by" name="channel" defaultValue={s.email ? "email" : "whatsapp_qr"}>
+                                <option value="email">Email</option>
+                                <option value="whatsapp_qr">WhatsApp (QR)</option>
+                                <option value="whatsapp">WhatsApp API (within 24 hours of their last message)</option>
+                              </SelectField>
+                            </FormDialog>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                  {doc.countersign ? (
+                    <li className="flex items-center justify-between gap-2 py-1.5">
+                      <span>
+                        <span className="font-medium text-ink">{seller.businessName || "Us"}</span> <span className="text-muted">(countersign)</span>
+                      </span>
+                      <span className={doc.countersignedAt ? "text-success" : "text-muted"}>{doc.countersignedAt ? `Signed by ${doc.countersignerName}` : "Not yet"}</span>
+                    </li>
+                  ) : null}
+                </ul>
+                {doc.countersign && out && !doc.countersignedAt && canManage ? (
+                  <FormDialog trigger="Countersign" plusIcon={false} title={`Countersign ${KIND_LABEL[kind].toLowerCase()} ${doc.number}`} description="Sign it for your business. It's signed once everyone has signed." action={countersignAction.bind(null, subAccountId, doc.id)} submitLabel="Sign">
+                    <CountersignFields defaultName="" />
+                  </FormDialog>
+                ) : null}
+                {signersEditable && signers.length < 5 ? (
+                  <FormDialog trigger="Add signer" triggerVariant="secondary" triggerSize="sm" title="Add a signer" description="A contact who signs it too, on their own link. Up to 5." action={addSignerAction.bind(null, subAccountId, doc.id)} submitLabel="Add">
+                    <SelectField label="Contact" name="contactId" defaultValue="" required>
+                      <option value="">Pick a contact</option>
+                      {contactChoices
+                        .filter((c) => c.id !== doc.contactId && !signers.some((s) => s.contactId === c.id))
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                            {c.detail ? ` (${c.detail})` : ""}
+                          </option>
+                        ))}
+                    </SelectField>
+                  </FormDialog>
+                ) : null}
+                {anySigned ? <p className="text-muted">Someone has signed, so it can&apos;t be changed now.</p> : null}
+              </CardBody>
+            </Card>
+          ) : null}
 
           {payable ? (
             <Card>

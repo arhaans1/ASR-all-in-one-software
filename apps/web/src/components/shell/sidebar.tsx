@@ -87,10 +87,10 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
 
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface lg:block">{content()}</aside>
+      <aside data-safe-area="side" className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface lg:block">{content()}</aside>
 
       <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-        <div className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur lg:hidden">
+        <div data-safe-area="topbar" className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur lg:hidden">
           <DialogPrimitive.Trigger className="-ml-1 rounded-lg p-1.5 text-muted hover:bg-surface-muted" aria-label="Open menu">
             <Menu className="size-5" />
           </DialogPrimitive.Trigger>
@@ -98,7 +98,7 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
         </div>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 animate-in lg:hidden" />
-          <DialogPrimitive.Content className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-line bg-surface shadow-lg lg:hidden">
+          <DialogPrimitive.Content data-safe-area="side" className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-line bg-surface shadow-lg lg:hidden">
             <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">Navigation</DialogPrimitive.Description>
             <DialogPrimitive.Close className="absolute top-3 right-3 rounded-md p-1 text-muted hover:bg-surface-muted" aria-label="Close menu">

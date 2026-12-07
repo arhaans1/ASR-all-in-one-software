@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { bulkSetField, createAgency, createContact, createCustomField, createSubAccount } from "../src";
+import { bulkSetField, createAgency, exportContactsByIds, createContact, createCustomField, createSubAccount } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -89,5 +89,14 @@ describe("Bulk Update field", () => {
   it("changes nothing for someone outside the account", async () => {
     expect(await as(viewer, (tx) => bulkSetField(tx, subAccountId, ids, "source", "Ads"))).toBe(0);
     await expect(as(viewer, (tx) => bulkSetField(tx, subAccountId, ids, "cf:plan", "Pro"))).rejects.toThrow("That field no longer exists.");
+  });
+});
+
+describe("Export the ticked contacts", () => {
+  it("returns just those contacts, oldest first, never another account's", async () => {
+    const rows = await as(owner, (tx) => exportContactsByIds(tx, subAccountId, [ids[2]!, ids[0]!, foreignId]));
+    expect(rows.map((r) => r.firstName)).toEqual(["Asha", "Vikram"]);
+    expect(await as(viewer, (tx) => exportContactsByIds(tx, subAccountId, ids))).toEqual([]);
+    await expect(as(owner, (tx) => exportContactsByIds(tx, subAccountId, []))).rejects.toThrow("Select at least one contact");
   });
 });

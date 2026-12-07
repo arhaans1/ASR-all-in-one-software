@@ -16,7 +16,7 @@ import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/u
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { addPopupFormAction, deletePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
+import { addPopupFormAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
 import { SectionSettings } from "./section-settings";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -45,6 +45,7 @@ export function PageEditor({
   formOptions,
   calendars,
   calendarOptions,
+  brandColors = [],
 }: {
   subAccountId: string;
   pageId: string;
@@ -58,6 +59,8 @@ export function PageEditor({
   formOptions: { id: string; name: string }[];
   calendars: Record<string, BookingCalendarData>;
   calendarOptions: { id: string; name: string }[];
+  /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
+  brandColors?: string[];
 }) {
   const [content, setContent] = useState(initial);
   const [save, setSave] = useState<SaveState>("saved");
@@ -73,6 +76,14 @@ export function PageEditor({
   const [aiBusy, startAi] = useTransition();
   const [publishing, startPublish] = useTransition();
   const latest = useRef(content);
+  // "Duplicate" (docs/DUPLICATE.md): a draft copy of the saved page, opened in the editor.
+  const duplicate = async () => {
+    if ((save === "dirty" || save === "saving") && !window.confirm("Your unsaved changes won't be in the copy. Duplicate the last saved version?")) return;
+    const res = await duplicatePageAction(subAccountId, pageId);
+    if (!res.ok) return void toast.error(res.error);
+    toast.success("Copy made. It's a draft until you publish it.");
+    router.push(`/s/${subAccountId}/pages/${res.data}`);
+  };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flush = useCallback(async () => {
@@ -178,6 +189,22 @@ export function PageEditor({
             aria-label="Brand colour"
           />
         </label>
+        {brandColors.length ? (
+          <div className="flex items-center gap-1" data-brand-colors>
+            {brandColors.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => change({ ...content, theme: { ...content.theme, primaryColor: c } })}
+                className={`size-5 rounded-full border border-line ${content.theme.primaryColor.toLowerCase() === c ? "ring-2 ring-ink ring-offset-1" : ""}`}
+                style={{ background: c }}
+                aria-label={`Use brand colour ${c}`}
+                aria-pressed={content.theme.primaryColor.toLowerCase() === c}
+                title={c}
+              />
+            ))}
+          </div>
+        ) : null}
         <Select aria-label="Page style" value={content.theme.style} onChange={(e) => change({ ...content, theme: { ...content.theme, style: e.target.value as "light" | "dark" } })} className="h-8 w-auto py-0 text-xs">
           <option value="light">Light</option>
           <option value="dark">Dark</option>
@@ -221,6 +248,9 @@ export function PageEditor({
               <Link href={`/s/${subAccountId}/pages/${pageId}/tracking`}>
                 <Code2 /> Tracking code
               </Link>
+            </DropdownItem>
+            <DropdownItem onSelect={() => void duplicate()}>
+              <Copy /> Duplicate
             </DropdownItem>
             <DropdownItem asChild>
               <Link href={`/s/${subAccountId}/pages/${pageId}/split-test`}>

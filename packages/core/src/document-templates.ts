@@ -5,7 +5,7 @@ import { getContact } from "./contacts";
 import { listCustomFields } from "./custom-fields";
 import { buildMergeContext, listCustomValues, renderTemplate } from "./custom-values";
 import { DOCUMENT_KINDS, todayInIndia, type DocumentKind } from "./document-math";
-import { createDocument, lineInput } from "./documents";
+import { createDocument, documentFieldsInput, lineInput } from "./documents";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 
 /**
@@ -71,6 +71,8 @@ export const documentTemplateInput = z.object({
   dueDays: z.coerce.number().int().min(0).max(365, "Up to 365 days").nullish().transform((v) => v ?? null),
   /** Invoices: the payment schedule by days after the document's date. */
   paymentSchedule: templateScheduleInput.nullish().transform((v) => v ?? null),
+  /** Proposals, estimates and contracts: fields the client fills in (docs/DOCUMENTS.md "Fields for the client"). */
+  fields: documentFieldsInput.default([]),
 });
 export type DocumentTemplateInput = z.input<typeof documentTemplateInput>;
 export type DocumentTemplateRow = typeof billingDocumentTemplates.$inferSelect;
@@ -90,6 +92,7 @@ function values(data: z.output<typeof documentTemplateInput>) {
     requiresSignature: data.kind === "contract" ? true : (data.requiresSignature ?? false),
     dueDays: data.kind === "contract" ? null : data.dueDays,
     paymentSchedule: data.kind === "invoice" ? (data.paymentSchedule as TemplateScheduleItem[] | null) : null,
+    fields: data.kind === "invoice" ? [] : data.fields,
   };
 }
 
@@ -185,6 +188,7 @@ export async function saveDocumentAsTemplate(tx: UserTx, scope: Scope, documentI
     requiresSignature: d.requiresSignature,
     dueDays: d.dueDate && d.kind !== "contract" ? clampDays(daysBetween(d.issueDate, d.dueDate)) : null,
     paymentSchedule: schedule,
+    fields: d.fields,
   };
   if (!opts.replaceId) return createDocumentTemplate(tx, scope, input);
   await updateDocumentTemplate(tx, scope.subAccountId, opts.replaceId, input);
@@ -224,6 +228,7 @@ export async function createDocumentFromTemplate(
     paymentSchedule: t.kind === "invoice" && t.paymentSchedule?.length
       ? t.paymentSchedule.map((p) => ({ percent: p.percent, dueDate: addDays(issueDate, p.days), label: p.label ?? null }))
       : null,
+    fields: t.fields,
   });
 }
 
