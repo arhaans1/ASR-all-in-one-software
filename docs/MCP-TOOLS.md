@@ -233,6 +233,7 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
 | `set_page_seo` | `page_id`, optional `title`, `description`, `image_url` (https share image; null removes it) and `noindex` (hide from search engines and the sitemap). Omitted fields are kept; live once the page is published. |
 | `set_page_fonts` | `page_id`, optional `heading_font` and `body_font`: any Google font name (Poppins, DM Sans, Playfair Display…), loaded on the page; null or "" goes back to Modern / Classic. Omitted fields are kept; live once the page is published. Section pages only. |
+| `set_funnel_look` | `funnel_id`, optional `primary_color` (#rrggbb), `style` (light/dark), `font` (sans/serif), `heading_font`, `body_font` (Google font names; null or "" clears). Sets them on every section page of the funnel (admins; drafts until `publish_funnel`); HTML pages are skipped. With no fields it returns the current look. |
 | `set_site_settings` | `not_found_page_id` (one of the account's pages, shown with status 404 at missing addresses; null = the standard page) and `favicon_url` (https image, e.g. from `upload_media`; null removes it). Omitted fields are kept. |
 | `set_robots_txt` | `robots_txt` (empty = the default, allow everything); a `Sitemap:` line is added when the text has none. Returns what `/robots.txt` now serves. |
 

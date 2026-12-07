@@ -16,13 +16,14 @@ import {
   publishFunnel,
   saveFunnelSettings,
   setFunnelChecklistItem,
+  setFunnelLook,
   unpublishFunnel,
   UserFacingError,
   type FunnelSettings,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/funnels`;
@@ -151,5 +152,24 @@ export async function removeFunnelStepAction(subAccountId: string, funnelId: str
     await asUser((tx) => removeFunnelStep(tx, subAccountId, funnelId, stepId, { force }));
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return null;
+  });
+}
+
+/** Funnel look (docs/FUNNELS.md "Funnel look"): colour, style and fonts on every section page of the funnel (drafts). */
+export async function setFunnelLookAction(subAccountId: string, funnelId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await adminScope(subAccountId);
+    const r = await asUser((tx) =>
+      setFunnelLook(tx, subAccountId, funnelId, {
+        primaryColor: formText(form, "primaryColor") || undefined,
+        style: formText(form, "style") === "dark" ? "dark" : "light",
+        font: formText(form, "font") === "serif" ? "serif" : "sans",
+        headingFont: formText(form, "headingFont"),
+        bodyFont: formText(form, "bodyFont"),
+      }),
+    );
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    const pages = `${r.updated} page${r.updated === 1 ? "" : "s"}`;
+    return { message: `Look set on ${pages}${r.skipped ? ` (${r.skipped} website page${r.skipped === 1 ? "" : "s"} kept their own)` : ""}. Publish the funnel to make it live.` };
   });
 }
