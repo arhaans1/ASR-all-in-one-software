@@ -188,6 +188,18 @@ contacts (add one, or remove one from the company) and their deals.
 - MCP connector: `list_companies`, `get_company`, `create_company`, `update_company`, `link_contacts_to_company`,
   `create_companies_from_contacts`, `delete_company`; `list_contacts` shows `companyId`.
 
+## Text-box list fields
+
+A custom field of type **Text-box list** (Contacts → Custom fields → Add field) holds several short entries, such as
+branches, children's names or extra addresses: up to 20 entries of up to 500 characters each.
+- On a contact or deal it's a box with one entry per line; blank lines and repeats are dropped.
+- CSV import, "Update contact field" in automations and the MCP connector accept one entry per line or entries
+  separated by semicolons (`Anna Nagar; Adyar`).
+- On forms it's a multi-line answer, one entry per line.
+- It's shown, exported and filled into merge fields with commas (`Anna Nagar, Adyar`); filters "contains" and
+  "empty" work on it.
+- Stored as a JSON list in `contacts.custom_fields` (the `list` value of `custom_field_type`, migration 0378).
+
 ## Custom objects
 
 **Contacts → Objects** lets an account keep its own kinds of records, like GoHighLevel's custom objects: Properties for

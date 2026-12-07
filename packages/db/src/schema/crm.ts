@@ -142,6 +142,7 @@ export const customFieldType = pgEnum("custom_field_type", [
   "radio",
   "time",
   "datetime",
+  "list",
 ]);
 
 /** Which kind of record a custom field belongs to. */

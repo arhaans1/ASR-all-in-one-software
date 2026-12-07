@@ -160,7 +160,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_custom_field",
-    "Add a contact (or deal) custom field (admins). Its key (returned) is how forms (create_form kind custom), update_contact and merge fields such as {{contact.<key>}} refer to it. Types: text, textarea, email, phone, url, number, monetary, select / multi_select / radio (need options), checkbox (yes/no), date, time (stored HH:MM), datetime (stored YYYY-MM-DDTHH:MM, local time). If a field with the same name exists, its key is returned instead.",
+    "Add a contact (or deal) custom field (admins). Its key (returned) is how forms (create_form kind custom), update_contact and merge fields such as {{contact.<key>}} refer to it. Types: text, textarea, list (text-box list: several entries; give them one per line, stored as a list), email, phone, url, number, monetary, select / multi_select / radio (need options), checkbox (yes/no), date, time (stored HH:MM), datetime (stored YYYY-MM-DDTHH:MM, local time). If a field with the same name exists, its key is returned instead.",
     {
       ...subArg,
       label: z.string().min(1).max(60).describe("Field name, e.g. Budget"),

@@ -9,10 +9,10 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
-| Text | Single line, multi-line, text-box list, rich text | Single line, multi-line |
+| Text | Single line, multi-line, text-box list, rich text | Single line, multi-line, text-box list (up to 20 entries, one per line; CSV cells may use semicolons; shown with commas). Rich text: not planned (plain text everywhere it's sent) |
 | Contact info | Email, phone, URL | Email, phone, URL |
 | Numbers | Number, monetary | Number, money (₹) |
-| Choices | Dropdown (single/multi), radio, checkbox group | Dropdown (one/many), radio, yes/no |
+| Choices | Dropdown (single/multi), radio, checkbox group | Dropdown (one choice), checkboxes (many choices; GHL's multi-select and checkbox group), radio, yes/no |
 | Dates | Date, time, date-time | Date, time, date and time (typed "30/11/2026 2:30 pm" or picked; shown Indian style; stored as the account's local time) |
 | Files | File upload, signature | Signature on forms (stored on the submission). File upload: never on public forms (decided) |
 | Other | User picker | Not a field type: contacts have an owner and deals an assigned person, which is what GHL's user picker is mostly used for (filters, bulk "assign owner", automations) |
