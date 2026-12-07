@@ -645,14 +645,14 @@ function MediaChooser({ data, format, value, subAccountId, onChange }: { data: B
   const items = (data?.media ?? []).filter((m) => (format === "video" ? m.mime.startsWith("video/") : m.mime.startsWith("image/")));
   return (
     <div>
-      <Label hint={format === "video" ? "MP4 or MOV from the media library" : "PNG, JPG or WebP from the media library (1080×1080 or larger works best)"}>{format === "video" ? "Video" : "Image"}</Label>
+      <Label hint={format === "video" ? "MP4 or MOV from the Library" : "PNG, JPG or WebP from the Library (1080×1080 or larger works best)"}>{format === "video" ? "Video" : "Image"}</Label>
       {!data ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : items.length === 0 ? (
         <p className="text-xs text-muted">
           No {format === "video" ? "videos" : "images"} yet.{" "}
           <a href={`/s/${subAccountId}/media`} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-            Upload in the media library →
+            Upload in the Library →
           </a>
         </p>
       ) : (
