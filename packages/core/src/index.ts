@@ -52,6 +52,7 @@ export * from "./ab-tests";
 export * from "./headless-forms";
 export * from "./forms-script";
 export * from "./contact-filter";
+export * from "./contact-columns";
 export * from "./smart-lists";
 export * from "./tag-manager";
 export * from "./contact-merge";
