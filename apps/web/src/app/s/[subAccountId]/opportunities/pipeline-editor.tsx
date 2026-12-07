@@ -31,17 +31,19 @@ export function PipelineSwitcher({
   pipelines,
   currentId,
   status,
+  view = "board",
   canManage,
 }: {
   subAccountId: string;
   pipelines: Pipeline[];
   currentId: string;
   status: string;
+  view?: "board" | "list";
   canManage: boolean;
 }) {
   const [creating, setCreating] = useState(false);
   const current = pipelines.find((p) => p.id === currentId);
-  const href = (id: string) => `?${new URLSearchParams({ pipeline: id, ...(status !== "open" ? { status } : {}) })}`;
+  const href = (id: string) => `?${new URLSearchParams({ pipeline: id, ...(status !== "open" ? { status } : {}), ...(view === "list" ? { view } : {}) })}`;
   return (
     <>
       <DropdownMenu

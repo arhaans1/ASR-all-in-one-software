@@ -1,5 +1,5 @@
 import { contactNotes, contacts, opportunities, pipelineStages, pipelines, profiles, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { CustomFieldChanges } from "./contacts";
 import { isForeignKeyViolation, UserFacingError } from "./errors";
@@ -228,4 +228,61 @@ export async function listContactOpportunities(tx: UserTx, subAccountId: string,
     .innerJoin(pipelines, eq(pipelines.id, opportunities.pipelineId))
     .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.contactId, contactId)))
     .orderBy(desc(opportunities.createdAt));
+}
+
+export const DEAL_BULK_MAX = 500;
+
+const bulkIds = (ids: string[]) => {
+  const unique = [...new Set(ids)].filter((id) => UUID.test(id));
+  if (unique.length === 0) throw new UserFacingError("Select at least one deal.");
+  if (unique.length > DEAL_BULK_MAX) throw new UserFacingError(`Select at most ${DEAL_BULK_MAX} deals at a time.`);
+  return unique;
+};
+
+export const dealBulkChange = z
+  .object({
+    stageId: z.uuid().optional(),
+    status: opportunityStatusInput.optional(),
+    lostReason: z.string().trim().max(500).optional(),
+  })
+  .refine((c) => c.stageId || c.status, { message: "Choose a stage or a status." });
+
+/**
+ * Moves the selected deals to a stage of their pipeline and/or sets their status, as the person (RLS). Returns how many
+ * deals changed. Deals of another pipeline than the stage's are refused.
+ */
+export async function bulkUpdateOpportunities(
+  tx: UserTx,
+  subAccountId: string,
+  ids: string[],
+  change: z.input<typeof dealBulkChange>,
+): Promise<number> {
+  const list = bulkIds(ids);
+  const c = dealBulkChange.parse(change);
+  try {
+    const rows = await tx
+      .update(opportunities)
+      .set({
+        ...(c.stageId ? { stageId: c.stageId } : {}),
+        ...(c.status ? { status: c.status, lostReason: c.status === "lost" ? c.lostReason || null : null } : {}),
+      })
+      .where(and(eq(opportunities.subAccountId, subAccountId), inArray(opportunities.id, list)))
+      .returning({ id: opportunities.id });
+    if (rows.length === 0) throw new UserFacingError("Those deals no longer exist, or you can't change them.");
+    return rows.length;
+  } catch (error) {
+    if (isForeignKeyViolation(error)) throw new UserFacingError("That stage isn't in these deals' pipeline.");
+    throw error;
+  }
+}
+
+/** Deletes the selected deals the person may delete (RLS); returns how many were deleted. */
+export async function bulkDeleteOpportunities(tx: UserTx, subAccountId: string, ids: string[]): Promise<number> {
+  const list = bulkIds(ids);
+  const rows = await tx
+    .delete(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), inArray(opportunities.id, list)))
+    .returning({ id: opportunities.id });
+  if (rows.length === 0) throw new UserFacingError("Those deals no longer exist, or you can't delete them.");
+  return rows.length;
 }
