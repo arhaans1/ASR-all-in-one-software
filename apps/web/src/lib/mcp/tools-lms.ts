@@ -53,6 +53,12 @@ const lessonShape = z.object({
 const moduleShape = z.object({
   title: z.string().trim().min(1).max(200),
   drip_days: z.number().int().min(0).max(3650).optional().describe("Days after enrolling before this module opens (0 = straight away)"),
+  drip_on: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional()
+    .describe("YYYY-MM-DD: the module opens on this date (midnight in the account's time zone) instead of after drip_days; null goes back to drip_days"),
   lessons: z.array(lessonShape).max(100).optional(),
 });
 const courseShape = {
@@ -62,6 +68,7 @@ const courseShape = {
   certificate_enabled: z.boolean().optional(),
   certificate_signer: z.string().max(120).optional(),
   comments_enabled: z.boolean().optional(),
+  lessons_in_order: z.boolean().optional().describe("Each lesson opens once the ones before it are complete"),
   modules: z.array(moduleShape).max(50).optional().describe("Modules and lessons in order. Matched by title: missing ones are added, existing ones updated; nothing is deleted."),
   group: z.boolean().optional().describe("true: give the course its own discussion group (its students join it)"),
 };
@@ -94,7 +101,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       adminUrl: `${ctx.origin}/s/${sub}/courses/${c.id}`,
       portalUrl: `${ctx.origin}/learn/${sub}/c/${c.id}`,
       group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/community/${c.group.id}`, portalUrl: `${ctx.origin}/learn/${sub}/community/${c.group.id}` } : null,
-      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
+      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
     };
   }
 
@@ -130,7 +137,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     const t = { agencyId: a.scope.agencyId, subAccountId: sub };
     let c = await getCourse(tx, sub, courseId);
     if (!c) throw new UserFacingError("No course with that id in this client account.");
-    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled];
+    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled, args.lessons_in_order];
     if (details.some((v) => v !== undefined)) {
       await updateCourse(tx, sub, courseId, {
         title: args.title ?? c.title,
@@ -140,22 +147,24 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
         certificateEnabled: args.certificate_enabled,
         certificateSigner: args.certificate_signer,
         commentsEnabled: args.comments_enabled,
+        lessonsInOrder: args.lessons_in_order,
       });
     }
     // A new course starts with an empty "Module 1": it becomes the first module asked for.
     const starter = isNew && args.modules?.length && c.modules.length === 1 && c.modules[0]!.lessons.length === 0 ? c.modules[0]! : null;
     for (const [i, m] of (args.modules ?? []).entries()) {
+      const dripOn = m.drip_on === undefined ? {} : { dripOn: m.drip_on };
       let mod = c.modules.find((x) => same(x.title, m.title));
       if (!mod && i === 0 && starter) {
-        await updateModule(tx, sub, starter.id, { title: m.title, dripDays: m.drip_days ?? 0 });
+        await updateModule(tx, sub, starter.id, { title: m.title, dripDays: m.drip_days ?? 0, ...dripOn });
         mod = { ...starter, title: m.title, dripDays: m.drip_days ?? 0 };
       } else if (!mod) {
         await addModule(tx, t, courseId, m.title);
         c = (await getCourse(tx, sub, courseId))!;
         mod = c.modules.filter((x) => same(x.title, m.title)).at(-1)!;
-        if (m.drip_days) await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days });
-      } else if ((m.drip_days !== undefined && m.drip_days !== mod.dripDays) || m.title !== mod.title) {
-        await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days ?? mod.dripDays });
+        if (m.drip_days || m.drip_on) await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days ?? 0, ...dripOn });
+      } else if ((m.drip_days !== undefined && m.drip_days !== mod.dripDays) || (m.drip_on !== undefined && m.drip_on !== mod.dripOn) || m.title !== mod.title) {
+        await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days ?? mod.dripDays, ...dripOn });
       }
       for (const l of m.lessons ?? []) {
         const found = mod.lessons.find((x) => same(x.title, l.title));

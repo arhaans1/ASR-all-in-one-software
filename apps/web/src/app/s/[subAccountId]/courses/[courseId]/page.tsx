@@ -82,7 +82,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           subAccountId={subAccountId}
           courseId={courseId}
           canEdit={manager}
-          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
+          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
         />
       ) : null}
 
@@ -258,6 +258,10 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" name="commentsEnabled" defaultChecked={course.commentsEnabled} className="mt-0.5 size-4" />
                   <span>Students can comment under lessons<span className="block text-xs text-muted">You reply and remove comments in the Comments tab.</span></span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="lessonsInOrder" defaultChecked={course.lessonsInOrder} className="mt-0.5 size-4" />
+                  <span>Lessons in order<span className="block text-xs text-muted">Each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).</span></span>
                 </label>
                 <fieldset className="space-y-3 rounded-lg border border-line p-4">
                   <legend className="px-1 text-sm font-medium text-ink">Certificate of completion</legend>

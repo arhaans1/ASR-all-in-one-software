@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -28,6 +28,8 @@ export const courses = pgTable(
     certificateSigner: text("certificate_signer"),
     /** Students can comment under lessons (lesson_comments). */
     commentsEnabled: boolean("comments_enabled").notNull().default(true),
+    /** Lessons in order: a lesson opens once every lesson before it is complete (app.student_lesson_open). */
+    lessonsInOrder: boolean("lessons_in_order").notNull().default(false),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -49,6 +51,8 @@ export const courseModules = pgTable(
     position: integer("position").notNull().default(0),
     /** Unlocks this many days after the student enrolls (0 = straight away). */
     dripDays: integer("drip_days").notNull().default(0),
+    /** Opens on this date instead (midnight in the account's time zone), whenever the student enrolled. */
+    dripOn: date("drip_on"),
     ...timestamps,
   },
   (t) => [

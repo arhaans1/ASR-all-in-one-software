@@ -81,6 +81,8 @@ export const courseDetailsInput = z.object({
   certificateSigner: z.string().trim().max(120, "Keep the signature line under 120 characters").optional(),
   /** Students can comment under lessons (docs/COURSES.md "Comments"). */
   commentsEnabled: z.boolean().optional(),
+  /** Each lesson opens once the ones before it are complete (docs/COURSES.md "Drip"). */
+  lessonsInOrder: z.boolean().optional(),
 });
 
 export async function updateCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseDetailsInput>) {
@@ -95,6 +97,7 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       ...(d.certificateEnabled === undefined ? {} : { certificateEnabled: d.certificateEnabled }),
       ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
       ...(d.commentsEnabled === undefined ? {} : { commentsEnabled: d.commentsEnabled }),
+      ...(d.lessonsInOrder === undefined ? {} : { lessonsInOrder: d.lessonsInOrder }),
     })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
     .catch(denied);
@@ -109,11 +112,24 @@ export async function addModule(tx: UserTx, scope: Omit<Scope, "userId">, course
   await tx.insert(courseModules).values({ ...scope, courseId, title: z.string().trim().min(1, "Name the module").max(200).parse(title), position: n }).catch(denied);
 }
 
-export const moduleInput = z.object({ title: z.string().trim().min(1, "Name the module").max(200), dripDays: z.coerce.number().int().min(0).max(3650) });
+export const moduleInput = z.object({
+  title: z.string().trim().min(1, "Name the module").max(200),
+  dripDays: z.coerce.number().int().min(0).max(3650),
+  /** "YYYY-MM-DD": opens on that date (midnight in the account's time zone) instead of after dripDays; null clears it, left out keeps it. */
+  dripOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date")
+    .refine((v) => {
+      const d = new Date(`${v}T00:00:00Z`);
+      return !Number.isNaN(+d) && d.toISOString().startsWith(v);
+    }, "Pick a date")
+    .nullable()
+    .optional(),
+});
 
 export async function updateModule(tx: UserTx, subAccountId: string, moduleId: string, input: z.input<typeof moduleInput>) {
-  const d = moduleInput.parse(input);
-  await tx.update(courseModules).set(d).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
+  const { dripOn, ...d } = moduleInput.parse(input);
+  await tx.update(courseModules).set({ ...d, ...(dripOn === undefined ? {} : { dripOn }) }).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
 }
 
 export async function deleteModule(tx: UserTx, subAccountId: string, moduleId: string) {
@@ -289,7 +305,10 @@ export type StudentCourse = {
   title: string;
   description: string | null;
   enrolled_at: string;
-  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean }[] }[];
+  /** Lessons open one by one, once the ones before are complete. */
+  lessons_in_order: boolean;
+  /** `open`: the student can watch it now (module unlocked and, with lessons in order, every lesson before it complete). */
+  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean; open: boolean }[] }[];
 };
 export type StudentLesson = {
   id: string;

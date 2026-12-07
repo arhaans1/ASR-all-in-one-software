@@ -96,7 +96,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
       </PortalShell>
     );
   }
-  const unlockedLessons = course.modules.filter((m) => m.unlocked).flatMap((m) => m.lessons);
+  // Lessons the student can open now: their module has opened and, with lessons in order, the ones before are complete.
+  const unlockedLessons = course.modules.flatMap((m) => m.lessons.filter((l) => l.open));
   const sp = await searchParams;
   const requested = sp.l;
   const groupOpen = !!info?.group_id && space.groups.some((g) => g.id === info.group_id && g.access);
@@ -171,13 +172,13 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               <ul>
                 {m.lessons.map((l) => (
                   <li key={l.id}>
-                    {m.unlocked ? (
+                    {l.open ? (
                       <Link href={`/learn/${subAccountId}/c/${courseId}?l=${l.id}`} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 ${l.id === lesson?.id ? "bg-black/5 font-medium" : ""}`}>
                         {l.completed ? <CheckCircle2 className="size-4 shrink-0" style={{ color }} /> : <Circle className="size-4 shrink-0 text-black/25" />}
                         <span className="truncate">{l.title}</span>
                       </Link>
                     ) : (
-                      <span className="flex items-center gap-2 px-2 py-1.5 text-sm text-black/40"><Lock className="size-3.5 shrink-0" /><span className="truncate">{l.title}</span></span>
+                      <span className="flex items-center gap-2 px-2 py-1.5 text-sm text-black/40" title={m.unlocked ? "Complete the lessons before this one to open it" : undefined}><Lock className="size-3.5 shrink-0" /><span className="truncate">{l.title}</span></span>
                     )}
                   </li>
                 ))}
@@ -219,7 +220,11 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                       </button>
                     </form>
                   )}
-                  {next ? <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="text-sm font-medium hover:underline">Next: {next.title} →</Link> : null}
+                  {next ? (
+                    <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="text-sm font-medium hover:underline">Next: {next.title} →</Link>
+                  ) : course.lessons_in_order && !lesson.completed && all.findIndex((l) => l.id === lesson.id) < all.length - 1 ? (
+                    <p className="text-sm text-black/55">Complete this lesson to open the next one.</p>
+                  ) : null}
                 </div>
               </div>
             </article>

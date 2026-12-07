@@ -30,7 +30,7 @@ test("community polls: the team posts a poll; a member votes, changes and takes 
 
   const email = `${unique("voter")}@gmail.com`;
   await main.getByRole("link", { name: "Members" }).click();
-  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Name").fill("Neha Kapoor");
   await page.getByRole("button", { name: "Add member" }).click();
   await expect(page.getByText(email)).toBeVisible();

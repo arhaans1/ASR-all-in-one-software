@@ -12,6 +12,24 @@ Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.
 
+## Drip and lessons in order
+
+Each module opens either **days after enrolling** (0 = straight away) or **on a date** (the module row's "Opens"
+picker in the Content tab): a date opens it at midnight in the account's time zone for everyone, whenever they
+enrolled, which suits cohorts and live launches. Students see "Opens on …" with a lock until then.
+
+**Lessons in order** (course Settings) opens each lesson only once every lesson before it (modules, then lessons, in
+their order) is complete; a required quiz or assignment has to be passed or approved first. The portal shows the
+later lessons locked and "Complete this lesson to open the next one". Un-completing a lesson closes the ones after
+it again; turning the setting off opens everything that has dripped.
+
+- `course_modules.drip_on` (date) and `courses.lessons_in_order` (migration 0388). `app.module_unlock_at` works out
+  when a module opens; `app.student_lesson_open(enrollment, lesson)` (server only) applies both rules, and
+  `student_course` (each lesson's `open`), `student_lesson`, `student_set_progress`, `student_submit_quiz`,
+  `student_submit_assignment` and `student_comment_enrollment` all use it (migration 0389).
+- AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
+  `drip_days`).
+
 ## Quizzes
 
 Any lesson can have a quiz (lesson editor → **Quiz**):

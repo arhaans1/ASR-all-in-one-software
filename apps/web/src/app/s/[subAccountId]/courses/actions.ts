@@ -52,6 +52,7 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         certificateEnabled: form.get("certificateEnabled") === "on",
         certificateSigner: formText(form, "certificateSigner"),
         commentsEnabled: form.get("commentsEnabled") === "on",
+        lessonsInOrder: form.get("lessonsInOrder") === "on",
       }),
     );
     revalidatePath(path(sub, courseId));
@@ -70,7 +71,7 @@ export async function deleteCourseAction(sub: string, courseId: string, _: Actio
 
 type Op =
   | { op: "addModule"; title: string }
-  | { op: "updateModule"; id: string; title: string; dripDays: number }
+  | { op: "updateModule"; id: string; title: string; dripDays: number; dripOn?: string | null }
   | { op: "deleteModule"; id: string }
   | { op: "move"; kind: "module" | "lesson"; id: string; direction: -1 | 1 }
   | { op: "addLesson"; moduleId: string; title: string }

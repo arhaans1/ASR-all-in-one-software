@@ -2619,6 +2619,20 @@
       "when": 1796637159112,
       "tag": "0387_lesson_free_preview_fn",
       "breakpoints": true
+    },
+    {
+      "idx": 374,
+      "version": "7",
+      "when": 1796638073192,
+      "tag": "0388_drip_on_lessons_in_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 375,
+      "version": "7",
+      "when": 1796638086363,
+      "tag": "0389_drip_on_lessons_in_order_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -1430,6 +1430,8 @@ describe("courses", () => {
     expect(await open(ids.subB1)).toBeNull();
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
     expect(await pgError(anon((tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
+    // Whether a lesson is open (drip and lessons in order) is asked only by the server.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_lesson_open(${l!.id}, ${l!.id})`)))).toBe("42501");
   });
 
   it("certificates are issued only by the database, read by the team, and checked publicly by code", async () => {
