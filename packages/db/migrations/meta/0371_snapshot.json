@@ -1,5 +1,5 @@
 {
-  "id": "67e47d00-22ff-48a9-91c6-403c7be5b10b",
+  "id": "a82767e7-7e29-442e-a1f7-4936412e0632",
   "prevId": "b75a4e34-f67c-4a71-9ed9-b7b738817155",
   "version": "7",
   "dialect": "postgresql",
@@ -10061,6 +10061,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "cc": {
+          "name": "cc",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bcc": {
+          "name": "bcc",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "body": {
           "name": "body",
           "type": "text",
@@ -14543,105 +14555,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.community_poll_votes": {
-      "name": "community_poll_votes",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "post_id": {
-          "name": "post_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "choice": {
-          "name": "choice",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "community_poll_votes_post_id_community_posts_id_fk": {
-          "name": "community_poll_votes_post_id_community_posts_id_fk",
-          "tableFrom": "community_poll_votes",
-          "tableTo": "community_posts",
-          "columnsFrom": [
-            "post_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_poll_votes_sub_account_fk": {
-          "name": "community_poll_votes_sub_account_fk",
-          "tableFrom": "community_poll_votes",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_poll_votes_post_id_contact_id_pk": {
-          "name": "community_poll_votes_post_id_contact_id_pk",
-          "columns": [
-            "post_id",
-            "contact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_poll_votes_choice_check": {
-          "name": "community_poll_votes_choice_check",
-          "value": "\"community_poll_votes\".\"choice\" between 0 and 5"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.community_posts": {
       "name": "community_posts",
       "schema": "",
@@ -14727,18 +14640,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "poll_options": {
-          "name": "poll_options",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "poll_closed_at": {
-          "name": "poll_closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "broadcast_id": {
           "name": "broadcast_id",
@@ -14859,14 +14760,6 @@
         "community_posts_image_check": {
           "name": "community_posts_image_check",
           "value": "\"community_posts\".\"image_url\" is null or (\"community_posts\".\"image_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"community_posts\".\"image_url\") <= 1000)"
-        },
-        "community_posts_poll_check": {
-          "name": "community_posts_poll_check",
-          "value": "\"community_posts\".\"poll_options\" is null or cardinality(\"community_posts\".\"poll_options\") between 2 and 6"
-        },
-        "community_posts_poll_closed_check": {
-          "name": "community_posts_poll_closed_check",
-          "value": "\"community_posts\".\"poll_closed_at\" is null or \"community_posts\".\"poll_options\" is not null"
         }
       },
       "isRLSEnabled": false
