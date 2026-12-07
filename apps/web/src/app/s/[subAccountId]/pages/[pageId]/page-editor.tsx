@@ -2,7 +2,7 @@
 
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical } from "lucide-react";
+  ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -16,7 +16,7 @@ import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/u
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { addPopupFormAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
+import { addPopupFormAction, copySectionAction, copyTargetsAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
 import { SectionSettings } from "./section-settings";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -67,6 +67,10 @@ export function PageEditor({
   const [live, setLive] = useState(published);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [rewriteFor, setRewriteFor] = useState<string | null>(null);
+  // "Copy to another page" (docs/FUNNELS.md): the section, and the account's other section pages once loaded.
+  const [copyFor, setCopyFor] = useState<string | null>(null);
+  const [copyTargets, setCopyTargets] = useState<{ id: string; title: string; slug: string }[] | null>(null);
+  const [copying, startCopying] = useTransition();
   const [addAt, setAddAt] = useState<number | null>(null);
   const [details, setDetails] = useState(false);
   const [popupOpen, setPopupOpen] = useState(false);
@@ -160,6 +164,7 @@ export function PageEditor({
         {AI_SECTION_TYPES.includes(s.type) ? <ToolButton label="Rewrite with AI" onClick={() => setRewriteFor(s.id)}><Sparkles /></ToolButton> : null}
         <ToolButton label="Links, images & items" onClick={() => setSettingsFor(s.id)}><Settings2 /></ToolButton>
         <ToolButton label="Duplicate" onClick={() => insert(i + 1, { ...structuredClone(s), id: newId() })}><Copy /></ToolButton>
+        <ToolButton label="Copy to another page" onClick={() => void openCopy(s.id)}><ClipboardCopy /></ToolButton>
         <ToolButton label="Delete section" disabled={sections.length <= 1} onClick={() => change({ ...content, sections: sections.filter((x) => x.id !== s.id) })}><Trash2 /></ToolButton>
       </div>
       {children}
@@ -170,6 +175,18 @@ export function PageEditor({
       </div>
     </div>
   );
+
+  const openCopy = async (sectionId: string) => {
+    setCopyFor(sectionId);
+    setCopyTargets(null);
+    const res = await copyTargetsAction(subAccountId, pageId);
+    if (!res.ok) {
+      setCopyFor(null);
+      return void toast.error(res.error);
+    }
+    setCopyTargets(res.data);
+  };
+  const copySection = sections.find((s) => s.id === copyFor);
 
   const settingsSection = sections.find((s) => s.id === settingsFor);
   const rewriteSection = sections.find((s) => s.id === rewriteFor);
@@ -282,6 +299,61 @@ export function PageEditor({
       <Sheet open={settingsSection !== undefined} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsSection ? `${SECTION_LABELS[settingsSection.type]} settings` : ""} description="Links, images, layout and list items.">
         {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} calendarOptions={calendarOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
       </Sheet>
+
+      <Dialog
+        open={copySection !== undefined}
+        onOpenChange={(o) => !o && !copying && setCopyFor(null)}
+        title="Copy to another page"
+        description={copySection ? `A copy of this ${SECTION_LABELS[copySection.type].toLowerCase()} section goes into the other page's draft. Publish that page to put it live.` : ""}
+      >
+        {copyTargets === null ? (
+          <p className="flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" /> Loading your pages…</p>
+        ) : copyTargets.length === 0 ? (
+          <p className="text-sm text-muted">There's no other page to copy to yet. Create one under Pages first (website pages made of HTML can't take sections).</p>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              const toPageId = String(f.get("toPage") ?? "");
+              const where = f.get("where") === "top" ? "top" : "end";
+              const target = copySection!;
+              const to = copyTargets.find((p) => p.id === toPageId);
+              startCopying(async () => {
+                // The copy is made from the saved page, so save the latest edits first.
+                if (save !== "saved" && !(await flush())) return;
+                const res = await copySectionAction(subAccountId, pageId, target.id, toPageId, where);
+                if (!res.ok) return void toast.error(res.error);
+                setCopyFor(null);
+                toast.success(`Section copied to "${to?.title ?? "the page"}".`, {
+                  action: { label: "Open it", onClick: () => router.push(`/s/${subAccountId}/pages/${toPageId}`) },
+                });
+              });
+            }}
+            className="space-y-3"
+          >
+            <div>
+              <Label htmlFor="copy-to-page">Page</Label>
+              <Select id="copy-to-page" name="toPage" required defaultValue="">
+                <option value="" disabled>Choose a page</option>
+                {copyTargets.map((p) => (
+                  <option key={p.id} value={p.id}>{p.title} (/{p.slug})</option>
+                ))}
+              </Select>
+            </div>
+            <fieldset className="flex gap-4 text-sm">
+              <legend className="sr-only">Where on the page</legend>
+              <label className="flex items-center gap-1.5"><input type="radio" name="where" value="end" defaultChecked /> At the end</label>
+              <label className="flex items-center gap-1.5"><input type="radio" name="where" value="top" /> At the top</label>
+            </fieldset>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={copying}>
+                {copying ? <Loader2 className="animate-spin" /> : <ClipboardCopy />} Copy section
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
 
       <Dialog open={rewriteSection !== undefined} onOpenChange={(o) => !o && !aiBusy && setRewriteFor(null)} title="Rewrite with AI" description="Say what to change. Your AI key is used.">
         <form

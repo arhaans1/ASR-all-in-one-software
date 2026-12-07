@@ -4,6 +4,7 @@ import {
   addPopupForm,
   AI_PROVIDERS,
   canManage,
+  copySectionToPage,
   openRouterAuthUrl,
   aiPromptInput,
   createApiToken,
@@ -18,6 +19,7 @@ import {
   getAccountBrandKit,
   generatePage,
   getPage,
+  listPages,
   prepareAiRequest,
   publishPage,
   recordAiUsage,
@@ -189,6 +191,25 @@ export async function duplicatePageAction(subAccountId: string, pageId: string):
     const copy = await asUser((tx) => duplicatePage(tx, scope, pageId));
     revalidatePath(base(subAccountId));
     return copy.id;
+  });
+}
+
+/** The account's other section pages, for "Copy to another page" in the editor. */
+export async function copyTargetsAction(subAccountId: string, pageId: string): Promise<DataResult<{ id: string; title: string; slug: string }[]>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const all = await asUser((tx) => listPages(tx, subAccountId));
+    return all.filter((p) => p.id !== pageId && !p.isHtml).map((p) => ({ id: p.id, title: p.title, slug: p.slug }));
+  });
+}
+
+/** Copies a section of the (just saved) page to another page's draft, at the top or the end. */
+export async function copySectionAction(subAccountId: string, pageId: string, sectionId: string, toPageId: string, where: "top" | "end"): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => copySectionToPage(tx, subAccountId, { fromPageId: pageId, sectionId, toPageId, position: where === "top" ? 0 : undefined }));
+    revalidatePath(`${base(subAccountId)}/${toPageId}`);
+    return null;
   });
 }
 

@@ -372,10 +372,13 @@ export const MAX_PAGE_HTML = 400_000;
 export const pageHtmlSchema = z.string().trim().min(1, "Add the page's HTML").max(MAX_PAGE_HTML, "The page is too large (400 KB at most)");
 export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeof content.html === "string";
 
+/** The most sections one page can have. */
+export const MAX_PAGE_SECTIONS = 40;
+
 export const pageContentSchema = z.object({
   theme: themeSchema,
   seo: storedSeoSchema,
-  sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional() }))).max(40),
+  sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional() }))).max(MAX_PAGE_SECTIONS),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),
