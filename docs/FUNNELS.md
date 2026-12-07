@@ -441,6 +441,28 @@ The heading ("Get instant access" by default) and subheading are edited on the p
   "heading": …, "subheading": …, "productId": …}` with `update_page` or `update_section` (`list_section_types`
   describes it; product ids from `list_products`).
 
+## Product catalog section
+
+A simple store on any page, like GoHighLevel's product list: a grid of the account's products, each with its picture,
+name, short description, price and a button to its checkout. Pages → a page → **Add section** → **Product catalog**,
+then in the section's settings pick up to 24 products (Add product, ↑ / ↓ to reorder, the bin to remove), an optional
+picture for each (an https link or one from the Media library) and the button text ("Buy now" by default). The
+heading ("Shop") and subheading are edited on the page.
+
+- Name, description (first 280 characters) and price come from the product under Payments, so they're never typed
+  twice; subscriptions and instalments show their schedule ("₹999 / month"). A product with limited stock that has
+  sold out shows **Sold out** instead of the button.
+- The button opens `/pay/<product id>`, the product's own checkout, with its order bump, coupons, GST, thank-you page
+  and upsells.
+- Only products of the same client account that can be sold (active, with its payment account connected) appear on
+  the live page; the others are left out, and with none left the whole section is. In the editor every item shows,
+  with a note where a product still has to be picked.
+- One product per checkout: a cart with several products in one payment is planned once the checkout changes in
+  progress have landed.
+- The AI page builder doesn't add it (it can't pick products for you). Through MCP, add `{"type": "products",
+  "heading": …, "subheading": …, "buttonLabel": "Buy now", "items": [{"productId": …, "imageUrl": … | null}]}` with
+  `update_page` or `update_section` (`list_section_types` describes it; product ids from `list_products`).
+
 ## Website (HTML) pages
 
 Besides pages built from sections, a page can be a whole HTML document: a custom website page written

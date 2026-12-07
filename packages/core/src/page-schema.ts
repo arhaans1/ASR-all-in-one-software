@@ -25,6 +25,8 @@ export const ICONS = [
 const icon = z.enum(ICONS).describe("Icon shown above the item");
 const href = z.string().describe('Link: a full https:// URL, "#section", "tel:+91…", "mailto:…" or "" for none');
 const imageUrl = z.string().nullable().describe("https:// image URL, or null for none (never invent URLs)");
+/** Most products one Product catalog section shows. */
+export const PRODUCTS_SECTION_MAX = 24;
 
 export const heroSection = z.object({
   type: z.literal("hero"),
@@ -126,6 +128,18 @@ export const checkoutSection = z.object({
   heading: z.string().nullable(),
   subheading: z.string().nullable(),
   productId: z.string().nullable().describe("Id of one of the business's products (list_products), or null"),
+});
+
+/** Product catalog (GHL's store / product list): a grid of the account's products, each with a Buy button to its checkout. */
+export const productsSection = z.object({
+  type: z.literal("products"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  buttonLabel: z.string().describe('The button on each product, e.g. "Buy now"'),
+  items: z
+    .array(z.object({ productId: z.string().nullable().describe("Id of one of the business's products (list_products), or null"), imageUrl }))
+    .max(PRODUCTS_SECTION_MAX)
+    .describe("The products to show, in order, each with an optional picture"),
 });
 
 export const videoSection = z.object({
@@ -251,6 +265,7 @@ export const SECTION_SCHEMAS = [
   formSection,
   bookingSection,
   checkoutSection,
+  productsSection,
   videoSection,
   countdownSection,
   gallerySection,
@@ -266,11 +281,11 @@ export const SECTION_SCHEMAS = [
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
- * What AI models fill in: every section but the order form (a real product), custom code (only people add code), the picture-only ones (gallery,
+ * What AI models fill in: every section but the order form and product catalog (real products), custom code (only people add code), the picture-only ones (gallery,
  * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar
  * and footer (shared across a site's pages), and the map (a real address).
  */
-const NOT_FOR_AI: readonly unknown[] = [checkoutSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, mapSection];
+const NOT_FOR_AI: readonly unknown[] = [checkoutSection, productsSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, mapSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -291,6 +306,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   form: "Form",
   booking: "Booking calendar",
   checkout: "Order form",
+  products: "Product catalog",
   video: "Video",
   countdown: "Countdown",
   gallery: "Gallery",
@@ -427,6 +443,8 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Book a time", subheading: "Pick a slot that suits you.", calendarId: null };
     case "checkout":
       return { type, heading: "Get instant access", subheading: null, productId: null };
+    case "products":
+      return { type, heading: "Shop", subheading: null, buttonLabel: "Buy now", items: [{ productId: null, imageUrl: null }] };
     case "video":
       return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
     case "countdown":

@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
-import { PageRenderer } from "@/components/page/page-renderer";
+import { PageRenderer, type CatalogProduct } from "@/components/page/page-renderer";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -46,6 +46,7 @@ export function PageEditor({
   calendars,
   calendarOptions,
   checkouts = {},
+  products = {},
   productOptions = [],
   brandColors = [],
 }: {
@@ -63,6 +64,8 @@ export function PageEditor({
   calendarOptions: { id: string; name: string }[];
   /** "Order form" sections: each product's checkout, rendered on the server, and the products to choose from. */
   checkouts?: Record<string, ReactNode>;
+  /** "Product catalog" sections: the products they can show. */
+  products?: Record<string, CatalogProduct>;
   productOptions?: { id: string; name: string }[];
   /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
   brandColors?: string[];
@@ -280,7 +283,7 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} products={products} />
         </EditContext.Provider>
       </div>
 

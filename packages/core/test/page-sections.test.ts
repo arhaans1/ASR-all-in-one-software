@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_SECTION_TYPES, aiSectionSchema, blankSection, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { AI_SECTION_TYPES, aiSectionSchema, blankSection, mapLinks, parsePageContent, PRODUCTS_SECTION_MAX, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
 
 describe("gallery and logos sections", () => {
   it("have blank versions the editor can add, which pass the schema", () => {
@@ -102,5 +102,29 @@ describe("order form (checkout) section", () => {
       sections: [{ id: "c", type: "checkout", heading: "Join today", subheading: null, productId: "11111111-2222-4333-8444-555555555555" }],
     });
     expect(content.sections[0]).toMatchObject({ type: "checkout", heading: "Join today", productId: "11111111-2222-4333-8444-555555555555" });
+  });
+});
+
+describe("product catalog section", () => {
+  it("starts with one empty product, passes the schema and is never written by the AI", () => {
+    const s = blankSection("products");
+    expect(sectionSchema.parse(s)).toMatchObject({ type: "products", heading: "Shop", buttonLabel: "Buy now", items: [{ productId: null, imageUrl: null }] });
+    expect(SECTION_LABELS.products).toBe("Product catalog");
+    expect(AI_SECTION_TYPES).not.toContain("products");
+    expect(aiSectionSchema.safeParse(s).success).toBe(false);
+  });
+
+  it("keeps the products, their pictures and their order; refuses more than the maximum", () => {
+    const a = "11111111-2222-4333-8444-555555555555";
+    const b = "66666666-7777-4888-9999-000000000000";
+    const content = parsePageContent({
+      title: "Shop",
+      theme: { primaryColor: "#123456", style: "light", font: "sans" },
+      seo: { title: "", description: "" },
+      sections: [{ id: "p", type: "products", heading: "Our courses", subheading: null, buttonLabel: "Enrol", items: [{ productId: b, imageUrl: "https://example.com/b.png" }, { productId: a, imageUrl: null }] }],
+    });
+    expect(content.sections[0]).toMatchObject({ type: "products", buttonLabel: "Enrol", items: [{ productId: b, imageUrl: "https://example.com/b.png" }, { productId: a, imageUrl: null }] });
+    const tooMany = { ...blankSection("products"), items: Array.from({ length: PRODUCTS_SECTION_MAX + 1 }, () => ({ productId: a, imageUrl: null })) };
+    expect(sectionSchema.safeParse(tooMany).success).toBe(false);
   });
 });

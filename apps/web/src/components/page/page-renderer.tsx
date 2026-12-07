@@ -125,7 +125,54 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
 const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string }>({ dark: false, serif: false, businessName: "" });
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; checkouts?: Record<string, ReactNode>; color: string; look?: PageLook }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; checkouts?: Record<string, ReactNode>; products?: Record<string, CatalogProduct>; color: string; look?: PageLook }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+
+/** A product a "Product catalog" section can show (lib/page-checkouts.tsx `loadPageProducts`). */
+export type CatalogProduct = { id: string; name: string; description: string | null; price: string; soldOut: boolean };
+
+/** The products of a "Product catalog" section that can be sold; in the editor, a placeholder for each unset item. */
+function ProductGrid({ items, buttonLabel }: { items: { productId: string | null; imageUrl: string | null }[]; buttonLabel: string }) {
+  const { products } = useContext(FormsContext);
+  const editing = useEditing();
+  const shown = items.flatMap((it, i) => {
+    const p = it.productId ? products?.[it.productId] : undefined;
+    return p || editing ? [{ it, p, i }] : [];
+  });
+  if (!shown.length) return null;
+  return (
+    <div className={cn("grid gap-6", shown.length === 1 ? "mx-auto max-w-sm" : shown.length === 2 || shown.length === 4 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3")}>
+      {shown.map(({ it, p, i }) => (
+        <article key={i} data-product={p?.id} className="flex flex-col overflow-hidden rounded-2xl bg-current/[0.03] ring-1 ring-current/10">
+          {editing || safeImageUrl(it.imageUrl) ? <Img src={it.imageUrl} alt={p?.name ?? "Product picture"} className="aspect-[4/3] w-full rounded-none" /> : null}
+          <div className="flex flex-1 flex-col p-5">
+            {p ? (
+              <>
+                <h3 className="text-lg font-semibold">{p.name}</h3>
+                {p.description ? <p className="mt-2 line-clamp-3 text-sm opacity-70">{p.description}</p> : null}
+                <p className="mt-4 text-xl font-bold">{p.price}</p>
+                <div className="mt-auto pt-4">
+                  {p.soldOut ? (
+                    <span className="inline-flex w-full justify-center rounded-full px-5 py-2.5 text-sm font-semibold opacity-60 ring-1 ring-current/20">Sold out</span>
+                  ) : (
+                    <a
+                      href={`/pay/${p.id}`}
+                      tabIndex={editing ? -1 : undefined}
+                      className={cn("inline-flex w-full justify-center rounded-full bg-[var(--p)] px-5 py-2.5 text-sm font-semibold text-[var(--on-p)] hover:opacity-90", editing && "pointer-events-none")}
+                    >
+                      {buttonLabel || "Buy now"}
+                    </a>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-sm opacity-60">Choose a product for item {i + 1} in this section&apos;s settings (or create one under Payments).</p>
+            )}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
 
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
   const { calendars, color } = useContext(FormsContext);
@@ -167,6 +214,13 @@ function IfCheckout({ productId, children }: { productId: string | null; childre
   const { checkouts } = useContext(FormsContext);
   const editing = useEditing();
   return editing || (productId && checkouts?.[productId]) ? <>{children}</> : null;
+}
+
+/** Live pages leave out a Product catalog section none of whose products can be sold (the editor always shows it). */
+function IfProducts({ items, children }: { items: { productId: string | null }[]; children: ReactNode }) {
+  const { products } = useContext(FormsContext);
+  const editing = useEditing();
+  return editing || items.some((it) => it.productId && products?.[it.productId]) ? <>{children}</> : null;
 }
 
 function FormBlock({ formId }: { formId: string | null }) {
@@ -573,6 +627,20 @@ function SectionBody({ s }: { s: StoredSection }) {
           </section>
         </IfCheckout>
       );
+    case "products":
+      return (
+        <IfProducts items={s.items}>
+          <section className="py-20">
+            <div className={wrap}>
+              <div className="mb-10 text-center empty:hidden">
+                <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+                <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+              </div>
+              <ProductGrid items={s.items} buttonLabel={s.buttonLabel} />
+            </div>
+          </section>
+        </IfProducts>
+      );
     case "form":
       return (
         <section className="py-20">
@@ -648,6 +716,7 @@ export function PageRenderer({
   forms = {},
   calendars = {},
   checkouts = {},
+  products = {},
 }: {
   content: PageContent;
   businessName: string;
@@ -656,6 +725,8 @@ export function PageRenderer({
   calendars?: Record<string, BookingCalendarData>;
   /** "Order form" sections' checkouts by product id, rendered on the server. */
   checkouts?: Record<string, ReactNode>;
+  /** "Product catalog" sections' products by id. */
+  products?: Record<string, CatalogProduct>;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -676,7 +747,7 @@ export function PageRenderer({
   };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
-    <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look }}>
+    <FormsContext.Provider value={{ forms, calendars, checkouts, products, color: p, look }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}

@@ -137,6 +137,9 @@ checkout), `status` (archived stops new sales).
 To sell on a funnel page itself, add an **Order form** section (`{"type": "checkout", "heading": …, "subheading": …,
 "productId": "<id from list_products>"}`) with `update_page` or `update_section`; `list_section_types` describes it.
 The visitor pays on the page with the product's own settings (order bump, coupons, GST, upsells).
+A **Product catalog** section (`{"type": "products", "heading": …, "subheading": …, "buttonLabel": "Buy now",
+"items": [{"productId": …, "imageUrl": … | null}]}`, up to 24) lists several products with prices, each button opening
+its checkout.
 
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.

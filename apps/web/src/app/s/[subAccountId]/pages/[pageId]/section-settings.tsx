@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, ICONS, PRODUCTS_SECTION_MAX, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -315,6 +315,71 @@ function SectionFields({
           <p className="mt-1 text-xs text-muted">
             Visitors fill in their details and pay right on the page, with the product&apos;s order bump, coupons and GST; its upsells follow
             the payment. If a product you just created doesn&apos;t show in the editor yet, reload the page.
+          </p>
+        </div>
+        {fieldsOf(s, set)}
+      </div>
+    );
+  }
+  if (section.type === "products") {
+    const items = section.items;
+    const setItem = (i: number, patch: Partial<(typeof items)[number]>) => set("items", items.map((it, n) => (n === i ? { ...it, ...patch } : it)));
+    const move = (i: number, d: -1 | 1) => {
+      const next = [...items];
+      [next[i], next[i + d]] = [next[i + d]!, next[i]!];
+      set("items", next);
+    };
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor="products-button">Button text</Label>
+          <Input id="products-button" value={section.buttonLabel} onChange={(e) => set("buttonLabel", e.target.value)} />
+          <p className="mt-1 text-xs text-muted">Each product&apos;s button opens its checkout page, with its order bump, coupons, GST and upsells.</p>
+        </div>
+        <div className="space-y-3">
+          <p className="text-sm font-semibold text-ink">Products</p>
+          {items.map((it, i) => (
+            <div key={i} className="space-y-3 rounded-lg border border-line p-3">
+              <div className="flex items-center justify-between text-xs font-medium text-muted">
+                <span>Product {i + 1}</span>
+                <span className="flex gap-1">
+                  <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)} className="rounded px-1 hover:bg-line disabled:opacity-30">
+                    ↑
+                  </button>
+                  <button type="button" aria-label="Move down" disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded px-1 hover:bg-line disabled:opacity-30">
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Remove product"
+                    disabled={items.length <= 1}
+                    onClick={() => set("items", items.filter((_, k) => k !== i))}
+                    className="rounded p-1 hover:bg-danger/10 hover:text-danger disabled:opacity-30"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </span>
+              </div>
+              <div>
+                <Label htmlFor={`products-item-${i}`}>Product</Label>
+                <Select id={`products-item-${i}`} value={it.productId ?? ""} onChange={(e) => setItem(i, { productId: e.target.value || null })}>
+                  <option value="">Choose a product…</option>
+                  {productOptions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <FieldEditor name="imageUrl" value={it.imageUrl} nullable onChange={(v) => setItem(i, { imageUrl: v as string | null })} />
+            </div>
+          ))}
+          <Button type="button" size="sm" variant="secondary" disabled={items.length >= PRODUCTS_SECTION_MAX} onClick={() => set("items", [...items, { productId: null, imageUrl: null }])}>
+            <Plus /> Add product
+          </Button>
+          <p className="text-xs text-muted">
+            The name, description and price come from the product (Payments). Products that can&apos;t be sold (inactive, or no payment account) are
+            left out of the live page. If a product you just created doesn&apos;t show here yet, reload the page.
           </p>
         </div>
         {fieldsOf(s, set)}

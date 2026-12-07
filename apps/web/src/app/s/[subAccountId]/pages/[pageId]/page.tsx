@@ -1,5 +1,5 @@
 import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, productChoices, siteFormPath, visibleModules, type BrandKit } from "@asr/core";
-import { loadPageCheckouts } from "@/lib/page-checkouts";
+import { loadPageCheckouts, loadPageProducts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -72,10 +72,11 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   const formList = choices.formList;
   const calendarList = canCalendars ? choices.calendarList : [];
   const productList = choices.productList;
-  const [forms, calendars, checkouts] = await Promise.all([
+  const [forms, calendars, checkouts, products] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
     loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
     loadPageCheckouts(subAccountId, page.content, productList.map((p) => p.id)),
+    loadPageProducts(subAccountId, page.content, productList.map((p) => p.id)),
   ]);
 
   return (
@@ -96,6 +97,7 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         calendars={calendars}
         calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
         checkouts={checkouts}
+        products={products}
         productOptions={productList}
         brandColors={choices.kit?.colors ?? []}
       />
