@@ -1,6 +1,7 @@
 "use client";
 
 import { emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
+import { renderMarketingFooterHtml } from "@asr/core/email-footer";
 import { ArrowDown, ArrowUp, Code, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Trash2, Type, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -41,7 +42,7 @@ function newBlock(type: EmailBlock["type"]): EmailBlock {
   }
 }
 
-const SAMPLE_FOOTER = "Your business, your address<br>Don't want these emails? <a href=\"#\" style=\"color:#8a8a93\">Unsubscribe</a>";
+const SAMPLE_FOOTER = renderMarketingFooterHtml({ businessName: "Your business", address: "Your address", unsubscribeUrl: "#" });
 
 type DesignerProps<D> = {
   value: D;

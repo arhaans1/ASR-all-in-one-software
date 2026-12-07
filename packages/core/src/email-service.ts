@@ -4,7 +4,7 @@
  * events (SES → SNS → /api/email/ses-events). "custom_smtp": the client's own mailbox (Channels).
  * Platform/system emails (invitations, sign-in) keep using Resend (platform-email.ts).
  */
-import { agencySendingDomains, emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, type UserTx } from "@asr/db";
+import { agencies, agencySendingDomains, emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -22,6 +22,7 @@ import type { MailAttachment } from "./attachments";
 import { renderEmailHtml, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
 import { appOrigin } from "./trigger-links";
+import { emailLogoSrc, footerAddress, renderMarketingFooterHtml, renderMarketingFooterText, wrapPlainEmailHtml } from "./email-footer";
 import { unsubscribeUrls } from "./unsubscribe-links";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -439,17 +440,46 @@ type ChannelRow = { address: string; display_name: string | null; settings: Reco
 const quoteName = (name: string) => `"${name.replace(/["\\\r\n]/g, "").slice(0, 100)}"`;
 
 /** The footer and headers marketing email must carry (CAN-SPAM, Gmail/Yahoo bulk-sender rules). */
-export function marketingCompliance(body: string, opts: { origin: string | null; contactId: string; postalAddress: string | null; businessName: string }) {
+export function marketingCompliance(body: string, opts: { origin: string | null; contactId: string; postalAddress: string | null; businessName: string; logoUrl?: string | null }) {
   if (!opts.origin) return { body, headers: {} as Record<string, string>, footerHtml: undefined as string | undefined };
   const links = unsubscribeUrls(opts.origin, opts.contactId);
-  const who = opts.postalAddress ? `${opts.businessName}, ${opts.postalAddress.replace(/\s*\n\s*/g, ", ")}` : opts.businessName;
-  const footer = [`—`, who, `Don't want these emails? Unsubscribe: ${links.page}`].join("\n");
-  const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const content = { businessName: opts.businessName, address: footerAddress(opts.postalAddress), unsubscribeUrl: links.page, logoUrl: opts.logoUrl };
   return {
-    body: `${body.trimEnd()}\n\n${footer}`,
+    body: `${body.trimEnd()}\n\n${renderMarketingFooterText(content)}`,
     headers: { "List-Unsubscribe": `<${links.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-    footerHtml: `${esc(who)}<br>Don't want these emails? <a href="${esc(links.page)}" style="color:#8a8a93;text-decoration:underline">Unsubscribe</a>`,
+    footerHtml: renderMarketingFooterHtml(content),
   };
+}
+
+/**
+ * Runs one read in a savepoint. A denied query aborts the Postgres transaction even after a
+ * catch, and the driver remembers the error, so a failed lookup must roll back to the savepoint
+ * before the send continues. Undefined means the lookup itself failed.
+ */
+async function readInSavepoint<T>(tx: UserTx, fn: (inner: UserTx) => Promise<T>): Promise<T | undefined> {
+  try {
+    return await tx.transaction(fn);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The agency logo, when it's a public https:// URL (there's no per-sub-account logo field).
+ * Sends run as app_service, which cannot read agencies, so the logo comes from app.agency_email_logo.
+ * If that function is missing or refused, fall back to a direct read (a signed-in session can see it).
+ */
+async function agencyLogoUrl(tx: UserTx, agencyId: string): Promise<string | null> {
+  const fromFn = await readInSavepoint(tx, async (inner) => {
+    const [row] = await inner.execute<{ logo: string | null }>(sql`select app.agency_email_logo(${agencyId}::uuid) as logo`);
+    return emailLogoSrc(row?.logo);
+  });
+  if (fromFn !== undefined) return fromFn;
+  const fromTable = await readInSavepoint(tx, async (inner) => {
+    const [row] = await inner.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId)).limit(1);
+    return emailLogoSrc(row?.branding?.logoUrl);
+  });
+  return fromTable ?? null;
 }
 
 export type EmailResult = { ok: true; providerId: string | null; via: EmailProvider; from: string } | { ok: false; error: string };
@@ -465,14 +495,16 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   let headers = { ...(m.headers ?? {}) };
   let footerHtml: string | undefined;
   if (m.marketing) {
-    const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name });
+    const logoUrl = await agencyLogoUrl(tx, s.agency_id);
+    const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl });
     body = c.body;
     headers = { ...headers, ...c.headers };
     footerHtml = c.footerHtml;
   }
   // Designed emails go out as their own HTML; plain ones get simple HTML (for open/click tracking).
+  // Marketing plain-text emails use a wrapper so the footer is small and the raw unsubscribe URL is not shown.
   // Custom HTML is cleaned again right before it goes out (also covers anything saved before cleaning existed).
-  const html = m.design ? renderEmailHtml(cleanDesign(m.design), (x) => x, { subject, footerHtml }) : null;
+  const html = m.design ? renderEmailHtml(cleanDesign(m.design), (x) => x, { subject, footerHtml }) : footerHtml ? wrapPlainEmailHtml(m.body, { subject, footerHtml }) : null;
 
   if (s.provider === "custom_smtp") {
     const [ch] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${m.subAccountId}::uuid, 'email')`);

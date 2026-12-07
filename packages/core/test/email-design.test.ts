@@ -116,8 +116,8 @@ describe("designed emails", () => {
     expect(m.subject).toBe("Diwali smiles, Asha");
     expect(m.html).toContain("Hi Asha &lt;3");
     expect(m.html).toContain('href="https://smile.example.com/book?c=Asha"');
-    expect(m.html).toMatch(/Smile Dental, 12 MG Road, Pune<br>Don't want these emails\? <a href="https:\/\/crm\.example\.test\/u\/[^"]+"/);
-    expect(m.text).toMatch(/^Hi Asha <3[\s\S]+Don't want these emails\? Unsubscribe: https:\/\/crm\.example\.test\/u\/\S+$/);
+    expect(m.html).toMatch(/Smile Dental<br>12 MG Road, Pune[\s\S]*Don't want these emails\? <a href="https:\/\/crm\.example\.test\/u\/[^"]+"/);
+    expect(m.text).toMatch(/^Hi Asha <3[\s\S]+Don't want these emails\?\nUnsubscribe: https:\/\/crm\.example\.test\/u\/\S+$/);
     expect(m.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
 
     // Switching back to plain text clears the design.

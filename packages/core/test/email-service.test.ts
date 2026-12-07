@@ -1,4 +1,4 @@
-import { contacts, emailSettings, emailUsage, messages, withService, withUser, type UserTx } from "@asr/db";
+import { agencies, contacts, emailSettings, emailUsage, messages, withService, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -213,10 +213,14 @@ describe("built-in email", () => {
     // Marketing: footer with the business name and postal address, and one-click unsubscribe headers.
     expect(await run((tx) => deliverMessage(tx, { ...q, marketing: { contactId } }, { ses }))).toBe("sent");
     const mk = sent.at(-1)!;
-    expect(mk.text).toMatch(/See you at 5pm\.\n\n—\nSmile Dental, 12 MG Road, Bengaluru 560001\nDon't want these emails\? Unsubscribe: https:\/\/crm\.example\.test\/u\/\S+$/);
+    expect(mk.text).toMatch(/See you at 5pm\.\n\n—\nSmile Dental\n12 MG Road, Bengaluru 560001\nDon't want these emails\?\nUnsubscribe: https:\/\/crm\.example\.test\/u\/\S+$/);
     expect(mk.headers).toEqual({ "List-Unsubscribe": expect.stringMatching(/^<https:\/\/crm\.example\.test\/api\/unsubscribe\/\S+>$/), "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
     expect(mk.tags?.kind).toBe("marketing");
-    expect(mk.html).toContain("<a href=");
+    expect(mk.html).toContain("Don't want these emails?");
+    expect(mk.html).toMatch(/<a href="https:\/\/crm\.example\.test\/u\/[^"]+"[^>]*>Unsubscribe<\/a>/);
+    expect(mk.html).toContain("font-size:12px");
+    expect(mk.html).not.toMatch(/Unsubscribe: https:/);
+    expect(mk.html).toContain("See you at 5pm.");
     const usage = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }));
     expect(usage).toEqual([expect.objectContaining({ name: "Smile Dental", sent: 2, delivered: 0 })]);
 
@@ -226,6 +230,40 @@ describe("built-in email", () => {
     expect(r).toMatchObject({ ok: true, via: "builtin_ses" });
     expect(sent.at(-1)!.tags?.kind).toBe("test");
     expect(marketingCompliance("x", { origin: null, contactId, postalAddress: null, businessName: "B" })).toEqual({ body: "x", headers: {} });
+  });
+
+  it("puts the agency https logo on marketing mail sent as the service role, and still sends if the lookup is refused", async () => {
+    await as(owner, (tx) => tx.update(agencies).set({ branding: { logoUrl: "https://cdn.example.com/logo.png" } }).where(eq(agencies.id, agencyId)));
+    const [logo] = await run((tx) => tx.execute<{ logo: string | null }>(sql`select app.agency_email_logo(${agencyId}::uuid) as logo`));
+    expect(logo?.logo).toBe("https://cdn.example.com/logo.png");
+    await expect(as(owner, (tx) => tx.execute(sql`select app.agency_email_logo(${agencyId}::uuid)`))).rejects.toSatisfy((error: { cause?: { code?: string } }) => error.cause?.code === "42501");
+
+    const contactId = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Meera", email: "meera-logo@example.com" }))).id;
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), contactId));
+    const q = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", subject: "Your visit", body: "See you at 5pm." })))!;
+    expect(await run((tx) => deliverMessage(tx, { ...q, marketing: { contactId } }, { ses }))).toBe("sent");
+    const mk = sent.at(-1)!;
+    expect(mk.html).toContain('src="https://cdn.example.com/logo.png"');
+    expect(mk.html).toContain('alt="Smile Dental"');
+    expect(mk.html).toContain("Unsubscribe</a>");
+    expect(mk.html).not.toMatch(/Unsubscribe: https:/);
+
+    await as(owner, (tx) => tx.update(agencies).set({ branding: { logoUrl: "http://cdn.example.com/insecure.png" } }).where(eq(agencies.id, agencyId)));
+    const [httpLogo] = await run((tx) => tx.execute<{ logo: string | null }>(sql`select app.agency_email_logo(${agencyId}::uuid) as logo`));
+    expect(httpLogo?.logo).toBeNull();
+    expect(await run((tx) => deliverMessage(tx, { ...q, marketing: { contactId } }, { ses }))).toBe("sent");
+    expect(sent.at(-1)!.html).not.toContain("<img");
+    expect(sent.at(-1)!.html).toContain("Unsubscribe</a>");
+
+    // The function call is refused: the savepoint rolls that error back and the send still goes out.
+    await t.admin.execute(sql`revoke execute on function app.agency_email_logo(uuid) from app_service`);
+    try {
+      expect(await run((tx) => deliverMessage(tx, { ...q, marketing: { contactId } }, { ses }))).toBe("sent");
+      expect(sent.at(-1)!.html).toContain("Unsubscribe</a>");
+      expect(sent.at(-1)!.html).not.toContain("<img");
+    } finally {
+      await t.admin.execute(sql`grant execute on function app.agency_email_logo(uuid) to app_service`);
+    }
   });
 
   it("verifies a domain with SES and sends from it once verified", async () => {

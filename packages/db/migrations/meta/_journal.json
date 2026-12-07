@@ -2495,9 +2495,16 @@
       "breakpoints": true
     },
     {
-      "idx": 356,
+      "idx": 358,
       "version": "7",
-      "when": 1796617063807,
+      "when": 1796618100000,
+      "tag": "0375_agency_email_logo",
+      "breakpoints": true
+    },
+    {
+      "idx": 359,
+      "version": "7",
+      "when": 1796618200000,
       "tag": "0374_broadcast_audience",
       "breakpoints": true
     }
