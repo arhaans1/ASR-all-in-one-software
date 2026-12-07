@@ -131,6 +131,23 @@ contacts** and **Delete contacts**.
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
 
+## Summarise with AI
+
+The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the
+account's own AI key (Pages → AI settings; one AI request from the plan, billed to the client's Claude, ChatGPT, Grok or
+OpenRouter account) writes 3 to 6 short lines (who they are, what they bought or booked, where a deal stands, what they
+last asked and when, anything open) and one suggested next step.
+
+- What it reads, as the person (row-level security decides, so a teammate without Conversations doesn't send messages
+  to the AI): the contact's details, tags, lead score and Do not disturb, the 15 newest notes, the 30 newest messages,
+  up to 10 deals (stage, pipeline, value, lost reason), appointments, tasks and paid orders.
+- Nothing is saved and nothing is sent to the contact. **Save as note** adds the summary and next step as a note written
+  by the person. **Refresh** writes a new one.
+- The AI key lives under Funnels & Websites; a teammate without it is asked to go to an admin.
+
+Code: `packages/core/src/contact-ai.ts` (`summarizeContact`, `contactAiContext`), the card in
+`apps/web/src/app/s/[subAccountId]/contacts/[contactId]/ai-summary-card.tsx`.
+
 ## Tasks
 
 A task is a follow-up on a contact ("Call back about the quote"): a title, optional notes, an optional due time and
