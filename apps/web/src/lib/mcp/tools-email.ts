@@ -104,12 +104,18 @@ async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
     }
     if (s.type === "wait") return { ...rest, id, amount: s.amount ?? 1, unit: s.unit ?? "days" };
     if (s.type === "if_else") {
-      const r = rest as { yes?: StepIn[]; no?: StepIn[] };
+      const r = rest as { yes?: StepIn[]; no?: StepIn[]; branches?: (Record<string, unknown> & { steps?: StepIn[] })[] };
       const yes = [];
       for (const x of r.yes ?? []) yes.push(await build(x));
+      const branches = [];
+      for (const [k, b] of (r.branches ?? []).entries()) {
+        const bs = [];
+        for (const x of b.steps ?? []) bs.push(await build(x));
+        branches.push({ ...b, id: typeof b.id === "string" && b.id ? b.id : `${id}_b${k + 1}`, steps: bs });
+      }
       const no = [];
       for (const x of r.no ?? []) no.push(await build(x));
-      return { ...rest, id, yes, no };
+      return { ...rest, id, yes, branches, no };
     }
     // Any other step: as the app stores it (checked below).
     return { ...rest, id };

@@ -836,14 +836,25 @@ const simpleSteps = [
 export const simpleStepSchema = z.discriminatedUnion("type", simpleSteps);
 export type SimpleStep = z.infer<typeof simpleStepSchema>;
 
-const ifElseStep = z.object({
-  id,
-  type: z.literal("if_else"),
+const branchCondition = {
   condition: z.enum(Object.keys(BRANCH_CONDITIONS) as [BranchCondition, ...BranchCondition[]]),
   tag: z.string().trim().max(50).default(""),
   field: z.string().trim().max(60).default(""),
   value: z.string().trim().max(200).default(""),
+};
+/** An "Else if" of an If / else: checked, in order, when the main condition (and earlier branches) didn't match. */
+const elseIfBranch = z.object({ id, ...branchCondition, steps: z.array(simpleStepSchema).max(25).default([]) });
+export type ElseIfBranch = z.infer<typeof elseIfBranch>;
+/** Most "Else if" branches on one If / else. */
+export const MAX_ELSE_IF = 8;
+
+const ifElseStep = z.object({
+  id,
+  type: z.literal("if_else"),
+  ...branchCondition,
   yes: z.array(simpleStepSchema).max(25).default([]),
+  /** "Else if" branches between Yes and No (the first that matches runs; No runs when none does). */
+  branches: z.array(elseIfBranch).max(MAX_ELSE_IF).optional(),
   no: z.array(simpleStepSchema).max(25).default([]),
 });
 
@@ -854,23 +865,30 @@ export type IfElseStep = z.infer<typeof ifElseStep>;
 /** Every step, including those inside If / else branches (for validation and lookups). */
 /** A workflow's "Send email" steps in order, labelled "Email 2: <subject>" (the number is what MCP's email_number means). */
 export function emailSteps(steps: unknown[]): { stepId: string; label: string }[] {
-  type Raw = { type?: unknown; id?: unknown; subject?: unknown; yes?: unknown; no?: unknown };
+  type Raw = { type?: unknown; id?: unknown; subject?: unknown; yes?: unknown; no?: unknown; branches?: unknown };
   const list = (v: unknown) => (Array.isArray(v) ? (v as Raw[]).filter((s) => s && typeof s === "object") : []);
-  // allSteps' order: each If / else's "yes" steps, then its "no" steps.
-  const flat = list(steps).flatMap((s) => (s.type === "if_else" ? [s, ...list(s.yes), ...list(s.no)] : [s]));
+  // allSteps' order: each If / else's "yes" steps, its "else if" steps, then its "no" steps.
+  const branchSteps = (v: unknown) => (Array.isArray(v) ? (v as { steps?: unknown }[]).flatMap((b) => list(b?.steps)) : []);
+  const flat = list(steps).flatMap((s) => (s.type === "if_else" ? [s, ...list(s.yes), ...branchSteps(s.branches), ...list(s.no)] : [s]));
   return flat
     .filter((s) => s.type === "send_email" && typeof s.id === "string")
     .map((s, i) => ({ stepId: s.id as string, label: `Email ${i + 1}: ${String(s.subject ?? "").slice(0, 80) || "(no subject)"}` }));
 }
 
 export function allSteps(steps: WorkflowStep[]): WorkflowStep[] {
-  return steps.flatMap((s) => (s.type === "if_else" ? [s, ...s.yes, ...s.no] : [s]));
+  return steps.flatMap((s) => (s.type === "if_else" ? [s, ...s.yes, ...(s.branches ?? []).flatMap((b) => b.steps), ...s.no] : [s]));
+}
+
+/** An "Else if" branch as the If / else test the runner checks (same condition fields, its own id). */
+export function elseIfTest(s: IfElseStep, b: ElseIfBranch): IfElseStep {
+  return { id: b.id, type: "if_else", condition: b.condition, tag: b.tag, field: b.field, value: b.value, yes: [], branches: [], no: [] };
 }
 
 /**
  * The flat program the runner walks (an enrollment's current_step is a position in it):
- * an If / else becomes a test that falls through to its "yes" steps or jumps to its "no" steps,
- * and the end of "yes" jumps past "no".
+ * an If / else becomes a test that falls through to its "yes" steps or jumps to the next test, and the end of
+ * "yes" jumps past the rest. Each "else if" is another test (with its steps and a jump to the end) between "yes"
+ * and "no", so an If / else without them compiles exactly as before.
  */
 export type ProgramOp = { op: "run"; step: SimpleStep } | { op: "if"; step: IfElseStep; elseAt: number } | { op: "goto"; to: number };
 export function compileWorkflow(steps: WorkflowStep[]): ProgramOp[] {
@@ -880,14 +898,23 @@ export function compileWorkflow(steps: WorkflowStep[]): ProgramOp[] {
       out.push({ op: "run", step: s });
       continue;
     }
-    const test: ProgramOp & { op: "if" } = { op: "if", step: s, elseAt: -1 };
+    const skips: (ProgramOp & { op: "goto" })[] = [];
+    let test: ProgramOp & { op: "if" } = { op: "if", step: s, elseAt: -1 };
     out.push(test);
     for (const y of s.yes) out.push({ op: "run", step: y });
-    const skip: ProgramOp & { op: "goto" } = { op: "goto", to: -1 };
-    out.push(skip);
+    skips.push({ op: "goto", to: -1 });
+    out.push(skips[skips.length - 1]!);
+    for (const b of s.branches ?? []) {
+      test.elseAt = out.length;
+      test = { op: "if", step: elseIfTest(s, b), elseAt: -1 };
+      out.push(test);
+      for (const y of b.steps) out.push({ op: "run", step: y });
+      skips.push({ op: "goto", to: -1 });
+      out.push(skips[skips.length - 1]!);
+    }
     test.elseAt = out.length;
     for (const n of s.no) out.push({ op: "run", step: n });
-    skip.to = out.length;
+    for (const skip of skips) skip.to = out.length;
   }
   return out;
 }
@@ -902,7 +929,7 @@ export function programPositions(steps: WorkflowStep[]): Map<string, number> {
 }
 
 export function newStep(type: StepType, stepId: string): WorkflowStep {
-  if (type === "if_else") return { id: stepId, type, condition: "has_tag", tag: "", field: "", value: "", yes: [], no: [] };
+  if (type === "if_else") return { id: stepId, type, condition: "has_tag", tag: "", field: "", value: "", yes: [], branches: [], no: [] };
   if (type === "webhook") return { id: stepId, type, url: "", secret: "" };
   return newSimpleStep(type, stepId);
 }

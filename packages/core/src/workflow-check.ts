@@ -82,7 +82,7 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "channel qr: free text through a linked WhatsApp (QR) number, any time (body); qrFrom: auto (the conversation's number, then the contact owner's, then the default) | owner (the contact owner's number) | a number's id (list_whatsapp_numbers). channel api: the official Cloud API, either an approved template (template = its name, language, params for {{1}}, {{2}}…, header for a header variable, urlButtons [{ index, param }] for link buttons ending in {{1}}) or free text in body (only within 24 hours of the contact's last message).",
   send_whatsapp_template: "Older form of send_whatsapp with channel api + template; params fill {{1}}, {{2}}… in order. list_whatsapp_templates shows each approved template's variables.",
   if_else:
-    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open | won | lost | abandoned: they have a deal with that status), opened_email | clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key.",
+    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open | won | lost | abandoned: they have a deal with that status), opened_email | clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). branches (optional, up to 8): else-if branches [{ id, condition, tag, field, value, steps }] with the same condition fields, checked in order when the main condition is false; the first that matches runs its steps, no runs when none does (e.g. lead_score at least 80 → yes, else if at least 40 → nurture, no → cold). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key.",
   adjust_score: "mode: add | subtract | set; amount: a whole number 0-100000. The lead score can go below 0. Use the lead_score_reached trigger or an if_else with field lead_score to act on it.",
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   start_workflow: "Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row.",
@@ -207,10 +207,14 @@ export function checkWorkflowSteps(steps: unknown[]): WorkflowStep[] {
         problems.push(`${where}: an If / else can't go inside another one.`);
         return null;
       }
-      const s = raw as { yes?: unknown; no?: unknown };
+      const s = raw as { yes?: unknown; no?: unknown; branches?: unknown };
       const yes = (Array.isArray(s.yes) ? s.yes : []).map((x, i) => check(x, `${where} yes ${i + 1}`, true));
       const no = (Array.isArray(s.no) ? s.no : []).map((x, i) => check(x, `${where} no ${i + 1}`, true));
-      const r = stepSchema.safeParse({ ...(raw as object), yes, no });
+      const branches = (Array.isArray(s.branches) ? s.branches : []).map((b, k) => {
+        const br = b && typeof b === "object" ? (b as { steps?: unknown }) : {};
+        return { ...br, steps: (Array.isArray(br.steps) ? br.steps : []).map((x, i) => check(x, `${where} else if ${k + 1} step ${i + 1}`, true)) };
+      });
+      const r = stepSchema.safeParse({ ...(raw as object), yes, no, branches });
       if (!r.success) problems.push(`${where} (if_else) ${issueText(r.error.issues)}`);
       return r.success ? r.data : null;
     }

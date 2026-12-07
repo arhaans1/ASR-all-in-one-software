@@ -53,22 +53,29 @@ export const workflowInput = z
       if (s.type === "ai_prompt" && s.saveTo !== "none" && !/^[a-z0-9_]{1,60}$/.test(s.target)) ctx.addIssue({ code: "custom", message: s.saveTo === "field" ? "Choose the contact field for the “Ask AI” answer" : "Choose the custom value for the “Ask AI” answer", path: ["steps"] });
       if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
       if (s.type === "if_else") {
-        if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
-        if ((s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least" || s.condition === "field_contains") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
-        if (s.condition === "field_at_least" && !/^-?\d+(\.\d+)?$/.test(s.value)) ctx.addIssue({ code: "custom", message: "Enter a number for “is at least” in the “If / else” step", path: ["steps"] });
-        if (s.condition === "field_contains" && !s.value) ctx.addIssue({ code: "custom", message: "Enter the text to look for in the “If / else” step", path: ["steps"] });
-        if (s.condition === "dnd_on" && !["email", "whatsapp", "any"].includes(s.field)) ctx.addIssue({ code: "custom", message: "Choose email, WhatsApp or either for the “If / else” step", path: ["steps"] });
-        if (s.condition === "in_stage" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the stage for the “If / else” step", path: ["steps"] });
-        if (s.condition === "has_course" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the course for the “If / else” step", path: ["steps"] });
-        if (s.condition === "has_community" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the community for the “If / else” step", path: ["steps"] });
-        if (s.condition === "deal_status" && (!["open", "won", "lost", "abandoned"].includes(s.value) || (s.field !== "" && !UUID.test(s.field)))) ctx.addIssue({ code: "custom", message: "Choose the deal status for the “If / else” step", path: ["steps"] });
-        if (s.condition === "random" && !(/^\d{1,2}$/.test(s.value) && Number(s.value) >= 1)) ctx.addIssue({ code: "custom", message: "Enter the percent (1-99) that goes down “Yes” in the “If / else” step", path: ["steps"] });
+        const conditions = [s, ...(s.branches ?? [])];
+        for (const c of conditions) {
+          if ((c.condition === "has_tag" || c.condition === "missing_tag") && !c.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
+          if ((c.condition === "field_equals" || c.condition === "field_not_empty" || c.condition === "field_at_least" || c.condition === "field_contains") && !c.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
+          if (c.condition === "field_at_least" && !/^-?\d+(\.\d+)?$/.test(c.value)) ctx.addIssue({ code: "custom", message: "Enter a number for “is at least” in the “If / else” step", path: ["steps"] });
+          if (c.condition === "field_contains" && !c.value) ctx.addIssue({ code: "custom", message: "Enter the text to look for in the “If / else” step", path: ["steps"] });
+          if (c.condition === "dnd_on" && !["email", "whatsapp", "any"].includes(c.field)) ctx.addIssue({ code: "custom", message: "Choose email, WhatsApp or either for the “If / else” step", path: ["steps"] });
+          if (c.condition === "in_stage" && !UUID.test(c.field)) ctx.addIssue({ code: "custom", message: "Choose the stage for the “If / else” step", path: ["steps"] });
+          if (c.condition === "has_course" && !UUID.test(c.field)) ctx.addIssue({ code: "custom", message: "Choose the course for the “If / else” step", path: ["steps"] });
+          if (c.condition === "has_community" && !UUID.test(c.field)) ctx.addIssue({ code: "custom", message: "Choose the community for the “If / else” step", path: ["steps"] });
+          if (c.condition === "deal_status" && (!["open", "won", "lost", "abandoned"].includes(c.value) || (c.field !== "" && !UUID.test(c.field)))) ctx.addIssue({ code: "custom", message: "Choose the deal status for the “If / else” step", path: ["steps"] });
+          if (c.condition === "random" && !(/^\d{1,2}$/.test(c.value) && Number(c.value) >= 1)) ctx.addIssue({ code: "custom", message: "Enter the percent (1-99) that goes down “Yes” in the “If / else” step", path: ["steps"] });
+        }
+        for (const b of s.branches ?? []) {
+          if (ids.has(b.id) || b.id === s.id) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps"] });
+          ids.add(b.id);
+        }
       }
       ids.add(s.id);
     });
     // Nothing runs after "Delete contact": it must end its list (the workflow, or its If / else branch).
     const lastOnly = (list: WorkflowStep[]) => list.some((s, i) => s.type === "delete_contact" && i < list.length - 1);
-    if (lastOnly(v.steps) || v.steps.some((s) => s.type === "if_else" && (lastOnly(s.yes) || lastOnly(s.no))))
+    if (lastOnly(v.steps) || v.steps.some((s) => s.type === "if_else" && (lastOnly(s.yes) || lastOnly(s.no) || (s.branches ?? []).some((b) => lastOnly(b.steps)))))
       ctx.addIssue({ code: "custom", message: "“Delete contact” must be the last step (of the workflow or of its If / else branch): nothing runs after it", path: ["steps"] });
       if (v.trigger.type === "date_reminder" && !v.trigger.field) ctx.addIssue({ code: "custom", message: "Choose the date field for the reminder", path: ["trigger"] });
       if ((v.trigger.type === "opportunity_stage_changed" || v.trigger.type === "opportunity_stale") && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
@@ -175,7 +182,8 @@ async function metaStepProblem(tx: UserTx, subAccountId: string, workflowId: str
 /** Email steps with custom HTML cleaned (email-html.ts) and their text version refreshed, branches included. */
 export function cleanStepDesigns(steps: WorkflowStep[]): WorkflowStep[] {
   return steps.map((s): WorkflowStep => {
-    if (s.type === "if_else") return { ...s, yes: cleanStepDesigns(s.yes) as typeof s.yes, no: cleanStepDesigns(s.no) as typeof s.no };
+    if (s.type === "if_else")
+      return { ...s, yes: cleanStepDesigns(s.yes) as typeof s.yes, branches: (s.branches ?? []).map((b) => ({ ...b, steps: cleanStepDesigns(b.steps) as typeof b.steps })), no: cleanStepDesigns(s.no) as typeof s.no };
     if (s.type === "send_email" && isHtmlDesign(s.design)) {
       const design = cleanDesign(s.design);
       return { ...s, design, body: designBody(design) };

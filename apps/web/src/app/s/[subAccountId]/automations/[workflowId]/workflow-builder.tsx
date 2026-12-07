@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -37,19 +37,37 @@ type Progress = {
 };
 const newId = () => Math.random().toString(16).slice(2, 10);
 
-/** Which list a step lives in: the top level, or one branch of an If / else. */
-type ListKey = { parent: null } | { parent: string; branch: "yes" | "no" };
+/** Which list a step lives in: the top level, or one branch of an If / else ("yes", "no" or an "else if" branch's id). */
+type ListKey = { parent: null } | { parent: string; branch: string };
 function editList(steps: WorkflowStep[], key: ListKey, f: (list: WorkflowStep[]) => WorkflowStep[]): WorkflowStep[] {
   if (key.parent === null) return f(steps);
   const { parent, branch } = key;
-  return steps.map((s) => (s.type === "if_else" && s.id === parent ? { ...s, [branch]: f(s[branch]) as SimpleStep[] } : s));
+  return steps.map((s) => {
+    if (s.type !== "if_else" || s.id !== parent) return s;
+    if (branch === "yes" || branch === "no") return { ...s, [branch]: f(s[branch]) as SimpleStep[] };
+    return { ...s, branches: (s.branches ?? []).map((b) => (b.id === branch ? { ...b, steps: f(b.steps) as SimpleStep[] } : b)) };
+  });
 }
 function updateDeep(steps: WorkflowStep[], id: string, patch: Partial<WorkflowStep>): WorkflowStep[] {
   return steps.map((s) => {
     if (s.id === id) return { ...s, ...patch } as WorkflowStep;
-    if (s.type === "if_else") return { ...s, yes: updateDeep(s.yes, id, patch) as SimpleStep[], no: updateDeep(s.no, id, patch) as SimpleStep[] };
+    if (s.type === "if_else")
+      return {
+        ...s,
+        yes: updateDeep(s.yes, id, patch) as SimpleStep[],
+        branches: s.branches?.map((b) => ({ ...b, steps: updateDeep(b.steps, id, patch) as SimpleStep[] })),
+        no: updateDeep(s.no, id, patch) as SimpleStep[],
+      };
     return s;
   });
+}
+/** Changes an "else if" branch itself (its condition), or removes it (patch null). */
+function editBranch(steps: WorkflowStep[], parent: string, branchId: string, patch: Partial<ElseIfBranch> | null): WorkflowStep[] {
+  return steps.map((s) =>
+    s.type === "if_else" && s.id === parent
+      ? { ...s, branches: (s.branches ?? []).flatMap((b) => (b.id !== branchId ? [b] : patch ? [{ ...b, ...patch }] : [])) }
+      : s,
+  );
 }
 const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
@@ -96,6 +114,16 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     setSteps((all) => editList(all, key, (list) => list.filter((x) => x.id !== id)));
     touch();
   };
+  const branchChange = (parent: string, branchId: string, patch: Partial<ElseIfBranch> | null) => {
+    setSteps((all) => editBranch(all, parent, branchId, patch));
+    touch();
+  };
+  const addBranch = (parent: string) => {
+    const b: ElseIfBranch = { id: newId(), condition: "has_tag", tag: "", field: "", value: "", steps: [] };
+    setSteps((all) => all.map((s) => (s.type === "if_else" && s.id === parent ? { ...s, branches: [...(s.branches ?? []), b] } : s)));
+    setOpen(b.id);
+    touch();
+  };
   const add = (key: ListKey, type: StepType) => {
     let st = key.parent === null ? newStep(type, newId()) : newSimpleStep(type as Exclude<StepType, "if_else">, newId());
     if (st.type === "send_whatsapp" && options.whatsapp.includes("api") && !options.whatsapp.includes("qr")) st = { ...st, channel: "api" };
@@ -120,7 +148,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     if (funnelDs) return null;
     return options.funnel ? `Needs a Meta dataset: the funnel “${options.funnel.funnelName}” has none.` : "Needs a Meta dataset: choose one in this step.";
   };
-  const renderList = (key: ListKey, list: WorkflowStep[], prefix: string): React.ReactNode => (
+  const renderList = (key: ListKey, list: WorkflowStep[], prefix: string, addSuffix = ""): React.ReactNode => (
     <>
       {list.map((s, i) => (
         <Card key={s.id} className={cn(open === s.id && "ring-2 ring-brand/40", s.type === "if_else" && "border-brand/30")}>
@@ -142,19 +170,45 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={steps.map((t, k) => ({ id: t.id, label: `${k + 1}. ${describeStep(t)}` }))} emails={emailSteps(steps)} onChange={(p) => update(s.id, p)} /> : null}
           {s.type === "if_else" ? (
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
-              {(["yes", "no"] as const).map((branch) => (
-                <div key={branch} className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
-                  <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{branch === "yes" ? "Yes" : "No"}</p>
-                  {renderList({ parent: s.id, branch }, s[branch], `${branch === "yes" ? "Y" : "N"}`)}
-                  {s[branch].length === 0 ? <p className="px-1 text-xs text-muted">{branch === "yes" ? "Nothing: carry on below." : "Nothing: carry on below."}</p> : null}
+              <div className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
+                <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">Yes</p>
+                {renderList({ parent: s.id, branch: "yes" }, s.yes, "Y", " (yes)")}
+                {s.yes.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
+              </div>
+              {(s.branches ?? []).map((b, k) => (
+                <div key={b.id} className="space-y-2 rounded-xl bg-surface-muted/60 p-2" data-else-if={k + 1}>
+                  <div className="flex items-center gap-1 px-1">
+                    <button type="button" onClick={() => setOpen(open === b.id ? null : b.id)} className="min-w-0 flex-1 text-left">
+                      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Else if {k + 1}</p>
+                      <p className="truncate text-sm font-medium text-ink">{describeStep(elseIfTest(s, b))}</p>
+                    </button>
+                    {canEdit ? <IconBtn label={`Remove else if ${k + 1}`} onClick={() => branchChange(s.id, b.id, null)}><Trash2 /></IconBtn> : null}
+                  </div>
+                  {open === b.id ? (
+                    <div className="overflow-hidden rounded-lg border border-line bg-surface">
+                      <StepEditor step={elseIfTest(s, b)} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={[]} emails={emailSteps(steps)} onChange={(p) => branchChange(s.id, b.id, p as Partial<ElseIfBranch>)} />
+                    </div>
+                  ) : null}
+                  {renderList({ parent: s.id, branch: b.id }, b.steps, `E${k + 1}.`, ` (else if ${k + 1})`)}
+                  {b.steps.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
                 </div>
               ))}
+              <div className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
+                <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{s.branches?.length ? "No (none matched)" : "No"}</p>
+                {renderList({ parent: s.id, branch: "no" }, s.no, "N", " (no)")}
+                {s.no.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
+              </div>
+              {canEdit && (s.branches?.length ?? 0) < MAX_ELSE_IF ? (
+                <div className="md:col-span-2">
+                  <Button variant="ghost" size="sm" onClick={() => addBranch(s.id)}><Plus /> Add else if</Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </Card>
       ))}
       {canEdit ? (
-        <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{key.parent === null ? "" : key.branch === "yes" ? " (yes)" : " (no)"}</Button>}>
+        <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{addSuffix}</Button>}>
           {(Object.keys(STEP_TYPES) as StepType[])
             .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
             .filter((k) => key.parent === null || k !== "if_else") // one level of branching
