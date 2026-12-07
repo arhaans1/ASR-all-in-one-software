@@ -80,11 +80,14 @@ text), on any channel, for the contact to open:
 - **Booking calendars:** active calendars (`/book/<calendar>`);
 - **Forms:** active forms (`/f/<form>`);
 - **Pages:** published pages (`/p/<account>/<address>`), newest first;
-- **Webinars:** published webinars (`/w/<webinar>`, registration).
+- **Webinars:** published webinars (`/w/<webinar>`, registration);
+- **Trigger links (tracked):** the account's trigger links (Automations), as this contact's own signed copy
+  (`/l/<token>`, the same as `{{trigger_link.<slug>}}` in automations), so their click is recorded on them and can start
+  "Trigger link clicked" automations.
 
 Up to 50 of each, on the app's address like the "Copy link" buttons elsewhere. The list is read as the person, so it
-only has links from modules they can open (Payments, Calendars, Pages & websites, Webinars); the menu is hidden when
-there are none, and with an approved WhatsApp template. Code: `listShareLinks` in `packages/core/src/share-links.ts`.
+only has links from modules they can open (Payments, Calendars, Pages & websites, Webinars, Automations); the menu is hidden when
+there are none, and with an approved WhatsApp template. Code: `listShareLinks` and `shareLinksForContact` in `packages/core/src/share-links.ts`.
 
 ## Email signature
 
