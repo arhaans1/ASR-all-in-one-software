@@ -83,7 +83,6 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Internal comments | @mention a teammate in an internal note; they get a notification | Same: "@Name" in an internal note alerts them in the app and by email, with a link to the note (docs/CONVERSATIONS.md "Mention a teammate in a note") |
 | Inbox filters | Filter by channel, status, assignment | Open, mine, unassigned, unread, starred, closed, plus a channel row (email, WhatsApp, website chat, Facebook / Instagram) with search (docs/CONVERSATIONS.md "Filter by channel") |
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
-| Documents AI writer | Content AI in Documents & Contracts | **Write with AI** / **Improve with AI** under a proposal's or contract's text, from a one-line description, the client, the lines and the brand kit, on the client's own AI key; placeholders instead of invented facts (docs/DOCUMENTS.md "Write with AI") |
 
 ## Email builder
 
@@ -108,6 +107,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | --- | --- | --- |
 | Document types | Proposals, estimates, contracts, invoices | Same, each converting to the next with its lines and client (docs/DOCUMENTS.md) |
 | E-signature | Signature and initials fields | A drawn signature with the signer's name, time and IP when accepting; contracts always need one |
+| Documents AI writer | Content AI in Documents & Contracts | **Write with AI** / **Improve with AI** under a proposal's or contract's text, from a one-line description, the client, the lines and the brand kit, on the client's own AI key; placeholders instead of invented facts (docs/DOCUMENTS.md "Write with AI") |
 | Fillable fields | Text, date, initials and checkbox fields the recipient fills in | Same: up to 20 fields for the client (short / long answer, date, number, initials, box to tick), required or not, filled when they accept or sign and shown on the document (docs/DOCUMENTS.md "Fields for the client") |
 | Client portal billing | Clients see their invoices, estimates and contracts in the client portal | Same: the portal's My account lists everything sent to the contact with what's left to pay, due / overdue dates and what's waiting on them, opening each on its signed link (docs/DOCUMENTS.md "In the client portal") |
 | Multiple signers | More signers per document, countersigning | Up to 5 more contacts sign on their own links, and the business can countersign in the app; the document is signed once everyone has, and locked once anyone has (docs/DOCUMENTS.md "More signers and countersigning") |
