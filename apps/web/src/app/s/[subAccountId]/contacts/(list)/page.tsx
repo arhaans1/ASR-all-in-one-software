@@ -244,6 +244,7 @@ export default async function ContactsPage({
             workflows={workflows ? workflows.map((w) => ({ value: w.id, label: w.name })) : null}
             stages={canDeals && can("opportunities.create") ? pipelines.flatMap((p) => p.stages.map((st) => ({ value: st.id, label: `${p.name} · ${st.name}` }))) : null}
             canAskReview={canAskReview}
+            exportHref={`${base}/export?${exportParams}`}
             fields={[
               ...BULK_BUILTIN_FIELDS.map((f) => ({ key: f.key, label: f.label, type: "text", options: [] })),
               ...fields.filter((f) => !f.readOnly).map((f) => ({ key: `cf:${f.key}`, label: f.label, type: f.type, options: f.options })),

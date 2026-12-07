@@ -58,6 +58,9 @@ Tick rows (or the header box for the page) to:
   alone; each changed contact gets a note saying what changed, like the switch on its page. `bulkSetDnd`.
 - **Ask for a review** (Reputation on, `reputation.send`): sends review requests to up to 200 contacts at a time, skipping
   those asked in the last week or with no address on the channel (docs/REPUTATION.md "Bulk requests").
+- **Export**: downloads the ticked contacts as the same CSV as the list's **Export** button (a form POST to
+  `contacts/export` with their ids, up to 5,000, read as the person). With every match selected it's the filtered
+  export.
 - **Merge** (2–10 ticked contacts, with Edit and Delete contacts): see Duplicates below
 - **Delete** (admins). The contact's active automation runs are cancelled and broadcast messages not sent yet are
   skipped (trigger `contact_deleted`); orders, bookings and form submissions stay.
