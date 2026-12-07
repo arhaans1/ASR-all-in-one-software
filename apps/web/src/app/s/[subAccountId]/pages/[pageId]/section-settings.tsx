@@ -450,6 +450,26 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "reviews") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`reviews-limit-${section.id}`}>How many reviews</Label>
+          <Input
+            id={`reviews-limit-${section.id}`}
+            type="number"
+            min={1}
+            max={24}
+            value={section.limit}
+            onChange={(e) => set("limit", Math.min(24, Math.max(1, Math.round(Number(e.target.value) || 1))))}
+          />
+        </div>
+        <p className="text-sm text-muted">
+          The newest reviews your team chose to show in Reputation (Show on website), each one allowed by the customer. The section stays hidden on the live page until there&apos;s one to show.
+        </p>
+      </div>
+    );
+  }
   if (section.type === "divider") {
     return (
       <div className="space-y-5">

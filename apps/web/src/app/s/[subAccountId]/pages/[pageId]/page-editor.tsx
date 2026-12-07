@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
-import { PageRenderer } from "@/components/page/page-renderer";
+import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -45,6 +45,7 @@ export function PageEditor({
   forms,
   formOptions,
   calendars,
+  reviews,
   calendarOptions,
   brandColors = [],
   globals: initialGlobals = [],
@@ -60,6 +61,7 @@ export function PageEditor({
   forms: Record<string, PublicFormData>;
   formOptions: { id: string; name: string }[];
   calendars: Record<string, BookingCalendarData>;
+  reviews: PageReviews;
   calendarOptions: { id: string; name: string }[];
   /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
   brandColors?: string[];
@@ -330,7 +332,7 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} reviews={reviews} />
         </EditContext.Provider>
       </div>
 

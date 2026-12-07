@@ -13,6 +13,12 @@ test("reputation: reviews widget shows a customer's allowed review after the tea
   const visitor = await browser.newPage();
   await visitor.goto(`/reviews/${subAccountId}`);
   await expect(visitor.getByText("No reviews yet.")).toBeVisible();
+  // A published page with a Reviews section stays without it until there's a review to show.
+  const content = { theme: { primaryColor: "#0f766e", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [{ id: "r1", type: "reviews", heading: "Happy clients", limit: 6 }] };
+  await db`insert into pages (agency_id, sub_account_id, title, slug, content, published_content, published_at) values (${agencyId}, ${subAccountId}, 'Clinic', 'clinic-reviews', ${db.json(content)}, ${db.json(content)}, now())`;
+  const pageVisitor = await browser.newPage();
+  await pageVisitor.goto(`/p/${subAccountId}/clinic-reviews`);
+  await expect(pageVisitor.getByRole("heading", { name: "Happy clients" })).toHaveCount(0);
 
   // Kavya rates 5, writes a few words and allows them on the website.
   const kavya = await browser.newPage();
@@ -37,6 +43,11 @@ test("reputation: reviews widget shows a customer's allowed review after the tea
   await expect(visitor.getByText("Kavya M.")).toBeVisible();
   await expect(visitor.getByLabel("5 out of 5 stars")).toBeVisible();
   await expect(visitor.getByText("Menon")).toHaveCount(0);
+  // The page's Reviews section shows it too.
+  await pageVisitor.reload();
+  await expect(pageVisitor.getByRole("heading", { name: "Happy clients" })).toBeVisible();
+  await expect(pageVisitor.getByText("“Clear advice and quick replies on WhatsApp.”")).toBeVisible();
+  await expect(pageVisitor.getByText("Kavya M.")).toBeVisible();
 
   // Hidden again: gone from the page.
   await page.getByRole("button", { name: "Hide Kavya Menon's review" }).click();

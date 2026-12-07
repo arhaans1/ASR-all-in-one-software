@@ -453,6 +453,15 @@ The AI page builder doesn't add either (funnel steps and real files); add them i
 - **Divider / space:** **Show** a thin line, three dots or just space, with **Space** small, medium or large, to
   separate sections. Not for the AI builder.
 
+## Reviews section
+
+**Reviews** shows the account's own reviews on the page: the newest ones the team chose to show in Reputation (**Show on
+website**), each allowed by the customer on their rating page (docs/REPUTATION.md "Reviews widget"). Settings: a
+heading and **How many reviews** (1 to 24). Cards have the stars, the customer's words, first name and last initial,
+and the month. The live page leaves the section out until there's a review to show (or while Reputation is off); the
+editor says what to do instead. Read signed out through `app.public_reviews` (`loadPageReviews` in
+`apps/web/src/lib/page-forms.ts`). Not for the AI builder (real customers' words only).
+
 ## Section backgrounds
 
 Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand

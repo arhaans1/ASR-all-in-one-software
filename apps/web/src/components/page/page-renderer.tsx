@@ -125,7 +125,59 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
 const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string }>({ dark: false, serif: false, businessName: "" });
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string; look?: PageLook }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+/** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
+export type PageReviews = { reviews: { name: string; rating: number; text: string | null; date: string }[] } | null;
+
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string; look?: PageLook; reviews?: PageReviews }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+
+const reviewMonth = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return y && m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) : "";
+};
+
+/** The reviews section: hidden on the live page until there's a review to show. */
+function ReviewsBlock({ heading, limit }: { heading: string | null; limit: number }) {
+  const { reviews } = useContext(FormsContext);
+  const editing = useEditing();
+  const list = (reviews?.reviews ?? []).slice(0, Math.max(1, Math.min(24, limit)));
+  if (list.length === 0 && !editing) return null;
+  return (
+    <section className="py-20">
+      <div className={wrap}>
+        <T as="h2" value={heading} path={["heading"]} optional className={cn(h2, "mb-12 text-center")} />
+        <ReviewCards list={list} empty={reviews == null ? "off" : "none"} />
+      </div>
+    </section>
+  );
+}
+
+function ReviewCards({ list, empty }: { list: NonNullable<PageReviews>["reviews"]; empty: "off" | "none" }) {
+  if (list.length === 0) {
+    return (
+      <p className="rounded-2xl border border-dashed border-current/20 p-6 text-center text-sm opacity-70">
+        {empty === "off"
+          ? "Reviews show here once Reputation is on for this account."
+          : "No reviews shown yet. In Reputation, choose Show on website on reviews your customers allowed."}
+      </p>
+    );
+  }
+  return (
+    <ul className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+      {list.map((r, i) => (
+        <li key={i} className="flex flex-col rounded-2xl bg-current/[0.03] p-7 ring-1 ring-current/10">
+          <p className="mb-4 flex gap-0.5" aria-label={`${r.rating} out of 5 stars`}>
+            {Array.from({ length: 5 }, (_, k) => <Star key={k} aria-hidden className={cn("size-4", k < r.rating ? "fill-current text-amber-400" : "text-current/20")} />)}
+          </p>
+          {r.text ? <blockquote className="flex-1 text-lg leading-relaxed whitespace-pre-line">“{r.text}”</blockquote> : <div className="flex-1" />}
+          <p className="mt-6">
+            <span className="font-semibold">{r.name}</span>
+            <span className="text-sm opacity-60"> · {reviewMonth(r.date)}</span>
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
   const { calendars, color } = useContext(FormsContext);
@@ -335,6 +387,8 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "reviews":
+      return <ReviewsBlock heading={s.heading} limit={s.limit} />;
     case "testimonials":
       return (
         <section className="py-20">
@@ -846,12 +900,14 @@ export function PageRenderer({
   frame,
   forms = {},
   calendars = {},
+  reviews = null,
 }: {
   content: PageContent;
   businessName: string;
   frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
   forms?: Record<string, PublicFormData>;
   calendars?: Record<string, BookingCalendarData>;
+  reviews?: PageReviews;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -872,7 +928,7 @@ export function PageRenderer({
   };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
-    <FormsContext.Provider value={{ forms, calendars, color: p, look }}>
+    <FormsContext.Provider value={{ forms, calendars, color: p, look, reviews }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}

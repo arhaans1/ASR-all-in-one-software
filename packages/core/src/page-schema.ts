@@ -253,6 +253,13 @@ export const sliderSection = z.object({
   autoplay: z.boolean().describe("Moves to the next picture every 5 seconds"),
 });
 
+/** The account's real reviews (docs/REPUTATION.md "Reviews widget"): the ones the team shows, each allowed by the customer. */
+export const reviewsSection = z.object({
+  type: z.literal("reviews"),
+  heading: z.string().nullable(),
+  limit: z.number().int().min(1).max(24).describe("How many reviews to show, newest first"),
+});
+
 /** A divider: a line, dots or just space between sections. */
 export const dividerSection = z.object({
   type: z.literal("divider"),
@@ -306,6 +313,7 @@ export const SECTION_SCHEMAS = [
   gallerySection,
   sliderSection,
   tabsSection,
+  reviewsSection,
   logosSection,
   stepsSection,
   teamSection,
@@ -325,9 +333,9 @@ export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
  * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
  * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
  * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
- * files), the map (a real address), the image slider (real pictures) and dividers (layout only).
+ * files), the map (a real address), the image slider (real pictures), dividers (layout only) and reviews (real customers' words).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection];
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -353,6 +361,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   gallery: "Gallery",
   slider: "Image slider",
   tabs: "Tabs",
+  reviews: "Reviews",
   logos: "Logos",
   steps: "Steps",
   team: "Team",
@@ -554,6 +563,8 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: null, slides: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })), autoplay: true };
     case "divider":
       return { type, style: "line", size: "md" };
+    case "reviews":
+      return { type, heading: "What our customers say", limit: 6 };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

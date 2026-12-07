@@ -37,6 +37,8 @@ needs Google's API approval, see Later):
 - **Reviews widget** card: the signed-out page `/reviews/<account id>` (cards with stars, the words, first name and
   last initial, and the month) and an `<iframe>` embed code for any website, including a page's custom code section.
   `?limit=` takes up to 50 (12 by default). The page shows nothing once Reputation is off or the account is archived.
+- **Reviews page section** (docs/FUNNELS.md "Reviews section"): the same reviews right on a funnel or website page,
+  in the page's own colours and fonts, without an iframe. It's hidden on the live page until there's a review to show.
 
 How it works:
 
