@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mediaAssets, mediaFolders, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -252,6 +253,21 @@ export function checkLibraryDocument(bytes: Uint8Array, mime: string): string | 
   if (!names || !names.includes("[Content_Types].xml") || !names.includes(OFFICE_MAIN_PART[mime]!)) return `That file isn't a readable ${LIBRARY_DOC_MIMES[mime].label} file.`;
   if (names.some((n) => /vbaProject\.bin$/i.test(n) || /^(word|ppt|xl)\/activeX\//i.test(n))) return "Files with macros can't be added. Save it without macros (DOCX, PPTX or XLSX) and try again.";
   return null;
+}
+
+/** A document's type from its bytes (and, for the old PPT format, its name), or null. */
+export function sniffLibraryDocument(bytes: Uint8Array, fileName = ""): LibraryDocMime | null {
+  if (new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-") return "application/pdf";
+  if (Array.from(bytes.subarray(0, 8)).join(",") === [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].join(",")) return /\.ppt$/i.test(fileName) ? "application/vnd.ms-powerpoint" : null;
+  if (Array.from(bytes.subarray(0, 4)).join(",") !== [0x50, 0x4b, 0x03, 0x04].join(",")) return null;
+  const names = zipEntryNames(bytes) ?? [];
+  const hit = (Object.entries(OFFICE_MAIN_PART) as [LibraryDocMime, string][]).find(([, part]) => names.includes(part));
+  return hit ? hit[0] : null;
+}
+
+/** A content-named path for a document added through MCP (the same file twice is the same item). */
+export function libraryImportPath(subAccountId: string, bytes: Uint8Array, mime: LibraryDocMime) {
+  return `${subAccountId}/docs/${createHash("sha256").update(bytes).digest("hex").slice(0, 40)}.${LIBRARY_DOC_MIMES[mime].ext}`;
 }
 
 export const libraryDocInput = z.object({

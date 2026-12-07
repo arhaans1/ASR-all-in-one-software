@@ -241,13 +241,14 @@ on its own once DNS is in place (`automaticChecks: false` means the hosting sett
 
 See docs/BRAND-KIT.md.
 
-## Media
+## Media and the Library
 
 `upload_media` adds images (PNG, JPEG, WebP, GIF, up to 15 MB) and videos (MP4, MOV, up to 50 MB) to a client
-account's media library and returns their public URLs for pages, emails, lessons, course covers and products.
+account's Library and returns their public URLs for pages, emails, lessons, course covers and products.
 
-- One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (brand, product_boxes,
-  lms_banners, image_ads, testimonials, emails, social, other) and `funnel_id`.
+- One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (the category pickers and
+  generators use: brand, coach_images, testimonials, case_studies, product_boxes, lms_banners, image_ads, emails,
+  social, other), `folder_path` (the Library folder, made if missing) and `funnel_id`.
 - Up to 20 files: `files: [{ url | base64, name?, folder? }]`. One bad file doesn't stop the others; each result
   says `ok` with its `id` and `url`, or the `error`.
 - Links must be public https addresses. Google Drive share links (Share → Copy link, shared as "Anyone with the
@@ -256,10 +257,29 @@ account's media library and returns their public URLs for pages, emails, lessons
 - The type comes from the file's bytes, not its name. Files are named by their content, so the same file added
   again returns the same library item (`existing: true`).
 
-Access is the media library's: the person must be able to add files there (`app.media_can`: Project Studio, Pages &
-websites, Conversations, Automations, the social planner or Meta Ads). MCP requests have no Supabase session, so
-after that check the file is stored with the server key (a CLAUDE.md exception) and the library row is added as
-the person (RLS, audit). If the row is refused, the file is removed again.
+The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the top tab, e.g.
+`05 Strategy and Copy/Landing page copy` (names compare case-insensitively):
+
+| Tool | What it does |
+|---|---|
+| `list_library` | Without `path`: every folder (with `fixed` for the agency's fixed folders) and the Unfiled count. With `path` (or `Unfiled`): its folders and files. `archived: true`: deleted files. |
+| `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
+| `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
+| `delete_library_folder` | `path` of an empty custom folder. |
+| `upload_library_file` | `folder_path` (made if missing) and `url` / `base64` / `files`: PDF, DOCX, PPTX, PPT, XLSX (50 MB, checked by their bytes, no macros) plus images and videos. |
+| `get_library_file` | `file_id`: details and a link (documents: a private link for 10 minutes). |
+| `move_library_files` | `file_ids`, `to_path` (`""` / `Unfiled` = no folder). |
+| `rename_library_file` | `file_id`, `name`. |
+| `delete_library_file` | `file_id` (archived), `restore: true` brings it back. |
+| `get_client_delivery` | `agency_id`: the agency's Library folder template. |
+| `start_client_delivery` | `agency_id`, `starter` (`coaching_funnels` or null for blank). |
+| `set_library_template` | `agency_id`, `folders: [{ key?, name, files?, funnels?, responses?, children: [{ key?, name, files? }] }]`. Keep a folder's `key` when renaming it. |
+| `apply_library_template` | `agency_id`: adds missing template folders to existing accounts (never removes or renames). |
+
+Access is the Library's: `app.library_can` (the media library's modules, the Media permission, or Client
+onboarding). MCP requests have no Supabase session, so after that check files are stored with the server key (a
+CLAUDE.md exception) and the library row is added as the person (RLS, audit). If the row is refused, the file is
+removed again. Document links are signed with the server key only after the person's own read of the row passed RLS.
 
 ## Goals
 
