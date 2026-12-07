@@ -151,6 +151,15 @@ Photos, videos, voice notes, documents and stickers people send on WhatsApp (Clo
 - **Retries:** a failed download is tried again after 2, 4 and 6 minutes; after 4 tries (or 3 days) it gives up with "(the file couldn't be saved)".
 - Without `SUPABASE_SECRET_KEY` nothing is claimed and messages keep their labels.
 
+## Filter by channel
+
+Under the inbox's Open / Mine / Unassigned / Unread / Starred / Closed filters, a second row narrows the list by
+channel: **All channels**, **Email**, **WhatsApp** (the official API and the QR numbers), **Website chat** and
+**Facebook / Instagram**. A conversation shows under a channel when any message in it went that way (in or out;
+internal notes don't count), so a contact who emailed and then sent a WhatsApp shows under both. It combines with
+the filter above and the search, and stays in the address (`?ch=whatsapp`). Read as the signed-in person
+(`listConversations` with `channel`, RLS).
+
 ## Star and mark as unread
 
 - **Star** (the star in a thread's header): shared with the whole team, like GoHighLevel's star. Starred threads show a small star in the list and have their own **Starred** filter. Stored as `conversations.starred` (migration 0244).

@@ -1,4 +1,4 @@
-import { canManage, canSendEmail, oneByOne, getConversation, getConversationAi, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { canManage, canSendEmail, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
@@ -32,16 +32,17 @@ async function sendableChannels(tx: UserTx, subAccountId: string): Promise<strin
   return email ? [...new Set([...kinds, "email"])] : kinds.filter((k) => k !== "email");
 }
 
-export default async function ConversationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ c?: string; f?: string; q?: string }> }) {
+export default async function ConversationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ c?: string; f?: string; q?: string; ch?: string }> }) {
   const { subAccountId } = await params;
-  const { c, f = "open", q } = await searchParams;
+  const { c, f = "open", q, ch: chParam } = await searchParams;
   const filter = FILTERS.some((x) => x.key === f) ? (f as "open") : "open";
+  const ch = isConversationChannel(chParam) ? chParam : undefined;
   const openId = c && /^[0-9a-f-]{36}$/i.test(c) ? c : null;
   // Started while the access check runs (RLS applies): the list, and the open thread with its pickers.
   const listLoad = startLoading(
     asUser((tx, user) =>
       oneByOne(
-        () => listConversations(tx, subAccountId, { status: filter, q, userId: user.sub }),
+        () => listConversations(tx, subAccountId, { status: filter, q, userId: user.sub, channel: ch }),
         // A QR channel counts once a phone has been linked (it may be reconnecting).
         () => sendableChannels(tx, subAccountId),
       ),
@@ -71,7 +72,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const [[list, channels], [thread, templates, team, snippets, qrNumbers, aiChannels]] = await Promise.all([listLoad(), threadLoad()]);
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
-    const p = new URLSearchParams(Object.entries({ f: filter, q, c, ...extra }).filter(([, v]) => v) as [string, string][]);
+    const p = new URLSearchParams(Object.entries({ f: filter, ch, q, c, ...extra }).filter(([, v]) => v) as [string, string][]);
     return `${base}?${p}`;
   };
 
@@ -87,12 +88,21 @@ export default async function ConversationsPage({ params, searchParams }: { para
         <aside className={cn("flex flex-col border-line lg:border-r", thread && "hidden lg:flex")}>
           <form action={base} className="border-b border-line p-3">
             <input type="hidden" name="f" value={filter} />
+            {ch ? <input type="hidden" name="ch" value={ch} /> : null}
             <input name="q" defaultValue={q} placeholder="Search name, phone, message…" aria-label="Search conversations" className="h-9 w-full rounded-lg border border-line bg-surface-muted px-3 text-sm outline-none focus:border-brand" />
           </form>
           <nav className="flex flex-wrap gap-0.5 border-b border-line px-2 py-2 text-sm">
             {FILTERS.map((x) => (
               <Link key={x.key} href={href({ f: x.key, c: undefined })} className={cn("rounded-md px-2 py-1", filter === x.key ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>
                 {x.label}
+              </Link>
+            ))}
+          </nav>
+          {/* docs/CONVERSATIONS.md "Filter by channel": combines with the filters above and the search. */}
+          <nav className="flex flex-wrap gap-0.5 border-b border-line px-2 py-1.5 text-xs" aria-label="Channel" data-channel-filter="">
+            {([["", "All channels"], ...Object.entries(CONVERSATION_CHANNELS).map(([k, v]) => [k, v.label])] as [string, string][]).map(([k, label]) => (
+              <Link key={k || "all"} href={href({ ch: k || undefined, c: undefined })} className={cn("rounded-md px-2 py-1", (ch ?? "") === k ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>
+                {label}
               </Link>
             ))}
           </nav>
