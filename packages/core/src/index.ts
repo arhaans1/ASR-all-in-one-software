@@ -196,6 +196,7 @@ export * from "./documents";
 export * from "./document-templates";
 export * from "./recurring-invoices";
 export * from "./goals";
+export * from "./custom-reports";
 export * from "./docs";
 export * from "./doc-format";
 export * from "./doc-comments";

@@ -24,5 +24,6 @@ export * from "./documents";
 export * from "./notifications";
 export * from "./social";
 export * from "./goals";
+export * from "./custom-reports";
 export * from "./docs";
 export * from "./prospecting";

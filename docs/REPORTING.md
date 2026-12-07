@@ -201,3 +201,30 @@ inbox and AI replies.
 It reads as the signed-in person: without the Conversations module there is nothing to count. Code: `emailReport`
 and `emailTable` in `packages/core/src/email-report.ts`. MCP: `get_email_report` (docs/MCP-TOOLS.md "Conversation
 and email reports").
+
+## Custom reports
+
+Reporting → **Custom reports** (GoHighLevel's custom report builder): build a report, see it as you go, save it for
+the team.
+
+| Field | Choices |
+| --- | --- |
+| Data | Contacts (dated by when they were added), Deals (when added; won deals when won), Appointments (appointment time), Payments (when paid). Only the data whose module the person can open is offered |
+| Measure | How many; for deals their value, for payments the amount received less refunds |
+| Group by | Total only, day, week (from Monday) or month in the account's time zone, and per data: lead source, owner or tag (contacts: a contact with two tags is in both, the total counts it once); pipeline, stage, status or owner (deals); calendar, status or team member (appointments); product or payment provider (payments) |
+| Filters | Contacts: a tag. Deals: pipeline, status. Appointments: calendar, status. Payments: product |
+| Show as | Bar chart, table (with a total) or a single number |
+| Range | Last 7, 30 or 90 days, or 12 months |
+
+- The builder's fields are a plain form: each change redraws the preview, which is the report exactly as it would be
+  saved. Changing the data keeps what still fits and resets the rest.
+- Groups are the top 25 by value; the rest are added up as "Everything else" (not for tags).
+- A saved report stores only its definition (`custom_reports`, checked by `customReportSchema`); the numbers are
+  counted when it's opened, **as the viewer**: row-level security applies, so someone limited to their own contacts
+  counts only theirs, and someone without Opportunities sees no deals.
+- Everyone with Reporting sees the account's reports and saves their own; the person who made one, or an admin of the
+  account, edits or deletes it (`0815_custom_reports_fns.sql`). **Download CSV** on a report.
+- Code: `packages/core/src/custom-reports.ts`; pages under `apps/web/src/app/s/[subAccountId]/reporting/custom`.
+  MCP: `run_custom_report` (build, run, optionally save) and `list_custom_reports` (docs/MCP-TOOLS.md).
+  Tests: `packages/core/test/custom-reports.test.ts`, `packages/db/test/rls.test.ts` ("custom reports"), e2e
+  `187-custom-reports.spec.ts`.
