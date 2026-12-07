@@ -2451,6 +2451,13 @@
       "when": 1796601515198,
       "tag": "0339_schedule_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 350,
+      "version": "7",
+      "when": 1796601575198,
+      "tag": "0340_quiz_trigger_ai_step",
+      "breakpoints": true
     }
   ]
 }

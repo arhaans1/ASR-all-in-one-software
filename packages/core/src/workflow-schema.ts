@@ -24,6 +24,7 @@ export const TRIGGER_TYPES = {
   subscription_trial_started: "Free trial started",
   subscription_plan_changed: "Subscription plan changed (to this plan)",
   module_completed: "Course module completed",
+  quiz_submitted: "Quiz submitted (passed or failed)",
   course_completed: "Course completed (every lesson done)",
   lesson_completed: "Lesson completed",
   course_started: "Course started (opened for the first time)",
@@ -73,7 +74,7 @@ export type TriggerType = keyof typeof TRIGGER_TYPES;
 export const SCHEDULE_FREQUENCIES = ["daily", "weekly", "monthly"] as const;
 
 /** Triggers narrowed by one course (`courseId`, null = any course). */
-export const COURSE_TRIGGERS = ["course_completed", "lesson_completed", "course_started", "course_access_granted", "course_access_removed"] as const;
+export const COURSE_TRIGGERS = ["course_completed", "lesson_completed", "course_started", "course_access_granted", "course_access_removed", "quiz_submitted"] as const;
 export const isCourseTrigger = (t: string): t is (typeof COURSE_TRIGGERS)[number] => (COURSE_TRIGGERS as readonly string[]).includes(t);
 
 /** Several picked forms/calendars/products/webinars (empty or missing = the single id, or any). */
@@ -116,6 +117,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   }),
   /** The contact went on from a review request to the review site (Google…), once per request. */
   z.object({ type: z.literal("review_link_clicked") }),
+  /** A student handed in a lesson quiz (result null = passed or failed). The run knows {{quiz.*}}. */
+  z.object({ type: z.literal("quiz_submitted"), courseId: z.string().nullable(), result: z.enum(["passed", "failed"]).nullable().default(null) }),
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
@@ -349,6 +352,7 @@ export const STEP_TYPES = {
   assign_owner: "Assign owner",
   remove_owner: "Remove owner",
   edit_conversation: "Edit conversation (read, unread, star, close…)",
+  set_conversation_ai: "AI replies on / off (for this contact)",
   set_dnd: "Set Do not disturb",
   add_note: "Add note",
   create_task: "Create task",
@@ -598,6 +602,7 @@ const simpleSteps = [
   /** Clears the contact's owner (GHL's "Remove assigned user"). */
   z.object({ id, type: z.literal("remove_owner") }),
   /** Marks the contact's conversation read / unread, stars or unstars it, or closes / reopens it. */
+  z.object({ id, type: z.literal("set_conversation_ai"), on: z.boolean().default(false) }),
   z.object({ id, type: z.literal("edit_conversation"), action: z.enum(Object.keys(CONVERSATION_ACTIONS) as [ConversationAction, ...ConversationAction[]]).default("read") }),
   /** Makes one of these people the contact's owner (with several, whoever owns the fewest contacts). */
   z.object({
@@ -882,6 +887,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type };
     case "edit_conversation":
       return { id: stepId, type, action: "read" };
+    case "set_conversation_ai":
+      return { id: stepId, type, on: false };
     case "set_dnd":
       return { id: stepId, type, channels: ["email", "whatsapp"], on: true };
     case "add_note":
@@ -1025,6 +1032,8 @@ export function describeStep(s: WorkflowStep): string {
       return "Remove owner";
     case "edit_conversation":
       return `Conversation: ${CONVERSATION_ACTIONS[s.action].toLowerCase()}`;
+    case "set_conversation_ai":
+      return s.on ? "AI replies: turn on" : "AI replies: turn off";
     case "assign_owner":
       return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
     case "set_dnd":

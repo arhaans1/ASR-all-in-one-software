@@ -194,6 +194,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           ? { type, calendarId: null }
           : type === "module_completed"
             ? { type, courseId: null, moduleNumber: null }
+          : type === "quiz_submitted"
+            ? { type, courseId: null, result: null }
           : isCourseTrigger(type)
             ? { type, courseId: null }
           : type === "community_access_granted" || type === "community_access_removed"
@@ -330,6 +332,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
               {isAppointmentTrigger(trigger.type) ? refMulti("Calendars", options.calendars, "Any calendar") : null}
               {isCourseTrigger(trigger.type) && "courseId" in trigger ? refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course") : null}
+              {trigger.type === "quiz_submitted" ? (
+                <div>
+                  <Label htmlFor="trig-quiz-result">Result</Label>
+                  <Select id="trig-quiz-result" value={trigger.result ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, result: (e.target.value || null) as typeof trigger.result }); touch(); }}>
+                    <option value="">Passed or failed</option>
+                    <option value="passed">Passed</option>
+                    <option value="failed">Failed</option>
+                  </Select>
+                </div>
+              ) : null}
+              {trigger.type === "quiz_submitted" ? <p className="text-xs text-muted sm:col-span-2">Each time a student hands in a lesson quiz. Steps can use {"{{quiz.score}}"} (percent), {"{{quiz.result}}"}, {"{{quiz.lesson}}"} and {"{{quiz.course}}"}.</p> : null}
               {trigger.type === "community_access_granted" || trigger.type === "community_access_removed" ? refSelect("Community", trigger.communityId, options.communities, (v) => setTrigger({ ...trigger, communityId: v }), "Any community") : null}
               {trigger.type === "module_completed" ? (
                 <>
@@ -1029,6 +1042,19 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
       );
     case "remove_owner":
       return <div className={box}><p className="text-xs text-muted">Clears the contact&apos;s owner (they show as unassigned). Skipped when they have none.</p></div>;
+    case "set_conversation_ai":
+      return (
+        <div className={box}>
+          <div className="max-w-xs">
+            <Label htmlFor={f("ai")}>AI replies</Label>
+            <Select id={f("ai")} value={s.on ? "on" : "off"} disabled={disabled} onChange={(e) => onChange({ on: e.target.value === "on" })}>
+              <option value="off">Turn off (the team takes over)</option>
+              <option value="on">Turn on again</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">For this contact&apos;s conversation only, like &ldquo;Stop AI&rdquo; / &ldquo;Let AI reply&rdquo; in Conversations. AI replies must be on in Conversations → AI replies. Skipped when the contact has no conversation yet or it already is.</p>
+        </div>
+      );
     case "edit_conversation":
       return (
         <div className={box}>

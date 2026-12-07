@@ -516,6 +516,15 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       })
       .catch((error) => console.error("task merge fields", error));
   }
+  // {{quiz.*}}: the contact's latest lesson quiz (score, result, lesson, course).
+  if (/\{\{\s*quiz\./i.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ q: { score: number; result: string; lesson: string; course: string } | null }>(sql`select app.workflow_quiz_context(${e.id}) as q`))
+      .then(([row]) => {
+        const q = row?.q;
+        (ctx as Record<string, unknown>).quiz = q ? { score: String(q.score), result: q.result, lesson: q.lesson, course: q.course } : {};
+      })
+      .catch((error) => console.error("quiz merge fields", error));
+  }
   // {{webhook_response.*}}: the last "Custom webhook" response of this run (kept on the enrollment across waits).
   if (/\{\{\s*webhook_response\./i.test(JSON.stringify(e.steps))) {
     await run((tx) => tx.execute<{ v: Record<string, string> | null }>(sql`select app.workflow_webhook_response(${e.id}, null) as v`))
@@ -738,6 +747,13 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             kind = "skipped";
             detail = "Remove owner: they have no owner";
           }
+          break;
+        }
+        case "set_conversation_ai": {
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_set_conversation_ai(${e.id}, ${step.on}) as r`));
+          const r = row?.r ?? "none";
+          if (r !== "done") kind = "skipped";
+          detail = `${describeStep(step)}: ${r === "done" ? "done" : r === "unchanged" ? "it already was" : "they have no conversation yet"}`;
           break;
         }
         case "edit_conversation": {
