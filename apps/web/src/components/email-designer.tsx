@@ -1,8 +1,9 @@
 "use client";
 
-import { emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
+import { addDays, ymdInZone } from "@asr/core/availability";
+import { countdownLabel, emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
 import { renderMarketingFooterHtml } from "@asr/core/email-footer";
-import { ArrowDown, ArrowUp, Code, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Trash2, Type, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Code, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Timer, Trash2, Type, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -11,7 +12,10 @@ import { EmailImageField } from "./email-image-field";
 import { EmailTemplateBar } from "./email-template-bar";
 
 /** "block 2 (text)": names a block for its buttons, so each row's Move and Remove say which block they act on. */
-const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type})`;
+const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type === "countdown" ? "countdown timer" : b.type})`;
+
+/** Time zones offered for a countdown (plus whatever one it already has). */
+const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Kathmandu", "Asia/Dhaka", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC"];
 
 const ADD: { type: EmailBlock["type"]; label: string; icon: typeof Type }[] = [
   { type: "heading", label: "Heading", icon: Heading },
@@ -20,6 +24,7 @@ const ADD: { type: EmailBlock["type"]; label: string; icon: typeof Type }[] = [
   { type: "image", label: "Image", icon: ImageIcon },
   { type: "divider", label: "Divider", icon: Minus },
   { type: "spacer", label: "Space", icon: MoveVertical },
+  { type: "countdown", label: "Countdown", icon: Timer },
 ];
 
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -39,6 +44,9 @@ function newBlock(type: EmailBlock["type"]): EmailBlock {
       return { id, type };
     case "spacer":
       return { id, type, height: 24 };
+    case "countdown":
+      // Three days from today, 7 pm India time, to start with.
+      return { id, type, endsAt: `${addDays(ymdInZone(new Date(), "Asia/Kolkata"), 3)}T19:00`, timeZone: "Asia/Kolkata", endedText: "This offer has ended" };
   }
 }
 
@@ -201,8 +209,8 @@ function BlockDesigner({ value, onChange: change, subject, templates }: Designer
             <li key={b.id} className={cn("rounded-lg border border-line bg-surface", open === b.id && "ring-2 ring-brand/30")}>
               <div className="flex items-center gap-2 px-3 py-2">
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>
-                  <span className="font-medium capitalize text-ink">{b.type === "spacer" ? "Space" : b.type}</span>
-                  <span className="ml-2 text-muted">{b.type === "heading" || b.type === "text" ? b.text.slice(0, 60) : b.type === "button" ? b.label : b.type === "image" ? b.alt || b.src : ""}</span>
+                  <span className="font-medium capitalize text-ink">{b.type === "spacer" ? "Space" : b.type === "countdown" ? "Countdown timer" : b.type}</span>
+                  <span className="ml-2 text-muted">{b.type === "heading" || b.type === "text" ? b.text.slice(0, 60) : b.type === "button" ? b.label : b.type === "image" ? b.alt || b.src : b.type === "countdown" ? countdownLabel(b) : ""}</span>
                 </button>
                 <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
                 <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} down`} disabled={i === d.blocks.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
@@ -299,6 +307,35 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
     case "spacer":
       return (
         <div className="w-32"><Label>Height (px)</Label><Input type="number" min={4} max={96} value={b.height} onChange={(e) => set({ height: Math.max(4, Math.min(96, Number(e.target.value) || 24)) })} /></div>
+      );
+    case "countdown":
+      return (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label>Counts down to</Label>
+              <Input type="datetime-local" value={b.endsAt} onChange={(e) => set({ endsAt: e.target.value })} aria-label="Counts down to" aria-invalid={!b.endsAt || undefined} />
+            </div>
+            <div>
+              <Label>Time zone</Label>
+              <Select value={b.timeZone} onChange={(e) => set({ timeZone: e.target.value })} aria-label="Countdown time zone">
+                {(ZONES.includes(b.timeZone) ? ZONES : [b.timeZone, ...ZONES]).map((z) => <option key={z} value={z}>{z === "Asia/Kolkata" ? "India (Asia/Kolkata)" : z}</option>)}
+              </Select>
+            </div>
+          </div>
+          {!b.endsAt ? <p className="text-xs text-warning">Pick the date and time. Until then, the timer isn&apos;t in the email.</p> : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label hint="shown once it's over">Ended message</Label>
+              <Input value={b.endedText} maxLength={40} onChange={(e) => set({ endedText: e.target.value })} aria-label="Ended message" />
+            </div>
+            <div>
+              <Label hint="optional">Colour</Label>
+              <Input type="color" value={b.color ?? "#4f46e5"} onChange={(e) => set({ color: e.target.value })} aria-label="Countdown colour" className="h-9 w-20 p-1" />
+            </div>
+          </div>
+          <p className="text-xs text-muted">Days, hours, minutes and seconds left, worked out each time the email is opened. Some inboxes keep the first picture they load, so it can show the time from when it was first opened.</p>
+        </>
       );
     default:
       return <p className="text-sm text-muted">A thin line between sections.</p>;

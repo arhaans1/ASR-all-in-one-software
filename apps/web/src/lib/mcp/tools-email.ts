@@ -32,8 +32,8 @@ import { iso, subArg, type McpCtx, type ToolFn } from "./context";
  */
 
 const blocksArg = blockEmailDesignSchema.describe(
-  "A block design: { brandColor '#rrggbb', background '#rrggbb', preheader, blocks: [{ id, type: heading|text|button|image|divider|spacer, … }] }. " +
-    "heading { text, size large|medium|small, align }, text { text (**bold**, *italic*, [label](https://…)), align }, button { label, url, color?, align }, image { src https://…, alt, link, width 10-100, align }, spacer { height }.",
+  "A block design: { brandColor '#rrggbb', background '#rrggbb', preheader, blocks: [{ id, type: heading|text|button|image|divider|spacer|countdown, … }] }. " +
+    "heading { text, size large|medium|small, align }, text { text (**bold**, *italic*, [label](https://…)), align }, button { label, url, color?, align }, image { src https://…, alt, link, width 10-100, align }, spacer { height }, countdown { endsAt 'YYYY-MM-DDTHH:mm', timeZone (default Asia/Kolkata), color?, endedText (shown once it's over) }: a live timer picture.",
 );
 const designArgs = {
   html: z.string().max(100_000).optional().describe("Custom HTML (a full document or a fragment). Use tables and inline styles. Scripts, forms and event handlers are removed when saved."),

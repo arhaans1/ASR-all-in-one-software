@@ -92,6 +92,27 @@ export function formatBookingTime(at: Date | string, timezone: string) {
   return `${p.weekday}, ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${String(p.dayPeriod ?? "").toLowerCase()} (${zone.replace("_", " ")})`;
 }
 
+/** Date and time on their own, for the email details card. */
+export function formatBookingParts(at: Date | string, timezone: string) {
+  const d = new Date(at);
+  let zone = timezone;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    zone = "Asia/Kolkata";
+  }
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: zone })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  );
+  const zoneLabel = zone.replaceAll("_", " ");
+  return {
+    date: `${p.weekday}, ${p.day} ${p.month} ${p.year}`,
+    time: `${p.hour}:${p.minute} ${String(p.dayPeriod ?? "").toLowerCase()} (${zoneLabel})`,
+  };
+}
+
 /** "1 day", "2 hours", "30 minutes" for a reminder offset. */
 export function reminderLabel(minutes: number) {
   if (minutes % 1440 === 0) return `${minutes / 1440} day${minutes === 1440 ? "" : "s"}`;

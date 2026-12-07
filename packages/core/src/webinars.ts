@@ -9,6 +9,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { storedPhone } from "./phone";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
+import type { EmailPresentation } from "./email-layout";
 import { fillReminder, interactionsInput, parseInteractions, parseReminderSettings, parseRoomSettings, REMINDER_KINDS, roomSettings, type Interaction, type PollMoment, type ReminderKey, type RoomSettings } from "./webinar-interactions";
 import { parseLiveState, replicaMoments, type LiveState } from "./webinar-live-state";
 import { cleanSchedule, isValidSession, type WebinarSchedule, type WebinarTiming } from "./webinar-schedule";
@@ -525,7 +526,36 @@ export function reminderEmail(r: Pick<Due, "kind" | "first_name" | "title" | "se
   const setting = parseReminderSettings(r.settings)[key];
   if (!setting.enabled) return null;
   const fields = { first_name: r.first_name || "there", webinar: r.title, date_time: when, link: link ?? "" };
-  return { subject: fillReminder(setting.subject, fields), body: fillReminder(setting.body, fields).replace(/\n{3,}/g, "\n\n").trim() };
+  const parts = webinarWhen(r.session_at, tz);
+  const presentation: EmailPresentation = {
+    intro: `Hi ${fields.first_name},\n\n${r.title} is on your calendar.`,
+    details: [
+      { label: "Date", value: parts.date },
+      { label: "Time", value: parts.time },
+      ...(link ? [{ label: "Join link", value: link }] : []),
+    ],
+    button: link ? { label: "Join webinar", url: link } : null,
+    signoff: "See you soon,",
+  };
+  return { subject: fillReminder(setting.subject, fields), body: fillReminder(setting.body, fields).replace(/\n{3,}/g, "\n\n").trim(), presentation };
+}
+
+function webinarWhen(at: string | Date, timezone: string) {
+  let zone = timezone;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    zone = "Asia/Kolkata";
+  }
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: zone })
+      .formatToParts(new Date(at))
+      .map((x) => [x.type, x.value]),
+  );
+  return {
+    date: `${p.weekday}, ${p.day} ${p.month} ${p.year}`,
+    time: `${p.hour}:${p.minute} ${String(p.dayPeriod ?? "").toLowerCase()} (${zone.replaceAll("_", " ")})`,
+  };
 }
 
 /** Sends due reminder emails from the client's email account. */
@@ -542,10 +572,10 @@ export async function runWebinarReminders(run: Runner, deps: { transport?: Trans
     await run(async (tx) => {
       await tx.execute(sql`select app.webinar_mark_reminder(${r.registration_id}, ${r.kind})`);
       if (!email) return; // turned off for this webinar
-      const { subject, body } = email;
+      const { subject, body, presentation } = email;
       const [m] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}, ${r.contact_id}, ${subject}, ${body}) as id`);
       if (m?.id) {
-        await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body }, deps);
+        await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, presentation }, deps);
         sent += 1;
       }
     });
