@@ -1,5 +1,5 @@
 {
-  "id": "9860c03d-16d2-4207-9f0c-d9a262fdf22f",
+  "id": "a82767e7-7e29-442e-a1f7-4936412e0632",
   "prevId": "b75a4e34-f67c-4a71-9ed9-b7b738817155",
   "version": "7",
   "dialect": "postgresql",
@@ -10058,6 +10058,18 @@
         "subject": {
           "name": "subject",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cc": {
+          "name": "cc",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bcc": {
+          "name": "bcc",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },
@@ -26793,7 +26805,7 @@
       "checkConstraints": {
         "team_notifications_kind_check": {
           "name": "team_notifications_kind_check",
-          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention')"
+          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided')"
         },
         "team_notifications_link_check": {
           "name": "team_notifications_link_check",

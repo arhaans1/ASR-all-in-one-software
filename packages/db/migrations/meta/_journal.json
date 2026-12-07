@@ -2595,7 +2595,21 @@
     {
       "idx": 370,
       "version": "7",
-      "when": 1796640332133,
+      "when": 1796636169281,
+      "tag": "0389_branding_account_policy_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "7",
+      "when": 1796636229281,
+      "tag": "0390_message_cc_bcc",
+      "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
+      "when": 1796640523585,
       "tag": "0396_note_mentions",
       "breakpoints": true
     }

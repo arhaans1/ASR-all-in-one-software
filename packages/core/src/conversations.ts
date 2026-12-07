@@ -256,6 +256,8 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       direction: messages.direction,
       channel: messages.channel,
       subject: messages.subject,
+      cc: messages.cc,
+      bcc: messages.bcc,
       body: messages.body,
       status: messages.status,
       error: messages.error,
@@ -354,6 +356,9 @@ export const messageInput = z.object({
   /** Files already uploaded to this account's attachments folder. */
   attachments: z.array(z.object({ path: z.string(), name: z.string(), size: z.number(), type: z.string() })).max(10).default([]),
   subject: z.string().trim().max(200).optional(),
+  /** Email only: copies, addresses separated by commas, semicolons or spaces (see parseCopies). */
+  cc: z.string().trim().max(2_000).optional(),
+  bcc: z.string().trim().max(2_000).optional(),
   body: z.string().trim().max(10_000).default(""),
   /** WhatsApp API only: send this approved template (works outside the 24-hour window). */
   template: z
@@ -378,6 +383,9 @@ export type QueuedMessage = {
   subAccountId: string;
   channel: ChannelKind | "facebook" | "instagram";
   to: string;
+  /** Email only: copies (Cc shown to everyone, Bcc not). */
+  cc?: string[];
+  bcc?: string[];
   subject: string | null;
   body: string;
   /** WhatsApp only: send this approved template instead of free text. */
@@ -405,6 +413,24 @@ export type QueuedMessage = {
    */
   qr?: { channelId?: string | null; userId?: string | null; ownerFirst?: boolean };
 };
+
+/** Cc and Bcc together: at most this many addresses on one email. */
+export const EMAIL_COPIES_MAX = 10;
+
+/**
+ * Cc / Bcc as typed in the inbox ("a@x.com, b@y.com"): lower-cased, repeats dropped. Throws a readable error for an
+ * address that isn't valid or too many of them.
+ */
+export function parseCopies(raw: string | undefined, label: "Cc" | "Bcc"): string[] {
+  const out: string[] = [];
+  for (const part of (raw ?? "").split(/[,;\s]+/)) {
+    const a = part.trim().replace(/^<|>$/g, "").toLowerCase();
+    if (!a) continue;
+    if (!z.email().safeParse(a).success) throw new UserFacingError(`${label}: "${part.trim().slice(0, 80)}" isn't a valid email address.`);
+    if (!out.includes(a)) out.push(a);
+  }
+  return out;
+}
 
 /** Do not disturb works per channel; both WhatsApp channels count as "whatsapp". */
 export const DND_CHANNELS = ["email", "whatsapp"] as const;
@@ -467,6 +493,10 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   }
   if (d.channel === "email" && d.signature) d.body = withSignature(d.body, await getEmailSignature(tx));
   const qrPick = d.channel === "whatsapp_qr" && d.qrChannelId ? d.qrChannelId : null;
+  const cc = d.channel === "email" ? parseCopies(d.cc, "Cc") : [];
+  const bcc = d.channel === "email" ? parseCopies(d.bcc, "Bcc").filter((a) => !cc.includes(a)) : [];
+  if (cc.length + bcc.length > EMAIL_COPIES_MAX) throw new UserFacingError(`Add up to ${EMAIL_COPIES_MAX} Cc and Bcc addresses in all.`);
+  if ((cc.length || bcc.length) && sendAt) throw new UserFacingError("Emails with Cc or Bcc can't be scheduled yet. Send it now, or schedule it without them.");
   const insert = (status: "queued" | "sent" | "scheduled", subject: string | null) =>
     tx
       .insert(messages)
@@ -481,6 +511,8 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
         status,
         sentBy: scope.userId,
         attachments,
+        ...(cc.length ? { cc } : {}),
+        ...(bcc.length ? { bcc } : {}),
         ...(qrPick ? { messagingChannelId: qrPick } : {}),
         ...(status === "scheduled" ? { scheduledFor: sendAt, template: template ? { ...template, header: template.header ?? null, urlButtons: template.urlButtons ?? [] } : null } : {}),
       })
@@ -517,6 +549,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   if (d.channel === "email") {
     if (!conv.email) throw new UserFacingError("This contact has no email address.");
     to = conv.email;
+    if (cc.includes(to.toLowerCase()) || bcc.includes(to.toLowerCase())) throw new UserFacingError("The contact already gets this email. Take their address out of Cc / Bcc.");
     subject = d.subject?.trim() || "Message from us";
   } else {
     if (!conv.phone || conv.phone.replace(/\D/g, "").length < 8) throw new UserFacingError("This contact has no phone number with a country code.");
@@ -540,7 +573,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   }
   const [row] = await insert("queued", subject);
   await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter, metadata: { message_id: row!.id } });
-  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments, ...(qrPick ? { qr: { channelId: qrPick } } : {}) };
+  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}), subject, body: d.body, template, attachments, ...(qrPick ? { qr: { channelId: qrPick } } : {}) };
 }
 
 const DAY_MS = 86_400_000;
@@ -625,7 +658,7 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
       await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${"Couldn't read the attached files. Try again."})`);
       return "failed";
     }
-    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing, attachments: m.files, design: m.design, presentation: m.presentation }, deps);
+    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing, attachments: m.files, design: m.design, presentation: m.presentation }, deps);
     await tx.execute(sql`select app.set_message_status(${m.messageId}, ${r.ok ? "sent" : "failed"}, ${r.ok ? r.providerId : null}, ${r.ok ? null : r.error})`);
     return r.ok ? "sent" : "failed";
   }

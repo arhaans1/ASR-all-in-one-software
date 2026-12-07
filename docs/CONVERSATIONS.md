@@ -130,6 +130,23 @@ when one starts another. Saved as the person (RLS); `app.notify_note_mentions` (
 from the last 10 minutes) writes the `team_notifications` rows, kind `note_mention` (migration 0396,
 `packages/core/src/note-mentions.ts`).
 
+## Cc and Bcc
+
+When sending an email from a thread, press **Cc / Bcc** next to the subject to add copies: addresses separated by
+commas (or semicolons or spaces), up to 10 Cc and Bcc in all. Everyone sees the Cc addresses; Bcc addresses get the
+email without the others seeing them. The thread shows "Cc: … · Bcc: …" under the subject (only your team sees the
+Bcc).
+
+- Works with the built-in email (Amazon SES: Cc / Bcc in the destination) and a connected mailbox (SMTP).
+- Checked when you send: each address must be valid, the contact's own address can't be a copy, and repeats are
+  dropped. Addresses that bounced or marked the account's email as spam before are left out when it goes out (the rest
+  still get it). Not with **Send later** yet.
+- Every recipient counts as one built-in email in the account's sending limit and usage, as Amazon SES counts them.
+- Replies come back into the contact's thread as usual (docs above: the contact is found by To, then Cc).
+- Database: `messages.cc` and `messages.bcc` (text arrays, migration 0390). Code: `parseCopies` and `queueMessage` in
+  `packages/core/src/conversations.ts`, `deliverEmail` in `packages/core/src/email-service.ts`.
+- MCP connector: `send_message` takes `cc` and `bcc`.
+
 ## WhatsApp (QR) numbers
 
 A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited WhatsApp" and number selection: each team member links their own phone, and the account keeps one **default** number. The line an account had before became its default (migration 0264). The official WhatsApp API channel is unchanged (one per account).

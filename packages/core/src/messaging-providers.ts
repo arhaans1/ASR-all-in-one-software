@@ -7,6 +7,9 @@ export type SmtpSettings = { host: string; port: number; secure: boolean; user: 
 export type MailMessage = {
   from: string;
   to: string;
+  /** Copies: Cc is shown to everyone, Bcc isn't (never written into the message's headers). */
+  cc?: string[];
+  bcc?: string[];
   subject: string;
   text: string;
   html?: string;
@@ -75,7 +78,7 @@ export async function sendWhatsAppMedia(phoneNumberId: string, token: string, to
 /** Builds the full MIME message (used to send attachments through SES). */
 export async function buildRawEmail(m: MailMessage): Promise<Buffer> {
   const t = (await loadNodemailer()).createTransport({ streamTransport: true, buffer: true, newline: "unix" });
-  const info = (await t.sendMail({ from: m.from, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, html: m.html, headers: m.headers, attachments: m.attachments })) as unknown as { message: Buffer };
+  const info = (await t.sendMail({ from: m.from, to: m.to, ...(m.cc?.length ? { cc: m.cc } : {}), replyTo: m.replyTo, subject: m.subject, text: m.text, html: m.html, headers: m.headers, attachments: m.attachments })) as unknown as { message: Buffer };
   return info.message;
 }
 
