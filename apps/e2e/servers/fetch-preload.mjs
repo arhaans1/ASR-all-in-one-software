@@ -1,12 +1,12 @@
 /**
  * Loaded into the app's Node process for the end-to-end tests only (NODE_OPTIONS=--import=…).
  * Server-side fetch calls to Razorpay, Stripe, Amazon (SES, SNS, S3, STS), Resend, Facebook's Graph API and Google
- * (OAuth tokens, the account's email, Calendar) go to the local
+ * (OAuth tokens, the account's email, Calendar) and Composio (Zoom connections) go to the local
  * mock (servers/mocks.ts) instead; every other outside host is refused, so a test run never reaches a
  * real (paid) service. Local addresses pass through unchanged.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? "http://127.0.0.1:4010";
-const MOCKED = [/^api\.razorpay\.com$/, /^api\.stripe\.com$/, /\.amazonaws\.com$/, /^api\.resend\.com$/, /^graph\.facebook\.com$/, /^oauth2\.googleapis\.com$/, /^openidconnect\.googleapis\.com$/, /^www\.googleapis\.com$/];
+const MOCKED = [/^api\.razorpay\.com$/, /^api\.stripe\.com$/, /\.amazonaws\.com$/, /^api\.resend\.com$/, /^graph\.facebook\.com$/, /^oauth2\.googleapis\.com$/, /^openidconnect\.googleapis\.com$/, /^www\.googleapis\.com$/, /^backend\.composio\.dev$/];
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
 const realFetch = globalThis.fetch;
 

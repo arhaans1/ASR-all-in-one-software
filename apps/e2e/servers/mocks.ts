@@ -227,6 +227,20 @@ export function startMocks(port: number) {
     return json(res, 400, { error: { code: 400, message: `mock google: ${req.method} ${host}${path} isn't implemented` } });
   }
 
+  /** Composio (Zoom connections): the managed Zoom auth config and connection links. `composioKey: "bad"` makes it reject the key, as it does an invalid COMPOSIO_API_KEY. */
+  const composioState = { badKey: false, n: 0 };
+  function composio(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (composioState.badKey || req.headers["x-api-key"] !== "ak_e2e") return json(res, 401, { error: { message: "Invalid API key: ak_**e2e" } });
+    if (path === "/api/v3.1/auth_configs" && req.method === "GET") return json(res, 200, { items: [{ id: "ac_zoom_off", status: "DISABLED", is_composio_managed: true }, { id: "ac_zoom_e2e", status: "ENABLED", is_composio_managed: true }] });
+    if (path === "/api/v3.1/connected_accounts/link" && req.method === "POST") {
+      const b = JSON.parse(raw) as { auth_config_id: string; user_id: string; callback_url?: string };
+      if (b.auth_config_id !== "ac_zoom_e2e") return json(res, 400, { error: { message: "Auth config not found or disabled" } });
+      const id = `ca_e2e_${++composioState.n}`;
+      return json(res, 201, { link_token: "lt", redirect_url: `https://connect.composio.dev/link/${id}`, expires_at: new Date(Date.now() + 600_000).toISOString(), connected_account_id: id });
+    }
+    return json(res, 404, { error: { message: `mock composio: ${path}` } });
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", publicUrl);
@@ -242,6 +256,7 @@ export function startMocks(port: number) {
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
         if (service === "google") return googleApi(req, res, host, path, raw);
+        if (host === "backend.composio.dev") return composio(req, res, path, raw);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
 
@@ -309,6 +324,10 @@ export function startMocks(port: number) {
         return json(res, 200, { busy: google.busy, events: [...google.events.values()] });
       }
       if (url.pathname === "/__mock/google") return json(res, 200, { busy: google.busy, events: [...google.events.values()] });
+      if (url.pathname === "/__mock/composio" && req.method === "POST") {
+        composioState.badKey = !!(JSON.parse(raw) as { badKey?: boolean }).badKey;
+        return json(res, 200, { badKey: composioState.badKey });
+      }
       if (url.pathname === "/__mock/links") return json(res, 200, [...links.values()].map(({ secret: _, ...l }) => l));
       if (url.pathname === "/__mock/sns-sign" && req.method === "POST") {
         // Body: { topicArn, message }. Returns a Notification signed like SNS (SignatureVersion 2).
