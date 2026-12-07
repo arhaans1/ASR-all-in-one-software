@@ -33,8 +33,7 @@ async function scopeFor(sub: string) {
 
 function refreshSteps(sub: string, ticked: string[]) {
   if (!ticked.length) return;
-  revalidatePath(`/s/${sub}/onboarding`);
-  revalidatePath(`/s/${sub}/projects`, "layout");
+  revalidatePath(`/s/${sub}/dashboard`, "layout");
 }
 
 /** Autosave of one section (the form calls it a moment after the client stops typing). */
@@ -91,7 +90,7 @@ export async function submitIntakeAction(sub: string): Promise<DataResult<Intake
       const { status, completion } = await submitIntake(tx, scope);
       const ticked = await syncIntakeSteps(tx, sub);
       refreshSteps(sub, ticked);
-      revalidatePath(`/s/${sub}/onboarding`);
+      revalidatePath(`/s/${sub}/dashboard`, "layout");
       return { status, completion, ticked };
     });
   });

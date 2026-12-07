@@ -1,15 +1,22 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ExternalLink, Menu, X } from "lucide-react";
-import Link from "next/link";
+import { ExternalLink, Loader2, Menu, X } from "lucide-react";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { useNavPending } from "../nav-feedback";
 import { cn } from "../ui/cn";
 import { NAV_ICONS, type NavSection } from "./icons";
 
 function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {
   const pathname = usePathname();
+  // The clicked item lights up at once, before the (server-rendered) page arrives.
+  const { pendingHref } = useNavPending();
+  const pendingPath = pendingHref?.split("?")[0] ?? null;
+  const hit = (it: NavSection["items"][number], path: string) => !it.external && (it.exact ? path === it.href : path === it.href || path.startsWith(`${it.href}/`));
+  // While a page is loading, the item being opened is lit (if the link is one of the menu's).
+  const at = pendingPath && sections.some((sec) => sec.items.some((it) => hit(it, pendingPath))) ? pendingPath : pathname;
   return (
     <nav className="flex flex-col gap-5 px-3">
       {sections.map((section, i) => (
@@ -20,7 +27,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
               const Icon = NAV_ICONS[item.icon];
-              const active = !item.external && (item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`));
+              const active = hit(item, at);
               const itemClass = cn(
                 "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors",
                 active ? "bg-brand-soft text-brand" : "text-muted hover:bg-surface-muted hover:text-ink",
@@ -42,10 +49,12 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
+                    data-nav-item=""
                     className={itemClass}
                   >
                     <Icon className="size-4 shrink-0" />
-                    {item.label}
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    <ItemPending />
                   </Link>
                 </li>
               );
@@ -55,6 +64,12 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
       ))}
     </nav>
   );
+}
+
+/** A small spinner in the menu item while its page loads. */
+function ItemPending() {
+  const { pending } = useLinkStatus();
+  return pending ? <Loader2 className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden /> : null;
 }
 
 /** Desktop sidebar plus a slide-out version for phones. `top` and `bottom` are server-rendered slots. */

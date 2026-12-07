@@ -145,4 +145,5 @@ Each PR: unit / RLS tests, an e2e spec, typecheck, then merge.
 
 | PR | What | Migrations | State |
 |---|---|---|---|
-| 1 | Funnel types, Launch project | 0500, 0501 | in progress |
+| 1 | Funnel types, Launch project | 0500, 0501 | merged when green (#417) |
+| 2 | Dashboard tabs, Project overview (lock, list / board / timeline, status), redirects | none | in progress |

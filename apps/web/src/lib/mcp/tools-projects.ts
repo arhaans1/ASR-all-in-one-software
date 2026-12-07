@@ -33,7 +33,7 @@ const PROJECT_STATUS_VALUES = PROJECT_STATUSES.map((s) => s.value) as [string, .
 
 /** Client projects (one board per funnel type) and the agency team's workspace (boards, team chat, quick notes). */
 export function projectTools(tool: ToolFn, ctx: McpCtx) {
-  const projectUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/projects/${id}`;
+  const projectUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/dashboard/project?project=${id}`;
   const agency = async (agencyId: string) => {
     const a = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
     if (!a) throw new UserFacingError("You're not a member of that agency.");
@@ -80,7 +80,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
         loginsShared: o.secretsSaved.map((s) => ({ kind: s.kind, savedAt: s.updatedAt })),
         files: o.uploads.map((u) => ({ kind: u.kind, name: u.name, url: u.url, mime: u.mime })),
         waitingForTeam: o.pending,
-        url: `${ctx.origin}/s/${sub}/onboarding/intake`,
+        url: `${ctx.origin}/s/${sub}/dashboard/onboarding`,
       };
     },
     { readOnly: true },

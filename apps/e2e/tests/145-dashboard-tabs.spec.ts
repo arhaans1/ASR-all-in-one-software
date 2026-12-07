@@ -1,0 +1,92 @@
+import { expect, test } from "@playwright/test";
+import { db, newWorkspace, signUp, unique } from "./helpers";
+
+const ONBOARDING = [
+  "Fill in the onboarding form",
+  "Upload your logo",
+  "Upload your photos",
+  "Upload testimonials & case studies",
+  "Give us Meta Ads access",
+  "Share your Razorpay keys or login",
+  "Share your domain login or DNS access",
+];
+
+// docs/ONBOARDING-REVAMP.md §2: the client account's Dashboard has Onboarding and Project overview tabs; the Project
+// overview stays locked for the client (the team still sees it, with a note) until every onboarding step is done.
+test("dashboard tabs: the project overview is locked for the client until onboarding is complete; list, board and timeline", async ({ page, browser }) => {
+  const { subAccountId: sub } = await newWorkspace(page, "Tabs");
+
+  // The team picks the funnel type and launches the project from the Project overview tab.
+  await page.goto(`/s/${sub}/dashboard`);
+  await page.locator('a[data-tab="project"]').click();
+  await page.waitForURL(/dashboard\/project$/);
+  const card = page.getByTestId("funnel-launch");
+  await card.getByLabel("Funnel type").selectOption("vsl_call");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Funnel type saved.")).toBeVisible();
+  await card.getByRole("button", { name: "Launch VSL Call Booking Funnel" }).click();
+  await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
+  await expect(page.getByRole("status").filter({ hasText: "Locked for the client until onboarding is complete (0/7)" })).toBeVisible();
+
+  // The client joins with only "Client onboarding".
+  const email = `${unique("tabs")}@e2e.test`;
+  await page.goto(`/s/${sub}/team`);
+  await page.getByRole("button", { name: "Invite" }).first().click();
+  const inv = page.getByRole("dialog");
+  await inv.getByLabel("Email").fill(email);
+  await inv.getByRole("checkbox", { name: "Client onboarding", exact: true }).check();
+  await inv.getByRole("button", { name: "Create invite link" }).click();
+  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
+  await expect.poll(linkIn).not.toBeNull();
+  const ctx = await browser.newContext();
+  const client = await ctx.newPage();
+  await signUp(client, "Meera Iyer", email);
+  await client.goto(new URL((await linkIn())!).pathname);
+  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await client.waitForURL(new RegExp(`/s/${sub}`));
+
+  // The client sees the same tabs; Project overview is locked and says what's missing.
+  await client.goto(`/s/${sub}/dashboard`);
+  const tabs = client.getByRole("navigation", { name: "Dashboard sections" });
+  await expect(tabs.getByRole("link")).toHaveText(["Dashboard", "Onboarding0/7", "Project overview"]);
+  await expect(tabs.getByLabel("Locked until onboarding is complete")).toBeVisible();
+  await expect(client.getByTestId("project-pulse").getByText("Let's get your project started")).toBeVisible();
+  await tabs.getByRole("link", { name: /Project overview/ }).click();
+  const locked = client.getByTestId("project-locked");
+  await expect(locked.getByRole("heading", { name: "Your project overview unlocks after onboarding" })).toBeVisible();
+  await expect(locked.getByRole("listitem")).toHaveCount(7);
+  await expect(client.getByLabel(`Done: ${ONBOARDING[0]}`)).toHaveCount(0); // no tasks behind the lock
+  await locked.getByRole("link", { name: "Continue onboarding" }).click();
+  await client.waitForURL(/dashboard\/onboarding/);
+  await expect(client.getByRole("heading", { name: "Your details" }).first()).toBeVisible();
+
+  // The team ticks the onboarding steps (covered another way); the lock lifts for the client.
+  await page.goto(`/s/${sub}/dashboard/project`);
+  const banner = page.getByRole("status").filter({ hasText: "Locked for the client" });
+  for (const [i, name] of ONBOARDING.entries()) {
+    const box = page.getByLabel(`Done: ${name}`);
+    await expect(box).toBeEnabled(); // the board waits for the previous tick to save
+    await box.click();
+    // The last tick completes the phase, which then folds away along with the banner.
+    if (i < ONBOARDING.length - 1) await expect(banner).toContainText(`(${i + 1}/7)`);
+  }
+  await expect(banner).toHaveCount(0);
+  const [project] = await db<{ id: string }[]>`select id from projects where sub_account_id = ${sub}`;
+  const open = await db`select count(*)::int as n from project_tasks where project_id = ${project!.id} and is_onboarding and not done`;
+  expect(open[0]!.n).toBe(0);
+
+  await client.goto(`/s/${sub}/dashboard/project`);
+  await expect(client.getByTestId("project-locked")).toHaveCount(0);
+  await expect(client.getByRole("heading", { name: /^VSL Call Booking Funnel/ })).toBeVisible();
+  await expect(client.getByText("Copy & Script").first()).toBeVisible(); // onboarding is done, the next phase is open
+  await client.getByRole("tab", { name: "Board" }).click();
+  await expect(client.getByTestId("project-kanban")).toBeVisible();
+  await client.getByRole("tab", { name: "Timeline" }).click();
+  await expect(client.getByTestId("project-timeline")).toBeVisible();
+  await ctx.close();
+
+  // The team changes the status from the overview.
+  await page.getByLabel("Project status").selectOption("ready_to_launch");
+  await expect(page.getByText("Status: Ready to launch")).toBeVisible();
+  await expect.poll(async () => (await db<{ status: string }[]>`select status from projects where id = ${project!.id}`)[0]!.status).toBe("ready_to_launch");
+});

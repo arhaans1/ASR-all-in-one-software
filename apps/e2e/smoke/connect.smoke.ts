@@ -78,3 +78,50 @@ test("main pages load without errors", async ({ page }) => {
   }
   expect(errors).toEqual([]);
 });
+
+/**
+ * Navigation feel on the live app: clicking a sidebar item must light it up at once (target under 100 ms) and the new
+ * page should show quickly (target ~300 ms; the run fails only past 3 s so a slow cold start doesn't flake it). Timings
+ * are measured inside the page (click → aria-current, click → new <h1>) and reported as annotations.
+ */
+test("sidebar clicks: instant feedback, quick pages", async ({ page }) => {
+  test.skip(!SUB, "needs SMOKE_SUB_ACCOUNT_ID");
+  await signIn(page);
+  await page.goto(`/s/${SUB}/contacts`);
+  await expect(page.locator("main h1").first()).toBeVisible();
+  const rows: { path: string; feedback: number; page: number }[] = [];
+  for (const section of ["conversations", "calendars", "opportunities", "payments", "contacts", "funnels"]) {
+    const href = `/s/${SUB}/${section}`;
+    const link = page.locator(`aside nav a[href="${href}"]`).first();
+    if (!(await link.count())) continue; // module turned off for this account
+    const before = await page.locator("main h1").first().textContent();
+    await page.evaluate(
+      ({ href, before }) => {
+        const w = window as unknown as { __nav: { t0: number; lit?: number; shown?: number } };
+        const a = document.querySelector(`aside nav a[href="${href}"]`)!;
+        w.__nav = { t0: 0 };
+        a.addEventListener("click", () => (w.__nav.t0 = performance.now()), { capture: true, once: true });
+        const check = () => {
+          const n = w.__nav;
+          if (!n.t0) return;
+          if (n.lit === undefined && a.getAttribute("aria-current") === "page") n.lit = performance.now() - n.t0;
+          const h1 = document.querySelector("main h1")?.textContent;
+          if (n.shown === undefined && location.pathname === href && h1 && h1 !== before) n.shown = performance.now() - n.t0;
+        };
+        new MutationObserver(check).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      },
+      { href, before },
+    );
+    await link.click();
+    await page.waitForURL(`**${href}`);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __nav: { lit?: number; shown?: number } }).__nav), { timeout: 10_000 }).toMatchObject({ lit: expect.any(Number), shown: expect.any(Number) });
+    const n = await page.evaluate(() => (window as unknown as { __nav: { lit: number; shown: number } }).__nav);
+    rows.push({ path: section, feedback: Math.round(n.lit), page: Math.round(n.shown) });
+  }
+  for (const r of rows) test.info().annotations.push({ type: "timing", description: `${r.path}: lit ${r.feedback} ms, page ${r.page} ms` });
+  expect(rows.length).toBeGreaterThan(0);
+  for (const r of rows) {
+    expect(r.feedback, `${r.path}: item lit up after ${r.feedback} ms`).toBeLessThan(100);
+    expect(r.page, `${r.path}: page showed after ${r.page} ms`).toBeLessThan(3000);
+  }
+});

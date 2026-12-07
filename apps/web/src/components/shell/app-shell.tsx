@@ -7,6 +7,7 @@ import { UserMenu, WorkspaceSwitcher } from "./menus";
 import { ThemeSync } from "./theme-menu";
 import { Sidebar } from "./sidebar";
 import { homeSections } from "./home-sections";
+import { NavFeedback } from "../nav-feedback";
 
 /**
  * The signed-in app frame: sidebar (workspace switcher, nav, user menu) and the page area.
@@ -36,6 +37,7 @@ export async function AppShell({
 
   return (
     <div style={style} className="min-h-screen">
+      <NavFeedback>
       <ThemeSync saved={parseTheme(prefs.theme)} />
       <Sidebar
         sections={sections === "home" ? homeSections(level, home) : sections}
@@ -56,6 +58,7 @@ export async function AppShell({
       <div className="lg:pl-64">
         <main data-safe-area="main" className="mx-auto w-full max-w-7xl px-4 py-6 has-[[data-wide]]:max-w-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
+      </NavFeedback>
     </div>
   );
 }

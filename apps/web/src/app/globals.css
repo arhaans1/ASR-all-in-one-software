@@ -198,3 +198,29 @@ body {
 .animate-float-up { animation: float-up 2.6s ease-out forwards; }
 @keyframes slide-up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 .animate-slide-up { animation: slide-up 0.35s ease-out; }
+
+/* Navigation feedback (components/nav-feedback.tsx): the spinner fades in; a clicked in-app link is tinted with a
+   small spinner until the next page shows. The sidebar draws its own active state instead. */
+@keyframes asr-fade-in { from { opacity: 0; } to { opacity: 1; } }
+a[data-nav-pending]:not([data-nav-item]) {
+  color: var(--brand);
+}
+a[data-nav-pending]:not([data-nav-item]):not(:has(svg.animate-spin))::after {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-left: 0.4em;
+  vertical-align: -0.05em;
+  border-radius: 9999px;
+  border: 2px solid color-mix(in srgb, var(--brand) 25%, transparent);
+  border-top-color: var(--brand);
+  animation: spin 0.7s linear infinite;
+}
+main[aria-busy="true"] {
+  opacity: 0.55;
+  transition: opacity 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  a[data-nav-pending]::after { animation-duration: 1.6s; }
+}
