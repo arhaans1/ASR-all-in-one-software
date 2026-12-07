@@ -25,6 +25,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Deal views | Board (kanban) and list views, bulk actions | Board and list (`?view=list`): search, sort by any column, open a deal, bulk move to a stage, set status or delete (docs/CONTACTS.md "Deals list view") |
 | Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
 | Filters on deals | Opportunity pipeline, stage, status | Has / has no deal, by pipeline, stage and status (smart lists save it) |
+| Tag manager | Settings › Tags: list, rename, delete | Contacts › Tags: every tag with its contact count and where it's used; rename everywhere (merging into an existing tag) or delete from every contact, without firing tag automations (docs/CONTACTS.md "Manage tags") |
 
 ## Custom values and merge fields
 
