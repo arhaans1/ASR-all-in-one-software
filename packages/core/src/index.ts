@@ -36,6 +36,7 @@ export * from "./form-theme";
 export * from "./popup-header";
 export * from "./form-signature";
 export * from "./forms";
+export * from "./form-export";
 export * from "./form-spec";
 export * from "./availability";
 export * from "./calendars";

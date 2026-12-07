@@ -62,7 +62,7 @@ one question per screen, scored surveys, team notifications, confirmation emails
 lead validation, custom-designed (headless) forms and pop-ups (docs/FORMS.md, docs/CUSTOM-PAGES.md).
 Disqualify rules are done (tag, alternate message/redirect, optional booking block). Decided not
 to do: file upload on public forms (ever) and CAPTCHA (lead validation instead). Survey "jump to"
-between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step").
+between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step"). Submissions download as a CSV (docs/FORMS.md "Export submissions").
 Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "Rating questions").
 QR codes for share links (forms, funnel and website pages, payment links, webinars) are done too (docs/FORMS.md "QR codes").
 
