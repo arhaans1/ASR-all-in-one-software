@@ -10,7 +10,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { PostImageField } from "./post-image-field";
-import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, memberChatAction, pinAction, pollClosedAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -83,6 +83,14 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   </div>
                   <Textarea name="body" rows={3} required placeholder="Share an update with members…" aria-label="Post" />
                   <PostImageField />
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-muted">Add a poll</summary>
+                    <div className="mt-2 space-y-1">
+                      <Label htmlFor="pollOptions">Poll answers</Label>
+                      <Textarea id="pollOptions" name="pollOptions" rows={3} placeholder={"Morning\nEvening\nWeekend"} />
+                      <p className="text-xs text-muted">One per line, 2 to 6. Members pick one and see the results. Answers can&apos;t be changed after posting.</p>
+                    </div>
+                  </details>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {manager ? (
                       <label className="flex items-center gap-1.5 text-xs text-muted">
@@ -111,6 +119,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
                     <img src={p.imageUrl} alt="" loading="lazy" className="max-h-96 w-full rounded-md border border-line object-contain" />
                   ) : null}
+                  {p.pollOptions ? <PollResults options={p.pollOptions} counts={p.pollCounts ?? []} closed={Boolean(p.pollClosedAt)} /> : null}
                   <div className="flex items-center gap-4 pt-1 text-xs text-muted">
                     <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
                     <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {plural(p.commentCount, "comment")}</Link>
@@ -120,6 +129,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                         {manager && p.authorIsTeam && !p.broadcastId && c.status === "published" ? (
                           <ActionForm action={announceAction.bind(null, subAccountId, communityId, p.id)}>
                             <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">Email members</SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                        {p.pollOptions ? (
+                          <ActionForm action={pollClosedAction.bind(null, subAccountId, communityId, p.id, !p.pollClosedAt)}>
+                            <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">{p.pollClosedAt ? "Reopen poll" : "Close poll"}</SubmitButton>
                           </ActionForm>
                         ) : null}
                         <ActionForm action={pinAction.bind(null, subAccountId, communityId, p.id, !p.pinned)}>
@@ -226,6 +240,15 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           ) : (
             <Card>
               <CardHeader title="Main community" description="Everyone with access to any of your courses or groups can open it. It's the first thing members see in the portal." />
+              <CardBody>
+                <ActionForm action={memberChatAction.bind(null, subAccountId, communityId)} className="space-y-3">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="memberChat" defaultChecked={c.memberChat} className="mt-0.5 accent-brand" />
+                    <span>Let members message each other<span className="block text-xs text-muted">Members get a Chats tab and a Message button on the Members page. Chats are private between the two members: your team doesn&apos;t see them. Members can block someone, and get an email when a new message waits.</span></span>
+                  </label>
+                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                </ActionForm>
+              </CardBody>
             </Card>
           )}
           <Card>
@@ -320,6 +343,12 @@ function EventForm({ action, tz, event, submitLabel }: { action: (state: { error
       </div>
       <Field label="Meeting link or place" name="location" defaultValue={event?.location ?? ""} hint="optional; a Zoom, Meet or webinar link, or an address" maxLength={500} />
       <div><Label htmlFor={`desc-${event?.id ?? "new"}`}>Description</Label><Textarea id={`desc-${event?.id ?? "new"}`} name="description" rows={3} defaultValue={event?.description ?? ""} maxLength={5000} /></div>
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium text-ink">Email members a reminder</legend>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reminders" value="1d" defaultChecked={event?.reminders.includes("1d") ?? false} className="size-4" /> A day before</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reminders" value="1h" defaultChecked={event?.reminders.includes("1h") ?? false} className="size-4" /> An hour before</label>
+        <p className="text-xs text-muted">Sent from your email to members with access who haven&apos;t turned off announcement emails.</p>
+      </fieldset>
       <SubmitButton>{submitLabel}</SubmitButton>
     </ActionForm>
   );
@@ -333,6 +362,7 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccou
           <div className="min-w-0">
             <p className="font-medium text-ink">{event.title}</p>
             <p className="text-xs text-muted">{eventWhen(event, tz)}</p>
+            {event.reminders.length ? <p className="text-xs text-muted">Reminder emails: {event.reminders.map((r) => (r === "1d" ? "a day before" : "an hour before")).join(" and ")}</p> : null}
           </div>
           {canEdit ? (
             <ActionForm action={deleteEventAction.bind(null, subAccountId, communityId, event.id)}>
@@ -350,5 +380,30 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccou
         ) : null}
       </CardBody>
     </Card>
+  );
+}
+
+/** A poll's results on the team's view of a post. */
+function PollResults({ options, counts, closed }: { options: string[]; counts: number[]; closed: boolean }) {
+  const total = counts.reduce((a, b) => a + (b ?? 0), 0);
+  return (
+    <div className="space-y-1.5 rounded-md border border-line p-3" role="group" aria-label="Poll results">
+      {options.map((o, i) => {
+        const n = counts[i] ?? 0;
+        const pct = total ? Math.round((n / total) * 100) : 0;
+        return (
+          <div key={i} className="text-sm">
+            <div className="flex justify-between gap-2">
+              <span className="text-ink">{o}</span>
+              <span className="text-muted tabular-nums">{plural(n, "vote")} · {pct}%</span>
+            </div>
+            <div className="mt-0.5 h-1.5 rounded-full bg-line">
+              <div className="h-1.5 rounded-full bg-brand" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        );
+      })}
+      <p className="text-xs text-muted">{plural(total, "vote")}{closed ? " · Closed" : ""}</p>
+    </div>
   );
 }

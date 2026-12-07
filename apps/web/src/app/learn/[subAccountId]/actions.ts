@@ -3,6 +3,7 @@
 import {
   addMemberComment,
   addStudentLessonComment,
+  blockMember,
   createMemberPost,
   communityImagePath,
   communityImageStore,
@@ -15,14 +16,18 @@ import {
   processPlanChange,
   processSubscriptionCancel,
   saveStudentProfile,
+  sendChatNotice,
   sendReplyNotice,
+  sendStudentChat,
   sendStudentLink,
   setLessonDone,
   submitAssignment,
   submitQuiz,
   studentCancelSubscription,
   studentChangePlan,
+  studentUnlockCourse,
   toggleLike,
+  votePoll,
   UserFacingError,
 } from "@asr/core";
 import type { QuizResult } from "@asr/core";
@@ -203,6 +208,25 @@ export async function likeAction(subAccountId: string, communityId: string, post
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
+/** A member's vote on a team post's poll (choice null takes it back). A closed or removed poll just shows as it is. */
+export async function pollVoteAction(subAccountId: string, communityId: string, postId: string, choice: number | null): Promise<void> {
+  const contactId = await member(subAccountId);
+  try {
+    await withService(getDatabase(), (tx) => votePoll(tx, subAccountId, contactId, postId, choice));
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) throw error;
+  }
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
+/** A member who has reached a course's community level opens it (docs/COURSES.md "Unlock at a level"). */
+export async function unlockCourseAction(subAccountId: string, courseId: string): Promise<void> {
+  const contactId = await member(subAccountId);
+  const result = await withService(getDatabase(), (tx) => studentUnlockCourse(tx, subAccountId, contactId, courseId));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  redirect(`/learn/${subAccountId}/c/${courseId}${result === "unlocked" ? "?unlocked=1" : ""}`);
+}
+
 export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
   if (kind === "post") {
@@ -249,4 +273,32 @@ export async function cancelMySubscriptionAction(subAccountId: string, subscript
   }
   revalidatePath(`/learn/${subAccountId}/account`);
   return {};
+}
+
+/** Member chat: sends a message to another member (docs/COMMUNITY.md "Member chat"). */
+export async function sendChatAction(subAccountId: string, otherId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  let messageId: string;
+  try {
+    messageId = await withService(getDatabase(), (tx) => sendStudentChat(tx, subAccountId, contactId, otherId, String(form.get("body") ?? "")));
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) console.error("chat message failed", error);
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't send. Please try again." };
+  }
+  // The other member may get an email about it; a failed email never fails the message.
+  try {
+    const origin = await requestOrigin();
+    await withService(getDatabase(), (tx) => sendChatNotice(tx, messageId, origin));
+  } catch (error) {
+    console.error("chat email failed", error);
+  }
+  revalidatePath(`/learn/${subAccountId}/chats`, "layout");
+  return { ok: true, at: Date.now() };
+}
+
+/** Member chat: blocks or unblocks another member. */
+export async function blockMemberAction(subAccountId: string, otherId: string, on: boolean): Promise<void> {
+  const contactId = await member(subAccountId);
+  await withService(getDatabase(), (tx) => blockMember(tx, subAccountId, contactId, otherId, on));
+  revalidatePath(`/learn/${subAccountId}/chats`, "layout");
 }

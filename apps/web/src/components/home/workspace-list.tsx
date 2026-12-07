@@ -23,12 +23,15 @@ function Tile({ href, title, subtitle, icon }: { href: string; title: string; su
   );
 }
 
-/** The agencies and client accounts on the home page, with a search box (name or agency). */
-export function WorkspaceList({ agencies, clients }: { agencies: WorkspaceAgency[]; clients: WorkspaceClient[] }) {
+/**
+ * The agencies and client accounts on /workspaces, with a search box (name or agency). `accountOnly`: someone who only
+ * works in client accounts, so just their accounts, no agency names or wording.
+ */
+export function WorkspaceList({ agencies, clients, accountOnly = false }: { agencies: WorkspaceAgency[]; clients: WorkspaceClient[]; accountOnly?: boolean }) {
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query).trim().toLowerCase();
   const shownAgencies = q ? agencies.filter((a) => a.name.toLowerCase().includes(q)) : agencies;
-  const shownClients = q ? clients.filter((c) => c.name.toLowerCase().includes(q) || c.agencyName.toLowerCase().includes(q)) : clients;
+  const shownClients = q ? clients.filter((c) => c.name.toLowerCase().includes(q) || (!accountOnly && c.agencyName.toLowerCase().includes(q))) : clients;
   return (
     <>
       <div className="relative mb-6 max-w-sm">
@@ -37,8 +40,8 @@ export function WorkspaceList({ agencies, clients }: { agencies: WorkspaceAgency
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search agencies and client accounts"
-          aria-label="Search workspaces"
+          placeholder={accountOnly ? "Search your accounts" : "Search agencies and client accounts"}
+          aria-label={accountOnly ? "Search your accounts" : "Search workspaces"}
           className={`${inputClass} h-9 pl-9`}
         />
       </div>
@@ -56,10 +59,10 @@ export function WorkspaceList({ agencies, clients }: { agencies: WorkspaceAgency
 
       {shownClients.length > 0 ? (
         <section>
-          <h2 className="mb-3 text-sm font-semibold text-ink">Client accounts</h2>
+          <h2 className="mb-3 text-sm font-semibold text-ink">{accountOnly ? "Your accounts" : "Client accounts"}</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {shownClients.map((s) => (
-              <Tile key={s.id} href={`/s/${s.id}`} title={s.name} subtitle={s.agencyName} icon="client" />
+              <Tile key={s.id} href={`/s/${s.id}`} title={s.name} subtitle={accountOnly ? "Open account" : s.agencyName} icon="client" />
             ))}
           </div>
         </section>

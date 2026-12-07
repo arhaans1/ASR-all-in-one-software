@@ -5,7 +5,7 @@ the model is built for many agencies.
 
 | Level | What it is |
 |---|---|
-| Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). |
+| Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). The only owner is Arhaan; the retired test account `superadmin@example.com` is blocked from signing up or being added (migration 0436). |
 | Agency | A tenant: its staff, client accounts, templates, client plans, white-label, AI settings. |
 | Sub-account | `kind = 'client'` (a client business: CRM, funnels, automations, Project Studio) or `kind = 'internal'` (the agency's own workspace). `status`: active or suspended. |
 | End customers | Contacts, students and community members. `profiles.kind = 'customer'`, portal access only, **never a staff membership**, so every staff policy fails closed for them. |
@@ -82,6 +82,24 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 
 Custom roles (phase 2) are `roles` rows with an `agency_id`, cloned from a system role and edited.
 Edits apply to everyone who holds the role. Client accounts can keep their own roles too (see "Client account roles").
+
+## Where people land
+Three separate levels, like GoHighLevel. `/` sends each person to their own place (`landingPath` in
+`packages/core/src/tenancy.ts`, from the same one-query workspace list the app frame uses):
+
+| Level | Who | `/` goes to |
+| --- | --- | --- |
+| Super admin | a `platform_admins` row | `/admin` (the super admin area) |
+| Agency | an agency-wide membership (owner or staff) | `/agency/<id>`, or the chooser `/workspaces` with several agencies |
+| Client account | only client-account memberships | `/s/<id>`, or `/workspaces` with several accounts |
+| Nobody yet | none of the above | the welcome page: set up an agency, or wait for an invitation |
+
+People at the client-account level never see agency wording: no "All workspaces", "Agencies" or "Client accounts" in
+the switcher, user menu or sidebar, and no agency name under their account. With one account they have no chooser at
+all (`/workspaces` sends them back into it). With several, `/workspaces` is a plain "Your accounts" list
+("All accounts" in the menus). Agency people and the super admin keep "All workspaces" (`/workspaces`), with agencies
+and client accounts grouped by agency. The wording comes from `homeLevel` / `homeLink`, worked out once in `AppShell`
+(`sections="home"` for pages outside a workspace).
 
 ## Memberships
 

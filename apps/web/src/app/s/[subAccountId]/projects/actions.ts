@@ -3,9 +3,11 @@
 import {
   applyBoardOp,
   applyProjectTemplate,
+  changeFunnelType,
+  launchProject,
   createProject,
   deleteProject,
-  isFunnelType,
+  toFunnelType,
   saveProjectNotes,
   updateProject,
   type BoardOp,
@@ -27,7 +29,7 @@ export async function createProjectAction(sub: string, _: ActionState, form: For
   const state = await runAction(async () => {
     const s = await scope(sub);
     const template = formText(form, "template");
-    id = await asUser((tx) => createProject(tx, s, { ...projectDetails(form), funnelType: isFunnelType(template) ? template : null }));
+    id = await asUser((tx) => createProject(tx, s, { ...projectDetails(form), funnelType: template || null }));
   });
   if (state?.error) return state;
   redirect(path(sub, id));
@@ -64,8 +66,9 @@ export async function applyTemplateAction(sub: string, projectId: string, _: Act
   return runAction(async () => {
     const s = await scope(sub);
     const template = formText(form, "template");
-    if (!isFunnelType(template)) return { error: "Pick a template." };
-    await asUser((tx) => applyProjectTemplate(tx, s, projectId, template, formText(form, "replace") === "on"));
+    const type = toFunnelType(template);
+    if (!type) return { error: "Pick a template." };
+    await asUser((tx) => applyProjectTemplate(tx, s, projectId, type, formText(form, "replace") === "on"));
     revalidatePath(path(sub, projectId));
     return { message: "Template added." };
   });
@@ -78,4 +81,26 @@ export async function boardAction(sub: string, projectId: string, op: BoardOp): 
     revalidatePath(path(sub, projectId));
     return id;
   });
+}
+
+/** Saves the client's funnel type; with "rebuild" (and a project) the project's board is rebuilt from it. */
+export async function setFunnelTypeAction(sub: string, projectId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const rebuild = projectId && formText(form, "rebuild") === "on" ? projectId : null;
+    await asUser((tx) => changeFunnelType(tx, s, formText(form, "funnelType"), rebuild));
+    revalidatePath(`/s/${sub}`, "layout");
+    return { message: rebuild ? "Funnel type saved and the project rebuilt." : "Funnel type saved." };
+  });
+}
+
+/** Launches the client's project from their funnel type, managed by whoever launched it. */
+export async function launchProjectAction(sub: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const s = await scope(sub);
+    id = await asUser((tx) => launchProject(tx, s, { operatorId: s.userId }));
+  });
+  if (state?.error) return state;
+  redirect(path(sub, id));
 }

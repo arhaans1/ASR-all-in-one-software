@@ -1,0 +1,2 @@
+-- Free preview lessons (docs/COURSES.md "Free preview"): lessons anyone signed in to the portal can open before buying.
+ALTER TABLE "course_lessons" ADD COLUMN "free_preview" boolean DEFAULT false NOT NULL;

@@ -1,6 +1,6 @@
 # Projects and client onboarding
 
-Projects (VSL / Webinar / CAM templates, phases, team and client tasks) are described in docs/ROADMAP.md
+Projects (one template per funnel type, phases, team and client tasks) are described in docs/ROADMAP.md
 ("Very end"). This page covers the newer pieces.
 
 ## Onboarding intake
@@ -124,15 +124,22 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
 - **New project** (button on the page): pick the client account, the template (VSL, Webinar, CAM or an empty board),
   status, manager and client links. It's created as the signed-in person, so RLS needs the Projects module and
   `projects.edit` in that account.
-- **A project when a client account is created**: the "New client account" dialog has **Start a project** (CAM by
-  default, or No project). `createStarterProject` adds "<template> launch" in Onboarding, managed by whoever created
-  the account, inside a savepoint: when the account's plan has no Projects (or the person can't add projects there)
-  it's skipped and the account is still created. Without an owner invitation, you land on the new project.
+- **Funnel type, then launch** (docs/ONBOARDING-REVAMP.md §1): the "New client account" dialog asks for the
+  **Funnel type** (Free webinar, Paid webinar, VSL call booking, Paid VSL call booking, Long-form call booking, CAM,
+  Lead magnet, or Decide later). No project is created. `setFunnelTypeIfAllowed` saves it in a savepoint (skipped when
+  the plan has no Projects or the person can't edit projects there). The account's Projects page shows the type and
+  **Launch <Type> Funnel** (`launchProject`: the project is named after the type, in Onboarding, with its template,
+  managed by whoever launched it; onboarding steps the intake already covers are ticked). Changing the type later can
+  rebuild the project's board (`changeFunnelType`): every phase but Client Onboarding is replaced and the project is
+  renamed if it still had its funnel name. The type is stored in `sub_accounts.funnel_type`, set through
+  `app.set_funnel_type` (projects.edit). Migrations 0500, 0501.
+- Statuses include **Ready to launch** (between Pending approval and Launched).
 
 - **Assign to**: each team task on a project's board has an assignee menu (people on the agency team). The task then
   shows on that person's board under "Project tasks assigned to you". The agency page's **Tasks for** menu shows only
   projects where that person has open tasks (with the status tabs, the board and "Managed by me").
 
 MCP tools: `set_project_status`; `edit_project_board` takes `{ op: "assignTask", id, assigneeId }` (null clears it);
-`create_project` accepts the new statuses; `create_client_account` takes
-`project_template` (VSL, Webinar or CAM) and returns `project_id` (null when skipped).
+`create_project` accepts the new statuses and every funnel type; `create_client_account` takes `funnel_type` (the old
+`project_template` values still work) and starts no project; `set_funnel_type` (optionally rebuilding a project) and
+`launch_project`.

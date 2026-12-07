@@ -211,6 +211,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       channel: z.enum(["email", "whatsapp", "whatsapp_qr", "chat", "note"]),
       body: z.string().max(10_000).default(""),
       subject: z.string().max(200).optional().describe("Email only"),
+      cc: z.string().max(2_000).optional().describe("Email only: copies, addresses separated by commas (up to 10 Cc and Bcc in all; not with send_at)"),
+      bcc: z.string().max(2_000).optional().describe("Email only: hidden copies, addresses separated by commas"),
       template_id: z.uuid().optional().describe("WhatsApp API: an approved template id (works outside the 24-hour window)"),
       template_params: z.array(z.string().max(500)).max(20).default([]),
       whatsapp_number_id: z
@@ -223,11 +225,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         .optional()
         .describe("Send later: an ISO time with offset (e.g. 2026-12-05T10:00:00+05:30), or YYYY-MM-DDTHH:mm in the account's time zone. Up to 90 days ahead; not for notes or files."),
     },
-    async ({ sub_account_id, contact_id, channel, body, subject, template_id, template_params, whatsapp_number_id, send_at }) => {
+    async ({ sub_account_id, contact_id, channel, body, subject, cc, bcc, template_id, template_params, whatsapp_number_id, send_at }) => {
       const a = await ctx.account(sub_account_id);
       const conversationId = await ctx.as((tx) => openConversation(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, contact_id));
       const queued = await ctx.as((tx) =>
-        queueMessage(tx, a.scope, conversationId, { channel, body, subject, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata", qrChannelId: channel === "whatsapp_qr" ? whatsapp_number_id : undefined }),
+        queueMessage(tx, a.scope, conversationId, { channel, body, subject, cc, bcc, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata", qrChannelId: channel === "whatsapp_qr" ? whatsapp_number_id : undefined }),
       );
       const status = channel === "chat" ? "sent" : send_at && channel !== "note" ? "scheduled" : queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
       return { conversationId, status, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations?c=${conversationId}` };
