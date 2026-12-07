@@ -102,7 +102,7 @@ How to write:
 
 Section types you can use: hero, features, stats, testimonials, pricing, faq, text, image, cta, form, booking, video, countdown.
 - A "video" section embeds a video link the user gave you (YouTube, also unlisted, Vimeo or Loom). Leave videoUrl "" if none was given; never invent links.
-- A "countdown" section counts down to a date-time the user gave you (an event, an offer deadline). Use an ISO date-time with the time zone offset (India is +05:30).
+- A "countdown" section counts down to a date-time the user gave you (an event, an offer deadline). Use an ISO date-time with the time zone offset (India is +05:30). If the user wants each visitor to get their own timer (an evergreen offer, "24 hours from when they see it"), use "evergreen:<minutes>" instead, e.g. "evergreen:1440".
 - A button linking to "#popup" opens the page's popup form (if the page has one).
 - A "booking" section embeds one of the business's booking calendars by id, for "book a call/appointment" pages. Never invent calendar ids.
 - A "form" section embeds one of the business's existing forms by id. Use it (usually near the end, so "#contact" buttons lead to it) when a suitable form is listed; never invent form ids.`;

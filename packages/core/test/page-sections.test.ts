@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_SECTION_TYPES, aiSectionSchema, blankSection, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { AI_SECTION_TYPES, aiSectionSchema, blankSection, evergreenMinutes, timeLeft, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
 
 describe("gallery and logos sections", () => {
   it("have blank versions the editor can add, which pass the schema", () => {
@@ -59,6 +59,18 @@ describe("gallery and logos sections", () => {
     expect(bar).toMatchObject({ type: "bar", endsAt: "", sticky: true, ctaHref: "#popup" });
     expect(AI_SECTION_TYPES).not.toContain("bar");
     expect(SECTION_LABELS.bar).toBe("Announcement bar");
+  });
+
+  it("evergreen countdowns: 'evergreen:<minutes>' up to 30 days, not a date", () => {
+    expect(evergreenMinutes("evergreen:90")).toBe(90);
+    expect(evergreenMinutes(" evergreen:1440 ")).toBe(1440);
+    expect(evergreenMinutes("evergreen:0")).toBeNull();
+    expect(evergreenMinutes("evergreen:43201")).toBeNull();
+    expect(evergreenMinutes("evergreen:-5")).toBeNull();
+    expect(evergreenMinutes("2026-03-14T19:00:00+05:30")).toBeNull();
+    // Not a date, so nothing counts down to it as one.
+    expect(timeLeft("evergreen:90")).toBeNull();
+    expect(sectionSchema.parse({ ...blankSection("countdown"), endsAt: "evergreen:90" })).toMatchObject({ endsAt: "evergreen:90" });
   });
 
   it("map: Google's public embed and a directions link from the address, nothing without one", () => {

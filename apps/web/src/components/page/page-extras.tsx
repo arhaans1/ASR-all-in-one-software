@@ -1,7 +1,7 @@
 "use client";
 
 import { videoEmbed } from "@asr/core/course-video";
-import { POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
+import { evergreenMinutes, POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
 import { hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
 import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
@@ -312,18 +312,45 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
   );
 }
 
-/** Counts down to a date-time; shows the "time's up" text once it has passed. */
-/** The announcement bar's timer on one line ("2d 04h 12m 09s"); hidden once the time has passed. */
-export function InlineCountdown({ endsAt, editing }: { endsAt: string; editing: boolean }) {
+/**
+ * The time a countdown counts to, and the clock (null until the browser takes over: rendered on the server without
+ * seconds ticking). An evergreen countdown ("evergreen:90") ends that long after the visitor's first visit, kept in
+ * their browser per page and section; in the editor it starts afresh each time.
+ */
+function useCountdown(endsAt: string, storageKey: string, editing: boolean): { now: number | null; end: string } {
   const [now, setNow] = useState<number | null>(null);
+  const [start, setStart] = useState<number | null>(null);
+  const minutes = evergreenMinutes(endsAt);
   useEffect(() => {
-    setNow(Date.now());
+    const t0 = Date.now();
+    if (minutes !== null) {
+      let first = t0;
+      if (!editing) {
+        const key = `asr_cd_${window.location.pathname}_${storageKey}`;
+        try {
+          const saved = Number(window.localStorage.getItem(key));
+          if (saved > 0 && saved <= t0) first = saved;
+          else window.localStorage.setItem(key, String(t0));
+        } catch {
+          // Storage blocked: the timer starts on each visit.
+        }
+      }
+      setStart(first);
+    }
+    setNow(t0);
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [minutes, editing, storageKey]);
+  if (minutes === null) return { now, end: endsAt };
+  return { now, end: new Date((start ?? Date.now()) + minutes * 60_000).toISOString() };
+}
+
+/** The announcement bar's timer on one line ("2d 04h 12m 09s"); hidden once the time has passed. */
+export function InlineCountdown({ endsAt, editing, storageKey }: { endsAt: string; editing: boolean; storageKey: string }) {
+  const { now, end } = useCountdown(endsAt, storageKey, editing);
   if (!endsAt.trim()) return null;
   if (endsAt.includes("{{")) return editing ? <span className="text-xs opacity-70">(countdown on the live page)</span> : null;
-  const left = timeLeft(endsAt, now ?? Date.parse(endsAt) - 1);
+  const left = timeLeft(end, now ?? Date.parse(end) - 1);
   if (!left || (left.done && now !== null)) return null;
   const pad = (n: number) => String(n).padStart(2, "0");
   return (
@@ -333,16 +360,11 @@ export function InlineCountdown({ endsAt, editing }: { endsAt: string; editing: 
   );
 }
 
-export function Countdown({ endsAt, expiredText, editing }: { endsAt: string; expiredText: string; editing: boolean }) {
-  // Rendered on the server without seconds ticking; the browser takes over after hydration.
-  const [now, setNow] = useState<number | null>(null);
-  useEffect(() => {
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+/** Counts down to a date-time (or for a set time from the visitor's first visit); shows the "time's up" text once it has passed. */
+export function Countdown({ endsAt, expiredText, editing, storageKey }: { endsAt: string; expiredText: string; editing: boolean; storageKey: string }) {
+  const { now, end } = useCountdown(endsAt, storageKey, editing);
   if (editing && endsAt.includes("{{")) return <p className="text-sm opacity-60">Counts down to {endsAt.replace(/[{}]/g, "").trim()} (filled in on the live page).</p>;
-  const left = timeLeft(endsAt, now ?? Date.parse(endsAt) - 1);
+  const left = timeLeft(end, now ?? Date.parse(end) - 1);
   if (!left) {
     return editing ? <p className="text-sm opacity-60">Set the end date and time in section settings.</p> : null;
   }

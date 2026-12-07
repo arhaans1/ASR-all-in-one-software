@@ -507,7 +507,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         <div className="bg-[var(--p)] text-[var(--on-p)]" data-announcement-bar>
           <div className={cn(wrap, "flex flex-wrap items-center justify-center gap-x-4 gap-y-2 py-2.5 text-center text-sm font-medium")}>
             <T as="p" value={s.text} path={["text"]} />
-            <InlineCountdown endsAt={s.endsAt} editing={editing} />
+            <InlineCountdown endsAt={s.endsAt} editing={editing} storageKey={s.id} />
             {s.ctaLabel !== null ? (
               <div className="[&>*]:bg-[var(--on-p)] [&>*]:px-4 [&>*]:py-1.5 [&>*]:text-sm [&>*]:text-[var(--p)]">
                 <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
@@ -584,7 +584,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         <section className="py-14">
           <div className={cn(wrap, "max-w-3xl text-center")}>
             <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} />
+            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} />
             {s.ctaLabel !== null ? (
               <div className="mt-8 flex justify-center">
                 <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />

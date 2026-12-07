@@ -431,6 +431,15 @@ by default; put the bar first. If the page also has a sticky header menu, turn i
 would cover each other). Pages of a site usually share one bar: make it a global section (below). The AI page builder
 doesn't add it; add it in the editor (Add section → Announcement bar) or through MCP `update_page`.
 
+## Evergreen countdowns
+
+A Countdown section, and the announcement bar's countdown, can count down to a date and time or (**Counts down to → A
+set time from each visitor's first visit**, GHL's evergreen timer) run for a set length, from 1 minute to 30 days, from
+the first time each visitor opens the page. The start is kept in the visitor's browser (per page and section), so
+coming back doesn't restart it; when it's over the Countdown shows its "time is up" text and the bar's timer goes. In
+the editor the timer starts afresh each time. In the page's JSON (`update_page`, the AI page builder) it's
+`endsAt: "evergreen:<minutes>"`, e.g. `"evergreen:1440"` for 24 hours.
+
 ## Pop-up triggers
 
 A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also

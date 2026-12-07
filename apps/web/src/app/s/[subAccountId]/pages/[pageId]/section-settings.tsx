@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -149,6 +149,48 @@ function DateTimeInZone({ value, onChange }: { value: string; onChange: (iso: st
           ))}
         </Select>
       </div>
+    </div>
+  );
+}
+
+/** A countdown's end: a date and time, or a set time from each visitor's first visit (evergreen). */
+function CountdownEnd({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  const minutes = evergreenMinutes(value);
+  const evergreen = minutes !== null || value.startsWith("evergreen:");
+  const total = minutes ?? 0;
+  const setLength = (h: number, m: number) => {
+    const n = Math.min(EVERGREEN_MAX_MINUTES, Math.max(1, Math.round(h) * 60 + Math.round(m)));
+    onChange(`evergreen:${Number.isFinite(n) ? n : 60}`);
+  };
+  return (
+    <div className="space-y-3">
+      <div>
+        <Label htmlFor={`${id}-mode`}>Counts down to</Label>
+        <Select
+          id={`${id}-mode`}
+          value={evergreen ? "evergreen" : "date"}
+          onChange={(e) => onChange(e.target.value === "evergreen" ? "evergreen:1440" : new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString())}
+        >
+          <option value="date">A date and time</option>
+          <option value="evergreen">A set time from each visitor&apos;s first visit</option>
+        </Select>
+      </div>
+      {evergreen ? (
+        <div className="flex gap-3" data-evergreen>
+          <div className="flex-1">
+            <Label htmlFor={`${id}-h`}>Hours</Label>
+            <Input id={`${id}-h`} type="number" min={0} max={720} value={Math.floor(total / 60)} onChange={(e) => setLength(Number(e.target.value) || 0, total % 60)} />
+          </div>
+          <div className="flex-1">
+            <Label htmlFor={`${id}-m`}>Minutes</Label>
+            <Input id={`${id}-m`} type="number" min={0} max={59} value={total % 60} onChange={(e) => setLength(Math.floor(total / 60), Number(e.target.value) || 0)} />
+          </div>
+        </div>
+      ) : (
+        <DateTimeInZone value={value} onChange={onChange} />
+      )}
+      {evergreen ? <p className="text-xs text-muted">Each visitor gets their own timer, starting the first time they open the page (kept in their browser, up to 30 days).</p> : null}
     </div>
   );
 }
@@ -388,7 +430,7 @@ function SectionFields({
           />
           Show a countdown
         </label>
-        {section.endsAt !== "" ? <DateTimeInZone value={section.endsAt} onChange={(v) => set("endsAt", v)} /> : null}
+        {section.endsAt !== "" ? <CountdownEnd value={section.endsAt} onChange={(v) => set("endsAt", v)} /> : null}
         <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
         {fieldsOf(withoutLink(s), set)}
       </div>
@@ -397,10 +439,10 @@ function SectionFields({
   if (section.type === "countdown") {
     return (
       <div className="space-y-5">
-        <DateTimeInZone value={section.endsAt} onChange={(v) => set("endsAt", v)} />
+        <CountdownEnd value={section.endsAt} onChange={(v) => set("endsAt", v)} />
         <div>
-          <Label>When time is up, show</Label>
-          <Input value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
+          <Label htmlFor={`expired-${section.id}`}>When time is up, show</Label>
+          <Input id={`expired-${section.id}`} value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
         </div>
         <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
         {fieldsOf(withoutLink(s), set)}

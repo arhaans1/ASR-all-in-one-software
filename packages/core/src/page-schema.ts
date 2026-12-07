@@ -3,7 +3,7 @@ import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 
-export { buttonEventOf, cleanButtonEvents, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
+export { buttonEventOf, cleanButtonEvents, EVERGREEN_MAX_MINUTES, evergreenMinutes, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
 export { SOCIAL_NETWORKS, SOCIAL_NETWORK_KEYS, type SocialNetwork } from "./social-networks";
 
@@ -133,7 +133,7 @@ export const videoSection = z.object({
 export const countdownSection = z.object({
   type: z.literal("countdown"),
   heading: z.string().nullable(),
-  endsAt: z.string().describe('When it ends: an ISO date-time like "2026-03-14T19:00:00+05:30", or "" if unknown'),
+  endsAt: z.string().describe('When it ends: an ISO date-time like "2026-03-14T19:00:00+05:30", "evergreen:<minutes>" for a timer that starts at each visitor\'s first visit (e.g. "evergreen:1440" for 24 hours), or "" if unknown'),
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
@@ -216,7 +216,7 @@ export const headerSection = z.object({
 export const barSection = z.object({
   type: z.literal("bar"),
   text: z.string().describe("One short line"),
-  endsAt: z.string().describe('Optional countdown to an ISO date-time, or "" for none; the timer is hidden once it has passed'),
+  endsAt: z.string().describe('Optional countdown to an ISO date-time, "evergreen:<minutes>" from each visitor\'s first visit, or "" for none; the timer is hidden once it has passed'),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
   sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
