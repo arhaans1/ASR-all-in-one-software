@@ -4883,7 +4883,7 @@ describe("manual actions", () => {
     const [e] = await t.admin.insert(workflowEnrollments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, workflowId: wf!.id, contactId: c!.id }).returning({ id: workflowEnrollments.id });
     const add = (step: number) =>
       withService(t.admin, (tx) => tx.execute<{ r: { status: string; id: string } }>(sql`select app.workflow_manual_action(${e!.id}::uuid, ${step}, 'call', 'Call Callme', '', null, false, 'Manual call') as r`));
-    const [{ r }] = (await add(0)) as [{ r: { status: string; id: string } }];
+    const r = (await add(0))[0]!.r;
     expect(r.status).toBe("created");
     // People can't add, delete or rewrite them.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(manualActions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, workflowId: wf!.id, enrollmentId: e!.id, stepIndex: 1, contactId: c!.id, title: "x" })))).toBe("42501");
