@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runSignReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -72,6 +72,9 @@ async function tick(request: Request) {
   // Payment reminders for unpaid invoices around their due date (accounts that turned them on).
   const invoiceReminders = await runInvoiceReminders(run).catch((error) => (console.error("invoice reminders failed", error), null));
   if (invoiceReminders) total.emails += invoiceReminders.sent;
+  // Reminders to sign for proposals, estimates and contracts nobody has answered yet (accounts that turned them on).
+  const signReminders = await runSignReminders(run).catch((error) => (console.error("sign reminders failed", error instanceof Error ? error.message : "error"), null));
+  if (signReminders) total.emails += signReminders.sent;
   // Recurring invoices whose date has come: made from their template and emailed (docs/DOCUMENTS.md "Recurring invoices").
   const recurringInvoices = await runRecurringInvoices(run).catch((error) => (console.error("recurring invoices failed", error instanceof Error ? error.message : "error"), null));
   if (recurringInvoices) total.emails += recurringInvoices.sent;
@@ -103,7 +106,7 @@ async function tick(request: Request) {
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, waRegistrations, socialOutbox, socialInsights, communityPosts });
+  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, signReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, waRegistrations, socialOutbox, socialInsights, communityPosts });
 }
 
 export const GET = tick;

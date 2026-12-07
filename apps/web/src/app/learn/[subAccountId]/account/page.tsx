@@ -1,4 +1,5 @@
-import { levelFor, priceLabel, studentProfile, studentSubscriptions } from "@asr/core";
+import { formatMoney, levelFor, priceLabel, studentDocuments, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
+import { KIND_LABEL } from "@asr/core/document-math";
 import { getDatabase, withService } from "@asr/db";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -14,14 +15,30 @@ export const metadata = { title: "My account", robots: { index: false } };
 
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const day = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : null);
+const date = (d: string | null) => (d ? DATE.format(new Date(`${d}T12:00:00+05:30`)) : null);
+const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
-/** The buyer's own account page: their subscriptions and instalment plans, and cancelling a subscription. */
+/** Where a document stands, in the client's words, and whether it's waiting on them. */
+function docState(d: StudentDocument): { text: string; todo: boolean; late?: boolean } {
+  if (d.status === "paid") return { text: "Paid", todo: false };
+  if (d.status === "accepted") return { text: "Accepted", todo: false };
+  if (d.status === "signed") return { text: "Signed", todo: false };
+  if (d.status === "declined") return { text: "Declined", todo: false };
+  if (d.kind === "invoice") {
+    const late = Boolean(d.dueDate && d.dueDate < todayInIndia());
+    return { text: late ? `Overdue since ${date(d.dueDate)}` : d.dueDate ? `Due ${date(d.dueDate)}` : "To pay", todo: true, late };
+  }
+  return { text: d.kind === "contract" ? "Waiting for your signature" : "Waiting for your answer", todo: true };
+}
+
+/** The buyer's own account page: their subscriptions and instalment plans (and cancelling one), and the invoices and documents sent to them. */
 export default async function LearnAccount({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const { contactId, home, color } = await requirePortal(subAccountId);
-  const { subs, profile } = await withService(getDatabase(), async (tx) => ({
+  const { subs, profile, docs } = await withService(getDatabase(), async (tx) => ({
     subs: await studentSubscriptions(tx, subAccountId, contactId),
     profile: await studentProfile(tx, subAccountId, contactId),
+    docs: await studentDocuments(tx, subAccountId, contactId),
   }));
   const lv = levelFor(profile?.points ?? 0);
 
@@ -125,6 +142,37 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
             })}
           </ul>
         )}
+        <h2 className="mt-8 font-semibold">Invoices and documents</h2>
+        {docs.length === 0 ? (
+          <p className="mt-3 text-sm text-black/60">Nothing here yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-sm ring-1 ring-black/5" data-portal-documents="">
+            {docs.map((d) => {
+              const st = docState(d);
+              return (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" data-portal-document={d.number}>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">
+                      {KIND_LABEL[d.kind]} {d.number}
+                      {d.title ? <span className="font-normal text-black/60"> · {d.title}</span> : null}
+                    </p>
+                    <p className="text-sm text-black/60">
+                      {date(d.issueDate)}
+                      {d.total ? ` · ${formatMoney(d.total, d.currency)}` : ""}
+                      {d.kind === "invoice" && d.left > 0 && d.left < d.total ? ` · ${formatMoney(d.left, d.currency)} left to pay` : ""}
+                    </p>
+                    <p className={`text-sm ${st.late ? "font-medium text-red-600" : st.todo ? "font-medium" : "text-black/60"}`}>{st.text}</p>
+                  </div>
+                  <a href={d.path} target="_blank" rel="noopener" className="rounded-xl px-3 py-1.5 text-sm font-semibold text-white" style={{ background: color }}>
+                    {st.todo ? (d.kind === "invoice" ? "View and pay" : d.kind === "contract" ? "View and sign" : "View and answer") : "View"}
+                    <span className="sr-only"> {KIND_LABEL[d.kind].toLowerCase()} {d.number}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
         <p className="mt-6 text-xs text-black/50">To change how you pay or for anything else about a payment, contact {home.business_name}.</p>
       </div>
     </PortalShell>
