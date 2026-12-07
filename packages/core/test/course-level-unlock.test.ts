@@ -78,7 +78,7 @@ describe("Unlock at a level", () => {
   });
 
   it("does nothing for courses without a level, drafts, made-up ids or people without access", async () => {
-    expect(await server((tx) => studentUnlockCourse(tx, subAccountId, contactId, starterId))).toBe("unlocked");
+    expect(await server((tx) => studentUnlockCourse(tx, subAccountId, contactId, starterId))).toBe("none");
     const scope = { agencyId, subAccountId, userId: owner };
     const plainId = await as(owner, (tx) => createCourse(tx, scope, "Plain"));
     await publish(plainId, "Plain");

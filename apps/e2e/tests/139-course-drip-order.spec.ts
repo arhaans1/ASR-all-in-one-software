@@ -60,6 +60,7 @@ test("course drip: a module opens on a date; with lessons in order each lesson o
 
   await student.getByRole("button", { name: "Mark as complete" }).click();
   await expect(outline.getByRole("link", { name: "Your cycle" })).toBeVisible();
-  await expect(student.getByRole("link", { name: /Next: Your cycle/ })).toBeVisible();
+  await outline.getByRole("link", { name: "Your cycle" }).click();
+  await expect(student.getByRole("heading", { level: 1, name: "Your cycle" })).toBeVisible();
   await expect(outline.getByRole("link", { name: "Live Q&A" })).toHaveCount(0);
 });
