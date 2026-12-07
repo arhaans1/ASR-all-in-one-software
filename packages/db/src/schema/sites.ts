@@ -313,6 +313,33 @@ export const forms = pgTable(
   ],
 );
 
+/**
+ * Form analytics (docs/FORMS.md "Analytics"): one row per form, visitor and day (the account's time zone), written by
+ * the forms' beacon through app.record_form_event: how often they saw it, whether they started filling it in, the
+ * furthest step they reached and whether they sent it. Kept 100 days.
+ */
+export const formVisits = pgTable(
+  "form_visits",
+  {
+    ...tenantColumns,
+    formId: uuid("form_id").notNull(),
+    visitorId: uuid("visitor_id").notNull(),
+    day: date("day").notNull(),
+    views: integer("views").notNull().default(1),
+    started: boolean("started").notNull().default(false),
+    maxStep: integer("max_step").notNull().default(1),
+    submitted: boolean("submitted").notNull().default(false),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "form_visits_pkey", columns: [t.formId, t.day, t.visitorId] }),
+    foreignKey({ name: "form_visits_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "form_visits_form_fk", columns: [t.formId, t.subAccountId], foreignColumns: [forms.id, forms.subAccountId] }).onDelete("cascade"),
+    index("form_visits_day_idx").on(t.day),
+    check("form_visits_counts_check", sql`${t.views} >= 0 and ${t.maxStep} between 1 and 50`),
+  ],
+);
+
 /** One submitted form: the answers as shown to the visitor, and the contact it created/updated. */
 export const formSubmissions = pgTable(
   "form_submissions",

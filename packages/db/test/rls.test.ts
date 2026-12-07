@@ -4758,6 +4758,37 @@ describe("page views (docs/FUNNELS.md \"Stats\")", () => {
   });
 });
 
+describe("form views (docs/FORMS.md \"Analytics\")", () => {
+  it("only the server records them; the account's Funnels users read them; a cascade is audited", async () => {
+    const { forms, formVisits } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [f] = await t.admin.insert(forms).values({ ...base, name: "Stats form" }).returning();
+    const visitor = "00000000-0000-4000-8000-000000000002";
+    const record = (e: string, step: number | null = null) => sql`select app.record_form_event(${f!.id}::uuid, ${visitor}::uuid, ${e}, ${step}::int)`;
+    await withService(t.admin, (tx) => tx.execute(record("view")));
+    await withService(t.admin, (tx) => tx.execute(record("start")));
+    await withService(t.admin, (tx) => tx.execute(record("step", 2)));
+    const [row] = await t.admin.select().from(formVisits).where(eq(formVisits.formId, f!.id));
+    expect(row).toMatchObject({ views: 1, started: true, maxStep: 2, submitted: false });
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(formVisits))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(formVisits))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(formVisits))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(formVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(formVisits).values({ ...base, formId: f!.id, visitorId: visitor, day: "2026-01-01" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(formVisits).set({ views: 99 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(formVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(record("view"))))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(record("view"))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.form_visits_prune(10)`)))).toBe("42501");
+
+    await as(ids.ownerA, (tx) => tx.delete(forms).where(eq(forms.id, f!.id)));
+    expect(await t.admin.select().from(formVisits).where(eq(formVisits.formId, f!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "form_visits"), eq(auditLog.subAccountId, ids.subA1)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
+});
+
 describe("client-account logo uploads (branding bucket)", () => {
   // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
   const canWrite = (userId: string, path: string) =>
@@ -4794,5 +4825,54 @@ describe("brand kits", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(brandKits)))).toBe("42501");
     expect(await as(ids.ownerB, (tx) => tx.select().from(brandKits))).toEqual([]);
     expect(await withAnon(t.admin, (tx) => tx.select().from(brandKits)).catch(() => [])).toEqual([]);
+  });
+});
+
+describe("workflow versions", () => {
+  it("a save that changes the workflow keeps the old version; only the database writes them; 50 kept; other agencies see nothing", async () => {
+    const { workflows, workflowVersions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [wf] = await as(ids.clientAdmin, (tx) => tx.insert(workflows).values({ ...base, name: "Versioned v1", steps: [{ id: "a", type: "add_tag", tag: "one" }] }).returning());
+    // A change that touches none of name / trigger / steps / goals keeps nothing.
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ folder: "Sales" }).where(eq(workflows.id, wf!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ name: "Versioned v1" }).where(eq(workflows.id, wf!.id)));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id)))).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ name: "Versioned v2", steps: [{ id: "b", type: "add_tag", tag: "two" }] }).where(eq(workflows.id, wf!.id)));
+    const [v] = await as(ids.clientAdmin, (tx) => tx.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id)));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(workflowVersions))).toEqual([]); // no automations module
+    expect(v).toMatchObject({ name: "Versioned v1", steps: [{ id: "a", type: "add_tag", tag: "one" }], replacedBy: ids.clientAdmin, subAccountId: ids.subA1 });
+    // Nobody writes versions directly.
+    const row = { ...base, workflowId: wf!.id, name: "fake", trigger: {}, steps: [], exitOn: [], savedAt: new Date() };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(workflowVersions).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(workflowVersions).set({ name: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(workflowVersions)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(workflowVersions))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(workflowVersions)).catch(() => [])).toEqual([]);
+    // Newest 50 per workflow.
+    for (let i = 3; i <= 55; i++) await t.admin.update(workflows).set({ name: `Versioned v${i}` }).where(eq(workflows.id, wf!.id));
+    const kept = await t.admin.select({ name: workflowVersions.name }).from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id));
+    expect(kept).toHaveLength(50);
+    expect(kept.map((k) => k.name)).not.toContain("Versioned v1");
+    expect(kept.map((k) => k.name)).toContain("Versioned v54");
+    // Deleting the workflow removes its history.
+    await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
+    expect(await t.admin.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id))).toEqual([]);
+  });
+
+  it("test runs: only people who edit automations start one, for a contact they can see; only the runner claims them", async () => {
+    const { workflows, contacts: contactsT } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [wf] = await t.admin.insert(workflows).values({ ...base, name: "Testable", steps: [{ id: "a", type: "add_tag", tag: "one" }] }).returning();
+    const [c] = await t.admin.insert(contactsT).values({ ...base, firstName: "Tester" }).returning();
+    const start = (who: string) => as(who, (tx) => tx.execute(sql`select app.test_workflow(${wf!.id}::uuid, ${c!.id}::uuid)`));
+    expect(await pgError(start(ids.clientUser))).toBe("42501"); // no automations
+    expect(await pgError(start(ids.ownerB))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.test_workflow(${wf!.id}::uuid, ${c!.id}::uuid)`)))).toBe("42501");
+    await start(ids.clientAdmin);
+    expect(await pgError(start(ids.clientAdmin))).toBe("23505"); // already running
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.claim_test_enrollments(10)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.test_enrollment_ids('{}'::uuid[])`)))).toBe("42501");
+    await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
+    await t.admin.delete(contactsT).where(eq(contactsT.id, c!.id));
   });
 });
