@@ -299,7 +299,8 @@ on screen, as a table: deal, contact (with email or phone), stage, value, owner,
 - Rows show 100 at a time, with **Show more**.
 - **Bulk bar**: tick deals, or tick the heading box for every deal the search shows, then:
   - **Move to stage** (a stage of this pipeline);
-  - **Set status** (open, won, lost or abandoned). Deals that leave the status on screen leave the list;
+  - **Set status** (open, won, lost or abandoned). **Lost** asks why first (the account's past reasons are offered,
+    or type a new one) and saves it on each deal. Deals that leave the status on screen leave the list;
   - **Assign owner**: someone on the account's team (its own members or agency-wide staff), or **No owner** to clear
     it. Deals that already have that owner are left alone;
   - **Tag contacts**: add a tag to, or remove it from, each deal's contact (a contact with several of the deals counts
@@ -323,3 +324,10 @@ the deals on screen (the pipeline and status chosen):
 The stage totals, the count and total in the header and the list's bulk bar follow the filters ("Filters (2)" shows
 how many are set; **Clear filters** removes them). They're kept while you stay on the page. Browser-safe logic in
 `packages/core/src/deal-filter.ts`.
+
+## Lost reasons
+Like GoHighLevel's lost reasons: when a deal is marked lost (its panel's "Why was it lost?" or the list's bulk
+**Set status → Lost**), the reasons already used in the account are offered as suggestions, most used first, with the
+same reason typed differently ("budget", " Budget ") counted once. A new reason can still be typed (up to 500
+characters). They feed the "Deals closed" report's top lost reasons (docs/REPORTING.md). `listLostReasons`
+(`packages/core/src/opportunities.ts`), as the signed-in person (RLS).

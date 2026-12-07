@@ -1,4 +1,4 @@
-import { canExportDeals, canManage, contactDisplayName, contactPickList, getPreferences, listAccountPeople, listCustomFields, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactDisplayName, contactPickList, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
@@ -37,19 +37,20 @@ export default async function OpportunitiesPage({
         () => listCustomFields(tx, subAccountId, "opportunity"),
         () => getPreferences(tx, user.sub),
         () => canExportDeals(tx, subAccountId),
+        () => listLostReasons(tx, subAccountId),
       ),
     ),
   );
   const guessLoad = startLoading(asUser((tx) => loadBoard(tx, subAccountId, pipelineParam, status)).catch(() => null));
   const boardData = startLoading(
     (async () => {
-      const [[pipelines, dealFields, prefs, canExport], guess] = await Promise.all([listsLoad(), guessLoad()]);
+      const [[pipelines, dealFields, prefs, canExport, lostReasons], guess] = await Promise.all([listsLoad(), guessLoad()]);
       const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
       if (!pipeline) return null;
       const loaded = guess?.pipelineId === pipeline.id ? guess : await asUser((tx) => loadBoard(tx, subAccountId, pipeline.id, status));
       if (!loaded) return null;
       const { board, openBoard } = loaded;
-      return { pipelines, pipeline, board, openBoard, dealFields, canExport, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
+      return { pipelines, pipeline, board, openBoard, dealFields, canExport, lostReasons, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
     })(),
   );
   // The contact picker is checked row by row by RLS, so it loads in its own transaction alongside the board and the
@@ -82,7 +83,7 @@ export default async function OpportunitiesPage({
   if (!data) {
     return <EmptyState icon={KanbanSquare} title="No pipelines yet">An admin can create one.</EmptyState>;
   }
-  const { pipelines, pipeline, board, openBoard, contacts, dealFields, cardFields, canExport } = data;
+  const { pipelines, pipeline, board, openBoard, contacts, dealFields, cardFields, canExport, lostReasons } = data;
   const total = board.reduce((sum, s) => sum + s.total, 0);
   const count = board.reduce((n, s) => n + s.opportunities.length, 0);
   const contactOptions = contacts
@@ -145,6 +146,7 @@ export default async function OpportunitiesPage({
         people={bulk?.[0].map((p) => ({ value: p.userId, label: p.name }))}
         knownTags={bulk?.[1].map((t) => t.tag)}
         workflows={bulk?.[2].map((w) => ({ value: w.id, label: w.name }))}
+        lostReasons={lostReasons}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>

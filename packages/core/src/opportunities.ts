@@ -286,3 +286,18 @@ export async function bulkDeleteOpportunities(tx: UserTx, subAccountId: string, 
   if (rows.length === 0) throw new UserFacingError("Those deals no longer exist, or you can't delete them.");
   return rows.length;
 }
+
+/**
+ * Reasons deals in the account were lost, most used first (the same reason typed in another case or with spaces counts
+ * once), for the suggestions when marking a deal lost. Only deals the person can see count (RLS).
+ */
+export async function listLostReasons(tx: UserTx, subAccountId: string, limit = 20): Promise<string[]> {
+  const rows = await tx.execute<{ reason: string }>(sql`
+    select min(btrim(lost_reason)) as reason
+      from opportunities
+     where sub_account_id = ${subAccountId} and status = 'lost' and nullif(btrim(lost_reason), '') is not null
+     group by lower(btrim(lost_reason))
+     order by count(*) desc, 1
+     limit ${Math.min(Math.max(limit, 1), 50)}`);
+  return rows.map((r) => r.reason);
+}
