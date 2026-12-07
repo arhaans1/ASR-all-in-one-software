@@ -1,11 +1,11 @@
-import { canManage, customReportParams, describeReport, getCustomReport, runCustomReport } from "@asr/core";
+import { canManage, customReportParams, describeReport, getCustomReport, pinnedReportIds, runCustomReport } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
-import { deleteCustomReportAction } from "../actions";
+import { asUser, getShellData, requireModule } from "@/lib/session";
+import { deleteCustomReportAction, pinCustomReportAction } from "../actions";
 import { ReportView } from "../report-view";
 
 export const metadata = { title: "Custom report" };
@@ -13,13 +13,14 @@ export const metadata = { title: "Custom report" };
 /** A saved custom report, counted now as the viewer (RLS), with CSV, Edit and Delete. */
 export default async function CustomReportPage({ params }: { params: Promise<{ subAccountId: string; reportId: string }> }) {
   const { subAccountId, reportId } = await params;
-  const ctx = await requireModule(subAccountId, "reporting");
+  const [ctx, shell] = await Promise.all([requireModule(subAccountId, "reporting"), getShellData()]);
   const report = await asUser((tx) => getCustomReport(tx, subAccountId, reportId));
   if (!report) notFound();
   const result = await asUser((tx) => runCustomReport(tx, subAccountId, report.definition));
   const base = `/s/${subAccountId}/reporting/custom`;
   const mine = report.createdBy === ctx.userId || canManage(ctx.level);
   const title = describeReport(report.definition);
+  const pinned = pinnedReportIds(shell.prefs).includes(report.id);
   return (
     <>
       <PageHeader
@@ -28,6 +29,9 @@ export default async function CustomReportPage({ params }: { params: Promise<{ s
         eyebrow={<Link href={base} className="hover:text-ink">← Custom reports</Link>}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <ActionForm action={pinCustomReportAction.bind(null, subAccountId, report.id, !pinned)} successMessage={pinned ? "Taken off your dashboard." : "On your dashboard."}>
+              <SubmitButton variant="secondary">{pinned ? "Remove from my dashboard" : "Show on my dashboard"}</SubmitButton>
+            </ActionForm>
             <a href={`${base}/${report.id}/export`} className={buttonClass("secondary")}>Download CSV</a>
             {mine ? (
               <>

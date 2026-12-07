@@ -1,6 +1,6 @@
 "use server";
 
-import { customReportFromParams, deleteCustomReport, saveCustomReport } from "@asr/core";
+import { customReportFromParams, deleteCustomReport, saveCustomReport, setReportPinned } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -31,4 +31,17 @@ export async function deleteCustomReportAction(subAccountId: string, reportId: s
   });
   if (state?.error) return state;
   redirect(`/s/${subAccountId}/reporting/custom`);
+}
+
+/** Show a saved report on the person's own Dashboard, or take it off (their preferences). */
+export async function pinCustomReportAction(subAccountId: string, reportId: string, pinned: boolean, _: ActionState): Promise<ActionState> {
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "reporting");
+    await asUser((tx) => setReportPinned(tx, subAccountId, ctx.userId, reportId, pinned));
+  });
+  if (state?.ok) {
+    revalidatePath(`/s/${subAccountId}/reporting/custom/${reportId}`);
+    revalidatePath(`/s/${subAccountId}/dashboard`);
+  }
+  return state;
 }

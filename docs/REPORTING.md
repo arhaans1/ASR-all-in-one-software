@@ -228,3 +228,10 @@ the team.
   MCP: `run_custom_report` (build, run, optionally save) and `list_custom_reports` (docs/MCP-TOOLS.md).
   Tests: `packages/core/test/custom-reports.test.ts`, `packages/db/test/rls.test.ts` ("custom reports"), e2e
   `187-custom-reports.spec.ts`.
+
+### On your dashboard
+
+**Show on my dashboard** on a saved report adds it to a **My reports** section under the Dashboard's widgets, for you
+only (your preferences, `dashboardReports`, up to 24 across your accounts; the Dashboard shows the ones of the account
+you're in). They're counted as you each time the Dashboard opens. **Remove from my dashboard** takes it off; a
+deleted report drops off by itself.

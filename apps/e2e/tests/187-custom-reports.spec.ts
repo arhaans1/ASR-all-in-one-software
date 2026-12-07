@@ -44,6 +44,18 @@ test("custom reports: build one with a live preview, save it, change it, downloa
   expect(text).toContain('"Lead source","Count"');
   expect(text).toContain('"Instagram","2"');
 
+  // On my dashboard, then off again.
+  await page.getByRole("button", { name: "Show on my dashboard" }).click();
+  await expect(page.getByRole("button", { name: "Remove from my dashboard" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/dashboard`);
+  const pinned = page.locator('[data-dashboard-report="Leads by source"]');
+  await expect(pinned).toContainText("Instagram");
+  await pinned.getByRole("link", { name: "Leads by source" }).click();
+  await page.getByRole("button", { name: "Remove from my dashboard" }).click();
+  await expect(page.getByRole("button", { name: "Show on my dashboard" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/dashboard`);
+  await expect(page.locator("[data-dashboard-report]")).toHaveCount(0);
+
   // Listed, then deleted.
   await page.goto(`/s/${subAccountId}/reporting/custom`);
   await expect(page.locator("[data-custom-reports]")).toContainText("Contacts by lead source, last 30 days");

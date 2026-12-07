@@ -21,6 +21,10 @@ import {
   periodLabel,
   runCustomReport,
   saveCustomReport,
+  setReportPinned,
+  dashboardReports,
+  getPreferences,
+  pinnedReportIds,
 } from "../src";
 
 let t: TestDb;
@@ -150,5 +154,26 @@ describe("custom reports", () => {
     await as(owner, (tx) => deleteCustomReport(tx, subAccountId, mine));
     expect((await as(owner, (tx) => listCustomReports(tx, subAccountId))).map((r) => r.id)).toEqual([theirs]);
     expect(await as(owner, (tx) => getCustomReport(tx, subAccountId, "nope"))).toBeNull();
+  });
+});
+
+describe("custom reports on the dashboard", () => {
+  it("pins and unpins a report on the person's own dashboard, only for reports they can open here", async () => {
+    const a = await as(owner, (tx) => saveCustomReport(tx, { agencyId, subAccountId, userId: owner }, { name: "Pinned A", definition: { source: "contacts", groupBy: "none" } }));
+    const b = await as(owner, (tx) => saveCustomReport(tx, { agencyId, subAccountId, userId: owner }, { name: "Pinned B", definition: { source: "contacts", groupBy: "source" } }));
+    await as(owner, (tx) => setReportPinned(tx, subAccountId, owner, b, true));
+    await as(owner, (tx) => setReportPinned(tx, subAccountId, owner, a, true));
+    await as(owner, (tx) => setReportPinned(tx, subAccountId, owner, b, true)); // again: moves to the end
+    const prefs = await as(owner, (tx) => getPreferences(tx, owner));
+    expect(pinnedReportIds(prefs)).toEqual([a, b]);
+    expect((await as(owner, (tx) => dashboardReports(tx, subAccountId, prefs))).map((r) => r.name)).toEqual(["Pinned A", "Pinned B"]);
+    // Pins are the person's own; someone without Reporting here sees none of them.
+    expect(await as(outsider, (tx) => dashboardReports(tx, subAccountId, prefs))).toEqual([]);
+    await expect(as(outsider, (tx) => setReportPinned(tx, subAccountId, outsider, a, true))).rejects.toThrow("That report no longer exists.");
+    // A deleted report drops off; unpinning removes it from the list.
+    await as(owner, (tx) => deleteCustomReport(tx, subAccountId, b));
+    expect((await as(owner, (tx) => dashboardReports(tx, subAccountId, prefs))).map((r) => r.name)).toEqual(["Pinned A"]);
+    await as(owner, (tx) => setReportPinned(tx, subAccountId, owner, a, false));
+    expect(pinnedReportIds(await as(owner, (tx) => getPreferences(tx, owner)))).toEqual([b]);
   });
 });

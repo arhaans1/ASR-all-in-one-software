@@ -1,7 +1,8 @@
 import { customReports, type UserTx } from "@asr/db";
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { DASHBOARD_REPORTS_MAX, getPreferences, savePreferences } from "./preferences";
 
 /**
  * Custom reports (docs/REPORTING.md "Custom reports"; GoHighLevel's custom report builder). A report picks what to
@@ -341,3 +342,30 @@ export function customReportParams(d: CustomReportDefinition): Record<string, st
 }
 export const DEAL_STATUS_OPTIONS = DEAL_STATUSES;
 export const APPOINTMENT_STATUS_OPTIONS = APPOINTMENT_STATUSES;
+
+/** The ids of the custom reports a person pinned to their dashboard (their preferences), newest pin last. */
+export function pinnedReportIds(prefs: Record<string, unknown>): string[] {
+  const v = prefs.dashboardReports;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && uuid.safeParse(x).success) : [];
+}
+
+/**
+ * Pins a saved report to the person's own dashboard, or takes it off. Only a report they can open in this account
+ * can be pinned; the list keeps the newest 24 pins (oldest dropped).
+ */
+export async function setReportPinned(tx: UserTx, subAccountId: string, userId: string, reportId: string, pinned: boolean): Promise<string[]> {
+  if (pinned && !(await getCustomReport(tx, subAccountId, reportId))) throw new UserFacingError("That report no longer exists.");
+  const current = pinnedReportIds(await getPreferences(tx, userId)).filter((id) => id !== reportId);
+  const next = (pinned ? [...current, reportId] : current).slice(-DASHBOARD_REPORTS_MAX);
+  await savePreferences(tx, userId, { dashboardReports: next });
+  return next;
+}
+
+/** The person's pinned reports that belong to this account (RLS: ones they can read), in pin order. */
+export async function dashboardReports(tx: UserTx, subAccountId: string, prefs: Record<string, unknown>): Promise<SavedCustomReport[]> {
+  const ids = pinnedReportIds(prefs);
+  if (!ids.length) return [];
+  const rows = await tx.select().from(customReports).where(and(eq(customReports.subAccountId, subAccountId), inArray(customReports.id, ids)));
+  const byId = new Map(rows.map((r) => [r.id, toSaved(r)]));
+  return ids.map((id) => byId.get(id)).filter((r): r is SavedCustomReport => !!r);
+}
