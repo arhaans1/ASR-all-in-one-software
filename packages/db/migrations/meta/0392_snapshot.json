@@ -20500,7 +20500,7 @@
       "checkConstraints": {
         "funnels_type_check": {
           "name": "funnels_type_check",
-          "value": "\"funnels\".\"type\" in ('free_webinar', 'paid_webinar', 'long_form_call', 'vsl_call', 'cam', 'lead_magnet', 'paid_vsl_call')"
+          "value": "\"funnels\".\"type\" in ('free_webinar', 'paid_webinar', 'long_form_call', 'vsl_call', 'paid_vsl_call', 'cam', 'lead_magnet', 'lead_gen', 'blank')"
         },
         "funnels_status_check": {
           "name": "funnels_status_check",
