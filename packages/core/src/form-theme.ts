@@ -41,6 +41,11 @@ const SYSTEM_FONTS = new Set(
   ["sans-serif", "serif", "monospace", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace", "cursive", "fantasy", "arial", "helvetica", "helvetica neue", "times", "times new roman", "georgia", "verdana", "tahoma", "trebuchet ms", "segoe ui", "-apple-system", "blinkmacsystemfont", "roboto flex", "apple color emoji", "segoe ui emoji", "inherit"].map((s) => s.toLowerCase()),
 );
 
+/** One font family name (a Google font, or a system font like Georgia): letters, digits and spaces, 40 characters at most. */
+export function isFontName(v: unknown): v is string {
+  return typeof v === "string" && FONT_NAME.test(v);
+}
+
 export function isThemeColor(v: unknown): v is string {
   return typeof v === "string" && (HEX.test(v) || v === "transparent");
 }

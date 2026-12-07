@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fontStack, googleFontFamily, googleFontHref, isFontName } from "./form-theme";
 import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
@@ -345,6 +346,31 @@ export const themeSchema = z.object({
   font: z.enum(["sans", "serif"]),
 });
 
+/** A page font: one family name (Google fonts are loaded on the page), or "" for the page's Modern / Classic font. */
+const pageFont = z
+  .string()
+  .trim()
+  .max(40)
+  .refine((v) => v === "" || isFontName(v), "Use a Google font name like Poppins")
+  .describe('A Google font name, e.g. Poppins, DM Sans or Playfair Display; "" for the default');
+
+/**
+ * The stored theme: the AI's theme plus optional fonts (GHL's typography settings): `headingFont` for headings,
+ * `bodyFont` for everything else, each any Google font. Unset or "" keeps the Modern / Classic `font`.
+ * docs/FUNNELS.md "Page fonts".
+ */
+export const storedThemeSchema = themeSchema.extend({ headingFont: pageFont.optional(), bodyFont: pageFont.optional() });
+export type PageTheme = z.infer<typeof storedThemeSchema>;
+
+/** The page's fonts as CSS stacks and the Google Fonts stylesheets to load (none for system fonts). */
+export function pageFonts(theme: Pick<PageTheme, "headingFont" | "bodyFont">): { heading: string | null; body: string | null; hrefs: string[] } {
+  const clean = (v: string | undefined) => (v && isFontName(v.trim()) ? v.trim() : null);
+  const heading = clean(theme.headingFont);
+  const body = clean(theme.bodyFont);
+  const families = [...new Set([heading, body].map((f) => googleFontFamily(f)).filter((f): f is string => !!f))];
+  return { heading: heading ? fontStack(heading) : null, body: body ? fontStack(body) : null, hrefs: families.map(googleFontHref) };
+}
+
 const seoSchema = z.object({ title: z.string(), description: z.string() });
 
 /**
@@ -414,7 +440,7 @@ export const popupSchema = z.object({
 export type PagePopup = z.infer<typeof popupSchema>;
 
 export type PageContent = {
-  theme: z.infer<typeof themeSchema>;
+  theme: PageTheme;
   seo: z.infer<typeof storedSeoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
@@ -435,7 +461,7 @@ export const pageHtmlSchema = z.string().trim().min(1, "Add the page's HTML").ma
 export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeof content.html === "string";
 
 export const pageContentSchema = z.object({
-  theme: themeSchema,
+  theme: storedThemeSchema,
   seo: storedSeoSchema,
   sections: z
     .array(

@@ -148,6 +148,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Progress bar and audio | Progress bar and audio player elements | "Progress bar" section (text and a bar filled 0 to 100%) and "Audio" section (a player for an https audio file link) (docs/FUNNELS.md "Progress bar and audio sections") |
 | Process, team and social icons | Steps, team and social icon elements | Steps section ("How it works", numbered), Team section (photo, name, role, bio) and Social links section (up to 8 networks as coloured buttons) (docs/FUNNELS.md "Steps, team and social links sections") |
 | Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
+| Page fonts | Typography: Google fonts for headings and text | **More fonts** in the page editor: any Google font for headings and for text, buttons and matching forms; Modern / Classic when empty; MCP `set_page_fonts` (docs/FUNNELS.md "Page fonts") |
 
 ## Everyday tools
 
