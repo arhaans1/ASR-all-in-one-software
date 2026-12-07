@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { getEmailSignature, withSignature } from "./email-signature";
 import { workerClient } from "./whatsapp-qr";
 import { fillTemplate, templateVariables } from "./whatsapp-template-schema";
 import { applyTemplateUpdates, checkWhatsAppBusinessAccount } from "./whatsapp-templates";
@@ -367,6 +368,8 @@ export const messageInput = z.object({
   timezone: z.string().max(64).optional(),
   /** WhatsApp (QR): send from this number (the inbox's number picker). Empty: picked automatically. */
   qrChannelId: z.union([z.literal(""), z.uuid()]).optional(),
+  /** Email only: add the sender's own email signature under the message (docs/CONVERSATIONS.md "Email signature"). */
+  signature: z.boolean().default(false),
 });
 
 export type QueuedMessage = {
@@ -461,6 +464,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   if (dnd && conv.dndChannels.includes(dnd)) {
     throw new UserFacingError(`Do not disturb is on for ${dndLabel(dnd)} for this contact. If they've asked to hear from you again, turn it off on their contact page.`);
   }
+  if (d.channel === "email" && d.signature) d.body = withSignature(d.body, await getEmailSignature(tx));
   const qrPick = d.channel === "whatsapp_qr" && d.qrChannelId ? d.qrChannelId : null;
   const insert = (status: "queued" | "sent" | "scheduled", subject: string | null) =>
     tx

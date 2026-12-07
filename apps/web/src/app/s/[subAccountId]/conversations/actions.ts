@@ -66,6 +66,8 @@ export async function sendMessageAction(
     sendAt?: string;
     /** WhatsApp (QR): the number picked in the composer ("" = automatic). */
     qrChannelId?: string;
+    /** Email: add the sender's own signature under it. */
+    signature?: boolean;
   },
 ): Promise<DataResult<"sent" | "failed" | "noted" | "scheduled">> {
   return runDataAction(async () => {

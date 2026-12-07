@@ -9,10 +9,10 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
-| Text | Single line, multi-line, text-box list, rich text | Single line, multi-line |
+| Text | Single line, multi-line, text-box list, rich text | Single line, multi-line, text-box list (up to 20 entries, one per line; CSV cells may use semicolons; shown with commas). Rich text: not planned (plain text everywhere it's sent) |
 | Contact info | Email, phone, URL | Email, phone, URL |
 | Numbers | Number, monetary | Number, money (₹) |
-| Choices | Dropdown (single/multi), radio, checkbox group | Dropdown (one/many), radio, yes/no |
+| Choices | Dropdown (single/multi), radio, checkbox group | Dropdown (one choice), checkboxes (many choices; GHL's multi-select and checkbox group), radio, yes/no |
 | Dates | Date, time, date-time | Date, time, date and time (typed "30/11/2026 2:30 pm" or picked; shown Indian style; stored as the account's local time) |
 | Files | File upload, signature | Signature on forms (stored on the submission). File upload: never on public forms (decided) |
 | Other | User picker | Not a field type: contacts have an owner and deals an assigned person, which is what GHL's user picker is mostly used for (filters, bulk "assign owner", automations) |
@@ -43,6 +43,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Quiz and AI bot actions | Course quiz events; turn the Conversation AI bot on / off for a contact in a workflow | Trigger "Quiz submitted" (course, passed / failed, `{{quiz.*}}` in the run) and step "AI replies on / off" for the contact's conversation |
 | Remove opportunity, more If / else | Remove opportunity action; If / else on opportunity status and membership | Step "Remove deal" (latest or all, a pipeline or any, optionally open ones only) and If / else "they're in a community" and "they have a deal that's open / won / lost / abandoned" |
 | Owner and conversation actions | Remove assigned user, edit conversation (read / unread, archive) | "Remove owner"; "Edit conversation": read, unread, star, unstar, close, reopen |
+| Delete contact action | "Delete contact" workflow action | Step "Delete contact": deletes the contact for good and ends the run (their other runs stop); must be the last step of its branch, and only people who can delete contacts can save it (docs/AUTOMATIONS-MCP.md `delete_contact`) |
 | Workflow to workflow | "Add to workflow", "Remove from workflow" | "Start another automation", "End another automation" (one or every other) |
 | A/B split in workflows | Split by percentage | If / else "a random split (A/B test)": 1-99% go down Yes |
 | Inbound webhook trigger | Yes (premium action) | Yes, free: own URL per automation, contact matched or created, `{{webhook.*}}` fields (docs/AUTOMATIONS-MCP.md "Inbound webhook") |
@@ -75,6 +76,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files, bulk actions on ticked conversations (docs/CONVERSATIONS.md "Bulk actions") |
 | Links in messages | Payment link and calendar link buttons in the composer | A **Links** menu in the composer: payment (checkout), booking, form, page and webinar links, put in at the cursor (docs/CONVERSATIONS.md "Insert a link") |
+| Email signature | Per-user email signature, added to emails from the inbox | Same: each person's own signature (Your account → Email signature), added under inbox emails with "Add my signature" (ticked by default, can be unticked per email) (docs/CONVERSATIONS.md "Email signature") |
 | Email campaigns | Audience by smart list or tags, resend to non-openers, A/B tests, campaign stats, test email | Same: a smart list and / or tags (with exclusions), "Resend to non-openers / non-clickers" as a new draft, A/B tests of two subject lines (and messages) on 10-50% of the audience with the winner by opens or clicks sent to the rest, sent / delivered / opened / clicked / bounced / unsubscribed per broadcast, and "Send test" to you or your team (docs/CONVERSATIONS.md "Broadcasts") |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
 | Inbox filters | Filter by channel, status, assignment | Open, mine, unassigned, unread, starred, closed, plus a channel row (email, WhatsApp, website chat, Facebook / Instagram) with search (docs/CONVERSATIONS.md "Filter by channel") |
@@ -87,6 +89,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Video and social | Video element (thumbnail linking to the video), social icons | Same: a Video block (a YouTube video's own picture, or yours, with a "Watch" link) and Social links (up to 8 networks as coloured buttons that show even with images off) (docs/EMAIL-TEMPLATES.md "Video and social links") |
 | Columns | Multi-column rows (image beside text) | Image + text block: a picture on the left or right of a heading, text and button, side by side on computers and stacked on phones, also in Outlook (docs/EMAIL-TEMPLATES.md "Image + text") |
 | Countdown timer | Countdown timer element in emails | Same: a Countdown block (date, time zone, colour, message once it's over), a live picture worked out each time the email is opened, also usable in Custom HTML (docs/EMAIL-TEMPLATES.md "Countdown timer") |
+| Product and coupon | Product element (picture, price, buy button) and coupon element | Same: a Product block filled from one of the account's products (name, price as at checkout, description, "Buy now" to its checkout link) and a Coupon block (the code in a dashed box, text and an optional button) (docs/EMAIL-TEMPLATES.md "Product and coupon") |
 
 ## Calendars
 
@@ -130,6 +133,10 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
 | Clone / duplicate | Clone workflows, forms, campaigns and email templates | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one) and email templates (docs/DUPLICATE.md) |
+| Folders | Folders for workflows | Automations in folders: pick one when creating or with **Move**, filter chips (All, each folder, No folder); MCP `move_workflows_to_folder` (docs/AUTOMATIONS-MCP.md "Folders") |
+| Recurring tasks | Tasks that repeat daily, weekly, monthly or yearly | Same: a task's **Repeat** (every day, week, 2 weeks, month, 3 or 6 months, year; any "every N days / weeks / months / years" through the AI connector). Marking it done adds the next one, due that much later at the same time in the account's time zone (docs/CONTACTS.md "Recurring tasks") |
+| Course assignments | Memberships assignments: students hand in work, the team reviews it | Same for written answers: a lesson's **Assignment**, handed in from the portal; the course's Assignments tab approves or asks for changes with feedback; "must be approved" completes the lesson only on approval; the bell tells the student (docs/COURSES.md "Assignments"). Text only, no uploads |
+| Contact record: payments and memberships | Transactions and course / community access on the contact | Same: **Payments** (orders, subscriptions, total spent) and **Courses and communities** cards on the contact's page, with give / remove access from there (docs/CONTACTS.md "Payments and access") |
 
 ## Reporting
 

@@ -291,6 +291,16 @@ export function parseDateTime(raw: string): string | null {
 }
 
 export type StoredCustomValue = string | number | boolean | string[];
+
+/** A text-box list holds up to this many entries, each up to LIST_ITEM_MAX characters. */
+export const LIST_MAX_ITEMS = 20;
+export const LIST_ITEM_MAX = 500;
+/** A text-box list's entries from text: one per line (a CSV cell may also use semicolons). */
+export const splitListValue = (value: string) =>
+  value
+    .split(/[\n;]/)
+    .map((v) => v.trim())
+    .filter(Boolean);
 export type CustomValueResult = { set: Record<string, StoredCustomValue>; clear: string[]; errors: string[] };
 
 const parseNumber = (value: string) => Number(value.replace(/[,\s₹$]/g, ""));
@@ -299,7 +309,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /**
  * Turns raw text inputs (from a form or a CSV) into typed custom-field values.
  * Empty inputs clear the value; unknown keys are ignored. Multi-choice inputs may be
- * separated by commas, semicolons or new lines. Read-only fields (filled by the app) are skipped.
+ * separated by commas, semicolons or new lines; text-box list entries by new lines or semicolons.
+ * Read-only fields (filled by the app) are skipped.
  */
 export function parseCustomValues(defs: CustomFieldDef[], raw: Record<string, string | undefined>): CustomValueResult {
   const out: CustomValueResult = { set: {}, clear: [], errors: [] };
@@ -375,6 +386,13 @@ export function parseCustomValues(defs: CustomFieldDef[], raw: Record<string, st
         else out.set[def.key] = [...new Set(matched as string[])];
         break;
       }
+      case "list": {
+        const items = [...new Set(splitListValue(value))];
+        if (items.length > LIST_MAX_ITEMS) out.errors.push(`${def.label}: up to ${LIST_MAX_ITEMS} entries`);
+        else if (items.some((i) => i.length > LIST_ITEM_MAX)) out.errors.push(`${def.label}: keep each entry to ${LIST_ITEM_MAX} characters`);
+        else out.set[def.key] = items;
+        break;
+      }
       case "url": {
         const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
         try {
@@ -402,6 +420,8 @@ export function answerToCustomValue(def: Pick<CustomFieldDef, "type">, answer: s
   switch (def.type) {
     case "multi_select":
       return [...new Set(list.map((v) => v.slice(0, 200)))].slice(0, 100);
+    case "list":
+      return [...new Set(list.flatMap(splitListValue).map((v) => v.slice(0, LIST_ITEM_MAX)))].slice(0, LIST_MAX_ITEMS);
     case "number":
     case "monetary": {
       const n = parseNumber(str);

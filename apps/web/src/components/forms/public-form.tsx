@@ -396,7 +396,7 @@ function FieldInput({
   let options = f.options;
   if (f.kind === "custom") {
     const def = defs.find((d) => d.key === f.customFieldKey);
-    const map: Record<string, string> = { textarea: "textarea", select: "select", multi_select: "checkboxes", radio: "radio", checkbox: "consent", number: "number", monetary: "number", date: "date", time: "time", datetime: "datetime", email: "email", phone: "phone" };
+    const map: Record<string, string> = { textarea: "textarea", list: "textarea", select: "select", multi_select: "checkboxes", radio: "radio", checkbox: "consent", number: "number", monetary: "number", date: "date", time: "time", datetime: "datetime", email: "email", phone: "phone" };
     kind = map[def?.type ?? "text"] ?? "text";
     options = def?.options ?? [];
   }

@@ -1,4 +1,4 @@
-import { canManage, canSendEmail, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, listChannels, listConversations, listHostCandidates, listShareLinks, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { canManage, canSendEmail, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listChannels, listConversations, listHostCandidates, listShareLinks, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
@@ -71,11 +71,12 @@ export default async function ConversationsPage({ params, searchParams }: { para
         return ai.enabled ? (ai.channels as string[]) : [];
       },
       () => listShareLinks(tx, subAccountId),
+      () => getEmailSignature(tx),
     );
-  const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], [], [], []] as unknown as Awaited<ReturnType<typeof loadThread>>));
+  const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], [], [], [], null] as unknown as Awaited<ReturnType<typeof loadThread>>));
   const ctx = await requireModule(subAccountId, "conversations");
   const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
-  const [[list, channels, people], [thread, templates, team, snippets, qrNumbers, aiChannels, shareLinks]] = await Promise.all([listLoad(), threadLoad()]);
+  const [[list, channels, people], [thread, templates, team, snippets, qrNumbers, aiChannels, shareLinks, signature]] = await Promise.all([listLoad(), threadLoad()]);
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
@@ -139,7 +140,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinks.map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinks.map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} signature={signature} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>
