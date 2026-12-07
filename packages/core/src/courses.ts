@@ -81,6 +81,10 @@ export const courseDetailsInput = z.object({
   certificateSigner: z.string().trim().max(120, "Keep the signature line under 120 characters").optional(),
   /** Students can comment under lessons (docs/COURSES.md "Comments"). */
   commentsEnabled: z.boolean().optional(),
+  /** Each lesson opens once the ones before it are complete (docs/COURSES.md "Drip"). */
+  lessonsInOrder: z.boolean().optional(),
+  /** Members open the course themselves at this community level (2-9); null turns it off (docs/COURSES.md "Unlock at a level"). */
+  unlockLevel: z.coerce.number().int().min(2, "Pick a level from 2 to 9").max(9, "Pick a level from 2 to 9").nullable().optional(),
 });
 
 export async function updateCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseDetailsInput>) {
@@ -95,6 +99,8 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       ...(d.certificateEnabled === undefined ? {} : { certificateEnabled: d.certificateEnabled }),
       ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
       ...(d.commentsEnabled === undefined ? {} : { commentsEnabled: d.commentsEnabled }),
+      ...(d.lessonsInOrder === undefined ? {} : { lessonsInOrder: d.lessonsInOrder }),
+      ...(d.unlockLevel === undefined ? {} : { unlockLevel: d.unlockLevel }),
     })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
     .catch(denied);
@@ -109,11 +115,24 @@ export async function addModule(tx: UserTx, scope: Omit<Scope, "userId">, course
   await tx.insert(courseModules).values({ ...scope, courseId, title: z.string().trim().min(1, "Name the module").max(200).parse(title), position: n }).catch(denied);
 }
 
-export const moduleInput = z.object({ title: z.string().trim().min(1, "Name the module").max(200), dripDays: z.coerce.number().int().min(0).max(3650) });
+export const moduleInput = z.object({
+  title: z.string().trim().min(1, "Name the module").max(200),
+  dripDays: z.coerce.number().int().min(0).max(3650),
+  /** "YYYY-MM-DD": opens on that date (midnight in the account's time zone) instead of after dripDays; null clears it, left out keeps it. */
+  dripOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date")
+    .refine((v) => {
+      const d = new Date(`${v}T00:00:00Z`);
+      return !Number.isNaN(+d) && d.toISOString().startsWith(v);
+    }, "Pick a date")
+    .nullable()
+    .optional(),
+});
 
 export async function updateModule(tx: UserTx, subAccountId: string, moduleId: string, input: z.input<typeof moduleInput>) {
-  const d = moduleInput.parse(input);
-  await tx.update(courseModules).set(d).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
+  const { dripOn, ...d } = moduleInput.parse(input);
+  await tx.update(courseModules).set({ ...d, ...(dripOn === undefined ? {} : { dripOn }) }).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
 }
 
 export async function deleteModule(tx: UserTx, subAccountId: string, moduleId: string) {
@@ -156,13 +175,15 @@ export const lessonInput = z.object({
   quiz: quizSchema.nullable().optional(),
   /** null removes the assignment; left out keeps it. */
   assignment: assignmentSchema.nullable().optional(),
+  /** Anyone signed in to the portal can open it before buying (docs/COURSES.md "Free preview"). */
+  freePreview: z.boolean().optional(),
 });
 
 export async function updateLesson(tx: UserTx, subAccountId: string, lessonId: string, input: z.input<typeof lessonInput>) {
   const d = lessonInput.parse(input);
   await tx
     .update(courseLessons)
-    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}) })
+    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}), ...(d.freePreview !== undefined ? { freePreview: d.freePreview } : {}) })
     .where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.id, lessonId)))
     .catch(denied);
 }
@@ -192,6 +213,48 @@ export async function listStudents(tx: UserTx, courseId: string) {
     .where(eq(courseEnrollments.courseId, courseId))
     .orderBy(desc(courseEnrollments.enrolledAt))
     .limit(500);
+}
+
+/**
+ * The course's progress report (docs/COURSES.md "Progress"): students with access now, how many started and finished,
+ * the average progress, and how many finished each lesson, in course order (where students drop off). Read as the
+ * signed-in person (RLS: the Courses module).
+ */
+export type CourseProgress = {
+  students: number;
+  started: number;
+  finished: number;
+  /** Average share of lessons done across students with access (0-1), null without students or lessons. */
+  average: number | null;
+  lessons: { id: string; title: string; moduleTitle: string; done: number }[];
+};
+
+export async function courseProgress(tx: UserTx, courseId: string): Promise<CourseProgress> {
+  const lessons = (await tx.execute<{ id: string; title: string; module_title: string; done: number }>(sql`
+    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active')
+    select l.id, l.title, m.title as module_title,
+      (select count(*)::int from lesson_progress p join e on e.id = p.enrollment_id where p.lesson_id = l.id) as done
+    from course_lessons l join course_modules m on m.id = l.module_id
+    where l.course_id = ${courseId}
+    order by m.position, m.created_at, l.position, l.created_at
+  `)) as unknown as { id: string; title: string; module_title: string; done: number }[];
+  const [t] = (await tx.execute<{ students: number; started: number; finished: number; average: number | null }>(sql`
+    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active'),
+    n as (select count(*)::int as lessons from course_lessons where course_id = ${courseId}),
+    per as (select e.id, (select count(*) from lesson_progress p join course_lessons l on l.id = p.lesson_id
+        where p.enrollment_id = e.id and l.course_id = ${courseId})::int as done from e)
+    select (select count(*)::int from per) as students,
+      (select count(*)::int from per where done > 0) as started,
+      (select count(*)::int from per, n where n.lessons > 0 and done >= n.lessons) as finished,
+      (select avg(least(done::numeric / n.lessons, 1))::float8 from per, n where n.lessons > 0) as average
+  `)) as unknown as { students: number; started: number; finished: number; average: number | null }[];
+  return {
+    students: t?.students ?? 0,
+    started: t?.started ?? 0,
+    finished: t?.finished ?? 0,
+    average: t?.average == null ? null : Number(t.average),
+    lessons: lessons.map((l) => ({ id: l.id, title: l.title, moduleTitle: l.module_title, done: Number(l.done) })),
+  };
 }
 
 /** Adds a student by email (creating the contact if needed). */
@@ -281,13 +344,18 @@ export type StudentHome = {
   courses: { id: string; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
   /** Unread notifications for the portal's bell (added by the portal loader). */
   unread_notifications?: number;
+  /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */
+  unread_chats?: number | null;
 };
 export type StudentCourse = {
   id: string;
   title: string;
   description: string | null;
   enrolled_at: string;
-  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean }[] }[];
+  /** Lessons open one by one, once the ones before are complete. */
+  lessons_in_order: boolean;
+  /** `open`: the student can watch it now (module unlocked and, with lessons in order, every lesson before it complete). */
+  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean; open: boolean }[] }[];
 };
 export type StudentLesson = {
   id: string;
@@ -314,6 +382,34 @@ export async function studentCourse(tx: UserTx, subAccountId: string, contactId:
   const [row] = await tx.execute<{ c: StudentCourse | null }>(sql`select app.student_course(${subAccountId}, ${contactId}, ${courseId}) as c`);
   return row?.c ?? null;
 }
+/** A locked course's free preview lessons, and one of them opened (portal, `withService` after the signed session). */
+export type StudentCoursePreview = {
+  lessons: { id: string; title: string; module_title: string }[];
+  lesson: { id: string; title: string; video_url: string | null; body: string | null; attachments: { name: string; url: string }[] } | null;
+};
+export async function studentCoursePreview(tx: UserTx, subAccountId: string, contactId: string, courseId: string, lessonId?: string | null): Promise<StudentCoursePreview | null> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuid.test(courseId)) return null;
+  const lesson = lessonId && uuid.test(lessonId) ? lessonId : null;
+  const [row] = await tx.execute<{ p: StudentCoursePreview | null }>(sql`select app.student_course_preview(${subAccountId}, ${contactId}, ${courseId}, ${lesson}::uuid) as p`);
+  return row?.p ?? null;
+}
+
+/** The member's community points and level, and the courses they could open by level ({course id: level}). */
+export type StudentLevelUnlocks = { points: number; level: number; courses: Record<string, number> };
+
+export async function studentLevelUnlocks(tx: UserTx, subAccountId: string, contactId: string): Promise<StudentLevelUnlocks | null> {
+  const [row] = await tx.execute<{ u: StudentLevelUnlocks | null }>(sql`select app.student_level_unlocks(${subAccountId}, ${contactId}) as u`);
+  return row?.u ?? null;
+}
+
+/** Opens a course the member has reached the level for (docs/COURSES.md "Unlock at a level"). */
+export async function studentUnlockCourse(tx: UserTx, subAccountId: string, contactId: string, courseId: string): Promise<"unlocked" | "level" | "none"> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(courseId)) return "none";
+  const [row] = await tx.execute<{ r: "unlocked" | "level" | "none" }>(sql`select app.student_unlock_course(${subAccountId}, ${contactId}, ${courseId}::uuid) as r`);
+  return row?.r ?? "none";
+}
+
 export async function studentLesson(tx: UserTx, subAccountId: string, contactId: string, lessonId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(lessonId)) return null;
   const [row] = await tx.execute<{ l: StudentLesson | null }>(sql`select app.student_lesson(${subAccountId}, ${contactId}, ${lessonId}) as l`);

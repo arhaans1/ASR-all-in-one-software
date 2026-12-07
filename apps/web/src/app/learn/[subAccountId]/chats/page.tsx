@@ -1,0 +1,63 @@
+import { studentChats } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { AutoRefresh } from "../_ui/auto-refresh";
+import { Avatar } from "../_ui/level";
+import { requirePortal } from "../_ui/load";
+import { PortalShell } from "../_ui/shell";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Chats", robots: { index: false } };
+const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** Chats tab (member chat): the member's conversations, newest first. */
+export default async function Chats({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId: sub } = await params;
+  const portal = await requirePortal(sub);
+  const data = await withService(getDatabase(), (tx) => studentChats(tx, sub, portal.contactId));
+  if (!data?.enabled) notFound();
+  return (
+    <PortalShell sub={sub} tab="chats" home={portal.home}>
+      <AutoRefresh seconds={20} />
+      <div className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-5">
+        <div className="flex items-end justify-between gap-3">
+          <h1 className="text-xl font-bold">Chats</h1>
+          <Link href={`/learn/${sub}/members`} className="text-sm font-medium hover:underline" style={{ color: portal.color }}>
+            Message a member
+          </Link>
+        </div>
+        {!data.chats.length ? (
+          <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">No conversations yet. Open Members and press Message to start one.</p>
+        ) : (
+          <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+            {data.chats.map((c) => (
+              <li key={c.id} data-chat={c.name}>
+                <Link href={`/learn/${sub}/chats/${c.contact_id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-black/[0.02]">
+                  <Avatar name={c.name} color={portal.color} />
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-baseline justify-between gap-2">
+                      <span className={`truncate ${c.unread ? "font-bold" : "font-semibold"}`}>{c.name}</span>
+                      <span className="shrink-0 text-xs text-black/45">{WHEN.format(new Date(c.last_at))}</span>
+                    </p>
+                    <p className={`truncate text-sm ${c.unread ? "font-medium text-black" : "text-black/55"}`}>
+                      {c.last_from_me ? "You: " : ""}
+                      {c.last_body ?? ""}
+                    </p>
+                  </div>
+                  {c.unread ? (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold text-white" style={{ backgroundColor: portal.color }} aria-label={`${c.unread} unread`}>
+                      {c.unread}
+                    </span>
+                  ) : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-center text-xs text-black/45">Chats are private between you and the other member.</p>
+      </div>
+    </PortalShell>
+  );
+}

@@ -1,4 +1,4 @@
-import { studentBundles } from "@asr/core";
+import { studentBundles, studentLevelUnlocks } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { Lock } from "lucide-react";
 import Link from "next/link";
@@ -12,9 +12,9 @@ export const metadata = { title: "Learning", robots: { index: false } };
 /** Learning tab: every course as a thumbnail. Bought ones open; the rest show a lock and the price. */
 export default async function Learning({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ paid?: string }> }) {
   const { subAccountId: sub } = await params;
-  const { space, color, home } = await requirePortal(sub);
+  const { space, color, home, contactId } = await requirePortal(sub);
   const sp = await searchParams;
-  const bundles = await withService(getDatabase(), (tx) => studentBundles(tx, sub));
+  const [bundles, levels] = await withService(getDatabase(), async (tx) => [await studentBundles(tx, sub), await studentLevelUnlocks(tx, sub, contactId)] as const);
   return (
     <PortalShell sub={sub} tab="learning" home={home}>
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">
@@ -25,6 +25,9 @@ export default async function Learning({ params, searchParams }: { params: Promi
           {space.courses.map((c) => {
             const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
             const price = c.access ? null : fromPrice(c.offers);
+            // Courses members open at a community level (docs/COURSES.md "Unlock at a level").
+            const at = c.access ? null : (levels?.courses[c.id] ?? null);
+            const levelText = at === null ? null : (levels?.level ?? 1) >= at ? "Unlock free: you've reached level " + at : `Free at level ${at}`;
             return (
               <Link key={c.id} href={`/learn/${sub}/c/${c.id}`} className="group overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:shadow-md">
                 <div
@@ -48,7 +51,10 @@ export default async function Learning({ params, searchParams }: { params: Promi
                       <p className="mt-1.5 text-xs text-black/50">{c.completed} of {c.lessons} lessons · {pct}%</p>
                     </>
                   ) : (
-                    <p className="mt-2 text-sm font-medium" style={{ color }}>{price ?? "Locked"}</p>
+                    <>
+                      {levelText ? <p className="mt-2 text-sm font-medium" style={{ color }} data-level-unlock={at}>{levelText}</p> : null}
+                      {price || !levelText ? <p className={levelText ? "mt-0.5 text-xs text-black/50" : "mt-2 text-sm font-medium"} style={levelText ? undefined : { color }}>{levelText && price ? `or ${price}` : (price ?? "Locked")}</p> : null}
+                    </>
                   )}
                 </div>
               </Link>

@@ -142,6 +142,46 @@ function toWorkspaces(row: WorkspaceRows): Workspaces {
   return { agencies: list, subAccounts: row.subs };
 }
 
+/**
+ * Which of the three levels (like GoHighLevel) someone works at, for where they land and what the frame shows
+ * (docs/HIERARCHY.md "Where people land"): platform staff ("platform"), agency members ("agency"), people who only
+ * belong to client accounts ("account"), or nobody yet ("none").
+ */
+export type HomeLevel = "platform" | "agency" | "account" | "none";
+
+export function homeLevel(ws: Workspaces, superAdmin: boolean): HomeLevel {
+  if (superAdmin) return "platform";
+  if (ws.agencies.some((a) => a.role !== "support")) return "agency";
+  if (ws.subAccounts.length > 0) return "account";
+  return "none";
+}
+
+/**
+ * Where "/" sends them: the super admin area, their only agency's dashboard, or their only client account. Null when
+ * they have several to choose from ("/workspaces") or nothing yet (the welcome page).
+ */
+export function landingPath(ws: Workspaces, superAdmin: boolean): string | null {
+  const level = homeLevel(ws, superAdmin);
+  if (level === "platform") return "/admin";
+  if (level === "agency") {
+    const own = ws.agencies.filter((a) => a.role !== "support");
+    return own.length === 1 ? `/agency/${own[0]!.id}` : null;
+  }
+  if (level === "account" && ws.subAccounts.length === 1) return `/s/${ws.subAccounts[0]!.id}`;
+  return null;
+}
+
+/**
+ * The "all workspaces" link in the switcher, user menu and home sidebar, worded for their level. None for someone
+ * with a single client account (they never see a chooser) or nothing at all.
+ */
+export function homeLink(ws: Workspaces, superAdmin: boolean): { href: string; label: string } | null {
+  const level = homeLevel(ws, superAdmin);
+  if (level === "platform" || level === "agency") return { href: "/workspaces", label: "All workspaces" };
+  if (level === "account" && ws.subAccounts.length > 1) return { href: "/workspaces", label: "All accounts" };
+  return null;
+}
+
 export type ShellData = {
   workspaces: Workspaces;
   superAdmin: boolean;
