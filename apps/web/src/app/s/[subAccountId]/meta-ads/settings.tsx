@@ -1,6 +1,7 @@
 "use client";
 
 import type { CustomConversion, PickableAdAccount } from "@asr/core";
+import { ConnectButton } from "@/components/connect-button";
 import { RESULT_MODES, type ResultType } from "@asr/core/meta-ads-metrics";
 import { Loader2, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
@@ -149,9 +150,9 @@ export function MetaSettings({
               {canPick ? <RefreshAccounts subAccountId={subAccountId} viaLogin={false} onRefresh={refresh} pending={pending} /> : null}
               {loginEnabled ? (
                 <div className="space-y-2 rounded-lg border border-line p-3">
-                  <a href={`/api/meta-ads/start?sub=${subAccountId}`} className="inline-flex items-center gap-2 rounded-md bg-[#1877F2] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">
+                  <ConnectButton href={`/api/meta-ads/start?sub=${subAccountId}`} brand="facebook" provider="Facebook" size="sm">
                     Continue with Facebook
-                  </a>
+                  </ConnectButton>
                   <p className="text-xs text-muted">Pick your business, ad accounts, Page and Instagram account. Needed to create campaigns: ads_management, pages and Instagram access.</p>
                   <AppReviewNote />
                 </div>
