@@ -235,6 +235,8 @@ export async function createCourseGroupAction(sub: string, courseId: string, _: 
 export async function saveEventAction(sub: string, communityId: string, eventId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
+    // The link in reminder emails points back here (scheme and host only).
+    const origin = new URL(await requestOrigin()).origin;
     await asUser((tx) =>
       saveCommunityEvent(tx, s, communityId, {
         id: eventId ?? undefined,
@@ -243,6 +245,8 @@ export async function saveEventAction(sub: string, communityId: string, eventId:
         startsAt: formText(form, "startsAt"),
         durationMinutes: Number(formText(form, "durationMinutes")),
         location: formText(form, "location"),
+        reminders: form.getAll("reminders").map(String).filter((v): v is "1d" | "1h" => v === "1d" || v === "1h"),
+        origin,
       }),
     );
     revalidatePath(path(sub, communityId));

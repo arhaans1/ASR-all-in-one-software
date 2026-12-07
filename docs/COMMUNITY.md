@@ -140,11 +140,33 @@ with "Moderate the community" add, edit and delete them; everyone with the commu
 - Members see the events of every live space they can open, from those still running to 90 days ahead (up to 50), on the
   portal's **Calendar** tab. A link opens straight from the event; a place is shown as text. Draft spaces hide their
   events. Past events stay on the team's Events tab.
-- No reminder emails yet: share the event with an announcement post if members should be told.
+- **Reminder emails** (optional, per event): "A day before" and / or "An hour before". See "Event reminders" below.
 
 How it works: `community_events` (tenant table, audited, `updated_at`; RLS: read with the community module, write with
 `community.moderate`). The portal reads `app.student_events` (withService), which returns the account's time zone and
 the events, gated by `app.community_is_member`.
+
+### Event reminders
+
+Ticking "A day before" or "An hour before" on an event emails the space's members a reminder (GHL community event
+reminders). They go to the same people as announcement emails: members of that space (the main community: everyone
+with portal access; a group or a course's group: its members or students) with an email, who haven't unsubscribed or
+turned announcement emails off in their profile. Draft spaces and unpublished courses send nothing.
+
+- "A day before" goes out between 24 and 3 hours before the start (an event added at short notice gets only the hour
+  reminder); "An hour before" in the last hour. The jobs tick checks every few minutes.
+- Sent from the client's own email (like webinar reminders, through `app.queue_system_email`), so it shows in the
+  member's conversation. The email has the name, space, time on the account's clock, the meeting link or place, and a
+  link to the portal calendar.
+- Each member gets each reminder once (`community_event_reminders`, keyed by event, contact and kind). Moving an event
+  to another time clears that record, so members are reminded again for the new time. Other edits don't.
+- The event card on the team's Events tab shows which reminders are on.
+
+How it works: `community_events.reminders` (`'1d'`, `'1h'`) and `origin` (the app address the event was saved from, for
+the calendar link). `community_event_reminders` is a tenant table (audited on delete; RLS: read with the community
+module, nobody writes it directly). The tick calls `app.community_event_reminders_due` and
+`app.community_event_mark_reminder` (withService only); the `community_event_moved` trigger clears records when
+`starts_at` changes.
 
 ## Admin tools (team side, `/s/<sub>/community`)
 

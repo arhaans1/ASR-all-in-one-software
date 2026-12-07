@@ -249,7 +249,8 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Pipeline report | Reporting → Pipeline report: per stage reached, moved on, conversion, average days in stage and open deals, with new / won / win rate tiles | 0390 (`deal_stage_moves`), 0391 (RLS, `app.opportunity_stage_move` trigger on opportunities) |
 | (next PR) | Unlock courses at a community level | Course setting "Unlock at a community level" (2-9); members at that level open the course themselves from the portal (Learning label, Unlock button, points to go); MCP `unlock_level` | 0392 (`courses.unlock_level`), 0393 (`app.student_points`, `app.student_level_unlocks`, `app.student_unlock_course`) |
 | (next PR) | Course progress tab | Students, started, finished, average progress and per-lesson completion (drop-off) | none |
+| (next PR) | Community event reminders | Per event "A day before" / "An hour before" emails from the client's email to the space's members (announcement audience); once each; moving the event reminds again | 0394 (`community_events.reminders`, `origin`, `community_event_reminders`), 0395 (RLS, `app.community_event_reminders_due`, `app.community_event_mark_reminder`, `community_event_moved` trigger) |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 
-Blog (draft PR #379, on hold for the user's OK) holds 0342–0343. Migration numbers used by this session: 0306–0347, 0379–0393 (0375–0376: email logo work; 0377–0378: broadcast A/B test).
+Blog (draft PR #379, on hold for the user's OK) holds 0342–0343. Migration numbers used by this session: 0306–0347, 0379–0395 (0375–0376: email logo work; 0377–0378: broadcast A/B test).

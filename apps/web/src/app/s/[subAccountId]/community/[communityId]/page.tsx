@@ -334,6 +334,12 @@ function EventForm({ action, tz, event, submitLabel }: { action: (state: { error
       </div>
       <Field label="Meeting link or place" name="location" defaultValue={event?.location ?? ""} hint="optional; a Zoom, Meet or webinar link, or an address" maxLength={500} />
       <div><Label htmlFor={`desc-${event?.id ?? "new"}`}>Description</Label><Textarea id={`desc-${event?.id ?? "new"}`} name="description" rows={3} defaultValue={event?.description ?? ""} maxLength={5000} /></div>
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium text-ink">Email members a reminder</legend>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reminders" value="1d" defaultChecked={event?.reminders.includes("1d") ?? false} className="size-4" /> A day before</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reminders" value="1h" defaultChecked={event?.reminders.includes("1h") ?? false} className="size-4" /> An hour before</label>
+        <p className="text-xs text-muted">Sent from your email to members with access who haven&apos;t turned off announcement emails.</p>
+      </fieldset>
       <SubmitButton>{submitLabel}</SubmitButton>
     </ActionForm>
   );
@@ -347,6 +353,7 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccou
           <div className="min-w-0">
             <p className="font-medium text-ink">{event.title}</p>
             <p className="text-xs text-muted">{eventWhen(event, tz)}</p>
+            {event.reminders.length ? <p className="text-xs text-muted">Reminder emails: {event.reminders.map((r) => (r === "1d" ? "a day before" : "an hour before")).join(" and ")}</p> : null}
           </div>
           {canEdit ? (
             <ActionForm action={deleteEventAction.bind(null, subAccountId, communityId, event.id)}>

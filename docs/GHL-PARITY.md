@@ -142,6 +142,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Unlock courses by level | Communities: a course unlocks when a member reaches a level | Same: a course's "Unlock at a community level" (2-9); members at that level open it themselves, free, from the portal, and it can still be sold (docs/COURSES.md "Unlock at a level") |
 | Contact record: payments and memberships | Transactions and course / community access on the contact | Same: **Payments** (orders, subscriptions, total spent) and **Courses and communities** cards on the contact's page, with give / remove access from there (docs/CONTACTS.md "Payments and access") |
 | Community polls | Polls in community posts | Same on team posts: 2 to 6 answers, members vote (and change or take back their vote) in the portal and see the results; the team sees the counts and closes the poll (docs/COMMUNITY.md "Polls") |
+| Community event reminders | Email reminders before community events | Same: per event, "A day before" and / or "An hour before", from the client's own email to members who haven't turned announcement emails off; moved events remind again (docs/COMMUNITY.md "Event reminders") |
 
 ## Reporting
 

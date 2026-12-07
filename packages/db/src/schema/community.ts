@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
+import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -219,6 +220,10 @@ export const communityEvents = pgTable(
     durationMinutes: integer("duration_minutes").notNull().default(60),
     /** A meeting link (Zoom, Meet, a webinar room) or a place. */
     location: text("location"),
+    /** Reminder emails to members before it starts: '1d' (a day) and / or '1h' (an hour) (docs/COMMUNITY.md "Event reminders"). */
+    reminders: text("reminders").array().notNull().default(sql`'{}'::text[]`),
+    /** The app's address when the event was saved, for the link in reminder emails. */
+    origin: text("origin"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -230,7 +235,31 @@ export const communityEvents = pgTable(
     check("community_events_description_check", sql`${t.description} is null or char_length(${t.description}) <= 5000`),
     check("community_events_duration_check", sql`${t.durationMinutes} between 5 and 1440`),
     check("community_events_location_check", sql`${t.location} is null or char_length(${t.location}) <= 500`),
+    check("community_events_reminders_check", sql`${t.reminders} <@ array['1d', '1h']::text[]`),
+    check("community_events_origin_check", sql`${t.origin} is null or ${t.origin} ~ '^https?://[^/]+$'`),
     index("community_events_community_idx").on(t.communityId, t.startsAt),
     index("community_events_sub_account_idx").on(t.subAccountId, t.startsAt),
+  ],
+);
+
+/** Reminder emails sent for community events, one row per member and kind (docs/COMMUNITY.md "Event reminders"). */
+export const communityEventReminders = pgTable(
+  "community_event_reminders",
+  {
+    ...tenantColumns,
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => communityEvents.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    /** '1d' or '1h'. */
+    kind: text("kind").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.contactId, t.kind] }),
+    foreignKey({ name: "community_event_reminders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("community_event_reminders_kind_check", sql`${t.kind} in ('1d', '1h')`),
   ],
 );

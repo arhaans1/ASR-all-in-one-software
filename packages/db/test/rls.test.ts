@@ -1639,6 +1639,16 @@ describe("community", () => {
     expect(after!.updatedAt.getTime()).toBeGreaterThanOrEqual(ev!.updatedAt.getTime());
     const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_events'`);
     expect(audit!.n).toBe(2);
+    // Reminder emails: only the jobs runner (app_service) finds and records them; nobody writes the table directly.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityEvents).set({ reminders: ["2d"] }).where(eq(communityEvents.id, ev!.id))))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityEvents).set({ origin: "javascript:alert(1)" }).where(eq(communityEvents.id, ev!.id))))).toBe("23514");
+    for (const q of [sql`select * from app.community_event_reminders_due(10)`, sql`select app.community_event_mark_reminder(${ev!.id}, ${ids.subA1}, '1h')`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.community_event_reminders (agency_id, sub_account_id, event_id, contact_id, kind) values (${ids.agencyA}, ${ids.subA1}, ${ev!.id}, ${ids.subA1}, '1h')`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select * from public.community_event_reminders`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
   });
 
   it("members post, comment and like through the portal; the team posts as itself; counters stay in step", async () => {

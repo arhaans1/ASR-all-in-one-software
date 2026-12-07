@@ -2661,6 +2661,20 @@
       "when": 1796639687995,
       "tag": "0393_course_unlock_level_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 380,
+      "version": "7",
+      "when": 1796640277106,
+      "tag": "0394_community_event_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 381,
+      "version": "7",
+      "when": 1796640288518,
+      "tag": "0395_community_event_reminders_fns",
+      "breakpoints": true
     }
   ]
 }
