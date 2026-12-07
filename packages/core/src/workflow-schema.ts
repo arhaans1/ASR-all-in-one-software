@@ -662,7 +662,7 @@ const simpleSteps = [
         .string()
         .trim()
         .max(2000)
-        .refine((v) => v === "" || /^https:\/\/[^\s/?#]+\.[^\s/?#]+/i.test(v) || /^\{\{/.test(v), "Use a full https:// address"),
+        .refine((v) => v === "" || /^https:\/\/[^\s/?#]+\.[^\s/?#]+/i.test(v), "Use a full https:// address (merge fields can go after the host)"),
       headers: z
         .array(
           z.object({

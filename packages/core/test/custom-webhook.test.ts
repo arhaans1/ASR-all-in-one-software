@@ -124,6 +124,7 @@ describe("escaping merge values", () => {
 describe("Custom webhook step", () => {
   it("validates the settings", () => {
     expect(() => step({ url: "http://x.io" })).toThrow();
+    expect(() => step({ url: "{{custom_values.api}}/x" })).toThrow(); // values are URL-encoded: the host must be written out
     expect(() => step({ url: "https://x.io", headers: [{ key: "Content-Length", value: "1" }] })).toThrow();
     expect(() => step({ url: "https://x.io", headers: [{ key: "bad header", value: "1" }] })).toThrow();
     expect(() => step({ url: "https://x.io", saveTo: [{ path: "data id", field: "city" }] })).toThrow();
