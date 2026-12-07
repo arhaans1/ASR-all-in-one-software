@@ -6,7 +6,8 @@
   "scripts": {
     "e2e:build": "tsx servers/build.ts",
     "e2e": "playwright test",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "smoke": "playwright test -c smoke/playwright.smoke.config.ts"
   },
   "devDependencies": {
     "@asr/db": "workspace:*",
