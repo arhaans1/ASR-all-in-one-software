@@ -4,7 +4,6 @@ import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
-import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { asSuperAdmin, requireUser } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
@@ -32,7 +31,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   };
 
   return (
-    <AppShell sections={homeSections(true)} current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
+    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
       <PageHeader
         title="All agencies"
         description="Every agency on the platform."
