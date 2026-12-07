@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
-import { homeSections } from "@/components/shell/home-sections";
 import { Badge, EmptyState, formatDate, PageHeader, table } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { asSuperAdmin } from "@/lib/session";
@@ -24,7 +23,7 @@ export default async function AdminAgencyPage({ params }: { params: Promise<{ ag
   const { agency, subs } = data;
 
   return (
-    <AppShell sections={homeSections(true)} current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
+    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
       <PageHeader
         title={agency.name}
         description={`${agency.subAccounts} client account${agency.subAccounts === 1 ? "" : "s"} · ${agency.members} in the team. Opening an account starts a 4-hour visit, logged with you as the person who opened it.`}
