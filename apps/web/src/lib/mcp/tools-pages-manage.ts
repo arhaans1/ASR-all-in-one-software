@@ -5,16 +5,20 @@ import {
   abVerdict,
   canManage,
   deleteFunnel,
+  deleteForm,
   deletePage,
+  duplicateForm,
   duplicatePage,
   duplicatePageAsVariant,
   endAbTest,
+  getForm,
   getFunnel,
   getPage,
   goalCount,
   listAbTests,
   pageFunnelStep,
   savePageTrackingCode,
+  setFormStatus,
   startAbTest,
   updateAbTest,
   updatePageDetails,
@@ -144,6 +148,58 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
             workflows: f.workflows.map((x) => ({ id: x.id, name: x.name })),
           },
         };
+      });
+    },
+    { destructive: true },
+  );
+
+  // ── Forms ──
+
+  tool(
+    "set_form_status",
+    "Pause or resume a form (paused forms stop taking submissions on every page and link), like the switch on the Forms list. A funnel's forms are switched with publish_funnel.",
+    { ...subArg, form_id: z.uuid(), status: z.enum(["active", "paused"]) },
+    async ({ sub_account_id, form_id, status }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getForm(tx, sub, form_id))) throw new UserFacingError("No form with that id in this account.");
+        await setFormStatus(tx, sub, form_id, status);
+        const f = await getForm(tx, sub, form_id);
+        if (f?.status !== status) throw new UserFacingError("Your role doesn't allow changing this form.");
+        return { id: form_id, status };
+      });
+    },
+  );
+
+  tool(
+    "duplicate_form",
+    "Copy a form (fields, settings, theme) as a new form with its own link and \"(copy)\" in its name. Its submissions stay with the original.",
+    { ...subArg, form_id: z.uuid() },
+    async ({ sub_account_id, form_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const id = await duplicateForm(tx, a.scope, form_id);
+        const f = await getForm(tx, sub, id);
+        return { id, name: f?.name, status: f?.status, editorUrl: `${ctx.origin}/s/${sub}/forms/${id}`, link: `${ctx.origin}/f/${id}` };
+      });
+    },
+  );
+
+  tool(
+    "delete_form",
+    "Delete a form for good, with all its submissions (contacts it created stay). Pages and automations that used it stop working with it. Only when the user clearly asks.",
+    { ...subArg, form_id: z.uuid() },
+    async ({ sub_account_id, form_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const f = await getForm(tx, sub, form_id);
+        if (!f) throw new UserFacingError("No form with that id in this account.");
+        await deleteForm(tx, sub, form_id);
+        if (await getForm(tx, sub, form_id)) throw new UserFacingError("Your role doesn't allow deleting this form.");
+        return { ok: true, deleted: { id: form_id, name: f.name } };
       });
     },
     { destructive: true },

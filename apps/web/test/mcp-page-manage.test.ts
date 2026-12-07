@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const calls: string[] = [];
 let pages: Record<string, { id: string; title: string; slug: string; publishedAt: Date | null; content: Record<string, unknown> }> = {};
+let formsById: Record<string, { id: string; name: string; status: string }> = {};
 let step: { funnelId: string; funnel: string; step: string } | null = null;
 const TEST = { id: "t1", pageId: "", variantPageId: "v1", variantTitle: "Home (B)", variantSlug: "home-b", variantPublished: false, splitPercent: 50, goal: "opt_in", status: "running", winner: null, startedAt: new Date("2026-12-01T00:00:00Z"), endedAt: null };
 vi.mock("@asr/core", async (importOriginal) => {
@@ -11,6 +12,10 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     pageFunnelStep: async () => step,
+    getForm: async (_tx: unknown, _s: string, id: string) => formsById[id] ?? null,
+    setFormStatus: async (_tx: unknown, _s: string, id: string, status: string) => (calls.push(`formStatus:${id}:${status}`), void (formsById[id]!.status = status)),
+    duplicateForm: async () => (calls.push("duplicateForm"), (formsById.f2 = { id: "f2", name: "Quiz (copy)", status: "active" }), "f2"),
+    deleteForm: async (_tx: unknown, _s: string, id: string) => (calls.push(`deleteForm:${id}`), void delete formsById[id]),
     getPage: async (_tx: unknown, _s: string, id: string) => pages[id] ?? null,
     updatePageDetails: async (_tx: unknown, _s: string, id: string, i: { title: string; slug: string }) => void calls.push(`details:${id}:${i.title}:${i.slug}`),
     duplicatePage: async () => (calls.push("duplicate"), (pages.c1 = { id: "c1", title: "Home (copy)", slug: "home-copy", publishedAt: null, content: {} }), { id: "c1", slug: "home-copy" }),
@@ -48,6 +53,7 @@ describe("MCP page and funnel management tools", () => {
   beforeEach(() => {
     calls.length = 0;
     step = null;
+    formsById = { f1: { id: "f1", name: "Quiz", status: "active" } };
     pages = { p1: { id: "p1", title: "Home", slug: "home", publishedAt: new Date(), content: { headCode: "<script>a</script>" } } };
   });
 
@@ -104,5 +110,13 @@ describe("MCP page and funnel management tools", () => {
   it("needs the funnels module", async () => {
     await expect(setup("admin", [])("duplicate_page", { page_id: "p1" })).rejects.toThrow(/isn't turned on/);
     expect(calls).toEqual([]);
+  });
+  it("pauses, duplicates and deletes forms of this account", async () => {
+    const run = setup("user");
+    expect(await run("set_form_status", { form_id: "f1", status: "paused" })).toEqual({ id: "f1", status: "paused" });
+    expect(await run("duplicate_form", { form_id: "f1" })).toMatchObject({ id: "f2", name: "Quiz (copy)", link: "https://crm.example.test/f/f2" });
+    expect(await run("delete_form", { form_id: "f1" })).toEqual({ ok: true, deleted: { id: "f1", name: "Quiz" } });
+    await expect(run("delete_form", { form_id: "f1" })).rejects.toThrow(/No form/);
+    expect(calls).toEqual(["formStatus:f1:paused", "duplicateForm", "deleteForm:f1"]);
   });
 });

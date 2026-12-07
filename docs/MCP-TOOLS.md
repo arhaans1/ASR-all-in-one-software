@@ -320,6 +320,9 @@ The rest of what the page and funnel editors do. Needs the Funnels module; delet
 | `delete_page` | `page_id`: deletes it for good. When it was a funnel step, `note` says which step is left without a page (attach another with `add_funnel_step` or remove the step). |
 | `set_page_code` | `page_id`, `head_code` and/or `body_code` (only what's passed changes, `""` removes it): the page's own code after the site's and funnel's. Needs "Custom JS/CSS on pages". Live after `publish_page`. |
 | `delete_funnel` | `funnel_id` (admins): deletes the funnel record. Its pages, forms, automations, pipeline and webinar stay; `kept` lists the pages, forms and automations so they can be deleted or reused. |
+| `set_form_status` | `form_id`, `status` `active` or `paused`: a paused form stays on its pages but takes no new submissions. |
+| `duplicate_form` | `form_id`: a copy with the same fields, settings and actions, "<name> (copy)". Returns its id, editor link and public link. |
+| `delete_form` | `form_id`: deletes the form and its submissions for good (contacts it created stay). Pages showing it show nothing there. |
 | `list_ab_tests` | `page_id`: the page's split tests, running first, with `results` per version (visitors, opt-ins, bookings, buyers, revenue) and `verdict` (conversion rates, `lift`, `confidence`, `winner` once both have 100 visitors and 95% confidence). |
 | `start_ab_test` | `page_id` and either `variant_page_id` (another page of the same kind) or `copy: true` (a draft copy as B: edit and publish it; until then everyone sees A); `split_percent` (share that sees B, default 50) and `goal` `opt_in` (default), `booking` or `purchase`. One running test per page. |
 | `update_ab_test` | `page_id`, `test_id`, `split_percent` and/or `goal` of the running test. Visitors already split keep their version. |
