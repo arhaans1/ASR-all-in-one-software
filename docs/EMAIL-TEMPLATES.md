@@ -35,6 +35,22 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
   sidebar after Broadcasts or Automations when they have neither Project Studio nor Pages & websites.
 - Keep images about 1200 px wide and under 1 MB; the email is 600 px wide.
 
+## Countdown timer
+
+- A **Countdown** block counts down to a date and time (picked in a time zone, India by default): days, hours,
+  minutes and seconds in boxes of the email's brand colour (or its own), and its own message once the time has passed
+  ("This offer has ended" to start with; up to 40 letters, numbers and simple punctuation, shown in capitals).
+- It's a picture, `GET /api/email/countdown?to=<Unix seconds>&c=<colour>&x=<message>` on the app's address
+  (`APP_URL`), drawn each time the email is opened (`packages/core/src/email-countdown.ts`): an animated GIF of the
+  next 60 seconds that plays once and stops. The link holds everything it needs; it reads no account data, so it's
+  open to everyone (email apps aren't signed in) and never cached. Its description (`alt`) and the plain-text
+  version say "Ends 20 Dec 2026, 7:00 pm".
+- Some inboxes (Gmail among them) keep the first copy they load, so a timer opened again later can show the time
+  from its first opening; it's right again whenever the inbox loads it afresh.
+- In **Custom HTML**, the same picture works with your own end time:
+  `<img src="https://<app address>/api/email/countdown?to=1800018000&c=4f46e5&x=Doors+closed" width="480" height="100" alt="Ends 15 Jan 2027, 6:30 pm">`.
+- MCP: `countdown { endsAt 'YYYY-MM-DDTHH:mm', timeZone, color?, endedText }` in a block design.
+
 ## Custom HTML
 
 Every email designer (templates, designed broadcasts and an automation's "Send email" step) has two modes: **Blocks**

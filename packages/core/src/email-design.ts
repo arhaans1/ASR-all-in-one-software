@@ -7,6 +7,7 @@
  * Both get a plain-text version and the unsubscribe footer.
  */
 import { z } from "zod";
+import { zonedTimeToUtc } from "./availability";
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 const url = z
@@ -24,6 +25,15 @@ export const emailBlockSchema = z.discriminatedUnion("type", [
   z.object({ id, type: z.literal("image"), src: url, alt: z.string().max(200).default(""), link: url.default(""), width: z.number().int().min(10).max(100).default(100), align: align.default("center") }),
   z.object({ id, type: z.literal("divider") }),
   z.object({ id, type: z.literal("spacer"), height: z.number().int().min(4).max(96).default(24) }),
+  // A countdown timer to a date and time in a time zone (an animated picture, drawn when the email is opened).
+  z.object({
+    id,
+    type: z.literal("countdown"),
+    endsAt: z.string().regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})?$/, "Pick the date and time it counts down to").default(""),
+    timeZone: z.string().max(64).default("Asia/Kolkata"),
+    color: z.string().regex(COLOR).optional(),
+    endedText: z.string().max(40).default("This offer has ended"),
+  }),
 ]);
 
 export const blockEmailDesignSchema = z.object({
@@ -134,6 +144,47 @@ function fmt(s: string) {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
 }
 
+// ── Countdown timer ─────────────────────────────────────────────────────────────────────
+
+type CountdownBlock = Extract<EmailBlock, { type: "countdown" }>;
+
+const validZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat("en-IN", { timeZone: tz });
+    return tz;
+  } catch {
+    return "Asia/Kolkata";
+  }
+};
+
+/** The moment a countdown block counts down to, or null until a date and time is picked. */
+export function countdownEnds(b: Pick<CountdownBlock, "endsAt" | "timeZone">): Date | null {
+  if (!b.endsAt) return null;
+  const [ymd, hhmm] = b.endsAt.split("T") as [string, string];
+  const at = zonedTimeToUtc(ymd, hhmm, validZone(b.timeZone));
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+
+/** "Ends 20 Dec 2026, 7:00 pm" in the block's time zone. */
+export function countdownLabel(b: Pick<CountdownBlock, "endsAt" | "timeZone">) {
+  const at = countdownEnds(b);
+  if (!at) return "";
+  const when = new Intl.DateTimeFormat("en-IN", { timeZone: validZone(b.timeZone), day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
+  return `Ends ${when}`;
+}
+
+/** The app's address for the timer picture: the page's own in the browser (the designer's preview), APP_URL when sending. */
+const countdownOrigin = () => (globalThis as { location?: { origin?: string } }).location?.origin ?? (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
+
+/** The timer picture's link (GET /api/email/countdown, email-countdown.ts). Also usable in Custom HTML emails. */
+export function countdownImageUrl(b: Pick<CountdownBlock, "endsAt" | "timeZone" | "color" | "endedText">, brandColor: string, origin = countdownOrigin()) {
+  const at = countdownEnds(b);
+  if (!at || !origin) return null;
+  const q = new URLSearchParams({ to: String(Math.floor(at.getTime() / 1000)), c: (b.color ?? brandColor).replace("#", "") });
+  if (b.endedText.trim()) q.set("x", b.endedText.trim());
+  return `${origin}/api/email/countdown?${q}`;
+}
+
 function blockHtml(b: EmailBlock, d: BlockEmailDesign, fill: Fill): string {
   const td = (inner: string, style = "") => `<tr><td style="padding:0 32px;${style}">${inner}</td></tr>`;
   switch (b.type) {
@@ -162,6 +213,11 @@ function blockHtml(b: EmailBlock, d: BlockEmailDesign, fill: Fill): string {
       return td(`<hr style="border:0;border-top:1px solid #e5e5ea;margin:8px 0 20px">`);
     case "spacer":
       return `<tr><td style="height:${b.height}px;line-height:${b.height}px;font-size:0">&nbsp;</td></tr>`;
+    case "countdown": {
+      const src = countdownImageUrl(b, d.brandColor);
+      if (!src) return "";
+      return td(`<img src="${esc(src)}" alt="${esc(countdownLabel(b))}" width="480" height="100" style="display:block;width:480px;max-width:100%;height:auto;border:0;margin:0 auto">`, "padding-bottom:16px");
+    }
   }
 }
 
@@ -183,6 +239,7 @@ export function renderEmailText(design: EmailDesign, fill: Fill = (s) => s) {
     else if (b.type === "button" && b.label.trim() && safeHref(fill(b.url))) out.push(`${fill(b.label)}: ${fill(b.url).trim()}`);
     else if (b.type === "image" && b.link && safeHref(fill(b.link))) out.push(`${fill(b.alt) || "Image"}: ${fill(b.link).trim()}`);
     else if (b.type === "divider") out.push("—");
+    else if (b.type === "countdown" && countdownLabel(b)) out.push(countdownLabel(b));
   }
   return out.join("\n\n").trim();
 }
