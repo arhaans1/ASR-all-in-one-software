@@ -79,6 +79,21 @@ describe("global sections", () => {
     expect((await footerOf(a.id)).globalId).toBeUndefined();
   });
 
+  it("leaves links to global sections that aren't in this account as they are (pages copied from a template)", async () => {
+    const elsewhere = "00000000-0000-4000-8000-000000000001";
+    const c = page("Copied");
+    const sections = c.sections.map((s) => (s.id === "foot" ? ({ ...s, body: "Template footer", globalId: elsewhere } as StoredSection) : s));
+    const p = await as((tx) => createPage(tx, scope(), { title: "Copied", slug: "copied", content: { ...c, sections } }));
+    const res = await as((tx) => savePageContent(tx, subAccountId, p.id, { ...c, sections }));
+    expect(res.sections).toBeNull(); // nothing to bring in step
+    await as((tx) => publishPage(tx, subAccountId, p.id));
+    const saved = (await as((tx) => getPage(tx, subAccountId, p.id)))!;
+    for (const content of [saved.content, saved.publishedContent as PageContent]) {
+      expect(content.sections.find((s) => s.id === "foot")).toMatchObject({ body: "Template footer", globalId: elsewhere });
+    }
+    expect(await as((tx) => listGlobalSections(tx, subAccountId))).toEqual([]);
+  });
+
   it("shares a section between pages: edits change every draft, publishing changes live pages", async () => {
     const a = await as((tx) => createPage(tx, scope(), { title: "Home", content: page("Home") }));
     const b = await as((tx) => createPage(tx, scope(), { title: "About", slug: "about", content: page("About") }));
