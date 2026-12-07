@@ -75,6 +75,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
 | Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
+| AI knowledge from a website | Knowledge base: add a website and the AI learns from its pages | **Fill from website** in AI replies: the account's AI reads the site (up to 5 pages) and writes the business details for the person to check and save (docs/CONVERSATIONS.md "Fill from a website") |
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
 | Links in messages | Payment link and calendar link buttons in the composer | A **Links** menu in the composer: payment (checkout), booking, form, page and webinar links, put in at the cursor (docs/CONVERSATIONS.md "Insert a link") |
 | Email signature | Per-user email signature, added to emails from the inbox | Same: each person's own signature (Your account → Email signature), added under inbox emails with "Add my signature" (ticked by default, can be unticked per email) (docs/CONVERSATIONS.md "Email signature") |

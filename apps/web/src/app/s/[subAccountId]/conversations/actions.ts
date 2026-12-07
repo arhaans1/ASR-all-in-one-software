@@ -3,6 +3,8 @@
 import {
   bulkUpdateConversations,
   createAiClient,
+  readWebsite,
+  writeKnowledgeFromSite,
   loadReplyContext,
   prepareAiRequest,
   recordAiUsage,
@@ -439,6 +441,24 @@ export async function suggestReplyAction(subAccountId: string, conversationId: s
     await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "suggest_reply", ...result.usage }));
     return result.text;
   }, "suggestReply");
+}
+
+/**
+ * "Fill from website" in AI replies (docs/CONVERSATIONS.md "Fill from a website"): reads the business's public pages
+ * and has the account's AI write the business details. Nothing is saved; the details land in the form.
+ */
+export async function fillKnowledgeFromSiteAction(subAccountId: string, site: string, current: string): Promise<DataResult<{ details: string; pages: number }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can change AI replies.");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { credential, brand } = await asUser((tx) => prepareAiRequest(tx, scope));
+    const pages = await readWebsite(site.slice(0, 500));
+    const ai = createAiClient(credential);
+    const result = await writeKnowledgeFromSite(ai, brand, pages, current.slice(0, 20000));
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "ai_knowledge", ...result.usage }));
+    return { details: result.details, pages: pages.length };
+  }, "fillKnowledgeFromSite");
 }
 
 /** Bulk actions on the ticked conversations (docs/CONVERSATIONS.md "Bulk actions"). */

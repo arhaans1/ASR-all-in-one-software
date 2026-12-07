@@ -276,6 +276,22 @@ Conversations → Channels → **AI replies** (admins).
 - MCP connector: `get_conversation_ai`, `update_conversation_ai` and `set_conversation_ai` (Stop AI / Let AI reply on one conversation).
 - Nothing runs while Conversations is locked or hidden for the account (docs/HIERARCHY.md).
 
+## Fill from a website
+
+In **AI replies**, under **Business details**, type the website's address and press **Fill from website** (GHL's
+knowledge base from a website). The account's own AI key reads the page and up to 4 pages linked from it on the same
+site that sound useful (About, Services, Prices, Contact, FAQ…), then writes the business details: services and prices,
+hours, address and contact, booking, policies and common questions, with exact facts copied, never guessed.
+
+- If the box already has details, they're kept: what the website adds is put in, and where it disagrees the website's
+  version is added after it, marked "(website says: …)".
+- Nothing is saved until **Save**. Admins only (like the rest of AI replies). It counts one AI request against the
+  plan's monthly AI requests (feature `ai_knowledge`) and nothing is stored from the pages.
+- Reading: public https addresses only (private and internal addresses are refused, each redirect is checked again,
+  at most 3), web pages only, 10 seconds and 1.5 MB per page; pages that fail are skipped. Sites that load their text
+  with JavaScript after the page opens can't be read; type those details instead.
+- Code: `readWebsite` and `writeKnowledgeFromSite` in `packages/core/src/site-knowledge.ts`.
+
 ## Suggest a reply
 
 **Suggest a reply** in the composer (next to Snippets) asks the account's AI to draft a reply. This matches GoHighLevel's Conversation AI "suggestive" mode. Nothing is sent: the draft goes into the message box for the person to check, change and send. If the box already has text, the person is asked before it is replaced.

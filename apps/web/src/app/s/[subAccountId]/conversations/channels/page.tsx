@@ -10,6 +10,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction, saveConversationAiAction } from "../actions";
+import { KnowledgeField } from "./knowledge-field";
 import { QrNumbersCard } from "./qr-numbers";
 import { RetryWhatsAppRegistration, WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
 import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whatsapp-guide";
@@ -290,10 +291,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
                 <Label htmlFor="ai-instructions">Instructions</Label>
                 <Textarea id="ai-instructions" name="instructions" rows={4} maxLength={4000} placeholder="Help people choose a treatment and get them to book a free consultation: https://…" defaultValue={ai.instructions} />
               </div>
-              <div>
-                <Label htmlFor="ai-knowledge">Business details</Label>
-                <Textarea id="ai-knowledge" name="knowledge" rows={8} maxLength={20000} placeholder="Services, prices, hours, address, links and common questions. The AI uses only these facts." defaultValue={ai.knowledge} />
-              </div>
+              <KnowledgeField subAccountId={subAccountId} initial={ai.knowledge} />
               <div>
                 <Label htmlFor="ai-handoff">Hand-off message</Label>
                 <Textarea id="ai-handoff" name="handoffMessage" rows={2} maxLength={500} placeholder={DEFAULT_HANDOFF} defaultValue={ai.handoffMessage} />

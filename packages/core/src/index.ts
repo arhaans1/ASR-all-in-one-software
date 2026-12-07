@@ -73,6 +73,7 @@ export * from "./conversations";
 export * from "./note-mentions";
 export * from "./conversation-ai";
 export * from "./ai-writing";
+export * from "./site-knowledge";
 export * from "./snippets";
 export * from "./messaging-providers";
 export * from "./whatsapp-onboarding";
