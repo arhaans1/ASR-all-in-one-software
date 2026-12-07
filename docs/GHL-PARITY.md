@@ -107,6 +107,10 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | --- | --- | --- |
 | Document types | Proposals, estimates, contracts, invoices | Same, each converting to the next with its lines and client (docs/DOCUMENTS.md) |
 | E-signature | Signature and initials fields | A drawn signature with the signer's name, time and IP when accepting; contracts always need one |
+| Fillable fields | Text, date, initials and checkbox fields the recipient fills in | Same: up to 20 fields for the client (short / long answer, date, number, initials, box to tick), required or not, filled when they accept or sign and shown on the document (docs/DOCUMENTS.md "Fields for the client") |
+| Client portal billing | Clients see their invoices, estimates and contracts in the client portal | Same: the portal's My account lists everything sent to the contact with what's left to pay, due / overdue dates and what's waiting on them, opening each on its signed link (docs/DOCUMENTS.md "In the client portal") |
+| Multiple signers | More signers per document, countersigning | Up to 5 more contacts sign on their own links, and the business can countersign in the app; the document is signed once everyone has, and locked once anyone has (docs/DOCUMENTS.md "More signers and countersigning") |
+| Document reminders | Automatic reminders to sign or accept | Every 1 to 14 days, up to 1 to 5 per person, to the client and each other signer on their own link, until they answer; off until the account turns them on (docs/DOCUMENTS.md "Reminders to sign") |
 | Line prices | Products with per-line overrides | Same; prices before GST, the product's price unchanged |
 | Optional items | Optional line items and quantities the client can change | Same on proposals and estimates: optional lines (ticked or not to start) and quantities the client picks up to a maximum, with a live total; what they pick becomes the lines when they accept (docs/DOCUMENTS.md "Optional items and quantities") |
 | Tax | Tax rates | GST bills (CGST + SGST or IGST by place of supply, GSTINs, HSN/SAC) or non-GST bills |

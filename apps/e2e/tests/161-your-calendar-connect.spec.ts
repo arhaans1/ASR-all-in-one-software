@@ -61,6 +61,8 @@ test("Your calendar: two-column layout with brand logos; Connect Zoom reaches th
   // Phone width: one column (calendar, Zoom, What it does), no sideways scrolling.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/account/calendar");
+  // Measure only once all three are on screen (boundingBox is null for a card that hasn't rendered yet).
+  for (const card of [page.getByTestId("calendar-card"), page.getByTestId("zoom-card"), what]) await expect(card).toBeVisible();
   const [c2, z2, w2] = await Promise.all([page.getByTestId("calendar-card").boundingBox(), page.getByTestId("zoom-card").boundingBox(), what.boundingBox()]);
   expect(z2!.y).toBeGreaterThan(c2!.y + c2!.height - 1);
   expect(w2!.y).toBeGreaterThan(z2!.y + z2!.height - 1);

@@ -3383,6 +3383,64 @@ describe("invoice payments in parts", () => {
   });
 });
 
+describe("document signers and countersigning", () => {
+  it("payments users read signers; payments.manage adds and removes them until someone signs; only the server signs for them", async () => {
+    const { billingDocuments, billingDocumentSigners, contacts } = await import("../src/schema");
+    for (const fn of ["app.document_signer_public(uuid)", "app.document_signer_respond(uuid, boolean, text, text, text, text)", "app.document_complete_signing(uuid)", "app.document_signing(public.billing_documents)", "app.document_json(public.billing_documents, text)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+    }
+    for (const fn of ["app.document_signer_public(uuid)", "app.document_signer_respond(uuid, boolean, text, text, text, text)"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(r[0]!.ok).toBe(true);
+    }
+    const [asha] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.firstName, "Asha"));
+    const [ravi] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.firstName, "Ravi")); // another account's contact
+    const [doc] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(billingDocuments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", status: "sent", body: "We agree.", requiresSignature: true, countersign: true }).returning(),
+    );
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, documentId: doc!.id, contactId: asha!.id, name: "Asha" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(billingDocumentSigners).values(row)))).toBe("42501"); // no payments module
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(billingDocumentSigners).values(row)))).toBe("42501"); // another agency
+    // Nobody signed in writes a signature on a signer, nor ties one to another account's contact or document.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values({ ...row, signedAt: new Date(), signerName: "Asha", signature: "signature:v1:M1,1L2,2" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values({ ...row, contactId: ravi!.id })))).toBe("23503");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(billingDocumentSigners).values({ ...row, subAccountId: ids.subA2 })))).toBe("23503");
+    const [signer] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values(row).returning());
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)))).toHaveLength(1);
+    // No edits by hand: signing goes through the server's functions.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocumentSigners).set({ signedAt: new Date() }).where(eq(billingDocumentSigners.id, signer!.id))))).toBe("42501");
+
+    // Countersigning: payments.manage only, in the account, with a real signature.
+    const SIG = "signature:v1:M10,10L50,40";
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Me', ${SIG})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Me', ${SIG})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Me', 'not a signature')`)))).toBe("22023");
+    const [cs] = await as(ids.clientAdmin, (tx) => tx.execute<{ s: string }>(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Admin', ${SIG}) as s`));
+    expect(cs!.s).toBe("waiting");
+
+    // Someone has signed: signers stay, and the document's text and lines can't change.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values({ ...row, contactId: null, name: "Late" })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.delete(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)));
+    expect(await t.admin.select({ id: billingDocumentSigners.id }).from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ body: "Changed." }).where(eq(billingDocuments.id, doc!.id))))).toBe("55000");
+
+    // The server signs for Asha; the document turns signed once the client has too.
+    const [r1] = await withService(t.admin, (tx) => tx.execute<{ s: string }>(sql`select app.document_signer_respond(${signer!.id}, true, 'Asha S', ${SIG}, null, null) as s`));
+    expect(r1!.s).toBe("waiting");
+    const [r2] = await withService(t.admin, (tx) => tx.execute<{ s: string }>(sql`select app.document_respond(${doc!.id}, true, 'Client', ${SIG}, null, null, null) as s`));
+    expect(r2!.s).toBe("signed");
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'billing_document_signers' and entity_id = ${signer!.id}`);
+    expect(audit[0]!.n).toBeGreaterThanOrEqual(2);
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    expect(await t.admin.select({ id: billingDocumentSigners.id }).from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id))).toEqual([]);
+  });
+});
+
 describe("invoice payment reminders", () => {
   it("payments users read them; nobody writes them but the server", async () => {
     const { billingDocuments, billingDocumentReminders } = await import("../src/schema");
@@ -3399,6 +3457,71 @@ describe("invoice payment reminders", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id)))).toEqual([]);
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id))))).toBe("42501");
     await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, inv!.id));
+  });
+});
+
+describe("reminders to sign", () => {
+  it("payments users read them; nobody writes them but the tick", async () => {
+    const { billingDocuments, billingDocumentSignReminders } = await import("../src/schema");
+    for (const fn of ["app.document_sign_reminders_due(int)", "app.document_sign_reminder_claim(uuid, uuid, timestamptz, int)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+      const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(s[0]!.ok).toBe(true);
+    }
+    const [doc] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(billingDocuments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", status: "sent", body: "We agree.", requiresSignature: true, sentAt: new Date() }).returning(),
+    );
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, documentId: doc!.id, round: doc!.sentAt!, n: 1 };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSignReminders).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(billingDocumentSignReminders).values({ ...row, subAccountId: ids.subA2 })))).toBe("42501");
+    // The tick claims it once; a second claim of the same reminder does nothing.
+    const [{ round }] = (await t.admin.execute<{ round: string }>(sql`select sent_at::text as round from public.billing_documents where id = ${doc!.id}`)) as unknown as [{ round: string }];
+    const claim = () => withService(t.admin, (tx) => tx.execute<{ ok: boolean }>(sql`select app.document_sign_reminder_claim(${doc!.id}, null, ${round}::timestamptz, 1) as ok`));
+    expect((await claim())[0]!.ok).toBe(true);
+    expect((await claim())[0]!.ok).toBe(false);
+    const [sent] = await t.admin.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.documentId, doc!.id));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id)))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id)))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocumentSignReminders).set({ n: 2 }).where(eq(billingDocumentSignReminders.id, sent!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id))))).toBe("42501");
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'billing_document_sign_reminders' and entity_id = ${sent!.id}`);
+    expect(audit[0]!.n).toBe(1);
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    expect(await t.admin.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id))).toEqual([]);
+  });
+});
+
+describe("document fields for the client", () => {
+  it("only the server saves answers; definitions are checked; answered documents keep theirs", async () => {
+    const { billingDocuments, billingDocumentTemplates } = await import("../src/schema");
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, 'app.document_fill(uuid, jsonb)', 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', 'app.document_fill(uuid, jsonb)', 'execute') as ok`);
+    expect(s[0]!.ok).toBe(true);
+    const fields = [{ id: "a1", label: "Company name", type: "text", required: true }];
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", status: "sent", body: "We agree.", requiresSignature: true };
+    // Bad definitions: an unknown type, a repeated id, a missing label.
+    for (const bad of [[{ ...fields[0], type: "file" }], [fields[0], { ...fields[0], label: "Again" }], [{ ...fields[0], label: "" }]]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocuments).values({ ...base, fields: bad as never })))).toBe("23514");
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentTemplates).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", name: "Fields RLS", fields: [{ ...fields[0], type: "file" }] as never })))).toBe("23514");
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocuments).values({ ...base, fields: fields as never }).returning());
+    // The server saves the client's answer (required checked); then the fields are locked once the client has answered.
+    expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.document_fill(${doc!.id}, '{}'::jsonb)`)))).toBe("22023");
+    await withService(t.admin, (tx) => tx.execute(sql`select app.document_fill(${doc!.id}, '{"a1": " Kumar Traders "}'::jsonb)`));
+    await withService(t.admin, (tx) => tx.execute(sql`select app.document_respond(${doc!.id}, true, 'Client', 'signature:v1:M10,10L50,40', null, null, null)`));
+    const [saved] = await t.admin.select({ fieldValues: billingDocuments.fieldValues, status: billingDocuments.status }).from(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    expect(saved).toEqual({ fieldValues: { a1: "Kumar Traders" }, status: "signed" });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ fieldValues: { a1: "Changed" } }).where(eq(billingDocuments.id, doc!.id))))).toBe("55000");
+    expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.document_fill(${doc!.id}, '{"a1": "Again"}'::jsonb)`)))).toBe("55000");
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: billingDocuments.id }).from(billingDocuments).where(eq(billingDocuments.id, doc!.id)))).toEqual([]);
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
   });
 });
 

@@ -45,6 +45,19 @@ import {
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
 describe("intake form (pure)", () => {
+  it("runs in the wizard's order, with an example on every question from Section A on and four example pillar rows", () => {
+    expect(INTAKE_SECTIONS.map((sec) => sec.key)).toEqual(["contact", "business", "domain", "payment", "meta", "audience", "method", "positioning", "offer", "starting"]);
+    const fromA = INTAKE_SECTIONS.slice(INTAKE_SECTIONS.findIndex((sec) => sec.key === "audience"));
+    for (const sec of fromA)
+      for (const f of sec.fields) {
+        if (f.kind === "text" || f.kind === "textarea") expect(f.placeholder, `${sec.key}.${f.key}`).toMatch(/^e\.g\. /);
+      }
+    const pillars = INTAKE_SECTIONS.find((sec) => sec.key === "method")!.fields.find((f) => f.key === "pillars")!;
+    expect(pillars.kind === "table" && pillars.examples?.length).toBe(4);
+    // Empty example rows aren't stored.
+    expect(parseIntakeSection("method", { pillars: [{ pillar: "Clarity" }, {}, {}, {}] })).toEqual({ pillars: [{ pillar: "Clarity", outcome: "", time: "", alone: "", prereqs: "", tools: "" }] });
+  });
+
   it("keeps known fields only, checks types, and never stores logins or the gateway secret with the answers", () => {
     expect(parseIntakeSection("contact", { firstName: " Asha ", nickname: "x", email: "asha@example.com" })).toEqual({ firstName: "Asha", email: "asha@example.com" });
     expect(() => parseIntakeSection("contact", { email: "not an email" })).toThrow();
