@@ -438,6 +438,20 @@ to **a set time from each visitor's first visit**: "this price is yours for the 
   Through MCP, set `evergreenMinutes` (1–43,200, or `null` for a date) and `expiredHref` on the section with
   `update_section` or `update_page` (`list_section_types` describes them).
 
+## Image + text section
+
+A picture beside a heading and a few paragraphs, like GoHighLevel's image-and-text rows: the story, the method, who
+it's for. Pages → a page → **Add section** → **Image + text**.
+
+- **Picture on the** left or right (settings). On phones the picture always sits above the text. Use several in a
+  row and alternate the side for the classic zig-zag sales page.
+- The heading (optional) and text are edited on the page. The picture (media library or https link), its description
+  and an optional button (with its link and Meta event) are set in the section's settings.
+- A section without a picture link shows the text alone, centred.
+- The AI page builder can write and rewrite it (it leaves the picture empty unless you gave it one). Through MCP use
+  `{"type": "imagetext", "heading", "body", "imageUrl", "alt", "imageSide": "left" | "right", "ctaLabel", "ctaHref"}` with
+  `update_page` or `update_section`.
+
 ## Website (HTML) pages
 
 Besides pages built from sections, a page can be a whole HTML document: a custom website page written

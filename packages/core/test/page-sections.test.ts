@@ -84,3 +84,14 @@ describe("gallery and logos sections", () => {
     expect(SOCIAL_NETWORKS.whatsapp.label).toBe("WhatsApp");
   });
 });
+
+describe("image + text section", () => {
+  it("has a blank version with the picture on the left, and the AI can write it", () => {
+    const s = blankSection("imagetext");
+    expect(sectionSchema.parse(s)).toMatchObject({ type: "imagetext", imageSide: "left", ctaLabel: null });
+    expect(SECTION_LABELS.imagetext).toBe("Image + text");
+    expect(AI_SECTION_TYPES).toContain("imagetext");
+    expect(aiSectionSchema.parse({ section: { ...s, imageUrl: null, imageSide: "right" } }).section).toMatchObject({ type: "imagetext", imageSide: "right" });
+    expect(sectionSchema.safeParse({ ...s, imageSide: "top" }).success).toBe(false);
+  });
+});

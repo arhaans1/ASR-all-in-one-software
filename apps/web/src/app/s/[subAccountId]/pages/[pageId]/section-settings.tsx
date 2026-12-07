@@ -370,6 +370,22 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "imagetext") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor="imagetext-side">Picture on the</Label>
+          <Select id="imagetext-side" value={section.imageSide} onChange={(e) => set("imageSide", e.target.value)}>
+            <option value="left">Left (text on the right)</option>
+            <option value="right">Right (text on the left)</option>
+          </Select>
+          <p className="mt-1 text-xs text-muted">On phones the picture sits above the text.</p>
+        </div>
+        <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
+        {fieldsOf(withoutLink(s), set)}
+      </div>
+    );
+  }
   if (section.type === "countdown") {
     return (
       <div className="space-y-5">

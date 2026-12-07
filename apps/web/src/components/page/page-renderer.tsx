@@ -316,6 +316,26 @@ function SectionBody({ s }: { s: StoredSection }) {
           </figure>
         </section>
       );
+    case "imagetext": {
+      // A picture without a link is left out of the live page (the text then takes the full width).
+      const image = safeImageUrl(s.imageUrl) || (editing && s.imageUrl !== null);
+      return (
+        <section className="py-16">
+          <div className={cn(wrap, "grid items-center gap-10", image && "md:grid-cols-2 md:gap-14")} data-image-side={s.imageSide}>
+            {image ? <Img src={s.imageUrl} alt={s.alt} className={cn("aspect-[4/3] w-full", s.imageSide === "right" && "md:order-2")} /> : null}
+            <div className={cn(!image && "mx-auto max-w-3xl")}>
+              <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-5")} />
+              <T as="div" value={s.body} path={["body"]} multiline className="space-y-4 text-lg leading-relaxed opacity-80" />
+              {s.ctaLabel !== null ? (
+                <div className="mt-8">
+                  <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      );
+    }
     case "gallery":
       return (
         <section className="py-16">

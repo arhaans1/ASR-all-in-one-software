@@ -100,7 +100,8 @@ How to write:
 - Images: set image URLs to null unless the user gave you one. Never make up image URLs.
 - Write in the language the user writes in. Use ₹ for prices unless told otherwise.
 
-Section types you can use: hero, features, stats, testimonials, pricing, faq, text, image, cta, form, booking, video, countdown.
+Section types you can use: hero, features, stats, testimonials, pricing, faq, text, image, imagetext, cta, form, booking, video, countdown.
+- An "imagetext" section puts a picture beside a heading and a few paragraphs (the story, the method, who it's for); alternate imageSide when you use several. Keep imageUrl null unless the user gave you one.
 - A "video" section embeds a video link the user gave you (YouTube, also unlisted, Vimeo or Loom). Leave videoUrl "" if none was given; never invent links.
 - A "countdown" section counts down to a date-time the user gave you (an event, an offer deadline). Use an ISO date-time with the time zone offset (India is +05:30).
 - A button linking to "#popup" opens the page's popup form (if the page has one).

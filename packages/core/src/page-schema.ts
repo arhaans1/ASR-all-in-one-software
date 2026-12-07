@@ -98,6 +98,18 @@ export const imageSection = z.object({
   caption: z.string().nullable(),
 });
 
+/** A picture beside a heading and text, with an optional button; the picture on the left or the right (above on phones). */
+export const imageTextSection = z.object({
+  type: z.literal("imagetext"),
+  heading: z.string().nullable(),
+  body: z.string().describe("Plain text; separate paragraphs with a blank line"),
+  imageUrl,
+  alt: z.string().describe("What the picture shows"),
+  imageSide: z.enum(["left", "right"]).describe("Which side the picture is on (on phones it sits above the text)"),
+  ctaLabel: z.string().nullable().describe("Button under the text, or null for none"),
+  ctaHref: href,
+});
+
 export const ctaSection = z.object({
   type: z.literal("cta"),
   heading: z.string(),
@@ -255,6 +267,7 @@ export const SECTION_SCHEMAS = [
   faqSection,
   textSection,
   imageSection,
+  imageTextSection,
   ctaSection,
   formSection,
   bookingSection,
@@ -297,6 +310,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   faq: "FAQ",
   text: "Text",
   image: "Image",
+  imagetext: "Image + text",
   cta: "Call to action",
   form: "Form",
   booking: "Booking calendar",
@@ -428,6 +442,8 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "About us", body: "Write a few paragraphs here." };
     case "image":
       return { type, imageUrl: null, alt: "", caption: null };
+    case "imagetext":
+      return { type, heading: "Why it works", body: "Tell your story here: what you do, who it's for and the result people get.", imageUrl: "", alt: "Picture", imageSide: "left", ctaLabel: null, ctaHref: "#contact" };
     case "cta":
       return { type, heading: "Ready to start?", subheading: null, ctaLabel: "Contact us", ctaHref: "#contact" };
     case "form":
