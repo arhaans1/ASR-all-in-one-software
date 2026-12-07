@@ -216,6 +216,16 @@ Admins create and send them; they go out in batches every minute, now or at a sc
   (`app.start_broadcast`): only this account's contacts, with an email that isn't unsubscribed.
 - At most 200,000 contacts from a smart list or a resend.
 
+### Send a test email
+**Send test** on an email broadcast saves the draft and sends it to up to 3 addresses, with "[Test]" before the
+subject (`sendBroadcastTest`, `packages/core/src/broadcast-test.ts`). It fills in your address; you can add team
+members' addresses (separated by commas or spaces). Only your own address and the team's (as you can see them on
+the account) are allowed, so a test can't be used to email anyone else. Merge fields are filled from the contact
+with the first test address, if the account has one; otherwise they use their fallbacks. Designed emails go out with
+their design. A test isn't recorded on the broadcast, in a conversation or in the stats, and it uses the account's
+email service the same way the email settings page's test email does (built-in email: not counted against the
+plan's sending limit).
+
 ### Resend to non-openers
 On a sent email broadcast, **Resend to non-openers** or **Resend to non-clickers** makes a new draft of the
 same email (subject, design, text) for the people it was sent to who didn't open it (a click counts as opened), or
