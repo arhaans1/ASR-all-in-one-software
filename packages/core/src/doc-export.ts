@@ -18,8 +18,6 @@ import {
   type ParagraphChild,
 } from "docx";
 import { parseDocument } from "htmlparser2";
-import pdfmake from "pdfmake";
-import vfs from "pdfmake/build/vfs_fonts.js";
 import sharp from "sharp";
 import { decodeEntities, sanitizeDocHtml } from "./doc-format";
 import { downloadPublicFile } from "./media-import";
@@ -294,10 +292,16 @@ export async function docToDocx(title: string, html: string, deps: { download?: 
 
 // ── PDF ─────────────────────────────────────────────────────────────────────────
 
-const font = (name: string) => Buffer.from(vfs[name]!, "base64");
-let fontsReady = false;
-function pdf() {
-  if (!fontsReady) {
+type PdfMake = (typeof import("pdfmake"))["default"];
+let pdfmakeReady: Promise<PdfMake> | undefined;
+/**
+ * pdfmake (and pdfkit under it) load only when a PDF is made, never when @asr/core is imported: loading them at start
+ * took down every route that uses @asr/core when the server couldn't load them (7 Dec 2026).
+ */
+function pdf(): Promise<PdfMake> {
+  pdfmakeReady ??= (async () => {
+    const [{ default: pdfmake }, { default: vfs }] = await Promise.all([import("pdfmake"), import("pdfmake/build/vfs_fonts.js")]);
+    const font = (name: string) => Buffer.from(vfs[name]!, "base64");
     // Roboto (from pdfmake, embedded, so nothing is read from disk) for text; Courier (built into PDF) for code.
     pdfmake.setFonts({
       Roboto: { normal: font("Roboto-Regular.ttf"), bold: font("Roboto-Medium.ttf"), italics: font("Roboto-Italic.ttf"), bolditalics: font("Roboto-MediumItalic.ttf") },
@@ -306,9 +310,12 @@ function pdf() {
     // Nothing is fetched or read while rendering: images are embedded before.
     pdfmake.setUrlAccessPolicy(() => false);
     pdfmake.setLocalAccessPolicy((p) => /^Courier(-Bold|-Oblique|-BoldOblique)?$/.test(p));
-    fontsReady = true;
-  }
-  return pdfmake;
+    return pdfmake;
+  })().catch((e: unknown) => {
+    pdfmakeReady = undefined;
+    throw e;
+  });
+  return pdfmakeReady;
 }
 
 const pdfRuns = (runs: Run[]) =>
@@ -380,7 +387,7 @@ export async function docToPdf(title: string, html: string, deps: { download?: t
     },
     content: pdfBlocks(blocks, images),
   };
-  return pdf().createPdf(def).getBuffer();
+  return (await pdf()).createPdf(def).getBuffer();
 }
 
 /** A file name for the download: the title without characters file systems refuse. */
