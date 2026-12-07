@@ -24,6 +24,24 @@ The filter lives in the address as `f=` (base64url JSON of `ContactFilter`, clea
 can be bookmarked or shared with a teammate. The old `tag=` dropdown and `q=` search still work alongside it. Export
 downloads exactly the contacts the list shows.
 
+## Find with AI
+
+At the top of **Filters** on the contacts list: describe who you want in plain words ("VIP leads from Instagram in the
+last 30 days without a deal", "patients whose renewal date is before 1 January", "contacts Asha owns with an open deal
+in Treatments") and click **Find with AI** (or press Enter). The account's own AI key (Pages → AI settings; one AI request
+from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRouter account) turns it into the list's own filters,
+which fill the dialog for you to check, change and **Apply** (or save as a smart list).
+
+- The AI sees the account's tags, contact fields (with their types), team members and pipelines with stages, as the
+  person (row-level security decides), plus today's date. It never sees contacts.
+- Everything it returns is checked: tags must exist (unknown ones are left out and named under the box), field
+  conditions must fit the field's type (dates, numbers), and owners, pipelines and stages must be real. An answer that
+  doesn't fit gets one more try; then it says what was wrong.
+- Nothing is applied or saved until you click Apply. The AI key lives under Funnels & Websites; a teammate without it
+  is asked to go to an admin.
+
+Code: `packages/core/src/contact-filter-ai.ts` (`findContactsWithAi`, `checkAiFilter`), `contacts/(list)/find-with-ai.tsx`.
+
 ## Smart lists
 
 A smart list is a saved filter (`contact_smart_lists`), shown as tabs above the table with a live count. Members are
