@@ -38,11 +38,15 @@ test("Your calendar: two-column layout with brand logos; Connect Zoom reaches th
   const linkCalls = (await mock<{ path: string; body: { auth_config_id: string; user_id: string; callback_url: string } }[]>("/__mock/requests?service=backend")).filter((r) => r.path === "/api/v3.1/connected_accounts/link");
   expect(linkCalls.at(-1)!.body).toMatchObject({ auth_config_id: "ac_zoom_e2e", user_id: expect.stringMatching(/^asr-/), callback_url: expect.stringMatching(/\/api\/zoom\/callback$/) });
 
-  // In the browser: the click shows "Opening Zoom…" at once, then lands on the approval screen.
-  await page.route("https://connect.composio.dev/**", (r) => r.fulfill({ contentType: "text/html", body: "<title>Zoom approval (stand-in)</title><h1>Allow ASR to use Zoom?</h1>" }));
+  // In the browser: the click shows "Opening Zoom…" at once and the app sends it on to the approval screen. Composio's
+  // own pages are never loaded (they redirect between their hosts), so the navigation is stopped there.
+  await page.route(/^https:\/\/([a-z0-9-]+\.)?composio\.dev\//, (r) => r.fulfill({ contentType: "text/html", body: "<title>Zoom approval (stand-in)</title><h1>Allow ASR to use Zoom?</h1>" }));
+  const sent = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/zoom/connect");
   await connectZoom.click();
-  await page.waitForURL(/connect\.composio\.dev\/link\//);
-  await expect(page.getByRole("heading", { name: "Allow ASR to use Zoom?" })).toBeVisible();
+  const hop = await sent;
+  expect(hop.status()).toBe(307);
+  expect(hop.headers().location).toMatch(/^https:\/\/connect\.composio\.dev\/link\/ca_e2e_\d+$/);
+  await page.waitForURL(/composio\.dev\//, { waitUntil: "commit" });
 
   // Composio rejects the key: the page says it's on our side (and nothing else breaks).
   await mock("/__mock/composio", { badKey: true });

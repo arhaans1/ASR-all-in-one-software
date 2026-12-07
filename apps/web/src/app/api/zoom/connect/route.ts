@@ -16,7 +16,7 @@ export async function GET() {
   } catch (error) {
     const reason = zoomFailureReason(error);
     // "setup" means the server's Composio settings need fixing (e.g. COMPOSIO_API_KEY isn't a valid project API key).
-    if (!(error instanceof UserFacingError)) console.error(`zoom connect failed (${reason})`, error instanceof Error ? error.message : error);
+    if (!(error instanceof UserFacingError)) console.error(`zoom connect failed (${reason})`, (error instanceof Error ? error.message : String(error)).replace(/\b[a-z]{2,4}_[\w*-]{2,}/gi, "[key]"));
     return NextResponse.redirect(`${origin}/account/calendar?zoom=${reason === "setup" ? "setup" : "error"}`);
   }
 }
