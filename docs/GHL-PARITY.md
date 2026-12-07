@@ -95,6 +95,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Suggestive AI replies | Conversation AI drafts a reply for the team member to edit and send | **Suggest a reply** in the composer: drafts from the last 20 messages, the brand kit and the AI replies settings with the account's own AI key; nothing is sent (docs/CONVERSATIONS.md "Suggest a reply") |
 | Conversation summary | AI summary of a conversation for the team | **Summarise** in the conversation header: bullet points and a next step from the account's own AI; **Add as note** keeps it (docs/CONVERSATIONS.md "Summarise") |
 | Content AI for emails | AI writing help in the email builder | **Write with AI** / **Improve with AI** in the email designer (subject, preview text and words) with the account's own AI key; nothing is sent until the person does (docs/EMAIL-TEMPLATES.md "Write with AI") |
+| AI contact summary | Conversation AI summary of a contact's history | **AI summary** card on the contact: a short summary of their messages, notes, deals, bookings, tasks and orders plus a suggested next step, on the client's own AI key; save it as a note (docs/CONTACTS.md "Summarise with AI") |
 
 ## Email builder
 
