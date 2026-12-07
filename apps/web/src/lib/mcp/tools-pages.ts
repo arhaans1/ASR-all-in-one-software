@@ -19,6 +19,7 @@ import {
   getForm,
   getPage,
   cleanPopupImage,
+  copySectionToPage,
   instantiateFunnelTemplate,
   listDomains,
   listFunnels,
@@ -276,6 +277,25 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         await savePageContent(tx, sub, page_id, { ...page.content, sections });
         return { ok: true, sectionId: id, editorUrl: urls(sub).editor(page_id) };
       });
+    },
+  );
+
+  tool(
+    "copy_section",
+    "Copy one section of a page into another page of the same account (both section pages, not HTML ones). The copy gets a new id and goes into the target page's draft, at the end or at position (0 = top); publish the target to make it live. Use get_page to find section ids.",
+    {
+      ...subArg,
+      from_page_id: z.uuid(),
+      section_id: z.string().min(1).max(64),
+      to_page_id: z.uuid().describe("The page to copy into; the same page makes a copy on it"),
+      position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"),
+    },
+    async ({ sub_account_id, from_page_id, section_id, to_page_id, position }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      requireModuleAccess(a, "funnels");
+      const copied = await ctx.as((tx) => copySectionToPage(tx, sub, { fromPageId: from_page_id, sectionId: section_id, toPageId: to_page_id, position }));
+      return { ok: true, ...copied, editorUrl: urls(sub).editor(to_page_id) };
     },
   );
 
