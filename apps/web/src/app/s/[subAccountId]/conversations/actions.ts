@@ -7,6 +7,7 @@ import {
   prepareAiRequest,
   recordAiUsage,
   suggestReply,
+  summarizeConversation,
   parseConversationBulkAction,
   saveChatWidget,
   saveConversationAi,
@@ -448,6 +449,19 @@ export async function suggestReplyAction(subAccountId: string, conversationId: s
     await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "suggest_reply", ...result.usage }));
     return result.text;
   }, "suggestReply");
+}
+
+/** "Summarise" (docs/CONVERSATIONS.md): the account's AI sums up the conversation; nothing is saved unless the person adds it as a note. */
+export async function summarizeConversationAction(subAccountId: string, conversationId: string): Promise<DataResult<{ summary: string; nextStep: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { context, credential, brand } = await asUser(async (tx) => ({ context: await loadReplyContext(tx, subAccountId, conversationId), ...(await prepareAiRequest(tx, scope)) }));
+    const ai = createAiClient(credential);
+    const { summary, nextStep, usage } = await summarizeConversation(ai, brand, context);
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "conversation_summary", ...usage }));
+    return { summary, nextStep };
+  }, "summarizeConversation");
 }
 
 /** Bulk actions on the ticked conversations (docs/CONVERSATIONS.md "Bulk actions"). */

@@ -303,6 +303,10 @@ Conversations → Channels → **AI replies** (admins).
 - Not shown for internal notes or for WhatsApp template messages.
 - Cost: it uses the account's own AI key (Pages → AI settings). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
 
+## Summarise
+
+**Summarise** in a conversation's header asks the account's AI for 2 to 5 bullet points on where things stand (what the customer wants, what's been said or promised, what's still open) and one suggested next step. It reads the same messages as "Suggest a reply" (the last 20 the person can see, internal notes left out). Nothing is saved: **Add as note** keeps it in the conversation as an internal note ("Summary (AI): …") for whoever picks it up next. One AI request with the account's own key (feature `conversation_summary`). Code: `summarizeConversation` in `packages/core/src/ai-writing.ts` and `summarizeConversationAction`.
+
 ## Broadcasts
 
 One email (or approved WhatsApp template) to many contacts at once, under **Broadcasts** (`/s/<account>/broadcasts`).

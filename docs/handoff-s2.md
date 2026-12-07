@@ -288,6 +288,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (next PR) | Social planner RSS feeds | Social planner → RSS feeds: new items become drafts, posts for approval or scheduled posts (as found or one a day); read hourly by the jobs tick (`runSocialFeeds`), public https only (docs/SOCIAL.md "RSS feeds") | 0631 `social_feeds`, `social_feed_items`; 0632 RLS, `app.social_feed_guard`, `app.social_feeds_due`, `app.social_feed_record` |
 | (next PR) | Prospecting | Agency → Prospecting: audit a prospect's website (home page, robots.txt, sitemap.xml; public https only, redirects checked) with 25 weighted checks in four areas and how to fix each miss; saved per agency (RLS), printable report | 0812, 0813 (renumber if taken) |
 | (next PR) | Custom reports | Reporting → Custom reports: builder (contacts, deals, appointments, payments; count or value; grouped by time or field; filters; bar / table / number) with a live preview, saved per account (RLS: Reporting reads and saves own, author or admin edits), CSV | 0814, 0815 (renumber if taken) |
+| (next PR) | Conversation summary | **Summarise** in the inbox: the account's AI sums up the conversation (notes left out) with a next step; **Add as note** keeps it (docs/CONVERSATIONS.md "Summarise") | none |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 
