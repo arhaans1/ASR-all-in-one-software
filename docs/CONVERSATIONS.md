@@ -276,6 +276,15 @@ Conversations → Channels → **AI replies** (admins).
 - MCP connector: `get_conversation_ai`, `update_conversation_ai` and `set_conversation_ai` (Stop AI / Let AI reply on one conversation).
 - Nothing runs while Conversations is locked or hidden for the account (docs/HIERARCHY.md).
 
+## Suggest a reply
+
+**Suggest a reply** in the composer (next to Snippets) asks the account's AI to draft a reply. This matches GoHighLevel's Conversation AI "suggestive" mode. Nothing is sent: the draft goes into the message box for the person to check, change and send. If the box already has text, the person is asked before it is replaced.
+
+- What it uses: the last 20 messages the person can see (RLS; internal notes are left out), the contact's name, the brand kit (business name, tagline, tone of voice, facts) and the **AI replies** settings (instructions and business details) when they're filled in. It doesn't matter whether AI replies are on.
+- How it writes: on email, an email body with a greeting and a sign-off without a name (the signature is added when sending). On chat, WhatsApp, Facebook and Instagram, one to four short sentences. It replies in the customer's language. It doesn't invent prices, links or promises; where a fact is missing it writes a placeholder in square brackets, e.g. "[add the price]".
+- Not shown for internal notes or for WhatsApp template messages.
+- Cost: it uses the account's own AI key (Pages → AI settings). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
+
 ## Broadcasts
 
 One email (or approved WhatsApp template) to many contacts at once, under **Broadcasts** (`/s/<account>/broadcasts`).

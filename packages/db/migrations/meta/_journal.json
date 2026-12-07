@@ -2927,6 +2927,41 @@
       "when": 1796657778047,
       "tag": "0626_form_visits_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1796663567935,
+      "tag": "0800_docs",
+      "breakpoints": true
+    },
+    {
+      "idx": 419,
+      "version": "7",
+      "when": 1796663577666,
+      "tag": "0801_docs_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1796664973781,
+      "tag": "0802_doc_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 421,
+      "version": "7",
+      "when": 1796664994367,
+      "tag": "0803_doc_comments_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 422,
+      "version": "7",
+      "when": 1796667169943,
+      "tag": "0804_docs_storage",
+      "breakpoints": true
     }
   ]
 }
