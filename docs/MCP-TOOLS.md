@@ -2,7 +2,7 @@
 
 AI apps connected to the MCP endpoint (`/api/mcp`) can set up a client account end to end, without anyone
 clicking through the app. This page lists the setup tools (pipelines, calendars, courses, products,
-payments, domains, media). Automations and WhatsApp templates are in `AUTOMATIONS-MCP.md`.
+payments, domains, media). Automations and WhatsApp templates are in `AUTOMATIONS-MCP.md`; docs (native documents) in `DOCS.md`.
 
 ## Rules every tool follows
 
@@ -186,6 +186,14 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
 
+## Global sections
+
+Needs the Funnels module (docs/FUNNELS.md "Global sections").
+
+| Tool | What it does |
+|---|---|
+| `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section; its `tone` (background: `soft`, `brand`, `dark`, `light`) goes with the global section. |
+
 ## Funnel stats
 
 Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNNELS.md "Stats").
@@ -325,3 +333,4 @@ The rest of the Payments page. Needs the Payments module; the database checks th
 | `duplicate_product` | `product_id`: a copy with its own checkout link; change it with `update_product`. |
 | `disconnect_payment_gateway` | `provider` (e.g. `razorpay`): deletes the saved keys, so its checkouts, refunds and subscription changes stop until it's connected again. |
 | `delete_meta_dataset` | `dataset_id` (admins): removes a Meta dataset; the site falls back to none and funnels using it stop loading the Pixel. Switching one on or off is `save_meta_dataset` `enabled`. |
+| `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |
