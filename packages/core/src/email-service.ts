@@ -452,22 +452,34 @@ export function marketingCompliance(body: string, opts: { origin: string | null;
 }
 
 /**
+ * Runs one read in a savepoint. A denied query aborts the Postgres transaction even after a
+ * catch, and the driver remembers the error, so a failed lookup must roll back to the savepoint
+ * before the send continues. Undefined means the lookup itself failed.
+ */
+async function readInSavepoint<T>(tx: UserTx, fn: (inner: UserTx) => Promise<T>): Promise<T | undefined> {
+  try {
+    return await tx.transaction(fn);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The agency logo, when it's a public https:// URL (there's no per-sub-account logo field).
- * Sends run as app_service, which has no grant on agencies. A denied read aborts the Postgres
- * transaction even after a catch (the driver keeps the error), so only a signed-in session
- * looks the logo up, inside a savepoint. Otherwise the footer goes out without a logo.
+ * Sends run as app_service, which cannot read agencies, so the logo comes from app.agency_email_logo.
+ * If that function is missing or refused, fall back to a direct read (a signed-in session can see it).
  */
 async function agencyLogoUrl(tx: UserTx, agencyId: string): Promise<string | null> {
-  const [who] = await tx.execute<{ role: string }>(sql`select current_user as role`);
-  if (who?.role !== "authenticated") return null;
-  try {
-    return await tx.transaction(async (inner) => {
-      const [row] = await inner.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId)).limit(1);
-      return emailLogoSrc(row?.branding?.logoUrl);
-    });
-  } catch {
-    return null;
-  }
+  const fromFn = await readInSavepoint(tx, async (inner) => {
+    const [row] = await inner.execute<{ logo: string | null }>(sql`select app.agency_email_logo(${agencyId}::uuid) as logo`);
+    return emailLogoSrc(row?.logo);
+  });
+  if (fromFn !== undefined) return fromFn;
+  const fromTable = await readInSavepoint(tx, async (inner) => {
+    const [row] = await inner.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId)).limit(1);
+    return emailLogoSrc(row?.branding?.logoUrl);
+  });
+  return fromTable ?? null;
 }
 
 export type EmailResult = { ok: true; providerId: string | null; via: EmailProvider; from: string } | { ok: false; error: string };
