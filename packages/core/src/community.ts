@@ -1,4 +1,4 @@
-import { communities, communityChannels, communityComments, communityMembers, communityPollVotes, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
+import { communities, communityChannels, communityComments, communityJoinRequests, communityMembers, communityPollVotes, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { assertSendingReady } from "./broadcasts";
@@ -71,10 +71,12 @@ export async function linkGroupToCourse(tx: UserTx, subAccountId: string, groupI
   try {
     const rows = await tx
       .update(communities)
-      .set({ courseId: courseId ? z.uuid().parse(courseId) : null })
+      // Tied to a course, a group comes with the course: nobody joins it on their own (docs/COMMUNITY.md "Joining groups").
+      .set(courseId ? { courseId: z.uuid().parse(courseId), joinMode: "closed" } : { courseId: null })
       .where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, groupId)))
       .returning({ id: communities.id });
     if (!rows.length) throw new UserFacingError("Only admins can change the community settings.");
+    if (courseId) await tx.delete(communityJoinRequests).where(and(eq(communityJoinRequests.subAccountId, subAccountId), eq(communityJoinRequests.communityId, groupId)));
   } catch (error) {
     if (isUniqueViolation(error)) throw new UserFacingError("That course already has a group. Unlink it there first.");
     return denied(error);

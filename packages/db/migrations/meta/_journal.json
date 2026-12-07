@@ -2745,6 +2745,55 @@
       "when": 1796646237925,
       "tag": "0501_funnel_types_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 392,
+      "version": "7",
+      "when": 1796642587365,
+      "tag": "0601_community_scheduled_posts",
+      "breakpoints": true
+    },
+    {
+      "idx": 393,
+      "version": "7",
+      "when": 1796642600671,
+      "tag": "0602_community_scheduled_posts_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 394,
+      "version": "7",
+      "when": 1796643077092,
+      "tag": "0603_community_tenant_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 395,
+      "version": "7",
+      "when": 1796643660927,
+      "tag": "0604_community_post_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 396,
+      "version": "7",
+      "when": 1796643716691,
+      "tag": "0605_community_post_approval_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 397,
+      "version": "7",
+      "when": 1796644612810,
+      "tag": "0606_community_join_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 398,
+      "version": "7",
+      "when": 1796644623611,
+      "tag": "0607_community_join_requests_fns",
+      "breakpoints": true
     }
   ]
 }
