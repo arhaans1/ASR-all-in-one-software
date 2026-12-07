@@ -45,15 +45,19 @@ const fakeAction = (tag: string) => Object.assign(async () => ({ ok: true }), { 
 const actionsFor = (id: string) => ({
   bump: fakeAction(`bump:${id}`), offers: fakeAction(`offers:${id}`), access: fakeAction(`access:${id}`),
   gst: fakeAction(`gst:${id}`), salesRole: fakeAction(`role:${id}`), planGroup: fakeAction(`group:${id}`), stock: fakeAction(`stock:${id}`),
+  options: fakeAction(`options:${id}`),
 });
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
+const LATER = ["stock", "options"];
+const laterDialog = (tag: string, id: string) => new RegExp(`<section data-props="[^"]*" data-action="${tag}:${id}">.*?</section>`, "s");
+const withoutLater = (out: string, id: string) => LATER.reduce((s, t) => s.replace(laterDialog(t, id), ""), out);
 
 // As the page builds them (page.tsx).
 const choices = (list: typeof items) => list.map((p) => ({ id: p.id, name: p.name, money: formatMoney(p.amount, p.currency), billing: p.billing, currency: p.currency, provider: p.provider, status: p.status }));
 const rowOf = (p: (typeof items)[number], list: typeof items) => {
   const c = choices(list).find((x) => x.id === p.id)!;
   const { bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup } = p;
-  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null };
+  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, paymentOptions: null };
 };
 
 describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
@@ -77,17 +81,21 @@ describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
             actions: a,
           }),
         );
-        // The Stock dialog (docs/PAYMENTS.md "Limited stock") came later; everything else must be as before.
-        const stock = new RegExp(`<section data-props="[^"]*" data-action="stock:${p.id}">.*?</section>`, "s");
-        expect(after).toMatch(stock);
-        expect(after.replace(stock, ""), p.name).toBe(before);
+        // The dialogs that came later (Stock, options) are checked on their own; everything else must be as before.
+        let rest = after;
+        for (const later of LATER) {
+          const re = laterDialog(later, p.id);
+          expect(after).toMatch(re);
+          rest = rest.replace(re, "");
+        }
+        expect(rest, p.name).toBe(before);
         expect(after).toContain(`data-action="gst:${p.id}"`);
       }
     });
   }
 
   it("lists the same offers (and keeps an archived one that is already chosen)", () => {
-    const one = html(createElement(Fragment, null, createElement(ProductDialogs, { p: rowOf(items[0]!, items), products: choices(items), courses: [], communities: [], salesRoles: [], gst: { profileHref: "", registered: true, rate: 18 }, actions: actionsFor("p1") })));
+    const one = withoutLater(html(createElement(Fragment, null, createElement(ProductDialogs, { p: rowOf(items[0]!, items), products: choices(items), courses: [], communities: [], salesRoles: [], gst: { profileHref: "", registered: true, rate: 18 }, actions: actionsFor("p1") }))), "p1");
     expect(one).toContain(`value="p6"`); // archived, but p1's downsell
     expect(one).not.toContain(`value="p7"`); // another currency and provider
     expect(one).not.toContain(`value="p9"`); // another provider
