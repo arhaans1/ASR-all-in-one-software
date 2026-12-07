@@ -158,6 +158,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },
   { type: "trigger_link_clicked", linkId: "<link id>" },
   { type: "page_visited", pageId: "<page id>" },
+  { type: "object_record", objectId: "<custom object id or null>", event: "changed", field: "<field key, $name or null>" },
   { type: "inbound_webhook" },
   { type: "lead_score_reached", score: 50 },
   { type: "website_form_submitted" },

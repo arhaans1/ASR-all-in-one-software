@@ -1,5 +1,5 @@
-import { pipelineStages, subAccountMembers, withUser, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { pipelineStages, subAccountMembers, withUser, workflowEnrollments, type UserTx } from "@asr/db";
+import { and, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -13,6 +13,7 @@ import {
   createOpportunity,
   createPipeline,
   createSubAccount,
+  createWorkflow,
   getObjectRecord,
   importObjectRecords,
   linkableObjectRecords,
@@ -20,7 +21,12 @@ import {
   linkRecordTo,
   listObjectRecords,
   recordLinkChoices,
+  recordMergeFields,
+  saveWorkflow,
+  setWorkflowStatus,
   unlinkRecordFrom,
+  updateObjectRecord,
+  type WorkflowTrigger,
 } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -137,5 +143,53 @@ describe("custom object links to deals and companies", () => {
     );
     // Another account's object isn't found; a member without "Add contacts" can't import.
     await expect(as(owner, (tx) => importObjectRecords(tx, scope(otherSub), objectId, [{ Name: "x" }]))).rejects.toThrow("No custom object with that id in this account.");
+  });
+
+  it("starts “Custom object record” automations when a record is added to a contact or changes, with {{record.*}}", async () => {
+    const workflow = async (name: string, trigger: WorkflowTrigger) => {
+      const id = await as(owner, (tx) => createWorkflow(tx, { ...scope(), userId: owner }, name));
+      await as(owner, (tx) => saveWorkflow(tx, subAccountId, id, { name, trigger, steps: [{ id: "a", type: "wait", amount: 1, unit: "days" }] }));
+      await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, id, "active"));
+      return id;
+    };
+    const runs = async (workflowId: string) =>
+      (await t.admin.select({ contactId: workflowEnrollments.contactId }).from(workflowEnrollments).where(eq(workflowEnrollments.workflowId, workflowId))).map((r) => r.contactId).sort();
+    const other = await as(owner, (tx) => createCustomObject(tx, scope(), { name: "Vehicle", pluralName: "Vehicles", primaryLabel: "Registration" }));
+    const added = await workflow("Policy added", { type: "object_record", objectId, event: "added", field: null });
+    const anyAdded = await workflow("Any record added", { type: "object_record", objectId: null, event: "added", field: null });
+    const premium = await workflow("Premium changed", { type: "object_record", objectId, event: "changed", field: "premium" });
+    const renamed = await workflow("Renamed", { type: "object_record", objectId, event: "changed", field: "$name" });
+    const anyChange = await workflow("Any change", { type: "object_record", objectId: null, event: "changed", field: null });
+
+    const kiran = await contact({ firstName: "Kiran", email: "kiran@example.com" });
+    const leela = await contact({ firstName: "Leela", email: "leela@example.com" });
+    const recordId = await as(owner, (tx) => createObjectRecord(tx, scope(), objectId, { name: "POL-900", values: { premium: "15000", plan: "Life" }, contactIds: [kiran] }));
+    await as(owner, (tx) => createObjectRecord(tx, scope(), other, { name: "KA-01-1234", contactIds: [leela] }));
+    expect(await runs(added)).toEqual([kiran]);
+    expect((await runs(anyAdded)).length).toBe(2);
+    const firm = await as(owner, (tx) => createCompany(tx, scope(), { name: "Trigger Co" }));
+    await as(owner, (tx) => linkRecordTo(tx, scope(), recordId, "company", [firm]));
+    expect(await runs(added)).toEqual([kiran]); // a company link isn't a contact
+
+    // Changes start the run for every linked contact; a field filter needs that field to change.
+    await as(owner, (tx) => importObjectRecords(tx, scope(), objectId, [{ "Policy number": "POL-901", "Contact email": "leela@example.com" }]));
+    expect(await runs(added)).toEqual([kiran, leela].sort());
+    await t.admin.execute(sql`insert into custom_object_record_contacts (agency_id, sub_account_id, record_id, contact_id) values (${agencyId}, ${subAccountId}, ${recordId}, ${leela}) on conflict do nothing`);
+    await t.admin.execute(sql`delete from workflow_enrollments where workflow_id in (${premium}, ${renamed}, ${anyChange})`);
+    await as(owner, (tx) => updateObjectRecord(tx, subAccountId, recordId, { values: { plan: "Health" } }));
+    expect([await runs(premium), await runs(renamed), (await runs(anyChange)).length]).toEqual([[], [], 2]);
+    await as(owner, (tx) => updateObjectRecord(tx, subAccountId, recordId, { values: { premium: "18000" } }));
+    expect((await runs(premium)).length).toBe(2);
+    await as(owner, (tx) => updateObjectRecord(tx, subAccountId, recordId, { name: "POL-900A" }));
+    expect((await runs(renamed)).length).toBe(2);
+    // Saving the same values starts nothing.
+    await t.admin.execute(sql`delete from workflow_enrollments where workflow_id = ${anyChange}`);
+    await as(owner, (tx) => updateObjectRecord(tx, subAccountId, recordId, { values: { plan: "Health" } }));
+    expect(await runs(anyChange)).toEqual([]);
+
+    // {{record.*}}: Kiran's latest record of the trigger's object.
+    const [en] = await t.admin.select({ id: workflowEnrollments.id }).from(workflowEnrollments).where(and(eq(workflowEnrollments.workflowId, premium), eq(workflowEnrollments.contactId, kiran)));
+    const [ctx] = await t.admin.execute<{ r: Parameters<typeof recordMergeFields>[0] }>(sql`select app.workflow_record_context(${en!.id}) as r`);
+    expect(recordMergeFields(ctx!.r)).toMatchObject({ name: "POL-900A", object: "Policy", premium: "18,000", plan: "Health", renews_on: "" });
   });
 });

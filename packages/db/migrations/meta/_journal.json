@@ -3109,6 +3109,13 @@
       "when": 1796680587551,
       "tag": "0823_object_links_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 444,
+      "version": "7",
+      "when": 1796681448085,
+      "tag": "0824_object_record_trigger",
+      "breakpoints": true
     }
   ]
 }

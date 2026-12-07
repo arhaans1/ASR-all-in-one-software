@@ -3858,6 +3858,15 @@ describe("custom object links to deals and companies", () => {
       expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(table)))).toBe("42501");
     }
 
+    // The "Custom object record" trigger's helpers are server only.
+    for (const q of [
+      sql`select app.object_record_enroll(${rec!.id}, gen_random_uuid(), 'added', '{}'::text[])`,
+      sql`select app.workflow_record_context(gen_random_uuid())`,
+    ]) {
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+
     // Audited; unlinking and deleting the record remove the links.
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type in ('custom_object_record_deals', 'custom_object_record_companies')`);
     expect(audited[0]!.n).toBeGreaterThanOrEqual(2);

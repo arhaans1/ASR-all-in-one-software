@@ -581,6 +581,13 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       })
       .catch((error) => console.error("quiz merge fields", error));
   }
+  // {{record.*}}: the contact's most recently linked or changed custom object record (of the trigger's object):
+  // {{record.name}}, {{record.object}} and {{record.<field key>}}.
+  if (/\{\{\s*record\./i.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ r: { name: string; object: string; values: Record<string, unknown>; fields: { key: string; type: string }[] } | null }>(sql`select app.workflow_record_context(${e.id}) as r`))
+      .then(([row]) => ((ctx as Record<string, unknown>).record = row?.r ? recordMergeFields(row.r) : {}))
+      .catch((error) => console.error("record merge fields", error));
+  }
   // {{webhook_response.*}}: the last "Custom webhook" response of this run (kept on the enrollment across waits).
   if (/\{\{\s*webhook_response\./i.test(JSON.stringify(e.steps))) {
     await run((tx) => tx.execute<{ v: Record<string, string> | null }>(sql`select app.workflow_webhook_response(${e.id}, null) as v`))
@@ -1317,4 +1324,23 @@ export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 5
     results[r] += 1;
   }
   return results;
+}
+
+/** {{record.*}} values as text: lists joined, numbers in Indian grouping, yes / no for checkboxes. */
+export function recordMergeFields(r: { name: string; object: string; values: Record<string, unknown>; fields: { key: string; type: string }[] }): Record<string, string> {
+  const out: Record<string, string> = { name: r.name, object: r.object };
+  for (const f of r.fields) {
+    const v = r.values[f.key];
+    out[f.key] =
+      v === null || v === undefined
+        ? ""
+        : Array.isArray(v)
+          ? v.map(String).join(", ")
+          : typeof v === "number"
+            ? v.toLocaleString("en-IN")
+            : typeof v === "boolean"
+              ? v ? "Yes" : "No"
+              : String(v);
+  }
+  return out;
 }

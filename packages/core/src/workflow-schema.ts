@@ -48,6 +48,7 @@ export const TRIGGER_TYPES = {
   task_due: "Task due (X minutes before, or when it's due)",
   dnd_changed: "Do not disturb turned on or off",
   note_added: "Note added (by a team member)",
+  object_record: "Custom object record added or changed",
   contact_changed: "Contact changed (a field got a new value)",
   webinar_registered: "Registered for a webinar",
   webinar_attended: "Attended a webinar",
@@ -207,6 +208,16 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("webinar_left_before_pitch"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("trigger_link_clicked"), linkId: z.string().nullable() }),
   z.object({ type: z.literal("page_visited"), pageId: z.string().nullable() }),
+  /**
+   * A record of the object (null = any custom object) linked to the contact ("added") or a linked record changed
+   * ("changed"; `field` = only that field's key, "$name" = the record's name, null = any change). {{record.*}} in the run.
+   */
+  z.object({
+    type: z.literal("object_record"),
+    objectId: z.string().uuid().nullable().default(null),
+    event: z.enum(["added", "changed"]).default("added"),
+    field: z.string().trim().regex(/^(\$name|[a-z0-9_]{1,40})$/, "Choose the field").nullable().default(null),
+  }),
   z.object({ type: z.literal("website_form_submitted") }),
   /** Another app posts to this workflow's own URL (/api/hooks/workflows/<key>, made when the trigger is saved). */
   z.object({ type: z.literal("inbound_webhook") }),

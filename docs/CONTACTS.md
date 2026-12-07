@@ -294,6 +294,9 @@ fits, e.g. "Address") and the object's own fields, and links to any number of co
   "Records" section. A link to a deal shows only to people who can see that deal (Opportunities module and their deal
   scope); linking follows **Edit contacts**. Deleting a deal or company removes its links, not the records. A deal
   link opens the board with that deal open (`/opportunities?deal=<id>`).
+- **Automations**: the "Custom object record added or changed" trigger starts a workflow for the contact when a record
+  of the object is linked to them, or for every linked contact when a record's name or values change (optionally one
+  field); steps can use `{{record.name}}`, `{{record.object}}` and `{{record.<field key>}}` (docs/AUTOMATIONS-MCP.md).
 - **Import CSV** on an object's page (people with **Add contacts**): one row per record, the first row naming the
   columns. The name goes under the object's name label (or "Name"), other columns match fields by label or key, and a
   **Contact email** / **Email** or **Contact phone** / **Phone** column links each record to that contact (the phone by

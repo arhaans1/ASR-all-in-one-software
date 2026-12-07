@@ -29,7 +29,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", list: "First; second", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; objects: (Opt & { primaryLabel: string; fields: Opt[] })[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -246,6 +246,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, channel: null, to: "on" }
               : type === "note_added"
                 ? { type, keyword: null }
+              : type === "object_record"
+                ? { type, objectId: options.objects.length === 1 ? options.objects[0]!.id : null, event: "added", field: null }
               : type === "contact_changed"
                 ? { type, field: "source", value: null }
               : type === "trigger_link_clicked"
@@ -661,6 +663,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   <p className="w-full text-xs text-muted">Notes a team member writes on the contact page (or through the AI connector). Notes added by the system or by automations never start this automation.</p>
                 </>
               ) : null}
+              {trigger.type === "object_record" ? <ObjectRecordFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "contact_changed" ? <ContactChangedFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "review_rated" ? (
                 <>
@@ -2212,5 +2215,47 @@ function KeywordList({ id, label = "Keywords", keywords, disabled, hint, placeho
         <Button type="button" size="sm" variant="secondary" disabled={disabled || !value.trim()} onClick={add}>Add</Button>
       </div>
     </div>
+  );
+}
+
+/** "Custom object record" trigger: which object, added or changed, and (for changes) which field. */
+function ObjectRecordFields({ trigger, options, disabled, onChange }: { trigger: Extract<WorkflowTrigger, { type: "object_record" }>; options: Options; disabled: boolean; onChange: (t: WorkflowTrigger) => void }) {
+  const object = options.objects.find((o) => o.id === trigger.objectId);
+  const fields = object ? [{ id: "$name", name: object.primaryLabel }, ...object.fields] : [];
+  return (
+    <>
+      <div>
+        <Label htmlFor="trig-object">Object</Label>
+        <Select id="trig-object" value={trigger.objectId ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, objectId: e.target.value || null, field: null })}>
+          <option value="">Any custom object</option>
+          {options.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          {trigger.objectId && !object ? <option value={trigger.objectId}>Deleted object</option> : null}
+        </Select>
+      </div>
+      <div>
+        <Label htmlFor="trig-object-event">When</Label>
+        <Select id="trig-object-event" value={trigger.event} disabled={disabled} onChange={(e) => onChange({ ...trigger, event: e.target.value === "changed" ? "changed" : "added", field: null })}>
+          <option value="added">A record is added to the contact</option>
+          <option value="changed">A record of the contact changes</option>
+        </Select>
+      </div>
+      {trigger.event === "changed" && object ? (
+        <div>
+          <Label htmlFor="trig-object-field">Field</Label>
+          <Select id="trig-object-field" value={trigger.field ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, field: e.target.value || null })}>
+            <option value="">Any field</option>
+            {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            {trigger.field && !fields.some((f) => f.id === trigger.field) ? <option value={trigger.field}>A removed field</option> : null}
+          </Select>
+        </div>
+      ) : null}
+      <p className="w-full text-xs text-muted sm:col-span-2">
+        {trigger.event === "added"
+          ? "Starts when a record is linked to a contact: added on the contact page or the record's page, or imported with a contact email or phone column."
+          : "Starts for every contact linked to the record when its values change (by the team or the AI connector)."}{" "}
+        {options.objects.length === 0 ? "Add a custom object first (Contacts → Objects). " : null}
+        Steps can use {"{{record.name}}"}, {"{{record.object}}"} and {"{{record.<field key>}}"}.
+      </p>
+    </>
   );
 }
