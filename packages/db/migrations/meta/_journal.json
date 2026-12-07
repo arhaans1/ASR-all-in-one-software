@@ -3095,6 +3095,20 @@
       "when": 1796679168136,
       "tag": "0821_subscription_pause_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 442,
+      "version": "7",
+      "when": 1796680575919,
+      "tag": "0822_object_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 443,
+      "version": "7",
+      "when": 1796680587551,
+      "tag": "0823_object_links_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -3823,6 +3823,54 @@ describe("custom objects", () => {
   });
 });
 
+describe("custom object links to deals and companies", () => {
+  it("links show only with the deal or company visible, follow Edit contacts, stay in the account; anon and other agencies see nothing", async () => {
+    const { customObjects, customObjectRecords, customObjectRecordDeals, customObjectRecordCompanies, companies } = await import("../src/schema");
+    const [obj] = await t.admin.insert(customObjects).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "policy", name: "Policy", pluralName: "Policies" }).returning();
+    const [rec] = await t.admin.insert(customObjectRecords).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, objectId: obj!.id, name: "POL-1" }).returning();
+    const [deal] = await t.admin.select({ id: opportunities.id }).from(opportunities).where(eq(opportunities.subAccountId, ids.subA1)).limit(1);
+    const [firm] = await t.admin.insert(companies).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Links Ltd" }).returning();
+    const [otherFirm] = await t.admin.insert(companies).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Elsewhere Ltd" }).returning();
+    const linkDeal = (by: string) => as(by, (tx) => tx.insert(customObjectRecordDeals).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, recordId: rec!.id, opportunityId: deal!.id }));
+    const linkFirm = (by: string, companyId = firm!.id) =>
+      as(by, (tx) => tx.insert(customObjectRecordCompanies).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, recordId: rec!.id, companyId }));
+
+    const [before] = await t.admin.select({ modules: subAccountMembers.modules }).from(subAccountMembers).where(and(eq(subAccountMembers.userId, ids.clientUser), eq(subAccountMembers.subAccountId, ids.subA1)));
+    // Without Opportunities the deal can't be seen, so it can't be linked (or its link seen).
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    expect(await pgError(linkDeal(ids.clientUser))).toBe("42501");
+    await linkDeal(ids.clientAdmin);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customObjectRecordDeals))).toHaveLength(0);
+    expect(await as(ids.clientUser, (tx) => tx.delete(customObjectRecordDeals).returning())).toHaveLength(0);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "opportunities"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customObjectRecordDeals))).toHaveLength(1);
+
+    // Companies: same account only (the policy can't see another account's, and the foreign key refuses it).
+    await linkFirm(ids.clientUser);
+    expect(await pgError(linkFirm(ids.clientAdmin, otherFirm!.id))).toBe("42501");
+    expect(await pgError(t.admin.insert(customObjectRecordCompanies).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, recordId: rec!.id, companyId: otherFirm!.id }))).toBe("23503");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customObjectRecordCompanies))).toHaveLength(1);
+
+    // Other agencies and visitors see and change nothing.
+    for (const table of [customObjectRecordDeals, customObjectRecordCompanies]) {
+      expect(await as(ids.ownerB, (tx) => tx.select().from(table))).toHaveLength(0);
+      expect(await as(ids.ownerB, (tx) => tx.delete(table).returning())).toHaveLength(0);
+      expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(table)))).toBe("42501");
+    }
+
+    // Audited; unlinking and deleting the record remove the links.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type in ('custom_object_record_deals', 'custom_object_record_companies')`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+    expect(await as(ids.clientUser, (tx) => tx.delete(customObjectRecordCompanies).returning())).toHaveLength(1);
+    await t.admin.delete(customObjectRecords).where(eq(customObjectRecords.id, rec!.id));
+    expect(await t.admin.select().from(customObjectRecordDeals).where(eq(customObjectRecordDeals.recordId, rec!.id))).toHaveLength(0);
+    await t.admin.delete(customObjects).where(eq(customObjects.id, obj!.id));
+    await t.admin.delete(companies).where(eq(companies.name, "Links Ltd"));
+    await t.admin.delete(companies).where(eq(companies.name, "Elsewhere Ltd"));
+    await t.admin.update(subAccountMembers).set({ modules: before!.modules }).where(and(eq(subAccountMembers.userId, ids.clientUser), eq(subAccountMembers.subAccountId, ids.subA1)));
+  });
+});
+
 describe("round robin lead assignment (docs/CALENDARS.md \"Assigning the lead\")", () => {
   it("a rep with scope 'assigned' sees a round robin booking's contact, deal and conversation only once the lead is theirs", async () => {
     const { calendars, calendarMembers, appointments, conversations, contactAssignees, memberships } = await import("../src/schema");

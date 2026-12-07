@@ -71,6 +71,10 @@ import {
   setLeadScore,
   UserFacingError,
   type DealStatus,
+  linkRecordTo,
+  unlinkRecordFrom,
+  importObjectRecords,
+  OBJECT_IMPORT_MAX_ROWS,
 } from "@asr/core";
 import { CUSTOM_FIELD_TYPE_KEYS } from "@asr/core/field-types";
 import { z } from "zod";
@@ -447,7 +451,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     },
     { readOnly: true },
   );
-  tool("get_object_record", "One custom object record with its values and linked contacts.", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {
+  tool("get_object_record", "One custom object record with its values and linked contacts, deals and companies (the ones the user can see).", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {
     const a = await ctx.account(sub_account_id);
     const r = await ctx.as((tx) => getObjectRecord(tx, a.scope.subAccountId, record_id));
     if (!r) throw new UserFacingError("No record with that id in this account.");
@@ -485,6 +489,32 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         for (const id of contact_ids) await unlinkRecordContact(tx, a.scope.subAccountId, record_id, id);
       });
       return { unlinked: contact_ids.length };
+    },
+  );
+  tool(
+    "link_object_record_to",
+    "Link deals or companies to a custom object record (GoHighLevel's associations), or with unlink: true, unlink them. Deal ids come from list_opportunities, company ids from list_companies.",
+    { ...subArg, record_id: z.uuid(), kind: z.enum(["deal", "company"]), ids: z.array(z.uuid()).min(1).max(500), unlink: z.boolean().default(false) },
+    async ({ sub_account_id, record_id, kind, ids, unlink }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!unlink) return { linked: await ctx.as((tx) => linkRecordTo(tx, a.scope, record_id, kind, ids)) };
+      await ctx.as(async (tx) => {
+        for (const id of ids) await unlinkRecordFrom(tx, a.scope.subAccountId, record_id, kind, id);
+      });
+      return { unlinked: ids.length };
+    },
+  );
+  tool(
+    "import_object_records",
+    `Add many records to a custom object at once (up to ${OBJECT_IMPORT_MAX_ROWS}), like Import CSV: each row maps column names to text. The name goes under the object's name label (or "Name"); other columns match fields by label or key; a "Contact email" or "Contact phone" column links the record to that contact. Rows with a bad value are skipped and listed.`,
+    {
+      ...subArg,
+      object_id: z.string().max(40).describe("The object's id or key"),
+      rows: z.array(z.record(z.string().max(100), z.string().max(5000))).min(1).max(OBJECT_IMPORT_MAX_ROWS),
+    },
+    async ({ sub_account_id, object_id, rows }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => importObjectRecords(tx, a.scope, object_id, rows));
     },
   );
   tool("delete_object_record", "Delete a custom object record (its contacts stay). Only when the user clearly asks.", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {

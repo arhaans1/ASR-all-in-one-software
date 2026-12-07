@@ -8,6 +8,7 @@ import { ButtonLink, Card, CardBody, CardHeader, EmptyState, Field, Input, PageH
 import { asUser, requireModule } from "@/lib/session";
 import { createRecordAction, updateObjectAction } from "../actions";
 import { DeleteObjectButton, ObjectFieldsEditor } from "../object-buttons";
+import { ImportRecords } from "../import-records";
 import { ObjectFields } from "../object-fields";
 
 export const metadata = { title: "Custom object" };
@@ -66,6 +67,7 @@ export default async function ObjectPage({
               </FormDialog>
             ) : null}
             {admin ? <DeleteObjectButton subAccountId={subAccountId} objectId={o.id} name={o.pluralName} records={records.length} /> : null}
+            {can("contacts.create") ? <ImportRecords subAccountId={subAccountId} objectId={o.id} pluralName={o.pluralName} primaryLabel={o.primaryLabel} fieldLabels={defs.map((d) => d.label)} /> : null}
             {addButton}
           </>
         }

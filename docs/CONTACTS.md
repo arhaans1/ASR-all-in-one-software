@@ -289,12 +289,27 @@ fits, e.g. "Address") and the object's own fields, and links to any number of co
   deleting records follow **Add / Edit / Delete contacts**; everyone with Contacts sees them.
 - **On a contact:** a "Records" card lists the records it's linked to and links another one. Links only show for
   contacts the person can see. Deleting a contact removes its links, not the records.
+- **Deals and companies** (GoHighLevel's associations): a record's page also has **Deals** and **Companies** cards to
+  link and unlink them; a company's page has a "Records" card, and a deal's panel on the Opportunities board has a
+  "Records" section. A link to a deal shows only to people who can see that deal (Opportunities module and their deal
+  scope); linking follows **Edit contacts**. Deleting a deal or company removes its links, not the records. A deal
+  link opens the board with that deal open (`/opportunities?deal=<id>`).
+- **Import CSV** on an object's page (people with **Add contacts**): one row per record, the first row naming the
+  columns. The name goes under the object's name label (or "Name"), other columns match fields by label or key, and a
+  **Contact email** / **Email** or **Contact phone** / **Phone** column links each record to that contact (the phone by
+  its last 10 digits; the oldest contact when several match). Up to 1,000 rows per file. A row with a bad value (a word
+  in a number field, a choice that isn't on the list, no name) is skipped and listed with its line; columns that match
+  nothing are listed as left out. "Download a sample file" gives the header row.
 - Database: `custom_objects` (fields kept as a list on the object), `custom_object_records` (values under each field's
-  key), `custom_object_record_contacts`; all with RLS and audit, each tied to its account by composite foreign keys.
-  Migrations 0251/0252. Logic in `packages/core/src/custom-objects.ts`.
+  key), `custom_object_record_contacts`, `custom_object_record_deals`, `custom_object_record_companies`; all with RLS
+  and audit, each tied to its account by composite foreign keys. Migrations 0251/0252 and 0822/0823 (deals and
+  companies). Logic in `packages/core/src/custom-objects.ts` (`linkRecordTo`, `unlinkRecordFrom`,
+  `linkedObjectRecords`, `importObjectRecords`). Tests: `packages/core/test/custom-objects.test.ts`,
+  `custom-object-links.test.ts`, `packages/db/test/rls.test.ts` ("custom object links"), e2e `190-object-links.spec.ts`.
 - MCP connector: `list_custom_objects`, `create_custom_object`, `set_custom_object_fields`, `delete_custom_object`,
   `list_object_records`, `get_object_record`, `create_object_record`, `update_object_record`,
-  `link_object_record_contacts`, `delete_object_record`. Objects can be named by id or key (e.g. `property`).
+  `link_object_record_contacts`, `link_object_record_to` (deals and companies), `import_object_records`,
+  `delete_object_record`. Objects can be named by id or key (e.g. `property`).
 
 ## Import and export deals
 Opportunities has **Import** and **Export** buttons next to the pipeline picker.
