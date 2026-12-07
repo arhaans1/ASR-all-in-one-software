@@ -97,7 +97,7 @@ the funnel, so only account admins can write):
   funnel step's page also re-point the funnel's forms (`syncPageFunnels`).
 
 Tabs: **Overview** (steps and what the funnel created), **Settings** (settings and WhatsApp templates),
-**Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
+**Stats** (views, unique visitors, opt-ins and sales per step, see "Stats" below), **Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
 (publish or unpublish, every page's address and state, the setup checklist).
 
 ## Publishing
@@ -107,6 +107,33 @@ outside rooms). It refuses while any automation message still contains the place
 `[EDIT]`, unless the user confirms (`allowPlaceholders`). Then it publishes the pages, turns on the
 forms and automations, and opens the webinar. `unpublishFunnel` reverses that; people already
 registered keep their room link. Deleting a funnel deletes only the funnel record.
+
+## Stats
+
+A funnel's **Stats** tab shows each step's numbers for the last 7, 30 or 90 days, in the account's time zone:
+
+| Column | Counts |
+|---|---|
+| Views | times the step's page was opened |
+| Unique | visitors who opened it, each once over the whole range |
+| Opt-ins | form submissions, webinar sign-ups and bookings made on the page, each visitor once (sends without a visitor id count one each) |
+| Opt-in rate | opt-ins ÷ unique visitors |
+| Sales | the page's visitors who paid (or were later refunded) after their first view in the range |
+| Revenue | those orders' amounts after refunds, per currency |
+
+- **Views** come from the published page's tracker: once it loads, it sends the page's signed token and the visitor
+  id (`_asr_vid` cookie) to `POST /api/track/view`, which calls `app.record_page_view` (withService). Robots, the
+  app's previews (no token), draft pages and forged tokens aren't counted, and the route drops floods (60 a minute per
+  IP, 600 per page). One row per page, visitor and day (`page_visits`), with that day's view count. A visitor in an A/B
+  test's version B counts for the test's page (version B keeps page A's id).
+- **Opt-ins on a page**: the send's address (`event_source_url`) ends in the page's address, on the app's address or
+  the client's domain. Forms on outside pages (forms.js) count for no step.
+- **Checkout steps** have no page: their sales are paid orders of the step's product (else the funnel's product).
+- Steps that aren't pages (webinar room, outside links) show no views.
+- Views older than 100 days are removed by the jobs tick (5000 at a time, every 10 minutes; not written to the
+  activity log). Deleting a page removes its views.
+
+Code: `funnelStats` in `packages/core/src/funnel-stats.ts`. MCP: `get_funnel_stats` (docs/MCP-TOOLS.md).
 
 ## Template format (`funnel-templates/types.ts`)
 

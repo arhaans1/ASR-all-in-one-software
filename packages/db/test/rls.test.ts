@@ -4015,3 +4015,35 @@ describe("template copies (docs/HIERARCHY.md \"Pushing updates\")", () => {
     expect(audits.map((a) => a.action)).toEqual(["insert"]);
   });
 });
+
+describe("page views (docs/FUNNELS.md \"Stats\")", () => {
+  it("only the server counts views; the account's Funnels users read them; a cascade is audited", async () => {
+    const { pages, pageVisits } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [p] = await t.admin.insert(pages).values({ ...base, title: "Stats page", slug: "stats-rls", content: { sections: [] }, publishedAt: new Date() }).returning();
+    const visitor = "00000000-0000-4000-8000-000000000001";
+    await withService(t.admin, (tx) => tx.execute(sql`select app.record_page_view(${p!.id}::uuid, ${visitor}::uuid)`));
+    await withService(t.admin, (tx) => tx.execute(sql`select app.record_page_view(${p!.id}::uuid, ${visitor}::uuid)`));
+    const [row] = await t.admin.select().from(pageVisits).where(eq(pageVisits.pageId, p!.id));
+    expect(row!.views).toBe(2);
+
+    // Admins (Funnels) read; a member without Funnels, another agency and visitors don't.
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(pageVisits))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(pageVisits))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(pageVisits))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(pageVisits)))).toBe("42501");
+    // Nobody writes them by hand or calls the counter.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(pageVisits).values({ ...base, pageId: p!.id, visitorId: visitor, day: "2026-01-01" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(pageVisits).set({ views: 99 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(pageVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.record_page_view(${p!.id}::uuid, ${visitor}::uuid)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.record_page_view(${p!.id}::uuid, ${visitor}::uuid)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.page_visits_prune(10)`)))).toBe("42501");
+
+    // Deleting the page removes its views, logged.
+    await as(ids.ownerA, (tx) => tx.delete(pages).where(eq(pages.id, p!.id)));
+    expect(await t.admin.select().from(pageVisits).where(eq(pageVisits.pageId, p!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "page_visits"), eq(auditLog.subAccountId, ids.subA1)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
+});

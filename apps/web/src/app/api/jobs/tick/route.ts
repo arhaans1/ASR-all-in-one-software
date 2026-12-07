@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, prunePageVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -88,6 +88,8 @@ async function tick(request: Request) {
   // Automatic Meta events (form submits, bookings, payments, trials, webinar sign-ups) queued by the database.
   const metaAuto = await runMetaAutoEvents(run).catch((error) => (console.error("meta auto events failed", error instanceof Error ? error.message : "error"), null));
   const metaLogPruned = await pruneMetaEventLog(run).catch((error) => (console.error("meta log prune failed", error), 0));
+  // Page views for funnel stats keep 100 days (docs/FUNNELS.md "Stats"), once every 10 minutes.
+  const pageViewsPruned = new Date().getUTCMinutes() % 10 === 3 ? await prunePageVisits(run).catch((error) => (console.error("page views prune failed", error instanceof Error ? error.message : "error"), 0)) : 0;
   // Facebook / Instagram replies and DMs that Meta was too busy for (rate limits), tried again (docs/SOCIAL.md).
   const waRegistrations = await runWhatsAppRegistrations(run).catch((error) => (console.error("whatsapp registrations failed", error instanceof Error ? error.message : "error"), null));
   const socialOutbox = await runSocialOutbox(run).catch((error) => (console.error("social outbox failed", error instanceof Error ? error.message : "error"), null));
@@ -95,7 +97,7 @@ async function tick(request: Request) {
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, waRegistrations, socialOutbox, socialInsights });
+  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, waRegistrations, socialOutbox, socialInsights });
 }
 
 export const GET = tick;
