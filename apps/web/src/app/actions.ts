@@ -46,6 +46,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
   let target = "";
   const result = await runAction(async () => {
     const ctx = await requireAgency(agencyId);
+    const management = formText(form, "management") === "self" ? "self" : "managed";
     const r = await asUser(async (tx) => {
       const r = await onboardClient(tx, agencyId, {
         name: formText(form, "name"),
@@ -55,9 +56,11 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         snapshotId: formText(form, "snapshotId"),
         ownerEmail: formText(form, "ownerEmail"),
         ownerName: formText(form, "ownerName") || undefined,
+        management,
       });
       // The client's funnel type (docs/ONBOARDING-REVAMP.md); no project yet: the team launches it when it's ready.
-      if (r.status === "created" && r.subAccountId) await setFunnelTypeIfAllowed(tx, r.subAccountId, formText(form, "funnelType"));
+      // Self-managed accounts have no funnel type or project (§6).
+      if (r.status === "created" && r.subAccountId && management === "managed") await setFunnelTypeIfAllowed(tx, r.subAccountId, formText(form, "funnelType"));
       return r;
     });
     if (r.status !== "created" || !r.subAccountId) throw new UserFacingError("The account couldn't be created.");
@@ -69,7 +72,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, teamName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
       ).catch((error) => console.error("onboarding invite email failed", error));
     }
-    target = r.token ? `/s/${r.subAccountId}/team` : `/s/${r.subAccountId}/dashboard/project`;
+    target = r.token ? `/s/${r.subAccountId}/team` : management === "self" ? `/s/${r.subAccountId}/dashboard` : `/s/${r.subAccountId}/dashboard/project`;
   });
   if (result?.ok) {
     revalidatePath(`/agency/${agencyId}`);
