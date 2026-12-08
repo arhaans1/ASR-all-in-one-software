@@ -1,4 +1,5 @@
 import { decodeFields, getPublishedPageForVisitor, openVslWatch, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
+import { pageSlugRedirect } from "@asr/core/domains";
 import { NOT_FOUND_PAGE_HEADER } from "@asr/core/site-redirects";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { onClientDomain } from "@/lib/cdn-internal";
@@ -30,7 +31,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   // A running split test shows this visitor their variant at this address (docs/FUNNELS.md "A/B tests").
   const page = await withAnon(getDatabase(), (tx) => getPublishedPageForVisitor(tx, subAccountId, slug, fields.visitor_id)).catch(() => null);
   const pageMs = performance.now() - started;
-  if (!page) return new Response("<!doctype html><title>Not found</title><p>This page isn't available.</p>", { status: 404, headers: siteHeaders() });
+  if (!page) {
+    // An old address (the proxy usually answers these first, with a 308, but it keeps a page's kind for a few seconds).
+    const to = await withAnon(getDatabase(), (tx) => pageSlugRedirect(tx, subAccountId, slug)).catch(() => null);
+    if (to) return new Response(null, { status: 308, headers: { location: onClientDomain(request.headers, subAccountId) ? `/${to}` : `/p/${subAccountId}/${to}`, "cache-control": "no-store" } });
+    return new Response("<!doctype html><title>Not found</title><p>This page isn't available.</p>", { status: 404, headers: siteHeaders() });
+  }
   const query = new URL(request.url).searchParams;
   const ref = query.get(THANK_YOU_PARAM);
   // The proxy marks visits on the client's own domain (no second domain lookup here).

@@ -8,6 +8,7 @@ const PAGE = "22222222-2222-4333-8444-555555555555";
 vi.mock("server-only", () => ({}));
 vi.mock("@asr/db", async (importOriginal) => ({ ...(await importOriginal<typeof import("@asr/db")>()), getDatabase: () => ({}), withAnon: (_db: unknown, fn: (tx: unknown) => unknown) => fn({}) }));
 vi.mock("@asr/core/domains", () => ({
+  pageSlugRedirect: async (_tx: unknown, sub: string, slug: string) => (sub === SUB && slug === "old-offer" ? "offer" : null),
   resolveDomain: async (_tx: unknown, host: string) => (host === "client.example.com" ? { subAccountId: SUB, homeSlug: "home" } : host === "other.example.com" ? { subAccountId: "99999999-2222-4333-8444-555555555555", homeSlug: null } : null),
 }));
 vi.mock("@asr/core", async (importOriginal) => {
@@ -40,6 +41,16 @@ const proxied = (host: string, extra: Record<string, string> = {}) => {
 const get = (host: string, slug = "offer") => GET(new Request(`https://${host}/site/${SUB}/${slug}`, { headers: proxied(host) }), { params: Promise.resolve({ subAccountId: SUB, slug }) });
 
 describe("website pages: sandbox and tracking by host", () => {
+  it("sends an old address on to the page's new one (308), and answers 404 for an unknown one", async () => {
+    const app = await get("crm.example.test", "old-offer");
+    expect(app.status).toBe(308);
+    expect(app.headers.get("location")).toBe(`/p/${SUB}/offer`);
+    const domain = await get("client.example.com", "old-offer");
+    expect(domain.status).toBe(308);
+    expect(domain.headers.get("location")).toBe("/offer");
+    expect((await get("crm.example.test", "nothing-here")).status).toBe(404);
+  });
+
   it("keeps the strict sandbox (opaque origin) on the app's own address", async () => {
     const res = await get("crm.example.test");
     const csp = res.headers.get("content-security-policy")!;
