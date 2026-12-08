@@ -25,21 +25,39 @@ async function setDelay(ms: number) {
   await new Promise((r) => setTimeout(r, 1200)); // the proxy re-reads it every 0.5 s
 }
 
-async function contentShown(page: Page, ready: () => Promise<void>) {
-  await ready();
-  await expect(page.getByTestId("route-loading")).toHaveCount(0, { timeout: 60_000 });
+/** What "content shown" means on a page, checked in the page every animation frame (no polling gaps). */
+type Ready = { kind: "library" } | { kind: "heading"; re: string } | { kind: "tab"; name: string };
+
+/** Waits (in the page, every frame) until `ready` holds; returns the page's clock (ms since its navigation began). */
+async function shownAt(page: Page, ready: Ready): Promise<number> {
+  const handle = await page.waitForFunction(
+    (r: Ready) => {
+      if (document.querySelector('[data-testid="route-loading"], [data-testid="library-loading"]')) return false;
+      let ok = false;
+      if (r.kind === "library") ok = !!document.querySelector('nav[aria-label="Library folders"]');
+      else if (r.kind === "heading") ok = [...document.querySelectorAll("h1")].some((h) => new RegExp(r.re).test(h.textContent ?? ""));
+      else {
+        const link = [...document.querySelectorAll('nav[aria-label="Library folders"] a[aria-current="page"]')].some((a) => a.textContent?.trim() === r.name);
+        ok = link && !!document.querySelector(`section[aria-label="${CSS.escape(r.name)}"]`);
+      }
+      return ok ? performance.now() : false;
+    },
+    ready,
+    { polling: "raf", timeout: 60_000 },
+  );
+  return Math.round((await handle.jsonValue()) as number);
 }
 
-async function load(page: Page, url: string, ready: () => Promise<void>) {
-  const t0 = Date.now();
+async function load(page: Page, url: string, ready: Ready) {
   await page.goto(url, { waitUntil: "commit", timeout: 60_000 });
-  await contentShown(page, ready);
-  const content = Date.now() - t0;
-  const ttfb = await page.evaluate(() => {
+  const content = await shownAt(page, ready);
+  // TTFB: the server's first byte (pages stream a loading shell first). html: the whole streamed page received, i.e.
+  // when the server finished rendering. content: the page's own clock when its content showed.
+  const { ttfb, html } = await page.evaluate(() => {
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    return nav ? Math.round(nav.responseStart - nav.requestStart) : -1;
+    return nav ? { ttfb: Math.round(nav.responseStart - nav.requestStart), html: Math.round(nav.responseEnd - nav.requestStart) } : { ttfb: -1, html: -1 };
   });
-  return { ttfb, content };
+  return { ttfb, html, content };
 }
 
 test("page speed with a far and a near database", async ({ page }) => {
@@ -61,13 +79,12 @@ test("page speed with a far and a near database", async ({ page }) => {
     from generate_series(1, 40) g`;
   await db`insert into contacts (agency_id, sub_account_id, first_name, email) select ${agencyId}, ${sub}, 'Lead ' || g, 'lead' || g || '@perf.test' from generate_series(1, 60) g`;
 
-  const heading = (name: RegExp) => () => expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 60_000 });
-  const libraryTabs = () => expect(page.getByRole("navigation", { name: "Library folders" })).toBeVisible({ timeout: 60_000 });
-  const pages: [string, string, () => Promise<void>][] = [
-    ["Library", `/s/${sub}/media`, libraryTabs],
-    ["Dashboard › Library", `/s/${sub}/dashboard/library`, libraryTabs],
-    ["Contacts", `/s/${sub}/contacts`, heading(/Contacts/)],
-    ["Conversations", `/s/${sub}/conversations`, heading(/Conversations|Inbox/)],
+  const library: Ready = { kind: "library" };
+  const pages: [string, string, Ready][] = [
+    ["Library", `/s/${sub}/media`, library],
+    ["Dashboard › Library", `/s/${sub}/dashboard/library`, library],
+    ["Contacts", `/s/${sub}/contacts`, { kind: "heading", re: "Contacts" }],
+    ["Conversations", `/s/${sub}/conversations`, { kind: "heading", re: "Conversations|Inbox" }],
   ];
 
   const rows: string[] = [];
@@ -77,30 +94,49 @@ test("page speed with a far and a near database", async ({ page }) => {
       await load(page, url, ready); // warm up (compiled routes, connections)
       const got = [];
       for (let i = 0; i < runs; i++) got.push(await load(page, url, ready));
-      rows.push(`| ${delay} ms | ${name} | ${median(got.map((g) => g.ttfb))} | ${median(got.map((g) => g.content))} |`);
+      rows.push(`| ${delay} ms | ${name} | ${median(got.map((g) => g.ttfb))} | ${median(got.map((g) => g.html))} | ${median(got.map((g) => g.content))} |`);
     }
     // Switching the Library's tabs (soft navigation): click a tab until its folder shows. First visits (nothing loaded
     // yet: a fresh page each run), then revisits of tabs already seen.
     const nav = page.getByRole("navigation", { name: "Library folders" });
     const open = async (f: { name: string }) => {
-      const t0 = Date.now();
-      await nav.getByRole("link", { name: f.name, exact: true }).click();
-      await expect(nav.getByRole("link", { name: f.name, exact: true })).toHaveAttribute("aria-current", "page", { timeout: 60_000 });
-      await expect(page.getByRole("region", { name: f.name, exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByTestId("library-loading")).toHaveCount(0, { timeout: 60_000 });
-      return Date.now() - t0;
+      const link = nav.getByRole("link", { name: f.name, exact: true });
+      await link.hover(); // a person's pointer reaches the tab before the click
+      const t0 = await page.evaluate(() => performance.now());
+      await link.click();
+      return (await shownAt(page, { kind: "tab", name: f.name })) - Math.round(t0);
     };
     const first: number[] = [];
     const again: number[] = [];
     for (let i = 0; i < runs; i++) {
-      await load(page, `/s/${sub}/media`, libraryTabs);
+      await load(page, `/s/${sub}/media`, library);
       await page.waitForTimeout(1500); // what a person does in the first moment: look at the page
       for (const f of folders.slice(1, 4)) first.push(await open(f));
       for (const f of folders.slice(0, 4)) again.push(await open(f));
     }
-    rows.push(`| ${delay} ms | Library tab switch, first visit | n/a | ${median(first)} |`);
-    rows.push(`| ${delay} ms | Library tab switch, revisit | n/a | ${median(again)} |`);
+    // In-app navigation from the menu (what people do most): Library → Contacts → Conversations → Library.
+    const menu: [string, Ready][] = [
+      ["Contacts", { kind: "heading", re: "Contacts" }],
+      ["Conversations", { kind: "heading", re: "Conversations|Inbox" }],
+      ["Library", library],
+    ];
+    const soft: Record<string, number[]> = {};
+    for (let i = 0; i < runs; i++) {
+      await load(page, `/s/${sub}/media`, library);
+      await page.waitForTimeout(1500);
+      for (const [name, ready] of menu) {
+        const link = page.getByRole("navigation").first().getByRole("link", { name, exact: true }).first();
+        await link.hover();
+        const t0 = await page.evaluate(() => performance.now());
+        await link.click();
+        (soft[name] ??= []).push((await shownAt(page, ready)) - Math.round(t0));
+        await page.waitForTimeout(500);
+      }
+    }
+    for (const [name] of menu) rows.push(`| ${delay} ms | Menu → ${name} | n/a | n/a | ${median(soft[name]!)} |`);
+    rows.push(`| ${delay} ms | Library tab switch, first visit | n/a | n/a | ${median(first)} |`);
+    rows.push(`| ${delay} ms | Library tab switch, revisit | n/a | n/a | ${median(again)} |`);
   }
   await setDelay(0);
-  console.log(["", "| DB delay (one way) | Page | TTFB ms | Time to content ms |", "|---|---|---|---|", ...rows, ""].join("\n"));
+  console.log(["", "| DB delay (one way) | Page | TTFB ms | Full HTML ms | Time to content ms |", "|---|---|---|---|---|", ...rows, ""].join("\n"));
 });

@@ -1,5 +1,5 @@
 import "server-only";
-import { countUnfiled, getIntakeOverview, libraryResponsesFolder, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, type LibrarySearch, type LibraryView } from "@asr/core";
+import { countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, type LibrarySearch, type LibraryView } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import Link from "next/link";
 import { IntakeAnswerSections } from "@/components/projects/intake-overview";
@@ -21,13 +21,20 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
   const sub = ctx.subAccount.id;
   const agency = AGENCY_LEVELS.includes(ctx.level);
   const answers = dashboardTabs(ctx).includes("onboarding");
-  // One transaction (each costs round trips to the database). The files of the folder the address names load alongside
-  // the folders; only an address without one (the first tab) or naming a folder that's gone needs a second read.
+  // One transaction (each costs round trips to the database). The files of the folder the address names load with the
+  // folders; only an address without one (the first tab) or naming a folder that's gone needs another read.
   const guess: LibraryView | null = search.archived === "1" ? { kind: "archived" } : search.f === "unfiled" ? { kind: "unfiled" } : search.f && UUID.test(search.f) ? { kind: "folder", id: search.f } : null;
   const filesOf = (tx: UserTx, v: LibraryView) =>
     v.kind === "responses" ? null : listLibraryFilesPage(tx, sub, { folderId: v.kind === "folder" ? v.id : null, archived: v.kind === "archived" });
   const { folders, unfiled, responsesTabId, view, page, intake } = await asUser(async (tx) => {
-    const [folders, unfiled, responsesTabId, guessed] = await Promise.all([listLibraryFolders(tx, sub), countUnfiled(tx, sub), answers ? libraryResponsesFolder(tx, sub) : null, guess && search.responses !== "1" ? filesOf(tx, guess) : null]);
+    // One by one: statements of one transaction share a connection, and sent together they're slower behind the
+    // pooler (packages/core/src/one-by-one.ts).
+    const [folders, unfiled, responsesTabId, guessed] = await oneByOne(
+      () => listLibraryFolders(tx, sub),
+      () => countUnfiled(tx, sub),
+      () => (answers ? libraryResponsesFolder(tx, sub) : null),
+      () => (guess && search.responses !== "1" ? filesOf(tx, guess) : null),
+    );
     const view = libraryView(search, folders, { agency, responsesTabId });
     const page = guess && guessed && libraryViewKey(guess) === libraryViewKey(view) ? guessed : await filesOf(tx, view);
     const intake = view.kind === "responses" ? await getIntakeOverview(tx, sub) : null;
