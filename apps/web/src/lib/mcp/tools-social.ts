@@ -1,13 +1,20 @@
 import "server-only";
 import {
+  checkSocialFeedNow,
   createSocialPost,
   decideSocialPost,
+  deleteSocialFeed,
   deleteSocialPost,
   getSocialPost,
   getSocialSettings,
   listMedia,
   listSocialAccounts,
+  listSocialFeedItems,
+  listSocialFeeds,
   listSocialPosts,
+  saveSocialFeed,
+  setSocialFeedActive,
+  SOCIAL_FEED_DEFAULT_TEMPLATE,
   SOCIAL_FORMATS,
   SOCIAL_MAX_MEDIA,
   updateSocialPost,
@@ -182,6 +189,93 @@ export function socialTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, post_id }) => {
       const a = await account(sub_account_id);
       await ctx.as((tx) => deleteSocialPost(tx, a.scope.subAccountId, post_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  // ── RSS feeds (docs/SOCIAL.md "RSS feeds") ──
+  const feedsUrl = (sub: string) => `${ctx.origin}/s/${sub}/social/feeds`;
+
+  tool(
+    "list_social_feeds",
+    "The social planner's RSS feeds (blog or YouTube feeds turned into posts about once an hour): address, accounts, what happens to new items (draft, approval or schedule at a daily time), the post text, on / off, last check and error, and posts made. With feed_id, also that feed's latest items and what became of them.",
+    { ...subArg, feed_id: z.uuid().optional() },
+    async ({ sub_account_id, feed_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const feeds = await listSocialFeeds(tx, sub);
+        if (!feed_id) return { feeds, url: feedsUrl(sub) };
+        const feed = feeds.find((f) => f.id === feed_id);
+        if (!feed) throw new UserFacingError("No feed with that id (list_social_feeds shows them).");
+        return { feed, items: await listSocialFeedItems(tx, sub, feed_id), url: feedsUrl(sub) };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "save_social_feed",
+    `Add an RSS feed to the social planner, or change one (feed_id; only what you pass changes). The address is read first, so a wrong one is refused. New items become posts with template's text ({{title}}, {{link}}, {{summary}}; default "${SOCIAL_FEED_DEFAULT_TEMPLATE.replace(/\n/g, "\\n")}"): action draft (any account), approval or schedule (Facebook Pages only; with post_at, one a day at that time on the account's clock, otherwise as soon as found). Items already in the feed when it's added are only remembered, and each read makes at most 5 posts. Confirm with the user before turning on approval or schedule.`,
+    {
+      ...subArg,
+      feed_id: z.uuid().optional(),
+      url: z.string().max(1000).optional().describe("The feed's https:// address (needed to add one)"),
+      name: z.string().max(100).optional().describe("Defaults to the feed's own title"),
+      account_ids: z.array(z.uuid()).max(30).optional().describe("Connected accounts (list_social_accounts)"),
+      action: z.enum(["draft", "approval", "schedule"]).optional(),
+      post_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM").nullable().optional().describe("For approval / schedule: one post a day at this time (HH:MM); empty = as soon as an item is found"),
+      template: z.string().max(2000).optional(),
+      active: z.boolean().optional(),
+    },
+    async ({ sub_account_id, feed_id, url, name, account_ids, action, post_at, template, active }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const id = await ctx.as(async (tx) => {
+        let cur = null;
+        if (feed_id) {
+          cur = (await listSocialFeeds(tx, sub)).find((f) => f.id === feed_id);
+          if (!cur) throw new UserFacingError("No feed with that id (list_social_feeds shows them).");
+        } else if (!url) throw new UserFacingError("Give the feed's url to add it.");
+        return saveSocialFeed(tx, a.scope, feed_id ?? null, {
+          url: url ?? cur!.url,
+          name: name ?? cur?.name ?? "",
+          accountIds: account_ids ?? cur?.accountIds ?? [],
+          action: action ?? cur?.action ?? "draft",
+          postAt: post_at === undefined ? (cur?.postAt ?? null) : post_at,
+          template: template ?? cur?.template ?? SOCIAL_FEED_DEFAULT_TEMPLATE,
+          active: active ?? cur?.active ?? true,
+        });
+      });
+      const feed = await ctx.as(async (tx) => (await listSocialFeeds(tx, sub)).find((f) => f.id === id));
+      return { feed, url: feedsUrl(sub) };
+    },
+  );
+
+  tool(
+    "set_social_feed_status",
+    "Turn an RSS feed on or off, or check it now (check_now: read at the next jobs tick, within a minute; the feed must be on).",
+    { ...subArg, feed_id: z.uuid(), active: z.boolean().optional(), check_now: z.boolean().optional() },
+    async ({ sub_account_id, feed_id, active, check_now }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (active === undefined && !check_now) throw new UserFacingError("Pass active, check_now or both.");
+      await ctx.as(async (tx) => {
+        if (active !== undefined) await setSocialFeedActive(tx, sub, feed_id, active);
+        if (check_now) await checkSocialFeedNow(tx, sub, feed_id);
+      });
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "delete_social_feed",
+    "Remove an RSS feed. Posts it already made stay in the planner. Ask the user first.",
+    { ...subArg, feed_id: z.uuid() },
+    async ({ sub_account_id, feed_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => deleteSocialFeed(tx, a.scope.subAccountId, feed_id));
       return { ok: true };
     },
     { destructive: true },

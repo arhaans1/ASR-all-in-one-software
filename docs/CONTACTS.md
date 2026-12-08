@@ -217,7 +217,8 @@ messages sent and received (and internal notes), logged calls, notes, tasks adde
 (with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
 filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
 in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
-Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is.
+Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
+`get_contact_activity` (optional `kinds`, up to 200 items, each with its app link).
 
 ## Lead score
 

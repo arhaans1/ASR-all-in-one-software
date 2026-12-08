@@ -121,6 +121,20 @@ the module and lesson ids.
 | `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
 | `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
 
+### Progress and quiz results
+
+| Tool | What it does |
+|---|---|
+| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, each student's best quiz result per quiz (up to 500), and the Progress tab link. Needs Courses. |
+
+### Lesson comments
+
+| Tool | What it does |
+|---|---|
+| `list_lesson_comments` | `course_id`: the newest 100 comment threads (lesson, author, text, replies), whether comments are on, and the Comments tab link. Needs Courses. |
+| `reply_lesson_comment` | `comment_id`, `text` (up to 2,000 characters): replies as the connected person; the student sees it in the portal. Needs "Edit courses". |
+| `delete_lesson_comment` | Removes a comment and its replies. Needs "Edit courses" (or it's your own reply). |
+
 ### Community posts and events
 
 With the Community module, as the connected person (RLS decides: events need "Moderate the community", pinning is
@@ -135,6 +149,9 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `list_community_events` | Upcoming (default) or past events. |
 | `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
 | `delete_community_event` | Deletes it. |
+| `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
+| `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
+| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
 
 ## Products and checkout links
 
@@ -365,6 +382,12 @@ Changing rules needs an admin with Automations, the same as the rules page.
 | `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
 | `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
 
+## Contact activity
+
+| Tool | What it does |
+|---|---|
+| `get_contact_activity` | `contact_id`, optional `kinds` (message, call, note, task, appointment, deal, payment, form, automation) and `limit` (1-200, default 50): the contact's Activity timeline, newest first, each item with `title`, `detail`, `by` and its app `url`. Each kind follows its module and RLS (docs/CONTACTS.md "Activity"). |
+
 ## Smart lists, tags, trigger links and the chat widget
 
 Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS),
@@ -403,6 +426,24 @@ from the planner's publisher at their time. There's no "post now".
 | `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
 | `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
 | `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
+| `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
+| `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
+| `delete_social_feed` | Removes the feed; posts it made stay. |
+
+## Email signature and agency menu links
+
+Both run as the connected person: the signature is their own profile row; menu links need an agency owner
+(`white_label.manage`; others are refused by RLS).
+
+| Tool | What it does |
+|---|---|
+| `get_email_signature` | The person's email signature (null when none) and the page link. |
+| `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
+| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
+| `move_menu_link` | `direction` up or down. |
+| `delete_menu_link` | Removes it from every client account. |
 
 ## Website audits (agency Prospecting)
 
@@ -429,6 +470,14 @@ Read-only; needs Reporting, and counts only what the person can see in Calendars
 | Tool | What it does |
 |---|---|
 | `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
+
+## Pipeline report
+
+Read-only; needs Reporting, and counts only the deals the person can see (docs/REPORTING.md "Pipeline").
+
+| Tool | What it does |
+|---|---|
+| `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
 ## Conversation and email reports
 

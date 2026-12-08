@@ -126,6 +126,8 @@ posting). Needs "Write and edit social posts" (`social.create`); scheduling need
   the planner. Each feed lists its latest items: already there, post made (with a link) or skipped (and why).
 - Feeds are read about once an hour by the jobs tick (`runSocialFeeds`), **Check now** reads it within a minute, and
   **Turn off** stops it. A feed that can't be read shows why; it's tried again an hour later.
+- The AI connector manages feeds too: `list_social_feeds`, `save_social_feed`, `set_social_feed_status`,
+  `delete_social_feed` (docs/MCP-TOOLS.md "Social planner").
 - Reading: public https addresses only (private and internal addresses are refused, redirects are checked again, at
   most 3), 10 seconds and 2 MB at most (`fetchFeed` in `packages/core/src/social-feeds.ts`; RSS 2.0, RSS 1.0 and Atom).
 - Database (0631–0632): `social_feeds` (RLS: everyone with the planner sees them; `social.create` adds, changes and

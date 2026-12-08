@@ -306,8 +306,10 @@ goes to `app.community_audience(community)`: the main community's members (`port
 group's active members and its course's students, who have an email address, haven't unsubscribed and
 haven't turned announcement emails off. `community_posts.broadcast_id` records the broadcast.
 
-The AI connector can read and write team posts (now or scheduled), pin posts and manage events: docs/MCP-TOOLS.md
-"Community posts and events".
+The AI connector can read and write team posts (now or scheduled), pin posts, manage events, and approve or decline
+members' waiting posts and join requests (`list_community_waiting`, `decide_community_post`, `decide_join_request`; a
+waiting post with a picture is declined in the app so the picture is removed too): docs/MCP-TOOLS.md "Community posts
+and events".
 
 ## Database functions (portal, `withService` after the signed session)
 

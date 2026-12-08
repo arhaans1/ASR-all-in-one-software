@@ -25,6 +25,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     getChatWidget: async () => widget,
     findDuplicateGroups: async () => [{ reason: "phone", key: "9810000001", contacts: [{ id: LIST }, { id: LINK }] }],
     getContact: async (_tx: unknown, _sub: string, id: string) => (id === LIST || id === LINK ? { id } : null),
+    contactActivity: async (_tx: unknown, _sub: string, _id: string, opts: unknown) => (
+      calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" }]
+    ),
     mergeContacts: async (_tx: unknown, keep: string, ids: string[]) => (calls.push(["merge", keep, ids]), ids.length),
     tagUses: async () => [{ kind: "automation", id: "w", name: "Welcome" }],
     renameTag: async (_tx: unknown, sub: string, from: string, to: string) => (calls.push(["renameTag", sub, from, to]), { contacts: 3, uses: 1 }),
@@ -160,5 +163,16 @@ describe("MCP duplicate contact tools", () => {
     expect(calls).toEqual([["merge", LIST, [LINK]]]);
     await expect(setup()("merge_contacts")({ keep_id: LIST, merge_ids: [CHAT] })).rejects.toThrow(/No contact with id/);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("MCP contact activity", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("returns the timeline with app links, only for contacts in the account", async () => {
+    const out = (await setup()("get_contact_activity")({ contact_id: LIST, kinds: ["message"], limit: 10 })) as { items: { url: string }[]; url: string };
+    expect(out.items[0]!.url).toBe(`https://crm.example.test/s/${SUB}/conversations?c=x`);
+    expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 10 }]);
+    await expect(setup()("get_contact_activity")({ contact_id: CHAT, limit: 10 })).rejects.toThrow(/No contact/);
   });
 });
