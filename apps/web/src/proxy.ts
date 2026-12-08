@@ -1,12 +1,13 @@
 import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
+import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parseSiteRoute, type SiteRoute } from "@asr/core/public-cache";
+import { PAGE_VISIT_COOKIE, PAGE_VISIT_MAX_AGE, TRACKING_HEADER } from "@asr/core/tracking";
 import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
-import { mfaRequired } from "@asr/core/two-factor";
-import { getDatabase, withAnon, withUser, type UserClaims } from "@asr/db";
+import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAppHost } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
-import { pageVisit, TRACKED_PAGE, withVisitCookies } from "@/lib/tracker";
+import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 
@@ -43,6 +44,36 @@ const OPEN_PATHS = new Set([
   "/sw.js",
   "/offline.html",
 ]);
+
+// The proxy runs at the edge near each visitor, far from the database (Singapore): a database lookup here costs a round
+// trip across the region per query, and a fresh connection on every cold start. Clients' domains are routed from an
+// edge-cached answer instead (docs/FUNNELS.md "Speed"); the database lookups below are the fallback for addresses with
+// nothing live on them (404 pages, old addresses, redirects) or when that answer can't be had.
+const routeCache = new Map<string, { value: SiteRoute; expires: number }>();
+async function siteRoute(host: string, slugKey: string): Promise<SiteRoute | null> {
+  const key = `${host}/${slugKey}`;
+  const hit = routeCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const origin = (process.env.APP_URL ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\//.test(origin)) return null;
+  const value = await fetch(`${origin}/api/site-route/${encodeURIComponent(host)}/${slugKey}`, { signal: AbortSignal.timeout(2500), headers: { accept: "application/json" } })
+    .then(async (res) => (res.ok || res.status === 404 ? parseSiteRoute(await res.json()) : null))
+    .catch(() => null);
+  if (!value) return null; // not remembered: the next visit asks again
+  if (routeCache.size > 5000) routeCache.clear();
+  routeCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
+/** A rewrite to a page from the edge cache: the visit's tracking goes in a short-lived cookie the page's tracker reads. */
+function cachedRewrite(request: NextRequest, pathname: string, visit: PageVisit) {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  url.search = ""; // utm_*, fbclid…: read by the page itself, so every visitor shares one cached copy
+  const res = withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+  const fields = visit.cookies.length || visit.headers.has(TRACKING_HEADER) ? visit.headers.get(TRACKING_HEADER) : null;
+  if (fields && fields.length < 3800) res.cookies.set(PAGE_VISIT_COOKIE, fields, { path: "/", secure: true, sameSite: "lax", maxAge: PAGE_VISIT_MAX_AGE, httpOnly: false });
+  return res;
+}
 
 // Small per-instance cache so busy pages don't hit the database on every request.
 const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();
@@ -106,38 +137,36 @@ function moved(request: NextRequest, pathname: string) {
   url.pathname = pathname;
   return NextResponse.redirect(url, 308);
 }
-// Two-step sign-in: people without a second factor are remembered briefly, so most requests don't ask
-// the database. People with one are asked every time until their session is at aal2. Remembered per
-// session, not per person: a new sign-in right after adding an authenticator must still ask for the code.
-const noFactorCache = new Map<string, number>();
-async function needsSecondStep(claims: UserClaims) {
-  if (claims.aal === "aal2") return false;
-  const key = `${claims.sub}:${claims.session_id ?? ""}`;
-  const until = noFactorCache.get(key);
-  if (until && until > Date.now()) return false;
-  const required = await withUser(getDatabase(), claims, (tx) => mfaRequired(tx)).catch((error) => {
-    // A database hiccup shouldn't lock everyone out; pages still need the database to show anything.
-    console.error("two-step check failed", (error as Error).message);
-    return false;
-  });
-  if (!required) {
-    if (noFactorCache.size > 10_000) noFactorCache.clear();
-    noFactorCache.set(key, Date.now() + 30_000);
-  }
-  return required;
-}
 
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
+  // Edge-cached copies are only reached through the rewrites below (for a host the page was found on), never directly.
+  if (request.nextUrl.pathname.startsWith("/cdn/")) return new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/site-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
-    const site = await lookupDomain(host);
+    const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
+    const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);
+    let notClientDomain = false;
+    if (slugKey === HOME_ROUTE_SLUG || /^[a-z0-9-]{1,64}$/.test(slugKey)) {
+      const route = await siteRoute(host, slugKey);
+      // Not a client's domain (an agency's own app address, say): the app answers, as below.
+      if (route && !route.subAccountId) notClientDomain = true;
+      if (route?.subAccountId && route.kind && route.slug) {
+        const visit = pageVisit(request, host);
+        const read = request.method === "GET" || request.method === "HEAD";
+        if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams)) return cachedRewrite(request, `/cdn/${route.kind === "html" ? "html" : "page"}/${host}/${route.slug}`, visit);
+        // Rendered for this visitor: a split test, a thank-you page after paying, a paid video's watch link.
+        const url = request.nextUrl.clone();
+        url.pathname = route.kind === "html" ? `/site/${route.subAccountId}/${route.slug}` : `/p/${route.subAccountId}/${route.slug}`;
+        return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+      }
+    }
+    const site = notClientDomain ? null : await lookupDomain(host);
     if (site) {
-      const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       // Search engines' files for the domain (docs/FUNNELS.md "Sitemap, robots.txt and redirects").
       if (path === "/robots.txt" || path === "/sitemap.xml" || path === "/site-icon") {
@@ -191,12 +220,16 @@ export async function proxy(request: NextRequest) {
       if (to) return moved(request, `/p/${pagePath[1]}/${to}`);
     }
   }
+  // Pop-ups and embeds from forms.js (the visitor's tracking after #): the form comes from the edge cache.
+  const formPath = /^\/f\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(p);
+  const formMode = formPath && (request.method === "GET" || request.method === "HEAD") ? cachedFormMode(request.nextUrl.searchParams) : null;
+  if (formPath && formMode) return cachedRewrite(request, `/cdn/form/${formPath[1]}/${formMode}/${request.nextUrl.searchParams.get("asr_style") || "-"}`, pageVisit(request, host));
   // Visitor pages: the native tracker's first-party cookies (docs/FORMS.md "Tracking").
   if (TRACKED_PAGE.test(p)) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 
@@ -226,19 +259,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // Two-step sign-in: a password-level session of someone with an authenticator app confirms a code
-  // first (docs/ARCHITECTURE.md "Two-step sign-in"). /auth pages (the code page, sign-out) stay open.
-  if (signedIn && !path.startsWith("/auth/") && path !== "/login" && (await needsSecondStep(data!.claims as UserClaims))) {
-    if (path.startsWith("/api/")) return NextResponse.json({ error: "Confirm your sign-in code first." }, { status: 401 });
-    const mfaUrl = request.nextUrl.clone();
-    mfaUrl.pathname = "/auth/mfa";
-    mfaUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
-    const redirect = NextResponse.redirect(mfaUrl);
-    // Keep a session the check above just refreshed.
-    for (const c of response.cookies.getAll()) redirect.cookies.set(c);
-    return redirect;
-  }
-
+  // Two-step sign-in (a code from an authenticator app) is checked by the pages and actions themselves, next to the
+  // database (requireRealUser in lib/session.ts): checked here, at the edge, it cost a database round trip from the
+  // visitor's region on most clicks.
   return response;
 }
 

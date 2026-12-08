@@ -48,6 +48,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule, requireSubAccount } from "@/lib/session";
+import { purgeAccountPages } from "@/lib/public-cache";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/pages`;
 
@@ -216,6 +217,7 @@ export async function publishPageAction(subAccountId: string, pageId: string, pu
   return runDataAction(async () => {
     await scopeFor(subAccountId);
     await asUser((tx) => (publish ? publishPage(tx, subAccountId, pageId) : unpublishPage(tx, subAccountId, pageId)));
+    purgeAccountPages(subAccountId);
     revalidatePath(base(subAccountId));
     return null;
   });

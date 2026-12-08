@@ -5,6 +5,7 @@ import {
   captureRequestTracking,
   cleanTracking,
   COOKIE,
+  PAGE_VISIT_COOKIE,
   decodeFields,
   decodeState,
   encodeFields,
@@ -367,5 +368,43 @@ describe("website pages: the tracker script", () => {
     expect(got).toMatchObject({ utm_campaign: "diwali", fbp: `fb.1.${NOW}.1`, event_source_url: "https://x.in/p/offer?utm_campaign=diwali" });
     expect(got.ip_address).toBeUndefined();
     delete (globalThis as { location?: unknown }).location;
+  });
+});
+
+describe("tracker on pages from the edge cache", () => {
+  const run = (cookie: string, hash = "") => {
+    const w: Record<string, unknown> = {};
+    const g = globalThis as unknown as { location?: unknown; navigator?: unknown };
+    const saved = { location: g.location, navigator: g.navigator };
+    g.location = { hash, href: "https://lp.example.com/" };
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie });
+    } finally {
+      g.location = saved.location;
+    }
+    return (w.asrTracking as { data: Record<string, string> }).data;
+  };
+  const visit = { visitor_id: "11111111-2222-4333-8444-555555555555", utm_source: "fb", landing_page_url: "https://lp.example.com/?x=é" };
+
+  it("reads this visit's tracking from the proxy's short-lived cookie", () => {
+    const data = run(`a=1; ${PAGE_VISIT_COOKIE}=${encodeFields(visit)}; b=2`);
+    expect(data).toMatchObject(visit);
+  });
+
+  it("lets a pop-up form take the page's tracking from #asr_trk, over its own", () => {
+    const data = run(`${PAGE_VISIT_COOKIE}=${encodeFields(visit)}`, `#asr_trk=${encodeFields({ utm_source: "parent", utm_campaign: "launch" })}`);
+    expect(data).toMatchObject({ visitor_id: visit.visitor_id, utm_source: "parent", utm_campaign: "launch" });
+  });
+
+  it("ignores keys that aren't tracking fields and broken values", () => {
+    const data = run(`${PAGE_VISIT_COOKIE}=${encodeFields({ visitor_id: visit.visitor_id, evil: "x" } as never)}`, "#asr_trk=%%%");
+    expect(data).toEqual({ visitor_id: visit.visitor_id });
+  });
+
+  it("keeps the server's values on pages rendered per visit", () => {
+    const w: Record<string, unknown> = {};
+    (globalThis as unknown as { location: unknown }).location = { hash: "", href: "https://x/" };
+    new Function("window", "document", trackerCode({ visitor_id: visit.visitor_id, utm_source: "server" }, {}))(w, { cookie: `${PAGE_VISIT_COOKIE}=${encodeFields({ ...visit, utm_source: "cookie" })}` });
+    expect((w.asrTracking as { data: Record<string, string> }).data.utm_source).toBe("server");
   });
 });

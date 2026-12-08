@@ -33,6 +33,7 @@ import type { z } from "zod";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { purgeAccountPages } from "@/lib/public-cache";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/funnels`;
 
@@ -123,6 +124,7 @@ export async function publishFunnelAction(subAccountId: string, funnelId: string
       await unpublishFunnel(tx, subAccountId, funnelId);
       return null;
     });
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return warning;
   });
@@ -192,6 +194,7 @@ export async function publishFunnelStepPageAction(subAccountId: string, funnelId
   return runDataAction(async () => {
     await adminScope(subAccountId);
     await asUser((tx) => publishFunnelStepPage(tx, subAccountId, funnelId, stepId));
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return null;
   });

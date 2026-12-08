@@ -1,4 +1,5 @@
 import "server-only";
+import { purgeAccountPages } from "@/lib/public-cache";
 import {
   addPopupForm,
   duplicateFunnel,
@@ -440,18 +441,20 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool("unpublish_page", "Take a live page offline (its draft is kept). Only when the user asks.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
     const a = await ctx.account(sub_account_id);
-    return ctx.as(async (tx) => {
+    const result = await ctx.as(async (tx) => {
       const page = await getPage(tx, a.scope.subAccountId, page_id);
       if (!page) throw new UserFacingError("No page with that id.");
       await unpublishPage(tx, a.scope.subAccountId, page_id);
       if (canManage(a.level)) await syncPageFunnels(tx, a.scope.subAccountId, page_id);
       return { ok: true };
     });
+    purgeAccountPages(a.scope.subAccountId);
+    return result;
   });
 
   tool("publish_page", "Make the page's current draft live. Only when the user asks.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
     const a = await ctx.account(sub_account_id);
-    return ctx.as(async (tx) => {
+    const result = await ctx.as(async (tx) => {
       const page = await getPage(tx, a.scope.subAccountId, page_id);
       if (!page) throw new UserFacingError("No page with that id.");
       await publishPage(tx, a.scope.subAccountId, page_id);
@@ -459,6 +462,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       if (canManage(a.level)) await syncPageFunnels(tx, a.scope.subAccountId, page_id);
       return { ok: true, liveUrl: urls(a.scope.subAccountId).live(page.slug), domainUrls: await domainUrls(tx, a.scope.subAccountId, page_id, page.slug) };
     });
+    purgeAccountPages(a.scope.subAccountId);
+    return result;
   });
 
   const funnelUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/funnels/${id}`;
@@ -626,7 +631,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => {
+      const result = await ctx.as(async (tx) => {
         const warning = published ? (await publishFunnel(tx, sub, funnel_id, { allowPlaceholders: !!allow_placeholders }))?.warning : null;
         if (!published) await unpublishFunnel(tx, sub, funnel_id);
         const f = (await getFunnel(tx, sub, funnel_id))!;
@@ -638,6 +643,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           ...(warning ? { warning } : {}),
         };
       });
+      purgeAccountPages(sub);
+      return result;
     },
   );
 
@@ -822,6 +829,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         if (position === 1 && f.steps.length) await moveFunnelStep(tx, sub, funnel_id, added.id, 0);
         if (publish && added.pageId) await publishFunnelStepPage(tx, sub, funnel_id, added.id);
       });
+      if (publish) purgeAccountPages(sub);
       return stepList(sub, funnel_id);
     },
   );

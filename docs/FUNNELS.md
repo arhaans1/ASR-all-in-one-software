@@ -857,3 +857,30 @@ once the page is published:
 - **Favicon:** an https image (`domains.favicon_url`). Pages on the domain link `/site-icon`, which the proxy sends to
   `app/site-files/[file]/route.ts` and which redirects to the image (cached for an hour); website pages get the
   link added unless their HTML names an icon. The app's own addresses show no client icon.
+
+## Speed (edge cache)
+
+Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't wait for a function to start or for
+the database. Files: `packages/core/src/public-cache.ts`, `apps/web/src/lib/public-cache.ts`, `apps/web/src/proxy.ts`,
+`apps/web/src/app/api/site-route/`, `apps/web/src/app/cdn/`, migration `0844_public_cache.sql`.
+
+- **Which page an address shows:** the proxy (which runs at the visitor's nearest Vercel edge, not in Singapore) asks
+  `/api/site-route/<host>/<slug>` (`_` is the home page). That answer is itself cached at the edge (an hour, or until
+  purged): the client account, the page's slug, its kind (sections or website HTML), and whether it must be drawn per
+  visitor. Addresses it doesn't know (old addresses, redirects, robots.txt, 404s) fall back to the earlier per-request
+  lookups (`resolve_domain` and the rest).
+- **Cached copies:** the proxy rewrites to `/cdn/page/<host>/<slug>` (sections), `/cdn/html/<host>/<slug>` (website
+  pages) or, for pop-up and embedded forms, `/cdn/form/<id>/<popup|embed>/<style>`. These are static renders (ISR)
+  without the query string. Asking for `/cdn/…` directly is a 404, so a client's HTML is never served on the app's own
+  address. Booking pages refresh every minute (open times); everything else every hour at the latest.
+- **Drawn per visitor instead** (no cache): a running A/B test (`app.page_ab_running`), Paid VSL watch pages, thank-you
+  pages with `asr_ty`, and pages opened with `?v=`.
+- **The visitor's tracking** (UTMs, click ids, first page) can't be in a shared copy. The proxy puts it in a short-lived
+  cookie the page's tracker reads (`_asr_pv`, 2 minutes), and `forms.js` hands it to an embedded form after `#asr_trk=`
+  rather than in the query, so the form's address stays cacheable.
+- **Refreshing:** cached copies carry the tags `site:<client account>` and `domain:<host>`. Database triggers on pages,
+  funnels, forms, domains, tracking, custom values, calendars and the rest queue the tags in `app.public_cache_dirty`.
+  The every-minute tick claims them (`app.public_cache_claim`) and purges them, so a change is live within about a
+  minute. Publishing or unpublishing in the app or through MCP purges the account at once.
+- **Pop-up forms:** `forms.js` loads up to three of the page's pop-up forms out of sight once the page has loaded and
+  is idle, and shows the loaded one when a button is clicked. A closed pop-up stays loaded unless it was submitted.

@@ -422,6 +422,12 @@ export function visitTracking(input: { url: string; cookie: CookieReader; referr
 
 /** The page's tracking values for its HTML (website pages, hosted forms): passed proxy → page in a request header. */
 export const TRACKING_HEADER = "x-asr-trk";
+/**
+ * This page view's tracking for pages served from the edge cache (the same HTML for every visitor): the proxy sets it
+ * (readable by the page, two minutes) and the tracker reads it, since the cached HTML can't carry it.
+ */
+export const PAGE_VISIT_COOKIE = "_asr_pv";
+export const PAGE_VISIT_MAX_AGE = 120;
 export const encodeFields = (v: TrackingValues) => b64urlEncode(JSON.stringify(v));
 export function decodeFields(raw: string | null | undefined): TrackingValues {
   if (!raw || raw.length > 12_000) return {};
@@ -494,8 +500,14 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
   const token = typeof options.pageToken === "string" && /^[A-Za-z0-9._-]{10,120}$/.test(options.pageToken) ? options.pageToken : "";
   const names: Record<string, string> = {};
   for (const [d, n] of Object.entries(options.names ?? {})) if (/^[A-Za-z]{1,40}$/.test(d) && typeof n === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)) names[d] = n;
-  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, l: options.lead !== false, n: names };
+  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE };
   const core =
+    // A page from the edge cache has no visit inside: it's in the proxy's short-lived cookie. A form in a pop-up or embed
+    // (forms.js) takes the page around it's tracking from #asr_trk: that's the visit that counts.
+    "function rd(s){try{var b=atob(s.replace(/-/g,'+').replace(/_/g,'/')),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);var o=JSON.parse(new TextDecoder().decode(u));return o&&typeof o==='object'?o:null}catch(x){return null}}" +
+    "function put(o){if(!o)return;for(var i=0;i<c.K.length;i++){var v=o[c.K[i]];if(typeof v==='string'&&v.length<=2000)data[c.K[i]]=v}}" +
+    "if(!data.visitor_id){try{var m=new RegExp('(?:^|; *)'+c.C+'=([A-Za-z0-9_-]+)').exec(d.cookie||'');if(m)put(rd(m[1]))}catch(x){}}" +
+    "try{var h=/[#&]asr_trk=([A-Za-z0-9_-]+)/.exec(location.hash||'');if(h)put(rd(h[1]))}catch(x){}" +
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
     "function send(u,b){try{if(!(navigator.sendBeacon&&navigator.sendBeacon(u,new Blob([b],{type:'text/plain'}))))fetch(u,{method:'POST',body:b,keepalive:true,credentials:'omit',headers:{'content-type':'text/plain'}}).catch(function(){})}catch(x){}}" +
