@@ -220,6 +220,14 @@ describe("manual onboarding", () => {
     expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, agencyId, { name: "One too many" })))).toMatch(/allows 1 client account\./i);
     await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, agencyId));
   });
+
+  it("self-managed accounts (docs/ONBOARDING-REVAMP.md §6): the type is set on creation and doesn't leak to the next account", async () => {
+    const [self, next] = await as(u.owner, async (tx) => [await onboardClient(tx, agencyId, { name: "Solo Shop", management: "self" }), await onboardClient(tx, agencyId, { name: "Managed Shop" })]);
+    const kind = async (id: string) => (await t.admin.select({ m: subAccounts.management }).from(subAccounts).where(eq(subAccounts.id, id)))[0]!.m;
+    expect(await kind(self!.subAccountId!)).toBe("self");
+    expect(await kind(next!.subAccountId!)).toBe("managed");
+    expect((await as(u.owner, (tx) => getSubAccountAccess(tx, u.owner, self!.subAccountId!)))!.subAccount.management).toBe("self");
+  });
 });
 
 describe("onboarding after checkout", () => {

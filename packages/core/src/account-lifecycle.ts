@@ -40,12 +40,26 @@ export const subAccountEditInput = z.object({
   timezone: z.string().trim().min(1, "Pick a time zone").max(64),
   /** Only agency staff who can create client accounts may change it; leave empty to keep it. */
   kind: z.enum(["client", "internal"]).optional(),
+  /** Managed by the agency or self-managed by the client (sub_accounts.create); leave empty to keep it. */
+  management: z.enum(["managed", "self"]).optional(),
 });
 
-/** A client account's name and time zone (settings.edit), and whether it's a client or the agency's own (sub_accounts.create). */
+/**
+ * A client account's name and time zone (settings.edit), whether it's a client or the agency's own, and who manages it
+ * (both sub_accounts.create).
+ */
 export async function updateSubAccount(tx: UserTx, subAccountId: string, input: z.input<typeof subAccountEditInput>) {
   const d = subAccountEditInput.parse(input);
   await guarded(() => tx.execute(sql`select app.update_sub_account(${subAccountId}::uuid, ${d.name}, ${d.timezone}, ${d.kind ?? null})`));
+  if (d.management) await setSubAccountManagement(tx, subAccountId, d.management);
+}
+
+/**
+ * Managed by the agency or self-managed by the client (docs/ONBOARDING-REVAMP.md §6; sub_accounts.create). To
+ * self-managed, the agency's fixed Library folders become ordinary folders; back to managed, the template is applied again.
+ */
+export async function setSubAccountManagement(tx: UserTx, subAccountId: string, management: "managed" | "self") {
+  await guarded(() => tx.execute(sql`select app.set_sub_account_management(${subAccountId}::uuid, ${management})`));
 }
 
 /** sub_accounts.delete: archive a client account. `confirm` must be its name, exactly. */
