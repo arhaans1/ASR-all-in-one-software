@@ -1,10 +1,12 @@
 import "server-only";
 import {
   addDocumentSigner,
+  clearDocumentPayment,
   deleteDocument,
   deliverMessage,
   getDocument,
   listDocumentSigners,
+  refreshDocumentClient,
   removeDocumentPayment,
   removeDocumentSigner,
   SEND_CHANNELS,
@@ -17,7 +19,8 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 
 /**
  * The rest of a document's page (docs/DOCUMENTS.md): deleting a draft, the Signers card (more people who sign on their
- * own links) and taking back a payment recorded by mistake. Runs as the person under RLS through the app's own core
+ * own links), taking back a payment recorded by mistake and refreshing the client's details from the contact.
+ * Countersigning ("We sign it too") stays in the app: it's a person's signature. Runs as the person under RLS through the app's own core
  * functions; the document is looked up in this account first.
  */
 export function documentExtraTools(tool: ToolFn, ctx: McpCtx) {
@@ -111,5 +114,33 @@ export function documentExtraTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  tool(
+    "clear_document_payment",
+    "Take back a payment marked on an invoice the old way (one amount, no payment rows: get_document shows paidAt and no payments). Payments listed in get_document's payments are removed one by one with remove_document_payment; online (Razorpay) payments are refunded from Payments instead. Ask the user first.",
+    { ...subArg, document_id: z.uuid() },
+    async ({ sub_account_id, document_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await doc(sub, document_id);
+      await ctx.as((tx) => clearDocumentPayment(tx, sub, document_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "refresh_document_client",
+    "Copy the client's current details (name, email, phone, address, company, GSTIN and state, which sets the place of supply) from the linked contact and company onto a document, after they changed. Documents without a contact can't be refreshed.",
+    { ...subArg, document_id: z.uuid() },
+    async ({ sub_account_id, document_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await doc(sub, document_id);
+      await ctx.as((tx) => refreshDocumentClient(tx, sub, document_id));
+      const d = await doc(sub, document_id);
+      return { ok: true, client: d.client, placeOfSupply: d.placeOfSupply };
+    },
   );
 }

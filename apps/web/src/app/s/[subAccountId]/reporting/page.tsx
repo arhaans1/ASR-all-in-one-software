@@ -1,6 +1,7 @@
 import { canManage, clientReportParallel, formatMoney, goalFilterOptions, listGoals, reportDays } from "@asr/core";
 import Link from "next/link";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
+import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -24,7 +25,7 @@ export default async function ReportingPage({ params, searchParams }: { params: 
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
   return (
     <>
-      <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<RangeTabs base={`/s/${subAccountId}/reporting`} days={days} />} />
+      <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={`/s/${subAccountId}/reporting`} days={days} /><PrintReportButton /></div>} />
       <GoalsCard subAccountId={subAccountId} goals={goals} canEdit={canEdit} options={options} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="New leads" value={num(k.newContacts)} current={k.newContacts} previous={r.previous.newContacts} />
@@ -55,7 +56,7 @@ export default async function ReportingPage({ params, searchParams }: { params: 
           </CardBody>
         </Card>
       </div>
-      <nav aria-label="Reports" className="mt-6 flex flex-wrap gap-2 text-sm" data-report-links="">
+      <nav aria-label="Reports" className="mt-6 flex flex-wrap gap-2 text-sm print:hidden" data-report-links="">
         {(
           [
             ["attribution", "Attribution"],

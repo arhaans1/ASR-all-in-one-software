@@ -3,6 +3,7 @@
 import {
   agencyEmailBrand,
   canManage,
+  deleteTeam,
   INVITE_VALID_DAYS,
   invitationEmail,
   invitationForResend,
@@ -12,6 +13,7 @@ import {
   removeSubAccountMember,
   renewInvitation,
   revokeInvitation,
+  saveTeam,
   sendPlatformEmail,
   setAgencyMemberRole,
   updateSubAccountMember,
@@ -165,5 +167,26 @@ export async function revokeInvitationAction(invitationId: string, path: string,
   return runAction(async () => {
     await asUser((tx) => revokeInvitation(tx, invitationId));
     revalidatePath(path);
+  });
+}
+
+// ── Teams inside a client account (the "team" data scope) ───────────────────────────
+
+/** Creates or edits a team: its name and exactly who is on it (checkboxes named memberIds). RLS: users.manage_users. */
+export async function saveTeamAction(subAccountId: string, teamId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    const memberIds = form.getAll("memberIds").filter((v): v is string => typeof v === "string" && v.length > 0);
+    await asUser((tx) => saveTeam(tx, { agencyId: ctx.agency.id, subAccountId }, { id: teamId, name: formText(form, "name"), memberIds }));
+    revalidatePath(`/s/${subAccountId}/team`);
+    return { message: teamId ? "Team saved." : "Team added." };
+  });
+}
+
+export async function deleteTeamAction(subAccountId: string, teamId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => deleteTeam(tx, subAccountId, teamId));
+    revalidatePath(`/s/${subAccountId}/team`);
   });
 }
