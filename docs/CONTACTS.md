@@ -228,7 +228,8 @@ automations do.
   automation in the **Lead scoring** folder (that event as the trigger, one **Change lead score** step) and turned on,
   so it logs, pauses and runs like any other; edit, turn off or delete it on the rules page. One changed in the builder
   into something more is listed apart and edited there. A contact counts once per rule while a run of it is still
-  going (runs finish within a minute). Admins only (`packages/core/src/lead-scoring.ts`).
+  going (runs finish within a minute). Admins only (`packages/core/src/lead-scoring.ts`). MCP: `list_lead_scoring_rules`,
+  `save_lead_scoring_rule`, `set_lead_scoring_rule_status`, `delete_lead_scoring_rule` (docs/MCP-TOOLS.md).
 - Change it on the contact's page (**Lead score** card) or with the **Change lead score** automation step (add,
   subtract or set). `{{contact.lead_score}}` works in messages.
 - **Lead score reached** (automation trigger) starts when the score rises to a level or past it, e.g. 50 to hand a

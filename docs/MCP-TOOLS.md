@@ -310,6 +310,19 @@ behind, not_started or ended) and `url` (Reporting).
 Goals inside automations (the workflow `goal` step and exit goals) and A/B test goals are separate: they're set
 with `create_workflow` / `update_workflow` and the A/B test tools.
 
+## Lead scoring rules
+
+"When a contact does X, add or take away N points" (docs/CONTACTS.md "Scoring rules"). Each rule is an automation in
+the **Lead scoring** folder; these tools only change rules, never other automations (use `update_workflow` for those).
+Changing rules needs an admin with Automations, the same as the rules page.
+
+| Tool | What it does |
+|---|---|
+| `list_lead_scoring_rules` | The rules (`id`, `name`, `event`, `ref`, `points`, `on`), automations in the folder that were edited into something else (`other`), the `events` and the page `url`. |
+| `save_lead_scoring_rule` | `event`, `points` (-1000 to 1000, not 0), optional `ref` (the form / calendar / product / page / trigger link / webinar / course id, or the tag for `tag_added`; empty = any) and `ref_label` (its name, for the rule's name). With `rule_id` it changes that rule. Turned on straight away. |
+| `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
+| `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
+
 ## Attribution
 
 Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md).
