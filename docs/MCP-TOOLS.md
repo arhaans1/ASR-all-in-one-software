@@ -416,7 +416,7 @@ it is admin-only).
 | Tool | What it does |
 |---|---|
 | `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
-| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. |
+| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
 | `delete_smart_list` | Deletes the saved filter; the contacts stay. |
 | `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
 | `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
@@ -598,3 +598,132 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 
 Everything runs as the signed-in person under row-level security, so module access and team permissions apply as in
 the app; the calendar push after a move or status change is the same trusted step the app's actions use.
+
+## Deleting and copying
+
+Each runs as the person under row-level security. The item is looked up first (an id from another client account
+is refused) and, where the database would quietly ignore a delete the person isn't allowed, again afterwards, so
+the tool says so instead of reporting success. Ask the user before deleting.
+
+| Tool | What it does |
+|---|---|
+| `delete_workflow` | Deletes an automation with its history and runs (pause it with `set_workflow_status` to stop it for now). |
+| `duplicate_workflow` | Copies an automation as a draft ("<name> (copy)"); an incoming-webhook trigger gets a new link. Returns `id` and `url`. |
+| `stop_workflow_run` | Stops one contact's run (admins); `enrollment_id` from `get_workflow`'s recent activity, which must belong to `workflow_id`. A run that already ended is left alone. |
+| `delete_calendar` | Deletes a calendar (admins) with its appointments; `update_calendar` `status: "paused"` stops bookings instead. |
+| `delete_custom_value` | Deletes a custom value; `{{custom_values.<key>}}` then shows nothing. |
+| `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
+| `delete_project` | Deletes a project with its board, updates and notes. |
+| `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Contact extras
+
+| Tool | What it does |
+|---|---|
+| `pin_contact_note` | Pins a note to the top of its contact's notes (`pinned: false` unpins). Note ids from `get_contact`. |
+| `delete_contact_call` | Deletes a logged call (who logged it, or an admin). |
+| `update_custom_field` | Renames a custom field (by `field_key`) or changes its choices or placeholder (admins); only what's passed changes; key and type stay. The app's own fields are refused. |
+| `delete_custom_field` | Deletes a custom field and its values on every contact (or deal) (admins). |
+| `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
+| `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
+
+`update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
+
+## Roles and people's access
+
+Only this client account's own role templates (`place: "account"` in `list_roles`) are edited or deleted here; the
+built-in and agency roles belong to the agency. The database functions check that the person may make the change and
+never hand out keys they don't hold. Nobody changes their own access.
+
+| Tool | What it does |
+|---|---|
+| `update_role` | Changes an own role's name, `data_scope` and / or full permission list (only what's passed); applies to everyone holding it. Returns `holders`. |
+| `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
+| `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
+| `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+
+## Documents: drafts, signers and payments
+
+| Tool | What it does |
+|---|---|
+| `delete_document` | Deletes a draft (sent ones are voided with `void_document`). |
+| `list_document_signers` | The other signers in order, whether they signed, and each one's own link once the document is sent. |
+| `add_document_signer` | Adds a contact who signs on their own link (up to 5; signing on, nobody signed yet). |
+| `remove_document_signer` | Takes a signer off (before anyone signed). |
+| `send_document_to_signer` | Emails or WhatsApps a signer their link (after the document went to the client). |
+| `remove_document_payment` | Takes back an invoice payment recorded by mistake; online payments are refunded from Payments instead. |
+
+## Community settings
+
+| Tool | What it does |
+|---|---|
+| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
+| `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
+| `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
+
+## Project and custom object details
+
+| Tool | What it does |
+|---|---|
+| `update_project` | Changes a project's name, operator or links (Drive, assets, start video, worksheet; `""` clears); only what's passed. |
+| `update_custom_object` | Renames a custom object (by id or key), its description or main field label; key, fields and records stay. |
+
+`update_conversation` also takes `mark_read` (unread count to 0, as opening it does).
+
+## More deletes and pins
+
+| Tool | What it does |
+|---|---|
+| `delete_team_task` | Deletes a task from a team board you can edit (yours by default). |
+| `delete_website_audit` | Deletes a saved website audit of this agency (who ran it, or an admin); its report link stops working. |
+| `pin_custom_report` | Shows a saved custom report on your own Dashboard (`pinned: false` takes it off). |
+
+## Agency settings
+
+| Tool | What it does |
+|---|---|
+| `get_agency_settings` | The agency's name, brand colour, logo, Meta Business ID and onboarding welcome video. |
+| `update_agency_settings` | Agency owners change the name, brand colour (dark enough for white text), Meta Business ID or welcome video (`""` removes those two); the rest stays. |
+
+## Agency team, field order and community posts
+
+| Tool | What it does |
+|---|---|
+| `set_agency_member_role` | Agency owners make someone on the team an owner or staff (at least one owner stays). |
+| `remove_agency_member` | Agency owners remove someone else from the agency team. |
+| `reorder_custom_fields` | Puts custom fields in the order of the keys given; other fields keep their places. |
+| `delete_community_post` | Deletes a community post with its comments and uploaded image (moderators or its writer). |
+| `get_activity_log` | Who changed what, newest first: the whole agency (`agency_id`), one client account (admins) or one contact's history; filters by person, action and item type, paged with `before`. |
+| `get_agency_usage` | The agency's plan and this month's use of it: client accounts, seats, contacts, built-in emails, WhatsApp and AI requests. |
+
+## Agency templates
+
+Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The database checks "Manage templates" for each step.
+
+| Tool | What it does |
+|---|---|
+| `list_templates` | The agency's templates: what each holds, its version, accounts with copies, plans using it and its share link. |
+| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template. |
+| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. |
+| `refresh_template` | Captures it again from its source account as the next version. |
+| `list_template_accounts` | Accounts with copies from it and the version each last got. |
+| `push_template` | Pushes the current version into up to 100 accounts: untouched copies updated, new items added as drafts, nothing deleted. |
+| `share_template` | Turns its share link on (a new link) or off. |
+| `import_shared_template` | Imports a copy of another agency's shared template from its link. |
+| `delete_template` | Deletes a template; accounts keep what they got. |
+
+## Client plans and features
+
+| Tool | What it does |
+|---|---|
+| `list_client_plans` | The agency's client plans (price in rupees, interval, template, each feature's state), every account's plan and overrides, and the feature list. |
+| `save_client_plan` | Adds a plan, or changes one's name, price or interval; the rest stays. |
+| `delete_client_plan` | Deletes a client plan. |
+| `set_plan_feature` | A plan switches one feature on, locks it (upgrade prompt) or hides it; null follows the default. |
+| `set_plan_template` | The template new accounts on the plan are set up from (or none). |
+| `set_client_plan` | Puts a client account on a plan, or none. |
+| `set_client_feature` | Overrides one feature for one account (null removes the override). |
+| `list_upgrade_requests` | Open requests from clients for locked features. |
+| `resolve_upgrade_request` | Marks one handled. |
+| `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
+| `dismiss_client_onboarding` | Takes one off the attention list. |

@@ -210,6 +210,7 @@ export * from "./social-privacy";
 export * from "./two-factor";
 export * from "./billing-details";
 export * from "./documents";
+export * from "./payment-request";
 export * from "./document-ai";
 export * from "./document-templates";
 export * from "./recurring-invoices";
