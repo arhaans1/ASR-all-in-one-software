@@ -354,6 +354,20 @@ onboarding). MCP requests have no Supabase session, so after that check files ar
 CLAUDE.md exception) and the library row is added as the person (RLS, audit). If the row is refused, the file is
 removed again. Document links are signed with the server key only after the person's own read of the row passed RLS.
 
+## Help center
+
+The help articles the app shows under Help (docs/SUPPORT.md). Anyone signed in searches and reads published client-account
+and agency articles; ASR support staff also see drafts and super admin articles, and are the only ones who can write.
+
+| Tool | What it does |
+|---|---|
+| `search_help_articles` | `query` (optional; without it, every article in help-center order), `audience` (`account`, `agency`, `admin`), `limit`. Returns `slug`, `title`, `summary`, `audience`, `area`, `published` and a `snippet`. |
+| `get_help_article` | One article by `slug`, with its Markdown `content`. |
+| `create_help_article` | Staff: `slug`, `title`, `content` (Markdown), optional `summary`, `audience`, `area`, `position`, `published` (default a draft). |
+| `update_help_article` | Staff: by `slug`; any of the fields above, `new_slug` to change its address. |
+| `delete_help_article` | Staff: deletes it for everyone (a built-in one returns at the next sync). |
+| `sync_help_articles` | Staff: brings in the built-in articles: `added`, `updated` (nobody had edited them), `unchanged`, `edited` (changed by staff, left alone). |
+
 ## Goals
 
 Reading needs Reporting; changes are admin-only (the same as the Goals card on the Reporting page, docs/GOALS.md).
@@ -416,7 +430,7 @@ it is admin-only).
 | Tool | What it does |
 |---|---|
 | `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
-| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. |
+| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
 | `delete_smart_list` | Deletes the saved filter; the contacts stay. |
 | `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
 | `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
@@ -668,16 +682,45 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `get_agency_settings` | The agency's name, brand colour, logo, Meta Business ID and onboarding welcome video. |
 | `update_agency_settings` | Agency owners change the name, brand colour (dark enough for white text), Meta Business ID or welcome video (`""` removes those two); the rest stays. |
 
-## Help center
-
-The help articles the app shows under Help (docs/SUPPORT.md). Anyone signed in searches and reads published client-account
-and agency articles; ASR support staff also see drafts and super admin articles, and are the only ones who can write.
+## Agency team, field order and community posts
 
 | Tool | What it does |
 |---|---|
-| `search_help_articles` | `query` (optional; without it, every article in help-center order), `audience` (`account`, `agency`, `admin`), `limit`. Returns `slug`, `title`, `summary`, `audience`, `area`, `published` and a `snippet`. |
-| `get_help_article` | One article by `slug`, with its Markdown `content`. |
-| `create_help_article` | Staff: `slug`, `title`, `content` (Markdown), optional `summary`, `audience`, `area`, `position`, `published` (default a draft). |
-| `update_help_article` | Staff: by `slug`; any of the fields above, `new_slug` to change its address. |
-| `delete_help_article` | Staff: deletes it for everyone (a built-in one returns at the next sync). |
-| `sync_help_articles` | Staff: brings in the built-in articles: `added`, `updated` (nobody had edited them), `unchanged`, `edited` (changed by staff, left alone). |
+| `set_agency_member_role` | Agency owners make someone on the team an owner or staff (at least one owner stays). |
+| `remove_agency_member` | Agency owners remove someone else from the agency team. |
+| `reorder_custom_fields` | Puts custom fields in the order of the keys given; other fields keep their places. |
+| `delete_community_post` | Deletes a community post with its comments and uploaded image (moderators or its writer). |
+| `get_activity_log` | Who changed what, newest first: the whole agency (`agency_id`), one client account (admins) or one contact's history; filters by person, action and item type, paged with `before`. |
+| `get_agency_usage` | The agency's plan and this month's use of it: client accounts, seats, contacts, built-in emails, WhatsApp and AI requests. |
+
+## Agency templates
+
+Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The database checks "Manage templates" for each step.
+
+| Tool | What it does |
+|---|---|
+| `list_templates` | The agency's templates: what each holds, its version, accounts with copies, plans using it and its share link. |
+| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template. |
+| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. |
+| `refresh_template` | Captures it again from its source account as the next version. |
+| `list_template_accounts` | Accounts with copies from it and the version each last got. |
+| `push_template` | Pushes the current version into up to 100 accounts: untouched copies updated, new items added as drafts, nothing deleted. |
+| `share_template` | Turns its share link on (a new link) or off. |
+| `import_shared_template` | Imports a copy of another agency's shared template from its link. |
+| `delete_template` | Deletes a template; accounts keep what they got. |
+
+## Client plans and features
+
+| Tool | What it does |
+|---|---|
+| `list_client_plans` | The agency's client plans (price in rupees, interval, template, each feature's state), every account's plan and overrides, and the feature list. |
+| `save_client_plan` | Adds a plan, or changes one's name, price or interval; the rest stays. |
+| `delete_client_plan` | Deletes a client plan. |
+| `set_plan_feature` | A plan switches one feature on, locks it (upgrade prompt) or hides it; null follows the default. |
+| `set_plan_template` | The template new accounts on the plan are set up from (or none). |
+| `set_client_plan` | Puts a client account on a plan, or none. |
+| `set_client_feature` | Overrides one feature for one account (null removes the override). |
+| `list_upgrade_requests` | Open requests from clients for locked features. |
+| `resolve_upgrade_request` | Marks one handled. |
+| `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
+| `dismiss_client_onboarding` | Takes one off the attention list. |

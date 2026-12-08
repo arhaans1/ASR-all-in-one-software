@@ -309,6 +309,8 @@ account, its jobs skip that account and the work waits until it's turned back on
 
 Checkout for client plans comes with onboarding (phase 4).
 
+The AI connector covers client plans too (docs/MCP-TOOLS.md "Client plans and features"), through the same functions.
+
 ## Phase 4: onboarding
 
 Every path runs `app.onboard_client_internal`, which:
@@ -454,6 +456,9 @@ GoHighLevel's snapshot share links: one agency hands a template to another agenc
   custom values' values (keys and names stay, values empty for the importer to fill in). The original accounts' and
   agency's ids are replaced with the nil id; ids of things the template didn't copy (calendars, products, people)
   stay and point at nothing in the importer's accounts, so re-pick them before switching automations on.
+
+The AI connector covers templates too (docs/MCP-TOOLS.md "Agency templates"): list, create, load, refresh, push, share,
+import from a link and delete, through the same functions.
 
 **v1 gaps:**
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
