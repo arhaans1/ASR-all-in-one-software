@@ -14,6 +14,7 @@ const TABS: { key: string; label: string }[] = [
   { key: "open", label: "Open" },
   { key: "pending", label: "Waiting on customer" },
   { key: "solved", label: "Solved" },
+  { key: "bot", label: "With the assistant" },
   { key: "all", label: "All" },
 ];
 const NOTICE: Record<string, string> = { new_ticket: "New ticket", handoff: "Chat needs a person", customer_reply: "Customer replied", assigned: "Assigned to you" };

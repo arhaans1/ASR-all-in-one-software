@@ -381,7 +381,9 @@ in the database, as in the app.
 | Tool | What it does |
 |---|---|
 | `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
-| `list_support_tickets` | Tickets you can see (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
+| `ask_support` | Ask ASR's help assistant (`question`; a new chat needs `sub_account_id` or `agency_id`, the next questions `conversation_id`). Answers from the help articles: `answer`, `articles`, `confident`, `suggest_human`. Once a person has the chat it returns its `status` only (they answer in the app and by email). |
+| `request_human_support` | Hand a chat (`conversation_id`) to ASR's support team; `as_ticket` turns it into a ticket. |
+| `list_support_tickets` | Tickets you can see, and chats handed to a person (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
 | `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
 | `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
 | `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |

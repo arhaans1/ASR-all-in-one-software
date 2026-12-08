@@ -3221,6 +3221,13 @@
       "when": 1796699603948,
       "tag": "0809_support_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 460,
+      "version": "7",
+      "when": 1796700702467,
+      "tag": "0810_support_chat_fns",
+      "breakpoints": true
     }
   ]
 }

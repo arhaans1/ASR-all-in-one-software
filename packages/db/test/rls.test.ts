@@ -5454,6 +5454,79 @@ describe("help articles (kb_articles, docs/SUPPORT.md)", () => {
   });
 });
 
+describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
+  it("only the assistant answers a new chat, quietly; a handoff tells staff; answers are the server's, per person and limited", async () => {
+    const { platformAdmins, supportThreads, supportMessages, supportNotifications } = await import("../src/schema");
+    const staff = await t.createUser("chat-agent@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: staff, role: "support" });
+    const one = async <T,>(user: string, q: ReturnType<typeof sql>) => (await as(user, (tx) => tx.execute<T & Record<string, unknown>>(q)))[0]!;
+    const start = (user: string, agency: string, sub: string | null, body: string) =>
+      one<{ id: string }>(user, sql`select app.support_chat_start(${agency}::uuid, ${sub}::uuid, ${body}, 'chat') as id`).then((r) => r.id);
+    const aiReply = (thread: string, user: string, body: string, slugs: string[], model = true) =>
+      withService(t.admin, (tx) =>
+        tx.execute<{ r: string }>(sql`select app.support_chat_ai_reply(${thread}::uuid, ${user}::uuid, ${body}, ${sql`array[${sql.join(slugs.map((x) => sql`${x}`), sql`, `)}]::text[]`}, ${model}) as r`),
+      ).then((r) => r[0]!.r);
+    const notices = async (thread: string) => (await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, thread))).length;
+    try {
+      // A client account's people chat about their account; others can't start one there.
+      const chat = await start(ids.clientUser, ids.agencyA, ids.subA1, "  How do I   import\ncontacts?  ");
+      expect(await pgError(start(ids.ownerB, ids.agencyA, ids.subA1, "x"))).toBe("42501");
+      expect(await pgError(start(ids.clientUser, ids.agencyA, ids.subA1, ""))).toBe("22023");
+      const [row] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat));
+      expect(row).toMatchObject({ kind: "chat", status: "bot", channel: "chat", subject: "How do I import contacts?" });
+      // Nobody on staff is told while the assistant has it, not even after the next question.
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_customer_reply(${chat}::uuid, 'And from a CSV?', 'chat')`));
+      expect(await notices(chat)).toBe(0);
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat)))[0]!.status).toBe("bot");
+
+      // Only the server writes the assistant's answers, only in the person's own chat; slugs are cleaned.
+      expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_ai_reply(${chat}::uuid, ${ids.clientUser}::uuid, 'fake', '{}'::text[], true)`)))).toBe("42501");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_ai_left(${ids.clientUser}::uuid)`)))).toBe("42501");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(supportMessages).values({ threadId: chat, authorKind: "ai", body: "fake" })))).toBe("42501");
+      expect(await aiReply(chat, ids.ownerA, "Wrong person", [])).toBe("not_found");
+      expect(await aiReply(chat, ids.clientUser, "Use Contacts > Import.", ["import-contacts", "import-contacts", "Bad Slug!", "a"])).toBe("added");
+      const answers = await t.admin.select().from(supportMessages).where(and(eq(supportMessages.threadId, chat), eq(supportMessages.authorKind, "ai")));
+      expect(answers.map((m) => [m.articleSlugs?.slice().sort(), m.via, m.authorId])).toEqual([[["a", "import-contacts"], "chat", null]]);
+
+      // 50 AI answers a day per person; answers that only list articles don't count and aren't limited.
+      const left = () => withService(t.admin, (tx) => tx.execute<{ n: number }>(sql`select app.support_chat_ai_left(${ids.clientUser}::uuid) as n`)).then((r) => r[0]!.n);
+      expect(await left()).toBe(49);
+      expect(await aiReply(chat, ids.clientUser, "These articles may help", [], false)).toBe("added");
+      expect(await left()).toBe(49);
+      await t.admin.insert(supportMessages).values(Array.from({ length: 49 }, () => ({ threadId: chat, authorKind: "ai", body: "x", via: "chat" })));
+      expect(await left()).toBe(0);
+      expect(await aiReply(chat, ids.clientUser, "One more", [])).toBe("limit");
+      expect(await aiReply(chat, ids.clientUser, "Articles only", [], false)).toBe("added");
+
+      // "Talk to a person": only someone who sees the chat; it goes to the inbox and staff are told, once.
+      expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`)))).toBe("42501");
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`));
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`));
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat)))[0]).toMatchObject({ kind: "chat", status: "open" });
+      expect(await notices(chat)).toBeGreaterThan(0);
+      const told = await notices(chat);
+      expect(await aiReply(chat, ids.clientUser, "Too late", [], false)).toBe("not_bot");
+      // Staff answer in the chat; turning it into a ticket later sends the first question's ticket email.
+      await as(staff, (tx) => tx.execute(sql`select app.support_staff_reply(${chat}::uuid, 'Happy to help', false, null, 'app')`));
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, true)`));
+      const after = (await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat)))[0]!;
+      expect(after.kind).toBe("ticket");
+      expect(await notices(chat)).toBe(told);
+      const first = (await t.admin.select().from(supportMessages).where(and(eq(supportMessages.threadId, chat), eq(supportMessages.authorKind, "customer"))).orderBy(supportMessages.createdAt))[0]!;
+      expect(first.emailedAt).toBeNull();
+
+      // "Raise a ticket" straight from the assistant: a ticket, and staff are told it's new.
+      const agencyChat = await start(ids.ownerA, ids.agencyA, null, "Billing?");
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_chat_handoff(${agencyChat}::uuid, true)`));
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, agencyChat)))[0]).toMatchObject({ kind: "ticket", status: "open" });
+      expect((await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, agencyChat))).map((n) => n.kind)).toContain("new_ticket");
+    } finally {
+      await t.admin.delete(supportThreads).where(eq(supportThreads.agencyId, ids.agencyA));
+      await t.admin.delete(platformAdmins).where(eq(platformAdmins.userId, staff));
+    }
+  });
+});
+
 describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
   it("customers raise and read their tickets, staff answer; notes, email and the support team are checked", async () => {
     const { platformAdmins, supportThreads, supportMessages, supportNotifications, agencySupportSettings } = await import("../src/schema");
