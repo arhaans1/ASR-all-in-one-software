@@ -5,9 +5,11 @@ import {
   FEATURES,
   getAgencyAccess,
   listClientPlans,
+  listOnboardings,
   listSnapshots,
   listSubAccountPlans,
   listUpgradeRequests,
+  resolveOnboarding,
   resolveUpgradeRequest,
   saveClientPlan,
   setPlanFeature,
@@ -186,6 +188,43 @@ export function planTools(tool: ToolFn, ctx: McpCtx) {
       await agency(agency_id);
       if (!(await ctx.as((tx) => listUpgradeRequests(tx, agency_id))).some((r) => r.id === request_id)) throw new UserFacingError("No open upgrade request with that id.");
       await ctx.as((tx) => resolveUpgradeRequest(tx, request_id));
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "list_client_onboardings",
+    "New client accounts from onboarding (by hand, from a template, or bought at checkout): the recent ones, and the ones that need attention (a duplicate or a failed setup not yet dismissed), with whether the owner accepted their invitation.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await agency(agency_id);
+      const { attention, recent } = await ctx.as((tx) => listOnboardings(tx, agency_id));
+      const shape = (r: (typeof recent)[number]) => ({
+        id: r.id,
+        source: r.source,
+        status: r.status,
+        owner: { name: r.owner_name, email: r.owner_email },
+        note: r.note,
+        account: r.sub_account_id ? { id: r.sub_account_id, name: r.sub_account_name } : null,
+        plan: r.plan_name,
+        invitationAccepted: r.invitation_id ? r.invitation_accepted : null,
+        at: r.created_at,
+      });
+      return { needsAttention: attention.map(shape), recent: recent.map(shape) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "dismiss_client_onboarding",
+    "Dismiss a duplicate or failed onboarding from the attention list once it's been dealt with.",
+    { agency_id: z.uuid(), onboarding_id: z.uuid() },
+    async ({ agency_id, onboarding_id }) => {
+      await agency(agency_id);
+      if (!(await ctx.as((tx) => listOnboardings(tx, agency_id))).attention.some((r) => r.id === onboarding_id)) {
+        throw new UserFacingError("No onboarding needing attention with that id (list_client_onboardings shows them).");
+      }
+      await ctx.as((tx) => resolveOnboarding(tx, onboarding_id));
       return { ok: true };
     },
   );

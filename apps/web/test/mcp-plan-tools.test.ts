@@ -37,6 +37,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     },
     setSubAccountFeature: async (_tx: unknown, id: string, f: string, s: string | null) => void calls.push({ name: "setSubAccountFeature", args: [id, f, s] }),
     listUpgradeRequests: async () => [{ id: REQ, sub_account_id: SUB, sub_account_name: "Smile Dental", feature_key: "social", feature_label: "Social planner", requested_by_name: "Asha", created_at: "2026-12-01" }],
+    listOnboardings: async () => ({
+      attention: [{ id: "o1", source: "checkout", status: "duplicate", owner_email: "a@example.test", owner_name: "Asha", note: "Email already has an account", sub_account_id: null, sub_account_name: null, plan_name: "Growth", invitation_id: null, invitation_accepted: false, created_at: "2026-12-01" }],
+      recent: [{ id: "o2", source: "manual", status: "created", owner_email: "r@example.test", owner_name: "Ravi", note: null, sub_account_id: SUB, sub_account_name: "Smile Dental", plan_name: null, invitation_id: "i1", invitation_accepted: true, created_at: "2026-12-02" }],
+    }),
+    resolveOnboarding: async (_tx: unknown, id: string) => void calls.push({ name: "resolveOnboarding", args: [id] }),
     resolveUpgradeRequest: async (_tx: unknown, id: string) => void calls.push({ name: "resolveUpgradeRequest", args: [id] }),
   };
 });
@@ -93,5 +98,14 @@ describe("MCP client plans", () => {
     await setup()("resolve_upgrade_request")({ agency_id: AG, request_id: REQ });
     expect(called("resolveUpgradeRequest")[0]!.args).toEqual([REQ]);
     await expect(setup()("resolve_upgrade_request")({ agency_id: AG, request_id: P1 })).rejects.toThrow(/No open upgrade request/);
+  });
+
+  it("lists onboardings and dismisses only ones needing attention", async () => {
+    const out = (await setup()("list_client_onboardings")({ agency_id: AG })) as { needsAttention: unknown[]; recent: unknown[] };
+    expect(out.needsAttention[0]).toMatchObject({ id: "o1", status: "duplicate", account: null, invitationAccepted: null });
+    expect(out.recent[0]).toMatchObject({ account: { id: SUB, name: "Smile Dental" }, invitationAccepted: true });
+    await setup()("dismiss_client_onboarding")({ agency_id: AG, onboarding_id: "o1" });
+    expect(called("resolveOnboarding")[0]!.args).toEqual(["o1"]);
+    await expect(setup()("dismiss_client_onboarding")({ agency_id: AG, onboarding_id: "o2" })).rejects.toThrow(/needing attention/);
   });
 });

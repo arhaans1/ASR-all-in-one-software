@@ -708,3 +708,5 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `set_client_feature` | Overrides one feature for one account (null removes the override). |
 | `list_upgrade_requests` | Open requests from clients for locked features. |
 | `resolve_upgrade_request` | Marks one handled. |
+| `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
+| `dismiss_client_onboarding` | Takes one off the attention list. |
