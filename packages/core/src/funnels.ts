@@ -1,5 +1,5 @@
-import { customValues, forms, funnelSteps, funnels, pages, pipelineStages, pipelines, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { customValues, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
 import { copyName } from "./duplicates";
@@ -570,20 +570,77 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * again. Contacts, deals, submissions, stats and A/B tests stay with the original. All as the signed-in admin (RLS).
  */
 export async function duplicateFunnel(tx: UserTx, scope: Scope, funnelId: string): Promise<{ id: string; name: string }> {
+  const { id, name } = await cloneFunnel(tx, scope, funnelId, scope.subAccountId);
+  return { id, name };
+}
+
+/** What `copyFunnelToAccount` left for the person to set up again in the other account. */
+export type FunnelCopyGap = "product" | "calendar" | "metaDataset" | "productSteps";
+
+/**
+ * "Copy to another client account" (GHL's copy funnel to a sub-account, docs/FUNNELS.md "Copying a funnel to another
+ * client account"): the same copy as Duplicate, made in another client account of the same agency where the person is
+ * an admin too. It keeps the funnel's name (made unique there) and page addresses. Things that belong to the first
+ * account don't come along: the offer product, booking calendar and Meta dataset in the settings are cleared and
+ * checkout / upsell steps lose their product; `gaps` lists what to set again. Links to pages outside the funnel and
+ * custom values stay as they were.
+ */
+export async function copyFunnelToAccount(tx: UserTx, scope: Scope, funnelId: string, targetSubAccountId: string): Promise<{ id: string; name: string; gaps: FunnelCopyGap[] }> {
+  if (targetSubAccountId === scope.subAccountId) throw new UserFacingError("Pick another client account (Duplicate makes a copy in this one).");
+  return cloneFunnel(tx, scope, funnelId, targetSubAccountId);
+}
+
+/** Client accounts of the same agency a funnel can be copied to: the person manages them and they have Funnels. */
+export async function listFunnelCopyTargets(tx: UserTx, scope: Scope): Promise<{ id: string; name: string }[]> {
+  return tx
+    .select({ id: subAccounts.id, name: subAccounts.name })
+    .from(subAccounts)
+    .where(
+      and(
+        eq(subAccounts.agencyId, scope.agencyId),
+        isNull(subAccounts.deletedAt),
+        sql`${subAccounts.id} <> ${scope.subAccountId}::uuid and app.can_manage_sub_account(${subAccounts.id}) and app.has_module(${subAccounts.id}, 'funnels')`,
+      ),
+    )
+    .orderBy(asc(subAccounts.name));
+}
+
+async function cloneFunnel(tx: UserTx, scope: Scope, funnelId: string, targetSubAccountId: string): Promise<{ id: string; name: string; gaps: FunnelCopyGap[] }> {
   const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
   if (!f) throw new UserFacingError("That funnel no longer exists.");
+  const elsewhere = targetSubAccountId !== scope.subAccountId;
+  const source = scope.subAccountId;
+  const to: Scope = { ...scope, subAccountId: targetSubAccountId };
   try {
+    if (elsewhere) {
+      const [target] = await tx.select({ agencyId: subAccounts.agencyId }).from(subAccounts).where(and(eq(subAccounts.id, targetSubAccountId), isNull(subAccounts.deletedAt)));
+      if (!target || target.agencyId !== scope.agencyId) throw new UserFacingError("You can only copy a funnel to another client account of the same agency.");
+      const [admin] = await tx.execute<{ ok: boolean }>(sql`select app.can_manage_sub_account(${targetSubAccountId}::uuid) and app.has_module(${targetSubAccountId}::uuid, 'funnels') as ok`);
+      if (!admin?.ok) throw new UserFacingError("You need to be an admin of that client account, with Funnels turned on there.");
+    }
     const usage = await getAgencyUsage(tx, scope.agencyId);
     const limit = FUNNEL_LIMITS[usage.plan];
-    const names = (await tx.select({ name: funnels.name }).from(funnels).where(eq(funnels.subAccountId, scope.subAccountId))).map((r) => r.name);
+    const names = (await tx.select({ name: funnels.name }).from(funnels).where(eq(funnels.subAccountId, targetSubAccountId))).map((r) => r.name);
     if (limit !== null && names.length >= limit) throw new UserFacingError(`Your plan allows ${limit} funnels per client account. Ask your platform admin to upgrade.`);
-    const name = await uniqueFunnelName(tx, scope.subAccountId, copyName(f.name, names, 80));
-    const settings = parseFunnelSettings(f.settings);
-    const base = { agencyId: scope.agencyId, subAccountId: scope.subAccountId };
+    const name = await uniqueFunnelName(tx, targetSubAccountId, elsewhere ? f.name : copyName(f.name, names, 80));
+    const gaps: FunnelCopyGap[] = [];
+    const [perm] = await tx.execute<{ ok: boolean }>(sql`select app.can(${targetSubAccountId}::uuid, 'funnels.custom_code') as ok`);
+    let storedSettings = f.settings;
+    if (elsewhere || !perm?.ok) {
+      const raw = { ...((f.settings ?? {}) as Record<string, unknown>) };
+      // Head / body code needs the custom code permission where the copy goes.
+      if (!perm?.ok) (delete raw.headCode, delete raw.bodyCode);
+      if (elsewhere && raw.offerProductId) (gaps.push("product"), (raw.offerProductId = ""));
+      if (elsewhere && raw.calendarId) (gaps.push("calendar"), (raw.calendarId = ""));
+      if (elsewhere && raw.metaDatasetId) (gaps.push("metaDataset"), (raw.metaDatasetId = ""));
+      storedSettings = raw;
+    }
+    const settings = parseFunnelSettings(storedSettings);
+    const base = { agencyId: scope.agencyId, subAccountId: targetSubAccountId };
     const assets: FunnelAssets = f.assets ?? {};
     const ids = new Map<string, string>();
 
-    const [row] = await tx.insert(funnels).values({ ...base, name, type: f.type, settings: f.settings, createdBy: scope.userId }).returning({ id: funnels.id });
+    const [row] = await tx.insert(funnels).values({ ...base, name, type: f.type, settings: storedSettings, createdBy: scope.userId }).returning({ id: funnels.id });
     const newId = row!.id;
     ids.set(f.id, newId);
 
@@ -602,7 +659,7 @@ export async function duplicateFunnel(tx: UserTx, scope: Scope, funnelId: string
     if (assets.webinarId) {
       const [w] = await tx.select().from(webinars).where(eq(webinars.id, assets.webinarId));
       if (w) {
-        const webinarId = await createLinkedWebinar(tx, scope, name, settings);
+        const webinarId = await createLinkedWebinar(tx, to, name, settings);
         await tx
           .update(webinars)
           .set({ description: w.description, videoUrl: w.videoUrl, room: w.room, interactions: w.interactions, pitchAtSeconds: w.pitchAtSeconds, replayHours: w.replayHours, tags: w.tags })
@@ -612,37 +669,36 @@ export async function duplicateFunnel(tx: UserTx, scope: Scope, funnelId: string
     }
 
     // Forms (paused until the copy is published), renamed after the new funnel.
-    const prefix = (old: string) => (old.startsWith(`${f.name}: `) ? `${name}: ${old.slice(f.name.length + 2)}` : `${name}: ${old}`).slice(0, 120);
-    const formRows = assets.formIds?.length ? await tx.select().from(forms).where(and(eq(forms.subAccountId, scope.subAccountId), inArray(forms.id, assets.formIds))) : [];
+    const prefix = (old: string) => (elsewhere ? old : old.startsWith(`${f.name}: `) ? `${name}: ${old.slice(f.name.length + 2)}` : `${name}: ${old}`).slice(0, 120);
+    const formRows = assets.formIds?.length ? await tx.select().from(forms).where(and(eq(forms.subAccountId, source), inArray(forms.id, assets.formIds))) : [];
     for (const form of formRows) {
-      const id = await createForm(tx, scope, prefix(form.name), { fields: form.fields as never, settings: form.settings as never });
-      await setFormStatus(tx, scope.subAccountId, id, "paused");
+      const id = await createForm(tx, to, prefix(form.name), { fields: form.fields as never, settings: form.settings as never });
+      await setFormStatus(tx, targetSubAccountId, id, "paused");
       ids.set(form.id, id);
     }
 
     // Pages: drafts at addresses based on the new name ("march-class" → "march-class-copy", "march-class-copy-thank-you").
     const steps = await tx.select().from(funnelSteps).where(eq(funnelSteps.funnelId, f.id)).orderBy(asc(funnelSteps.position), asc(funnelSteps.createdAt));
     const pageIds = steps.map((s) => s.pageId).filter((id): id is string => !!id);
-    const pageRows = pageIds.length ? await tx.select().from(pages).where(and(eq(pages.subAccountId, scope.subAccountId), inArray(pages.id, pageIds))) : [];
+    const pageRows = pageIds.length ? await tx.select().from(pages).where(and(eq(pages.subAccountId, source), inArray(pages.id, pageIds))) : [];
     const firstSlug = pageRows.find((p) => p.id === steps.find((s) => s.pageId)?.pageId)?.slug;
-    const newBase = slugify(name).slice(0, 50) || "funnel";
-    const [perm] = await tx.execute<{ ok: boolean }>(sql`select app.can(${scope.subAccountId}::uuid, 'funnels.custom_code') as ok`);
+    const newBase = slugify(elsewhere ? f.name : name).slice(0, 50) || "funnel";
     const slugs = new Map<string, string>();
     const copied: { id: string; content: unknown }[] = [];
     for (const p of pageRows) {
-      const wanted = firstSlug && (p.slug === firstSlug || p.slug.startsWith(`${firstSlug}-`)) ? `${newBase}${p.slug.slice(firstSlug.length)}` : `${p.slug}-copy`;
-      const slug = await uniqueSlug(tx, scope.subAccountId, wanted);
+      const wanted = elsewhere ? p.slug : firstSlug && (p.slug === firstSlug || p.slug.startsWith(`${firstSlug}-`)) ? `${newBase}${p.slug.slice(firstSlug.length)}` : `${p.slug}-copy`;
+      const slug = await uniqueSlug(tx, targetSubAccountId, wanted);
       const { headCode: _h, bodyCode: _b, ...rest } = (p.content ?? {}) as PageContent;
-      const created = await createPage(tx, scope, { title: prefix(p.title), slug, content: (perm?.ok ? p.content : rest) as PageContent });
+      const created = await createPage(tx, to, { title: prefix(p.title), slug, content: (perm?.ok ? p.content : rest) as PageContent });
       ids.set(p.id, created.id);
       slugs.set(p.slug, created.slug);
       copied.push({ id: created.id, content: perm?.ok ? p.content : rest });
     }
     // Links to the original's pages (form redirects, buttons, messages) point at the copies.
-    const paths: [RegExp, string][] = [...slugs].map(([from, to]) => [new RegExp(`/p/${escapeRe(scope.subAccountId)}/${escapeRe(from)}(?=["?#/\\\\]|$)`, "g"), `/p/${scope.subAccountId}/${to}`]);
+    const paths: [RegExp, string][] = [...slugs].map(([from, slug]) => [new RegExp(`/p/${escapeRe(source)}/${escapeRe(from)}(?=["?#/\\\\]|$)`, "g"), `/p/${targetSubAccountId}/${slug}`]);
 
     // Automations (drafts); a copy with the inbound webhook trigger gets its own key.
-    const wfRows = assets.workflowIds?.length ? await tx.select().from(workflows).where(and(eq(workflows.subAccountId, scope.subAccountId), inArray(workflows.id, assets.workflowIds))) : [];
+    const wfRows = assets.workflowIds?.length ? await tx.select().from(workflows).where(and(eq(workflows.subAccountId, source), inArray(workflows.id, assets.workflowIds))) : [];
     const wfCopies: { id: string; trigger: unknown; steps: unknown; exitOn: unknown }[] = [];
     for (const wf of wfRows) {
       const inbound = (wf.trigger as { type?: unknown }).type === "inbound_webhook";
@@ -664,7 +720,8 @@ export async function duplicateFunnel(tx: UserTx, scope: Scope, funnelId: string
         .where(eq(workflows.id, w.id));
     }
 
-    // Steps, in the same order.
+    // Steps, in the same order. In another account, steps pointing at the first account's products lose them.
+    if (elsewhere && steps.some((s) => s.refId && !ids.has(s.refId))) gaps.push("productSteps");
     let position = 0;
     for (const s of steps) {
       await tx.insert(funnelSteps).values({
@@ -675,13 +732,13 @@ export async function duplicateFunnel(tx: UserTx, scope: Scope, funnelId: string
         name: s.name,
         kind: s.kind,
         pageId: s.pageId ? (ids.get(s.pageId) ?? null) : null,
-        refId: s.refId ? (ids.get(s.refId) ?? s.refId) : null,
+        refId: s.refId ? (ids.get(s.refId) ?? (elsewhere ? null : s.refId)) : null,
         url: s.url ? swapIds(s.url, ids, paths) : null,
       });
     }
     await tx.update(funnels).set({ assets: swapIds(assets, ids, paths) }).where(eq(funnels.id, newId));
-    await syncFunnelFormRedirects(tx, scope.subAccountId, newId);
-    return { id: newId, name };
+    await syncFunnelFormRedirects(tx, targetSubAccountId, newId);
+    return { id: newId, name, gaps };
   } catch (error) {
     rethrow(error);
   }
