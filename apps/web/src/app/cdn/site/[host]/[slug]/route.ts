@@ -23,7 +23,7 @@ import { siteHeaders } from "@/lib/site-html";
 import { siteHtmlDocument } from "@/lib/site-page-html";
 
 // A client domain's page, from the edge cache (docs/FUNNELS.md "Speed (edge cache)"). The CDN rewrites visits to / and
-// /<slug> on clients' domains here without running the proxy (lib/edge-routes.ts), so after the first visit nothing runs
+// /<slug> on clients' domains here without running the proxy (next.config.ts), so after the first visit nothing runs
 // at all: no function, no database, however long the page sat idle. The copy is purged when anything it shows changes.
 export const dynamic = "force-static";
 export const revalidate = 3600;

@@ -910,7 +910,7 @@ once the page is published:
 ## Speed (edge cache)
 
 Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't start a function or touch the database.
-Files: `apps/web/src/lib/edge-routes.ts` (the rewrites in `next.config.ts` and the proxy's matcher),
+Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the app's own files), the proxy's matcher,
 `apps/web/src/app/cdn/` (cached copies), `packages/core/src/public-cache.ts`, `apps/web/src/lib/public-cache.ts`,
 `apps/web/src/lib/cdn-internal.ts`, `packages/core/src/html-speed.ts`, migrations `0844_public_cache.sql` and
 `0846_public_warm_targets.sql`.

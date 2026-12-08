@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { AB_COOKIE, clientDomainRewrites, RESERVED_PATHS } from "../src/lib/edge-routes";
+import { AB_COOKIE } from "../src/lib/edge-routes";
 
 // Clients' domains without the proxy (docs/FUNNELS.md "Speed (edge cache)"): the CDN rewrites a client domain's page
 // visits to the edge-cached /cdn/site/<host>/<slug> and the proxy skips exactly those. Checked with Next's own matching.
@@ -12,6 +12,7 @@ vi.mock("@/lib/supabase/env", () => ({ supabaseEnv: () => ({ url: "https://x.sup
 // Next's request helpers expect the runtime's AsyncLocalStorage (Next sets it up when it serves requests).
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage ??= AsyncLocalStorage;
 const { config } = await import("../src/proxy");
+const { AB_COOKIE: CONFIG_AB_COOKIE, clientDomainRewrites, RESERVED_PATHS } = await import("../next.config");
 const { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig, getRewrittenUrl } = await import("next/experimental/testing/server");
 
 const env = { APP_URL: "https://crm.example.test", APP_HOSTNAMES: "app.agency.test" };
@@ -102,5 +103,9 @@ describe("reserved paths", () => {
   it("match the proxy's matcher", () => {
     const literal = (config.matcher as unknown[]).find((m): m is string => typeof m === "string" && m.includes("(?:account|"))!;
     expect(literal).toContain(`(?:${RESERVED_PATHS.join("|")}|`);
+  });
+
+  it("uses the same split test cookie in next.config and the app", () => {
+    expect(CONFIG_AB_COOKIE).toBe(AB_COOKIE);
   });
 });

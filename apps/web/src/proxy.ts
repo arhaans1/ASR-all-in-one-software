@@ -285,8 +285,8 @@ export async function proxy(request: NextRequest) {
 }
 
 // The proxy skips a client domain's page visits (/ and /<page address>): the CDN rewrites those to the edge-cached
-// /cdn/site/<host>/<slug> itself (lib/edge-routes.ts), so a cached page runs no function at all. It still runs for every
-// other path, for the app's own top-level paths (lib/edge-routes.ts RESERVED_PATHS) and for page visits that need it: a
+// /cdn/site/<host>/<slug> itself (next.config.ts), so a cached page runs no function at all. It still runs for every
+// other path, for the app's own top-level paths (next.config.ts RESERVED_PATHS) and for page visits that need it: a
 // running split test, a thank-you page after paying, a watch link, React navigations and server actions, signed-in
 // people. Literal values only (Next reads them at build time); test/edge-routes.test.ts keeps them in step with the
 // rewrites, so every visit is handled by exactly one of the two.
