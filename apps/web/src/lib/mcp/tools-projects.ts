@@ -11,6 +11,7 @@ import {
   createTeamTask,
   getAgencyAccess,
   getProject,
+  deleteTeamTask,
   getTeamBoard,
   getTeamChat,
   handTeamTask,
@@ -198,6 +199,22 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
         return { ok: true };
       });
     },
+  );
+
+  tool(
+    "delete_team_task",
+    "Delete a task from a board you can edit (yours by default). Prefer update_team_task status done for finished work.",
+    { agency_id: z.uuid(), task_id: z.uuid(), board_user_id: z.uuid().optional().describe("Whose board it's on (default: yours)") },
+    async ({ agency_id, task_id, board_user_id }) => {
+      await agency(agency_id);
+      await ctx.as(async (tx) => {
+        const board = await getTeamBoard(tx, agency_id, board_user_id ?? ctx.userId);
+        if (!board.tasks.some((x) => x.id === task_id)) throw new UserFacingError("No task with that id on that board.");
+        await deleteTeamTask(tx, agency_id, task_id);
+      });
+      return { ok: true };
+    },
+    { destructive: true },
   );
 
   tool("hand_team_task", "Move a task from your board (or, as an agency owner, any board) to a colleague's board.", { agency_id: z.uuid(), task_id: z.uuid(), to_user_id: z.uuid() }, async ({ agency_id, task_id, to_user_id }) => {
