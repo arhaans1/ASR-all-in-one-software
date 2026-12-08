@@ -17,7 +17,7 @@ import { newInboundKey } from "./inbound-webhook";
 import { planOf, queueLimit } from "./plans";
 import { createAiClient, decryptSecret, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
-import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, MANUAL_ACTION_LABELS } from "./workflow-schema";
+import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -38,7 +38,7 @@ import { pushAppointment } from "./calendar-sync";
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
 export const workflowInput = z
-  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]), allowReentry: z.boolean().optional() })
+  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]), allowReentry: z.boolean().optional(), sendWindow: sendWindowSchema.nullable().optional() })
   .superRefine((v, ctx) => {
     const ids = new Set<string>();
     allSteps(v.steps).forEach((s) => {
@@ -73,6 +73,10 @@ export const workflowInput = z
       }
       ids.add(s.id);
     });
+    // Goal event steps are main steps: the jump lands on a top-level step.
+    if (v.steps.some((s) => s.type === "if_else" && [...s.yes, ...s.no, ...(s.branches ?? []).flatMap((b) => b.steps)].some((x) => x.type === "goal")))
+      ctx.addIssue({ code: "custom", message: "Put the “Goal event” step in the main steps, not inside an If / else", path: ["steps"] });
+    if (v.steps.some((s) => s.type === "goal" && s.goal === "tag_added" && !s.tag)) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Goal event” step", path: ["steps"] });
     // Nothing runs after "Delete contact": it must end its list (the workflow, or its If / else branch).
     const lastOnly = (list: WorkflowStep[]) => list.some((s, i) => s.type === "delete_contact" && i < list.length - 1);
     if (lastOnly(v.steps) || v.steps.some((s) => s.type === "if_else" && (lastOnly(s.yes) || lastOnly(s.no) || (s.branches ?? []).some((b) => lastOnly(b.steps)))))
@@ -115,7 +119,7 @@ export async function workflowEmailChoices(tx: UserTx, subAccountId: string): Pr
   }));
 }
 
-export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry: boolean };
+export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry: boolean; sendWindow: SendWindow | null };
 
 export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: string): Promise<WorkflowRecord | null> {
   const [row] = await tx.select().from(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
@@ -128,6 +132,7 @@ export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: 
     steps: z.array(stepSchema).catch([]).parse(row.steps),
     exitOn: z.array(exitGoalSchema).catch([]).parse(row.exitOn),
     allowReentry: row.allowReentry,
+    sendWindow: sendWindowSchema.nullable().catch(null).parse(row.sendWindow ?? null),
   };
 }
 
@@ -218,6 +223,8 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
       exitOn: d.exitOn,
       // "Allow re-entry" (left as it is when not sent, e.g. by older callers).
       ...(d.allowReentry === undefined ? {} : { allowReentry: d.allowReentry }),
+      // "Time window" (null: any time; left as it is when not sent).
+      ...(d.sendWindow === undefined ? {} : { sendWindow: d.sendWindow }),
       // "Inbound webhook": the workflow gets its own URL the first time the trigger is saved (kept if it changes back).
       ...(d.trigger.type === "inbound_webhook" ? { inboundKey: sql`coalesce(${workflows.inboundKey}, ${newInboundKey()})` } : {}),
     })
@@ -470,6 +477,16 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
 
 const MAX_STEPS_PER_RUN = 25;
 
+/** The client account's time zone, or India time when it's missing or not a real zone. */
+function zoneOrIndia(timeZone?: string): string {
+  try {
+    if (timeZone) new Intl.DateTimeFormat("en-IN", { timeZone });
+    return timeZone || "Asia/Kolkata";
+  } catch {
+    return "Asia/Kolkata";
+  }
+}
+
 /** Steps that only wait: a test run goes straight past them (docs/AUTOMATIONS-MCP.md "Test run"). */
 const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait_window", "manual_action"]);
 
@@ -614,7 +631,36 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   // Set when a "Wait until event time" found its time already passed with "skip the messages too":
   // message steps are skipped until the next wait.
   let skipMessages = false;
+  let sendWindow: SendWindow | null | undefined;
   const now = () => deps.now?.() ?? new Date();
+  // Goal event steps: the contact reached a goal (the database marked the run and made it due). Jump to the nearest
+  // such step that's still ahead and go on after it; when they're past all of them, the run waits on as it was.
+  if (steps.some((s) => s.type === "goal")) {
+    const [row] = await run((tx) => tx.execute<{ g: { hit: string[] | null; resume: string | null } | null }>(sql`select app.workflow_goal_take(${e.id}) as g`)).catch((error) => {
+      console.error("goal check", error);
+      return [];
+    });
+    const hit = row?.g?.hit ?? [];
+    if (hit.length) {
+      const pos = programPositions(steps);
+      const ahead = hit
+        .filter((id) => steps.some((s) => s.id === id && s.type === "goal"))
+        .map((id) => ({ id, at: pos.get(id) }))
+        .filter((t): t is { id: string; at: number } => t.at !== undefined && t.at >= i)
+        .sort((a, b) => a.at - b.at)[0];
+      if (ahead) {
+        const goal = steps.find((s) => s.id === ahead.id) as WorkflowStep & { type: "goal" };
+        i = ahead.at + 1;
+        await run((tx) => tx.execute(sql`select app.workflow_goal_jump(${e.id}, ${i}, ${`Goal reached: ${GOAL_WORDS[goal.goal]}${goal.goal === "tag_added" ? ` “${goal.tag}”` : ""}, jumped to step ${steps.findIndex((s) => s.id === ahead.id) + 1}`})`));
+      } else {
+        const resume = row?.g?.resume ? new Date(row.g.resume) : null;
+        if (resume && resume.getTime() > now().getTime() + 30_000) {
+          await advance(i, "active", resume, null, "step", "Reached a goal they're already past: no change");
+          return "waiting";
+        }
+      }
+    }
+  }
   for (let n = 0; n < MAX_STEPS_PER_RUN; n++) {
     const op = program[i];
     if (!op) {
@@ -646,6 +692,19 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
     try {
       let kind = "step";
       let detail = describeStep(step);
+      // The workflow's "Time window": a message reached outside it waits until it opens (a test run sends straight away).
+      if (!testRun && !skipMessages && WINDOWED_STEPS.has(step.type)) {
+        if (sendWindow === undefined) {
+          const [row] = await run((tx) => tx.execute<{ w: unknown }>(sql`select app.workflow_send_window(${e.id}) as w`));
+          sendWindow = sendWindowSchema.nullable().catch(null).parse(row?.w ?? null);
+        }
+        const opens = sendWindow ? nextTimeWindow(now(), zoneOrIndia(timeZone), sendWindow.days, sendWindow.from, sendWindow.to) : null;
+        // Opening within the minute: send now (the runner ticks once a minute).
+        if (sendWindow && opens && opens.getTime() - now().getTime() > 60_000) {
+          await advance(i, "active", new Date(opens.getTime() - 5_000), null, "waiting", `${describeStep(step)}: outside the time window (${windowDays(sendWindow.days)} ${sendWindow.from}–${sendWindow.to}), waits until ${opens.toISOString().slice(0, 16).replace("T", " ")} UTC`);
+          return "waiting";
+        }
+      }
       if (testRun && WAITING_STEPS.has(step.type)) {
         skipMessages = false;
         kind = "skipped";
@@ -724,13 +783,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
         }
         case "wait_window": {
           // In the client account's time zone (the one {{right_now.*}} uses).
-          let tz = timeZone || "Asia/Kolkata";
-          try {
-            new Intl.DateTimeFormat("en-IN", { timeZone: tz });
-          } catch {
-            tz = "Asia/Kolkata";
-          }
-          const opens = nextTimeWindow(now(), tz, step.days, step.from, step.to);
+          const opens = nextTimeWindow(now(), zoneOrIndia(timeZone), step.days, step.from, step.to);
           if (!opens) {
             detail = `${describeStep(step)}: inside the window`;
             break;
@@ -1142,6 +1195,27 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             const [r] = await run((tx) => tx.execute<{ r: Parameters<typeof recordMergeFields>[0] | null }>(sql`select app.workflow_record_context(${e.id}) as r`));
             if (r?.r) (ctx as Record<string, unknown>).record = recordMergeFields(r.r); // later steps see the saved record
           }
+          break;
+        }
+        case "goal": {
+          // Reached the normal way: they haven't reached the goal yet (or it would have jumped past this step).
+          const words = `${GOAL_WORDS[step.goal]}${step.goal === "tag_added" ? ` “${step.tag}”` : ""}`;
+          if (step.goal === "tag_added" && (e.contact.tags ?? []).some((t) => t.toLowerCase() === step.tag.toLowerCase())) {
+            detail = `Goal: ${words}: they already have it`;
+            break;
+          }
+          if (step.ifNotMet === "end") {
+            await advance(i + 1, "completed", null, null, "stopped", `Goal not reached (${words}): ended`);
+            return "completed";
+          }
+          if (step.ifNotMet === "wait" && !testRun) {
+            skipMessages = false;
+            // Parked here until the goal marks the run (that wakes it at once and it goes on after this step).
+            await advance(i, "active", new Date(now().getTime() + 3650 * 86_400_000), null, "waiting", `Goal: waiting until ${words}`);
+            return "waiting";
+          }
+          kind = step.ifNotMet === "wait" ? "skipped" : "step";
+          detail = step.ifNotMet === "wait" ? `Goal: ${words}: not waited for in a test run` : `Goal not reached yet (${words}): carrying on`;
           break;
         }
         case "go_to": {

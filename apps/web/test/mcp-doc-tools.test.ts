@@ -1,7 +1,8 @@
 import { createAgency, createSubAccount } from "@asr/core";
 import { subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { comment, docx, para, run as wordRun } from "../../../packages/core/test/docx-fixture";
+import sharp from "sharp";
+import { comment, docx, image, para, run as wordRun } from "../../../packages/core/test/docx-fixture";
 import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
 
 // The Docs MCP tools against a real database, as real people (row-level security applies): create from Markdown,
@@ -28,6 +29,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await t?.cleanup();
 });
+
+/** Storage as the MCP endpoint uses it (server key), in memory: the docs bucket's files and the doc-images bucket's. */
+function fakeStorage(files: Map<string, Buffer>, images = new Map<string, Buffer>()) {
+  return () => ({
+    put: async (path: string, data: Buffer) => void files.set(path, data),
+    remove: async (path: string) => void files.delete(path),
+    putImage: async (path: string, data: Buffer) => (images.set(path, data), `https://files.example.test/doc-images/${path}`),
+    removeImages: async (paths: string[]) => paths.forEach((p) => images.delete(p)),
+    removeDocImages: async (sub: string, docId: string) => [...images.keys()].filter((p) => p.startsWith(`${sub}/${docId}/`)).forEach((p) => images.delete(p)),
+  });
+}
 
 function setup(userId: string, permissions: string[], level = "admin", deps: Parameters<typeof docTools>[2] = { storage: () => null }) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
@@ -126,7 +138,7 @@ describe("MCP doc tools", () => {
 
   it("imports Word files and Google Docs (link or base64) with their comments, keeps the file, and deletes it with the doc", async () => {
     const files = new Map<string, Buffer>();
-    const storage = () => ({ put: async (path: string, data: Buffer) => void files.set(path, data), remove: async (path: string) => void files.delete(path) });
+    const storage = fakeStorage(files);
     const downloads: string[] = [];
     const file = await docx({
       title: "Launch plan",
@@ -158,6 +170,48 @@ describe("MCP doc tools", () => {
     await run("delete_doc")({ doc_id: fromGoogle.id });
     await run("delete_doc")({ doc_id: fromGoogle.id, forever: true });
     expect(files.size).toBe(0);
+  });
+
+  it("stores images (data: in the content, and in Word files) as image files, and removes them with the doc", async () => {
+    const files = new Map<string, Buffer>();
+    const images = new Map<string, Buffer>();
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"], "admin", { storage: fakeStorage(files, images) });
+    const png = await sharp({ create: { width: 40, height: 20, channels: 3, background: "#0a7" } }).png().toBuffer();
+    const dataUrl = `data:image/png;base64,${png.toString("base64")}`;
+    const folder = (id: string) => new RegExp(`^https://files\\.example\\.test/doc-images/${subAccountId}/${id}/[0-9a-f-]{36}\\.webp$`);
+    const srcs = async (id: string) => [...((await run("get_doc")({ doc_id: id, format: "html" })) as { content: string }).content.matchAll(/src="([^"]+)"/g)].map((m) => m[1]!);
+
+    // Markdown with the same image twice: stored once, both point at it.
+    const made = (await run("create_doc")({ title: "With images", content: `# With images\n\n![Logo](${dataUrl})\n\n![Again](${dataUrl})` })) as { id: string; source: string };
+    expect(made.source).toBe("markdown");
+    expect(images.size).toBe(1);
+    const [first, second] = await srcs(made.id);
+    expect(first).toMatch(folder(made.id));
+    expect(second).toBe(first);
+    expect((await sharp([...images.values()][0]!).metadata()).format).toBe("webp");
+
+    // update_doc (append) stores new ones in the same doc's folder; not a doc of this account: refused.
+    await run("update_doc")({ doc_id: made.id, content: `<p><img src="${dataUrl}" alt="x"></p>`, format: "html", mode: "append" });
+    expect(images.size).toBe(2);
+    expect((await srcs(made.id)).every((src) => folder(made.id).test(src))).toBe(true);
+    await expect(run("update_doc")({ doc_id: "00000000-0000-4000-8000-000000000000", content: `![x](${dataUrl})` })).rejects.toThrow("No doc with that id");
+    expect(images.size).toBe(2);
+
+    // A Word file's images go to the new doc's folder; nothing stays inside the doc.
+    const file = await docx({ body: para(wordRun("Logo below")) + para(image("rIdI")), png });
+    const imported = (await run("import_docx")({ base64: file.toString("base64"), file_name: "Logo.docx" })) as { id: string };
+    expect(await srcs(imported.id)).toEqual([expect.stringMatching(folder(imported.id))]);
+    expect(images.size).toBe(3);
+
+    // Someone who can't write docs stores nothing.
+    await expect(setup(viewer, ["docs.view"], "user", { storage: fakeStorage(files, images) })("create_doc")({ content: `![x](${dataUrl})` })).rejects.toThrow("can read docs");
+    expect(images.size).toBe(3);
+
+    // Deleting for good removes the doc's images (and only its own).
+    await run("delete_doc")({ doc_id: made.id });
+    await run("delete_doc")({ doc_id: made.id, forever: true });
+    expect([...images.keys()].every((p) => p.startsWith(`${subAccountId}/${imported.id}/`))).toBe(true);
+    expect(images.size).toBe(1);
   });
 
   it("exports a doc as Word, PDF or Markdown", async () => {

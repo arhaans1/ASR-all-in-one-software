@@ -196,11 +196,11 @@ export async function listComments(tx: UserTx, postId: string) {
     .orderBy(asc(communityComments.createdAt));
 }
 
-/** An image link for a post: empty means none; otherwise a plain https address (the media library's links are). */
+/** An image link for a post: empty means none; otherwise a plain https address (the Library's links are). */
 export function postImageUrl(value: string | null | undefined): string | null {
   const url = (value ?? "").trim();
   if (!url) return null;
-  if (url.length > 1000 || !/^https:\/\/[^\s"<>]+$/.test(url)) throw new UserFacingError("Pick the image from the media library, or paste a link that starts with https://.");
+  if (url.length > 1000 || !/^https:\/\/[^\s"<>]+$/.test(url)) throw new UserFacingError("Pick the image from the Library, or paste a link that starts with https://.");
   return url;
 }
 

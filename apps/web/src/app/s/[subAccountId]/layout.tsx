@@ -14,6 +14,7 @@ import type { NavIcon, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
 import {
   asUser,
+  canUseLibrary,
   preloadShellData,
   requireSubAccount,
   startLoading,
@@ -51,13 +52,12 @@ export default async function SubAccountLayout({
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
-  // The media library follows Project Studio (or Pages & websites, Conversations or Automations, the first one shown).
-  const mediaAfter = [
-    "project_studio",
-    "funnels",
-    "conversations",
-    "automations",
-  ].find((k) => visible.some((m) => m.key === k));
+  // The Library follows Project Studio (or Pages & websites, Conversations or Automations, the first one shown), else
+  // it ends the list (the client's people with only Client onboarding).
+  const library = canUseLibrary(ctx);
+  const mediaAfter = library
+    ? ["project_studio", "funnels", "conversations", "automations"].find((k) => visible.some((m) => m.key === k))
+    : undefined;
   const sections: NavSection[] = [
     {
       label: "CRM",
@@ -129,12 +129,13 @@ export default async function SubAccountLayout({
             ? [
                 {
                   href: `${base}/media`,
-                  label: "Media library",
+                  label: "Library",
                   icon: "media" as NavIcon,
                 },
               ]
             : []),
         ]),
+        ...(library && !mediaAfter ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
       ],
     },
   ].filter((section) => section.items.length > 0); // someone with no modules yet sees no empty "CRM" heading
