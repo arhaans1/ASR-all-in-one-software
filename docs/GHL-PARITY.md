@@ -224,6 +224,7 @@ won't be built (their PRs were closed).
 | Email report | Sent, delivered, opened, clicked, bounced and unsubscribed across all emails, by date range | Same for 7, 30 or 90 days: by source (inbox, AI, automations, broadcasts), by email (subject and automation) or by day, open and click rates, a sent-per-day chart and CSV; MCP `get_email_report` (docs/REPORTING.md "Emails") |
 | Funnel stats | Page views, unique views, opt-ins, opt-in rate and sales per funnel step, by date range | Same on each funnel's Stats tab for 7, 30 or 90 days: views and unique visitors from the published pages, opt-ins made on the page, sales by its visitors and revenue after refunds; checkout steps count the product's paid orders (docs/FUNNELS.md "Stats") |
 | Custom reports | Build reports from contacts, opportunities, appointments and payments: metric, group by, chart, filters, date range; save and share | Same for contacts, deals, appointments and payments: how many or value, by day / week / month or by source, owner, tag, pipeline, stage, status, calendar, team member, product or provider; filters, bar / table / number, 7 days to 12 months, saved for the team, CSV, counted under the viewer's access (docs/REPORTING.md "Custom reports"). No scheduled report emails yet |
+| Report PDFs | Download a report as PDF | **Print or save as PDF** on every report: the report alone, without the app's menu, in the chosen date range (docs/REPORTING.md "Print or save as PDF") |
 
 ## Social planner
 
