@@ -539,3 +539,17 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 - `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
+
+## Help center
+
+The help articles the app shows under Help (docs/SUPPORT.md). Anyone signed in searches and reads published client-account
+and agency articles; ASR support staff also see drafts and super admin articles, and are the only ones who can write.
+
+| Tool | What it does |
+|---|---|
+| `search_help_articles` | `query` (optional; without it, every article in help-center order), `audience` (`account`, `agency`, `admin`), `limit`. Returns `slug`, `title`, `summary`, `audience`, `area`, `published` and a `snippet`. |
+| `get_help_article` | One article by `slug`, with its Markdown `content`. |
+| `create_help_article` | Staff: `slug`, `title`, `content` (Markdown), optional `summary`, `audience`, `area`, `position`, `published` (default a draft). |
+| `update_help_article` | Staff: by `slug`; any of the fields above, `new_slug` to change its address. |
+| `delete_help_article` | Staff: deletes it for everyone (a built-in one returns at the next sync). |
+| `sync_help_articles` | Staff: brings in the built-in articles: `added`, `updated` (nobody had edited them), `unchanged`, `edited` (changed by staff, left alone). |

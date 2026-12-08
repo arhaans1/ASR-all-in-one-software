@@ -195,6 +195,9 @@ export default async function SubAccountLayout({
     });
   }
 
+  // The help center (docs/SUPPORT.md), for everyone in the account.
+  sections.push({ label: "Help", items: [{ href: `${base}/help`, label: "Help", icon: "help" }] });
+
   // SaaS mode: paused for the client's own people (agency staff keep access), or about to be.
   const paused = isPaused(ctx.billing);
   const lockedOut = paused && ctx.permissions.length === 0;

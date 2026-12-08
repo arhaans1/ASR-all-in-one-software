@@ -70,6 +70,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "kb:build": "node scripts/build-kb.mjs",
     "test": "vitest run"
   },
   "dependencies": {
