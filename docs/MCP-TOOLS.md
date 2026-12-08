@@ -151,6 +151,12 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `delete_community_event` | Deletes it. |
 | `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
 | `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
+| `list_community_members` | Members (newest first, up to 1,000): name, email, status, how they joined, posts; optional `status` and `query`. |
+| `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back). No email is sent. |
+| `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |
+| `get_community_post` | A post with its comments. |
+| `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
+| `delete_community_comment` | Deletes a comment (moderators, or your own). |
 | `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
 
 ## Products and checkout links
@@ -382,6 +388,18 @@ Changing rules needs an admin with Automations, the same as the rules page.
 | `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
 | `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
 
+## Custom field groups
+
+Who can change custom fields (`settings.edit`, enforced by RLS) manages groups; `list_custom_fields` shows fields by
+group.
+
+| Tool | What it does |
+|---|---|
+| `create_custom_field` `group` | Puts the new field under that group (by name; made if missing). |
+| `save_custom_field_group` | Adds a group (`name`), renames one (`group_id` + `name`; not the system groups) and / or moves it (`move` up / down). `object` contact (default) or opportunity. |
+| `delete_custom_field_group` | Deletes a group; its fields move to Ungrouped with their values. |
+| `move_custom_fields` | `field_keys` into `group_id` (null: Ungrouped). |
+
 ## Contact activity
 
 | Tool | What it does |
@@ -539,3 +557,27 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 - `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
+
+## Appointments, deals, team invitations, webinars and course structure
+
+| Tool | What it does |
+|---|---|
+| `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
+| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). |
+| `update_opportunity` | Besides `stage_id` and `status` / `lost_reason`: `title`, `value` and `contact_id`. Only what's passed changes; returns the deal with a link that opens it on the board. |
+| `delete_opportunity` | Deletes a deal (the contact stays). |
+| `list_team_invitations` | Pending invitations to the client account's team (admins): email, sent, expires, expired. |
+| `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
+| `revoke_team_invitation` | Cancels a pending invitation of this client account. |
+| `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
+| `create_webinar` | A draft webinar (evergreen, 11:00 and 19:00). Returns `url` (editor) and `registrationUrl` (`/w/<id>`). |
+| `update_webinar` | `title`, `description`, `kind`, `status`, `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live), `daily_times` (evergreen), `replay_hours`, `tags`, `password` (empty removes it). Only what's passed changes; the room, timed moments, schedule extras and reminder texts stay as set in the editor. The same checks as the editor (a live one needs `starts_at`; publishing needs a video or, live, a join link). |
+| `delete_webinar` | Deletes a webinar and its registrations. |
+| `delete_course` | Deletes a course with its content, students' access and progress (admins). |
+| `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
+| `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
+| `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
+| `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
+
+Everything runs as the signed-in person under row-level security, so module access and team permissions apply as in
+the app; the calendar push after a move or status change is the same trusted step the app's actions use.
