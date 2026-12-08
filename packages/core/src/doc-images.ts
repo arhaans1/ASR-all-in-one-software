@@ -50,3 +50,38 @@ export function docImageFolder(subAccountId: string, docId: string): string {
 export function docImagePath(subAccountId: string, docId: string): string {
   return `${docImageFolder(subAccountId, docId)}/${randomUUID()}.webp`;
 }
+
+/** At most this many `data:` images in one save are moved to Storage; any more stay inside the doc. */
+const INLINE_IMAGES_MAX = 50;
+const INLINE_IMAGE = /(<img\b[^>]*?\ssrc=")(data:image\/(?:png|jpe?g|gif|webp);base64,[^"]+)(")/gi;
+
+/**
+ * Moves images kept inside a doc's HTML (`data:` links: Word imports, the MCP) to Storage: each is prepared like an
+ * uploaded image, handed to `store` (which saves it and returns its public link) and its `src` replaced. An image that
+ * can't be read or stored stays inside the doc. Returns the new HTML and the stored paths (to remove if the save fails).
+ */
+export async function storeInlineDocImages(
+  html: string,
+  subAccountId: string,
+  docId: string,
+  store: (path: string, data: Buffer) => Promise<string>,
+): Promise<{ html: string; paths: string[] }> {
+  const found = [...html.matchAll(INLINE_IMAGE)].slice(0, INLINE_IMAGES_MAX);
+  if (!found.length) return { html, paths: [] };
+  const urls = new Map<string, string>();
+  const paths: string[] = [];
+  for (const m of found) {
+    const src = m[2]!;
+    if (urls.has(src)) continue;
+    try {
+      const data = await prepareDocImage(Buffer.from(src.slice(src.indexOf(",") + 1), "base64"));
+      const path = docImagePath(subAccountId, docId);
+      urls.set(src, await store(path, data));
+      paths.push(path);
+    } catch (error) {
+      if (!(error instanceof UserFacingError)) console.error("doc image store failed", error);
+    }
+  }
+  if (!urls.size) return { html, paths };
+  return { html: html.replace(INLINE_IMAGE, (all, pre: string, src: string, post: string) => (urls.has(src) ? `${pre}${urls.get(src)}${post}` : all)), paths };
+}

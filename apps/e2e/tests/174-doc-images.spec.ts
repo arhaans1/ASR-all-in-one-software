@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { crc32, deflateSync } from "node:zlib";
+import { docx, image, para, run } from "../../../packages/core/test/docx-fixture";
 import { db, newWorkspace } from "./helpers";
 
 // Images in docs (docs/DOCS.md "Images"): uploaded from the toolbar or pasted, stored as WebP in the doc's folder of the
-// doc-images bucket (not inside the doc), shown by their link; "Delete forever" removes them.
+// doc-images bucket (not inside the doc), shown by their link; "Delete forever" removes them. A Word file's images
+// go there too.
 
 /** A plain-colour PNG (no image library in this package). */
 function png(width: number, height: number, rgb: [number, number, number]): Buffer {
@@ -78,4 +80,23 @@ test("Doc images: upload and paste go to Storage as WebP; deleting the doc for g
   await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();
   await expect(page.getByText("The bin is empty")).toBeVisible();
   for (const link of links) expect((await page.request.get(link)).status()).toBe(404);
+});
+
+test("Doc images: a Word file's images are stored in the new doc's folder, not inside the doc", async ({ page }) => {
+  const { subAccountId: sub } = await newWorkspace(page, "Docwordimg");
+  const file = await docx({ body: para(run("Our logo:")) + para(image("rIdI")), png: png(600, 200, [200, 40, 40]) });
+  await page.goto(`/s/${sub}/docs`);
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Import a document" });
+  await dialog.getByLabel("Word file (.docx)").setInputFiles({ name: "Logo.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: file });
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForURL(new RegExp(`/s/${sub}/docs/[0-9a-f-]{36}$`));
+  const docId = page.url().split("/").pop()!;
+  const img = page.locator(".ProseMirror img");
+  await expect(img).toHaveCount(1);
+  await expect(img).toHaveAttribute("src", new RegExp(`/storage/v1/object/public/doc-images/${sub}/${docId}/[0-9a-f-]{36}\\.webp$`));
+  const html = (await db<{ html: string }[]>`select html from docs where id = ${docId}`)[0]!.html;
+  expect(html).not.toContain("data:image");
+  const res = await page.request.get((await img.getAttribute("src"))!);
+  expect([res.status(), res.headers()["content-type"]]).toEqual([200, "image/webp"]);
 });
