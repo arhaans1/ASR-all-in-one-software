@@ -88,6 +88,44 @@ export async function purgeArchived(run: <T>(fn: (tx: UserTx) => Promise<T>) => 
   return run(async (tx) => Number((await tx.execute<{ n: number }>(sql`select app.purge_archived() as n`))[0]?.n ?? 0));
 }
 
+export type StorageRemover = (bucket: string, paths: string[]) => Promise<void>;
+
+/** Deletes files with the server key (Storage API). Only for purging files of places that no longer exist. */
+export function storageRemover(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): StorageRemover | null {
+  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+  const key = env.SUPABASE_SECRET_KEY ?? "";
+  if (!base || !key) return null;
+  return async (bucket, paths) => {
+    const res = await f(`${base}/storage/v1/object/${encodeURIComponent(bucket)}`, {
+      method: "DELETE",
+      headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ prefixes: paths }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`Storage delete failed (${res.status})`);
+  };
+}
+
+/**
+ * Jobs tick (withService), after purgeArchived: deletes Storage files of client accounts and agencies that no longer
+ * exist (app.orphan_storage_files), up to `limit` per run, so nothing is kept beyond 7 days after deletion.
+ */
+export async function purgeOrphanFiles(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, remove: StorageRemover | null = storageRemover(), limit = 1000): Promise<number> {
+  if (!remove) return 0;
+  const rows = await run((tx) => tx.execute<{ bucket_id: string; name: string }>(sql`select * from app.orphan_storage_files(${limit}::int)`));
+  const byBucket = new Map<string, string[]>();
+  for (const r of rows) byBucket.set(r.bucket_id, [...(byBucket.get(r.bucket_id) ?? []), r.name]);
+  let n = 0;
+  for (const [bucket, paths] of byBucket) {
+    for (let i = 0; i < paths.length; i += 100) {
+      const chunk = paths.slice(i, i + 100);
+      await remove(bucket, chunk);
+      n += chunk.length;
+    }
+  }
+  return n;
+}
+
 /** Whether the signed-in person's access was closed because its agency or client account was deleted. */
 export async function hasArchivedAccess(tx: UserTx, userId: string): Promise<boolean> {
   const rows = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.status, "archived"))).limit(1);
