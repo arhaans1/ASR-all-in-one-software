@@ -44,9 +44,11 @@ test("Support chat: ask the assistant, hand over to a person, staff answer in th
   await expect(chat.getByText("Open Contacts, then Import, and choose your CSV.")).toBeVisible();
   await chat.getByLabel("Your message").fill("Thanks, that worked");
   await chat.getByRole("button", { name: "Send" }).click();
-  await expect(chat.getByText("Thanks, that worked")).toBeVisible();
-  const kinds = await db`select author_kind from support_messages where thread_id = ${thread!.id} order by created_at`;
-  expect(kinds.map((m) => m.author_kind)).toEqual(["customer", "ai", "system", "staff", "customer"]);
+  await expect(chat.locator('[data-chat-message="you"]', { hasText: "Thanks, that worked" })).toBeVisible();
+  await expect(chat.getByLabel("Your message")).toHaveValue("");
+  await expect
+    .poll(async () => (await db`select author_kind from support_messages where thread_id = ${thread!.id} order by created_at`).map((m) => m.author_kind))
+    .toEqual(["customer", "ai", "system", "staff", "customer"]);
 
   // It shows in the account's support tickets as a chat.
   await page.goto(`/s/${subAccountId}/help/tickets`);

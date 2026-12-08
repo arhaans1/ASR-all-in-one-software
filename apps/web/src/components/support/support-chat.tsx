@@ -49,7 +49,10 @@ export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: st
     return () => clearInterval(t);
   }, [open, chat, load]);
 
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [chat?.messages.length, open]);
+  // A block body: newer browsers return a Promise from scrollIntoView, which React would take for a cleanup function.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [chat?.messages.length, open]);
 
   const send = () => {
     const text = draft.trim();
