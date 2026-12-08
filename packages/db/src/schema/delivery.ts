@@ -17,6 +17,22 @@ export type LibraryTemplateFolder = {
 };
 
 /**
+ * One step of an agency's client onboarding checklist (docs/ONBOARDING-REVAMP.md §9). The built-in kinds are covered by
+ * the onboarding form and keep their fixed task keys ("form" is fill_worksheet, "meta" is meta_access, ...); "link" and
+ * "custom" steps get "step_<slug>" keys and the client ticks them. Required steps unlock the Project overview.
+ */
+export type OnboardingStepDef = {
+  key: string;
+  kind: "form" | "logo" | "photos" | "testimonials" | "meta" | "payment" | "domain" | "link" | "custom";
+  name: string;
+  required: boolean;
+  /** "link" steps: the https page the client opens. */
+  url?: string;
+  /** A line of help under the step. */
+  help?: string;
+};
+
+/**
  * The agency's client delivery setup (docs/ONBOARDING-REVAMP.md §9): how it delivers to managed client accounts. One
  * row per agency. Agency members read it; `client_delivery.manage` changes it; clients reach only what their screens
  * need through SECURITY DEFINER functions. Later parts (onboarding steps, intake form, Meta access) add columns.
@@ -30,11 +46,16 @@ export const agencyDelivery = pgTable(
     /** The built-in template it was started from ("coaching_funnels"), or null when started blank. */
     starter: text("starter"),
     libraryFolders: jsonb("library_folders").$type<LibraryTemplateFolder[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The onboarding checklist; null means the built-in steps (packages/core/src/onboarding-steps.ts). */
+    onboardingSteps: jsonb("onboarding_steps").$type<OnboardingStepDef[]>(),
     updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("agency_delivery_library_folders_check", sql`jsonb_typeof(${t.libraryFolders}) = 'array'`)],
+  (t) => [
+    check("agency_delivery_library_folders_check", sql`jsonb_typeof(${t.libraryFolders}) = 'array'`),
+    check("agency_delivery_onboarding_steps_check", sql`${t.onboardingSteps} is null or jsonb_typeof(${t.onboardingSteps}) = 'array'`),
+  ],
 );
 
 /** A task in an agency's funnel type template (docs/ONBOARDING-REVAMP.md §9). */

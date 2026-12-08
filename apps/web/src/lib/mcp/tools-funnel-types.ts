@@ -6,16 +6,19 @@ import {
   funnelTypeTaskCount,
   getAgencyAccess,
   getAgencyFunnelType,
+  getAgencyOnboardingSteps,
   listAgencyFunnelTypes,
   reorderAgencyFunnelTypes,
+  saveOnboardingSteps,
   updateAgencyFunnelType,
   UserFacingError,
   type AgencyFunnelType,
+  type OnboardingStep,
 } from "@asr/core";
 import { z } from "zod";
 import type { McpCtx, ToolFn } from "./context";
 
-/** Funnel types and their task templates per agency (Client delivery, docs/ONBOARDING-REVAMP.md §9). Agency scope only. */
+/** Funnel types with their task templates, and onboarding steps, per agency (Client delivery, docs/ONBOARDING-REVAMP.md §9). Agency scope only. */
 export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
   if (ctx.fixedSubAccountId) return; // old single-account keys have no agency scope
 
@@ -132,6 +135,55 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => reorderAgencyFunnelTypes(tx, agency_id, keys));
       const { types } = await ctx.as((tx) => listAgencyFunnelTypes(tx, agency_id, { includeArchived: true }));
       return { types: types.map(summary) };
+    },
+  );
+
+  // ── Onboarding steps (the checklist a managed client works through before the project starts) ──────────────────
+
+  const stepOut = (x: OnboardingStep) => ({ key: x.key, kind: x.kind, name: x.name, required: x.required, url: x.url ?? null, help: x.help ?? null });
+
+  tool(
+    "get_onboarding_steps",
+    "An agency's client onboarding checklist, in order. Kinds form, logo, photos, testimonials, meta, payment and domain are covered by the onboarding form, which ticks them; " +
+      "link (opens url) and custom steps are ticked by the client. Required steps lock the client's Project overview until done; optional ones don't. " +
+      "customised false means the agency still uses the built-in seven steps.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await member(agency_id);
+      const { customised, steps } = await ctx.as((tx) => getAgencyOnboardingSteps(tx, agency_id));
+      return { customised, steps: steps.map(stepOut), settingsUrl: settingsUrl(agency_id) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "update_onboarding_steps",
+    "Replace an agency's client onboarding checklist (the whole list, in order), or pass reset true to go back to the built-in steps. " +
+      "Each built-in kind (form, logo, photos, testimonials, meta, payment, domain) can be listed once and gets its fixed key; link steps need an https url; " +
+      "link and custom steps keep the key you pass back from get_onboarding_steps (or get a new step_ key). Up to 30 steps. " +
+      "Projects launched from now on get these steps; the client's checklist follows straight away. Needs client_delivery.manage (agency owner or admin).",
+    {
+      agency_id: z.uuid(),
+      reset: z.boolean().default(false),
+      steps: z
+        .array(
+          z.object({
+            key: z.string().max(60).optional(),
+            kind: z.enum(["form", "logo", "photos", "testimonials", "meta", "payment", "domain", "link", "custom"]),
+            name: z.string().min(1).max(120),
+            required: z.boolean().default(true),
+            url: z.string().max(1000).nullish(),
+            help: z.string().max(500).nullish(),
+          }),
+        )
+        .max(30)
+        .optional(),
+    },
+    async ({ agency_id, reset, steps }) => {
+      await member(agency_id);
+      if (!reset && !steps) throw new UserFacingError("Pass steps, or reset true.");
+      const saved = await ctx.as((tx) => saveOnboardingSteps(tx, agency_id, reset ? null : steps));
+      return { customised: saved.customised, steps: saved.steps.map(stepOut) };
     },
   );
 }

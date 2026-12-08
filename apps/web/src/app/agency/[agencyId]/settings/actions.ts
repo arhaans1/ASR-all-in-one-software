@@ -115,7 +115,12 @@ export async function removeLogoAction(agencyId: string, _: ActionState): Promis
 export async function updateOnboardingSettingsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireOwner(agencyId);
-    await asUser((tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: formText(form, "metaBusinessId"), welcomeVideoUrl: formText(form, "welcomeVideoUrl") }));
+    await asUser((tx) => updateOnboardingSettings(tx, agencyId, {
+        metaBusinessId: formText(form, "metaBusinessId"),
+        welcomeVideoUrl: formText(form, "welcomeVideoUrl"),
+        metaVideoUrl: formText(form, "metaVideoUrl"),
+        metaInstructions: formText(form, "metaInstructions"),
+      }));
     refresh(agencyId);
     return { message: "Saved." };
   });

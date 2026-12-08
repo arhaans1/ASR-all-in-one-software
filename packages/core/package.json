@@ -23,6 +23,7 @@
     "./media-client": "./src/media-client.ts",
     "./library-client": "./src/library-client.ts",
     "./delivery-starter": "./src/delivery-starter.ts",
+    "./onboarding-steps": "./src/onboarding-steps.ts",
     "./social-client": "./src/social-client.ts",
     "./meta-ads-launch-spec": "./src/meta-ads-launch-spec.ts",
     "./domains": "./src/domains.ts",

@@ -6,7 +6,9 @@ import { safeHref } from "./page-schema";
 import { summarizeProject } from "./project-progress";
 import { syncIntakeSteps } from "./client-intake";
 import { getAgencyFunnelType } from "./agency-funnel-types";
-import { FINISHED_PROJECT_STATUSES, isProjectStatus, normalizeFunnelKey, ONBOARDING_PHASE, PROJECT_STATUSES, type AgencyFunnelType } from "./project-templates";
+import { accountOnboardingSteps } from "./delivery";
+import { onboardingPhase } from "./onboarding-steps";
+import { FINISHED_PROJECT_STATUSES, isProjectStatus, normalizeFunnelKey, PROJECT_STATUSES, type AgencyFunnelType } from "./project-templates";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
@@ -290,13 +292,15 @@ export async function saveProjectNotes(tx: UserTx, scope: Omit<Scope, "userId">,
 }
 
 /**
- * Lists a funnel type's phases and tasks on the project (after the shared Client Onboarding phase, unless
+ * Lists a funnel type's phases and tasks on the project (after the account's Client Onboarding phase, unless
  * `skipOnboarding`); `replace` removes the current board first. `type`: the agency's funnel type or its key.
  */
 export async function applyProjectTemplate(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, type: AgencyFunnelType | string, replace: boolean, opts: { skipOnboarding?: boolean } = {}) {
   const ft = typeof type === "string" ? await getAgencyFunnelType(tx, scope.agencyId, type) : type;
   if (!ft) throw new UserFacingError("That isn't one of the agency's funnel types.");
-  const template: { name: string; dueAfter?: string; dueDays?: number; tasks: { name: string; owner: string; isOnboarding?: boolean; isApproval?: boolean; taskKey?: string }[] }[] = opts.skipOnboarding ? ft.template : [ONBOARDING_PHASE, ...ft.template];
+  // The account's onboarding checklist first (the agency's steps, or the built-in ones), unless kept from before.
+  const onboarding = opts.skipOnboarding ? null : onboardingPhase(await accountOnboardingSteps(tx, scope.subAccountId));
+  const template: { name: string; dueAfter?: string; dueDays?: number; tasks: { name: string; owner: string; isOnboarding?: boolean; isApproval?: boolean; taskKey?: string }[] }[] = onboarding ? [onboarding, ...ft.template] : ft.template;
   if (replace) await tx.delete(projectPhases).where(and(eq(projectPhases.subAccountId, scope.subAccountId), eq(projectPhases.projectId, projectId))).catch(denied);
   const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(projectPhases).where(eq(projectPhases.projectId, projectId))) as [{ n: number }];
   const phases = await tx

@@ -1,7 +1,9 @@
 import { projects, type UserTx } from "@asr/db";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import { getClientIntake, listIntakeUploads } from "./client-intake";
-import { intakeStepsDone, type IntakeStepKey } from "./client-intake-form";
+import { intakeStepsDone } from "./client-intake-form";
+import { accountOnboardingSteps } from "./delivery";
+import { stepWizardSection, type OnboardingStep } from "./onboarding-steps";
 import { summarizeProject } from "./project-progress";
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { accountFunnelTypeName } from "./agency-funnel-types";
@@ -13,18 +15,19 @@ import { getFunnelType, getProject } from "./projects";
  * (RLS), so the client and the team each get what they may see.
  */
 
-/** The seven things onboarding needs, in the order the client sees them, with the Onboarding step that covers each. */
-export const ONBOARDING_CHECKLIST: { key: IntakeStepKey; label: string; step: string }[] = [
-  { key: "fill_worksheet", label: "Onboarding form (worksheet)", step: "contact" },
-  { key: "upload_logo", label: "Logo", step: "files" },
-  { key: "upload_images", label: "Coach photos", step: "files" },
-  { key: "upload_testimonials", label: "Testimonials & case studies", step: "files" },
-  { key: "meta_access", label: "Meta (Facebook + Instagram) access", step: "meta" },
-  { key: "payment_gateway", label: "Razorpay keys or login", step: "payment" },
-  { key: "domain_access", label: "Domain / DNS access", step: "domain" },
-];
-
-export type OnboardingItem = (typeof ONBOARDING_CHECKLIST)[number] & { done: boolean };
+/** One step of the client's onboarding checklist (the agency's steps, docs/ONBOARDING-REVAMP.md §9). */
+export type OnboardingItem = {
+  key: string;
+  label: string;
+  /** The Onboarding tab section that covers it; null for link and custom steps, which the client ticks. */
+  step: string | null;
+  required: boolean;
+  help?: string;
+  url?: string;
+  /** The project task to tick (link and custom steps), once there's a project. */
+  taskId: string | null;
+  done: boolean;
+};
 
 /** Projects of the account, newest first, without the finished ones (closed, archived) unless asked. */
 export async function accountProjects(tx: UserTx, subAccountId: string, withFinished = false) {
@@ -36,13 +39,22 @@ export async function accountProjects(tx: UserTx, subAccountId: string, withFini
 }
 
 /**
- * Onboarding as a checklist: a step is done when its project task is ticked (the intake ticks them, the team can tick
- * one by hand) or, before there's a project, when the intake covers it.
+ * Onboarding as a checklist: a step is done when its project task is ticked (the intake ticks them, the client ticks
+ * link and custom steps, the team can tick one by hand) or, before there's a project, when the intake covers it.
  */
-export function onboardingChecklist(intakeDone: readonly string[], tasks: { taskKey: string | null; done: boolean; isOnboarding: boolean }[] | null): OnboardingItem[] {
-  return ONBOARDING_CHECKLIST.map((item) => {
-    const task = tasks?.find((t) => t.isOnboarding && t.taskKey === item.key);
-    return { ...item, done: Boolean(task?.done) || intakeDone.includes(item.key) };
+export function onboardingChecklist(steps: readonly OnboardingStep[], intakeDone: readonly string[], tasks: { id?: string; taskKey: string | null; done: boolean; owner?: string }[] | null): OnboardingItem[] {
+  return steps.map((s) => {
+    const task = tasks?.find((t) => t.taskKey === s.key && (t.owner ?? "client") === "client");
+    return {
+      key: s.key,
+      label: s.name,
+      step: stepWizardSection(s),
+      required: s.required,
+      ...(s.help ? { help: s.help } : {}),
+      ...(s.url ? { url: s.url } : {}),
+      taskId: task?.id ?? null,
+      done: Boolean(task?.done) || intakeDone.includes(s.key),
+    };
   });
 }
 
@@ -56,12 +68,18 @@ export function projectLocked(phases: Parameters<typeof summarizeProject>[0]): b
 }
 
 export async function getClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null) {
-  const [funnelType, list, intake, uploads] = await Promise.all([getFunnelType(tx, subAccountId), accountProjects(tx, subAccountId), getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId)]);
+  const [funnelType, list, intake, uploads, steps] = await Promise.all([
+    getFunnelType(tx, subAccountId),
+    accountProjects(tx, subAccountId),
+    getClientIntake(tx, subAccountId),
+    listIntakeUploads(tx, subAccountId),
+    accountOnboardingSteps(tx, subAccountId),
+  ]);
   const wanted = projectId && /^[0-9a-f-]{36}$/i.test(projectId) ? projectId : null;
   const id = wanted ?? list[0]?.id ?? null;
   const project = id ? await getProject(tx, subAccountId, id) : null;
   const intakeDone = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))]);
-  const checklist = onboardingChecklist(intakeDone, project ? project.phases.flatMap((p) => p.tasks) : null);
+  const checklist = onboardingChecklist(steps, intakeDone, project ? project.phases.flatMap((p) => p.tasks) : null);
   return {
     funnelType,
     /** Its name, for the client too (who can't read the agency's list). */
@@ -70,7 +88,8 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
     project,
     intake: { status: intake.status, completion: intake.completion },
     checklist,
-    onboardingDone: checklist.every((c) => c.done),
+    /** Every required step done (optional ones don't hold the project back). */
+    onboardingDone: checklist.every((c) => c.done || !c.required),
     locked: project ? projectLocked(project.phases) : true,
   };
 }

@@ -5,6 +5,7 @@ import { starterLibraryFolders, type DeliveryStarter, DELIVERY_STARTERS } from "
 import { UserFacingError } from "./errors";
 import type { LibraryTemplateFolder } from "./library-client";
 import { MEDIA_FOLDERS } from "./media-client";
+import { BUILTIN_ONBOARDING_STEPS, cleanOnboardingSteps, type OnboardingStep } from "./onboarding-steps";
 
 /**
  * Client delivery (docs/ONBOARDING-REVAMP.md §9): how an agency delivers to its managed client accounts. This part
@@ -98,4 +99,38 @@ export async function saveLibraryTemplate(tx: UserTx, agencyId: string, input: u
 export async function applyLibraryTemplate(tx: UserTx, agencyId: string): Promise<number> {
   const rows = await guarded(() => tx.execute<{ n: number }>(sql`select app.library_apply_template_all(${agencyId}::uuid) as n`));
   return Number(rows[0]?.n ?? 0);
+}
+
+// ── Onboarding steps ────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The agency's onboarding checklist; `customised` is false while it uses the built-in steps. */
+export async function getAgencyOnboardingSteps(tx: UserTx, agencyId: string): Promise<{ customised: boolean; steps: OnboardingStep[] }> {
+  const [row] = await tx.select({ steps: agencyDelivery.onboardingSteps }).from(agencyDelivery).where(eq(agencyDelivery.agencyId, agencyId)).limit(1);
+  return row?.steps ? { customised: true, steps: row.steps as OnboardingStep[] } : { customised: false, steps: BUILTIN_ONBOARDING_STEPS };
+}
+
+/**
+ * Saves the onboarding checklist (null goes back to the built-in steps). Projects launched from now on get it; the
+ * client's checklist follows it straight away. Needs Client delivery set up first (a starter or blank).
+ */
+export async function saveOnboardingSteps(tx: UserTx, agencyId: string, input: unknown): Promise<{ customised: boolean; steps: OnboardingStep[] }> {
+  let steps: OnboardingStep[] | null = null;
+  if (input !== null) {
+    try {
+      steps = cleanOnboardingSteps(input);
+    } catch (error) {
+      throw new UserFacingError((error as Error).message);
+    }
+  }
+  const [exists] = await tx.select({ id: agencyDelivery.agencyId }).from(agencyDelivery).where(eq(agencyDelivery.agencyId, agencyId)).limit(1);
+  if (!exists) throw new UserFacingError("Set up client delivery first: copy the starter or start blank.");
+  const rows = await guarded(() => tx.update(agencyDelivery).set({ onboardingSteps: steps }).where(eq(agencyDelivery.agencyId, agencyId)).returning({ id: agencyDelivery.agencyId }));
+  if (!rows.length) throw new UserFacingError("You don't have permission to change client delivery.");
+  return steps ? { customised: true, steps } : { customised: false, steps: BUILTIN_ONBOARDING_STEPS };
+}
+
+/** A client account's onboarding checklist, for the client's screens too (app.account_onboarding_steps). */
+export async function accountOnboardingSteps(tx: UserTx, subAccountId: string): Promise<OnboardingStep[]> {
+  const rows = await tx.execute<{ steps: OnboardingStep[] | null }>(sql`select app.account_onboarding_steps(${subAccountId}::uuid) as steps`);
+  return rows[0]?.steps ?? BUILTIN_ONBOARDING_STEPS;
 }
