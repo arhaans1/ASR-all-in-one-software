@@ -13,7 +13,7 @@ Everything starts as a **draft**: nothing sends until the funnel is published.
 | `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel`, `syncFunnelFormRedirects` |
 | `packages/core/src/funnel-steps.ts` | The step editor: `renameFunnelStep`, `setFunnelStepPath`, `setFunnelStepUrl`, `moveFunnelStep`, `addFunnelStep`, `publishFunnelStepPage`, `funnelStepReferences`, `removeFunnelStep` |
 | `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page with tabs: Overview (step editor), Settings, Products, Publishing |
-| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `remove_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
 
 ## Creating a funnel
 
@@ -87,6 +87,8 @@ the funnel, so only account admins can write):
   there, "not a fit" links, the funnel form it shows, automations whose messages link to it) and asks
   to confirm. The page itself is kept under Pages, so those links keep working. A funnel's only step
   can't be removed.
+- **MCP** `remove_funnel_step` (admins): removes the step and keeps its page. When forms or automations still point
+  at the page it removes nothing and returns them as `references`; call again with `force: true` once the user agrees.
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
   with the steps and the old address that now redirects.
 - **MCP** `add_funnel_step` (admins): attach an **existing page** (`page_id`: a built page or an HTML
@@ -387,7 +389,8 @@ browser (Pixel) with the same event id, so Meta counts each once.
   Section pages: each button has **Track click as Meta event** in its section's settings (the same
   event picker; stored as `events` on the section, keyed by the button's path: the name, or
   `{ name, value, currency }` when a value is set), which calls `asrTracking.event(name, { value,
-  currency })` on click.
+  currency })` on click. The AI connector sets them with `update_section` `events` (null removes them); a replaced
+  section keeps them.
 - **Deduplication**: before sending, `app.meta_event_sent(dataset, name, event_id)` checks the log. If
   an automation's "Send Meta event" step for the same thing (or the automatic event) already sent it, the
   second copy is *skipped* and shows in the Events log as "already sent by …". The step's builder warns
@@ -509,7 +512,9 @@ editor says what to do instead. Read signed out through `app.public_reviews` (`l
 Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
 colour, dark or white (GHL's section background). Text, links, buttons, the header menu and forms set to "Match page"
 follow it: on the brand colour, buttons turn white with brand-coloured text. It's stored on the page's section as
-`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`), which `update_page` / `update_section` can set and keep. On a
+`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`). The AI connector sets it with `update_section` `tone` (null goes
+back to the page's), also without resending the section; a replaced section keeps it. `update_page` replaces every
+section and doesn't keep it. On a
 global section the background is part of the global section, so every page using it shows the same.
 
 ## Show on phones or computers
@@ -518,7 +523,8 @@ Every section's settings end with **Show on**: phones and computers (the default
 only** (GHL's device visibility). The split is at 768 pixels wide, the same point where the header menu turns into its
 phone menu. The live page leaves the section out on the other kind of screen; the editor still shows it, marked
 "Phones only" or "Computers only" in its top-left corner. It's stored on the page's section as `hideOn: "mobile"`
-(computers only) or `"desktop"` (phones only), which `update_page` / `update_section` can set and keep. On a global
+(computers only) or `"desktop"` (phones only). The AI connector sets it with `update_section` `hide_on` (null shows
+it on both); a replaced section keeps it, `update_page` doesn't. On a global
 section it belongs to each page: pages using it choose for themselves.
 
 ## Announcement bar
@@ -627,7 +633,9 @@ Funnels module can use them (like pages). Stored in `global_sections` (`section`
 `id`); pages hold it with `globalId`. Code: `packages/core/src/global-sections.ts` (`syncGlobalSections` runs from
 `savePageContent` and `publishPage`).
 
-The AI connector: `list_global_sections`, and `update_section` with `global_section_id` inserts one; replacing a
+The AI connector: `list_global_sections`, `make_section_global` (a page's saved section, under a name),
+`rename_global_section`, `delete_global_section` (pages keep their copies), and `update_section` with
+`global_section_id` inserts one; replacing a
 section with a `globalId` changes it on every page (as in the editor). `update_page` replaces the whole draft with the
 page's own sections, so links to global sections are dropped there. Pages copied from a template keep a link only if
 the global section is in the same account.
