@@ -643,6 +643,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
 | `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
+| `delete_community_channel` | Deletes a channel with every post in it (admins); a community keeps at least one channel. |
 
 ## Project and custom object details
 

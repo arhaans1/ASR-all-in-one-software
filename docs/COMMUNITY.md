@@ -291,7 +291,8 @@ module, nobody writes it directly). The tick calls `app.community_event_reminder
 
 - **A group's Settings:** details and visibility, the course link (groups), **Who gets access** (the
   products that give it directly, which admins can remove or add, and products that give it through
-  its course), channels, and Delete group.
+  its course), channels (deleting one deletes its posts, scheduled posts and waiting posts with it; the confirm says so),
+  and Delete group.
 - **Payments → a product's Access:** what buying it gives: a course (which brings its group) and/or a
   community or group (`setProductAccess`; only this account's courses and communities). The product
   list shows "Gives: …". A product gives at most one community or group directly; changes apply to new
