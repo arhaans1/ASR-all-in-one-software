@@ -14,9 +14,13 @@ const rec =
     void calls.push({ name, args });
 let present = new Set([MAIN, GROUP]);
 let deletable = true;
+const CH1 = "55555555-2222-4333-8444-555555555551";
+const CH2 = "55555555-2222-4333-8444-555555555552";
+let channels = new Set([CH1, CH2]);
+let channelDeletable = true;
 const community = (id: string) =>
   present.has(id)
-    ? { id, kind: id === MAIN ? "general" : "group", postApproval: false, joinMode: "request", joinQuestions: ["Why join?"], memberChat: false, channels: [] }
+    ? { id, kind: id === MAIN ? "general" : "group", postApproval: false, joinMode: "request", joinQuestions: ["Why join?"], memberChat: false, channels: [...channels].map((c) => ({ id: c, name: c === CH1 ? "General" : "Wins", teamOnly: false })) }
     : null;
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
@@ -27,6 +31,10 @@ vi.mock("@asr/core", async (importOriginal) => {
     setJoinSettings: rec("setJoinSettings"),
     setMemberChat: rec("setMemberChat"),
     setPollClosed: rec("setPollClosed"),
+    deleteChannel: async (_tx: unknown, _s: string, id: string) => {
+      calls.push({ name: "deleteChannel", args: [id] });
+      if (channelDeletable) channels.delete(id);
+    },
     deleteCommunity: async (_tx: unknown, _s: string, id: string) => {
       calls.push({ name: "deleteCommunity", args: [id] });
       if (deletable) present.delete(id);
@@ -85,5 +93,15 @@ describe("MCP community settings", () => {
     present.add(GROUP);
     deletable = false;
     await expect(setup()("delete_community")({ community_id: GROUP })).rejects.toThrow(/Only admins/);
+  });
+
+  it("deletes a channel of the community, keeps the last one, and reports a refused delete", async () => {
+    channels = new Set([CH1, CH2]);
+    channelDeletable = false;
+    await expect(setup()("delete_community_channel")({ community_id: MAIN, channel_id: CH2 })).rejects.toThrow(/Only admins/);
+    channelDeletable = true;
+    expect(await setup()("delete_community_channel")({ community_id: MAIN, channel_id: CH2 })).toEqual({ ok: true, deleted: "Wins" });
+    await expect(setup()("delete_community_channel")({ community_id: MAIN, channel_id: CH1 })).rejects.toThrow(/at least one channel/);
+    await expect(setup()("delete_community_channel")({ community_id: MAIN, channel_id: POST })).rejects.toThrow(/No channel/);
   });
 });

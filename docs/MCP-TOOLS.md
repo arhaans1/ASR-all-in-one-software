@@ -179,6 +179,10 @@ connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e
 be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
 checkout), `status` (archived stops new sales).
 
+To sell on a funnel page itself, add an **Order form** section (`{"type": "checkout", "heading": …, "subheading": …,
+"productId": "<id from list_products>"}`) with `update_page` or `update_section`; `list_section_types` describes it.
+The visitor pays on the page with the product's own settings (order bump, coupons, GST, upsells).
+
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.
 
@@ -354,6 +358,40 @@ onboarding). MCP requests have no Supabase session, so after that check files ar
 CLAUDE.md exception) and the library row is added as the person (RLS, audit). If the row is refused, the file is
 removed again. Document links are signed with the server key only after the person's own read of the row passed RLS.
 
+## Help center
+
+The help articles the app shows under Help (docs/SUPPORT.md). Anyone signed in searches and reads published client-account
+and agency articles; ASR support staff also see drafts and super admin articles, and are the only ones who can write.
+
+| Tool | What it does |
+|---|---|
+| `search_help_articles` | `query` (optional; without it, every article in help-center order), `audience` (`account`, `agency`, `admin`), `limit`. Returns `slug`, `title`, `summary`, `audience`, `area`, `published` and a `snippet`. |
+| `get_help_article` | One article by `slug`, with its Markdown `content`. |
+| `create_help_article` | Staff: `slug`, `title`, `content` (Markdown), optional `summary`, `audience`, `area`, `position`, `published` (default a draft). |
+| `update_help_article` | Staff: by `slug`; any of the fields above, `new_slug` to change its address. |
+| `delete_help_article` | Staff: deletes it for everyone (a built-in one returns at the next sync). |
+| `sync_help_articles` | Staff: brings in the built-in articles: `added`, `updated` (nobody had edited them), `unchanged`, `edited` (changed by staff, left alone). |
+
+## Support tickets
+
+Tickets to ASR's support team (docs/SUPPORT.md). Customers (an agency's team, a client account's people) raise and
+answer their tickets; ASR support staff work the inbox. `ticket` is the number (`1042` or `#1042`) or id. Every check is
+in the database, as in the app.
+
+| Tool | What it does |
+|---|---|
+| `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
+| `list_support_tickets` | Tickets you can see (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
+| `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
+| `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
+| `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |
+| `list_support_inbox` | Staff: tickets and chats from every agency (`status`, default `open`; `assigned`: `me`, `none` or a user id; `query`), with counts. |
+| `add_support_note` | Staff: a note only staff see, never emailed. |
+| `set_support_status` | Staff: `status` and / or `priority`. |
+| `assign_support_ticket` | Staff: `to` = `me`, `none` or a support staff member's user id. |
+| `list_support_staff` | Staff: the support team. |
+| `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
+
 ## Goals
 
 Reading needs Reporting; changes are admin-only (the same as the Goals card on the Reporting page, docs/GOALS.md).
@@ -506,6 +544,26 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 
+## Webinars: settings, questions, host console and YouTube
+
+The webinar editor and host console. Needs the Webinars module. Webinar ids come from `list_webinars`; registrations,
+analytics and watch time are `list_webinar_registrations` and `get_webinar_analytics`.
+
+| Tool | What it does |
+|---|---|
+| `get_webinar` | `webinar_id`: every setting (kind, status, video / stream and Zoom/Meet links, time zone, live start or evergreen schedule, room, `moments`, reminder emails, replay, tags, pitch time) and its links: editor, registration page `/w/<id>`, tracked join link. |
+| `create_webinar` | `title`, plus any `update_webinar` setting: a draft, evergreen at 11:00 and 19:00 unless set otherwise. |
+| `update_webinar` | `webinar_id` and only what changes: `title`, `description`, `kind` (`live` / `evergreen`), `status` (`published` opens registration), `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live; `"2026-12-10T19:00"` in the webinar's time zone), `daily_times`, `schedule` (`weekdays`, `specificDates`, `blackoutDates`, `justInTime`, `instantWatch`, `sessionsShown`; merged), `room` (`hostName`, `hostTitle`, `chat`, `attendees`, `reactions`, `lateJoinMinutes`; merged), `moments` (scripted chat, offers, polls, handouts, announcements; replaces the list), `reminders` (by kind; merged), `password` (`null` removes it), `replay_hours`, `tags`, `pitch_at_seconds`. The editor's checks apply. |
+| `delete_webinar` | `webinar_id`: deletes it with its registrations, questions and chat. Contacts stay. |
+| `copy_webinar_as_evergreen` | `webinar_id` of a live webinar whose session has ended: a draft evergreen copy that replays the live chat, offers, polls and handouts at the times they were shown. |
+| `list_webinar_questions` | `webinar_id`: attendees' questions, newest first, with answers and whether hidden. |
+| `answer_webinar_question` | `question_id`, `answer` (the attendee sees it in the room; `""` removes it) and/or `hidden`. |
+| `get_webinar_live` | `webinar_id` of a live webinar: the host console (status, minutes in, what's showing, chat mode, viewers, registered, moments, poll votes, the latest chat messages, attendees online). |
+| `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
+| `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
+| `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
+| `disconnect_youtube` | Disconnects the account's YouTube channel. |
+
 ## Payments: refunds, subscriptions, tax invoices, gateways
 
 The rest of the Payments page. Needs the Payments module; the database checks the refund / manage-payments permissions, and gateway calls use the client's own keys as the app's trusted server step, after the person's request is recorded. Ids are checked to belong to the account. Amounts are in rupees (or the currency's main unit).
@@ -570,9 +628,6 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
 | `revoke_team_invitation` | Cancels a pending invitation of this client account. |
 | `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
-| `create_webinar` | A draft webinar (evergreen, 11:00 and 19:00). Returns `url` (editor) and `registrationUrl` (`/w/<id>`). |
-| `update_webinar` | `title`, `description`, `kind`, `status`, `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live), `daily_times` (evergreen), `replay_hours`, `tags`, `password` (empty removes it). Only what's passed changes; the room, timed moments, schedule extras and reminder texts stay as set in the editor. The same checks as the editor (a live one needs `starts_at`; publishing needs a video or, live, a join link). |
-| `delete_webinar` | Deletes a webinar and its registrations. |
 | `delete_course` | Deletes a course with its content, students' access and progress (admins). |
 | `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
@@ -643,6 +698,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
 | `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
+| `delete_community_channel` | Deletes a channel with every post in it (admins); a community keeps at least one channel. |
 
 ## Project and custom object details
 

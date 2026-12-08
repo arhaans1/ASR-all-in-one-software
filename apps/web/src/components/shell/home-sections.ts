@@ -9,6 +9,6 @@ export function homeSections(level: HomeLevel, link: { href: string; label: stri
   const items: NavSection["items"] = [];
   if (link) items.push({ href: link.href, label: level === "account" ? "Your accounts" : "Workspaces", icon: "workspaces", exact: true });
   else if (level === "account") items.push({ href: "/", label: "Back to your account", icon: "dashboard", exact: true });
-  if (level === "platform") items.push({ href: "/admin", label: "Super admin", icon: "admin" });
+  if (level === "platform") items.push({ href: "/admin", label: "Super admin", icon: "admin" }, { href: "/admin/support", label: "Support inbox", icon: "inbox" }, { href: "/admin/help", label: "Help articles", icon: "help" });
   return items.length ? [{ items }] : [];
 }

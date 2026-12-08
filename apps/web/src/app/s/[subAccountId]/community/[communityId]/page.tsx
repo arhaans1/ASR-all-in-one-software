@@ -436,7 +436,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="teamOnly" defaultChecked={x.teamOnly} className="accent-brand" /> Team only</label>
                     <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
                   </ActionForm>
-                  <ActionForm action={deleteChannelAction.bind(null, subAccountId, communityId, x.id)}><SubmitButton variant="ghost" size="sm" className="text-danger" confirm={`Delete the ${x.name} channel? Its posts move to the general feed.`}>Delete</SubmitButton></ActionForm>
+                  <ActionForm action={deleteChannelAction.bind(null, subAccountId, communityId, x.id)}><SubmitButton variant="ghost" size="sm" className="text-danger" confirm={`Delete the ${x.name} channel and every post in it? This can't be undone.`}>Delete</SubmitButton></ActionForm>
                 </li>
               ))}
             </ul>
