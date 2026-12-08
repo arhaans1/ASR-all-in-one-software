@@ -2,7 +2,6 @@ import "server-only";
 import {
   agencyReport,
   archiveSubAccount,
-  FUNNEL_TYPE_VALUES,
   setFunnelTypeIfAllowed,
   createSubAccount,
   getAgencyAccess,
@@ -76,8 +75,8 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_client_account",
     "Create a client account (sub-account) under an agency. Agency members only; plan limits apply. " +
-      "funnel_type sets the client's funnel (free_webinar, paid_webinar, vsl_call, paid_vsl_call, long_form_call, cam or lead_magnet; " +
-      "the old project_template values VSL, Webinar and CAM still work). No project is started: launch it later with launch_project. " +
+      "funnel_type sets the client's funnel: one of the agency's types (list_agency_funnel_types; the old project_template values VSL, Webinar and CAM still work). " +
+      "No project is started: launch it later with launch_project. " +
       "The funnel type is skipped (funnel_type null) when the account has no Projects module. " +
       "management: managed (default; managed by the agency: funnel type, onboarding, project tracker and the agency's fixed Library folders) " +
       "or self (self-managed by the client: none of those, no funnel type, just the Library with their own folders).",
@@ -86,7 +85,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       name: z.string().min(2).max(100),
       timezone: z.string().default("Asia/Kolkata"),
       management: z.enum(["managed", "self"]).default("managed"),
-      funnel_type: z.enum(FUNNEL_TYPE_VALUES).optional(),
+      funnel_type: z.string().min(2).max(64).describe("A funnel type key from list_agency_funnel_types (built-in keys like vsl_call, or the agency's own agency_… keys)").optional(),
       project_template: z.enum(["VSL", "Webinar", "CAM"]).optional().describe("Deprecated: use funnel_type."),
     },
     async ({ agency_id, name, timezone, management, funnel_type, project_template }) => {

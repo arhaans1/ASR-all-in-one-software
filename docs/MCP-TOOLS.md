@@ -34,6 +34,7 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `rename_pipeline_stage` | New `name` for `stage_id` (unique in its pipeline, ignoring case). |
 | `reorder_pipeline_stages` | Every stage id of the pipeline, once each, in the new order. |
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
+| `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
 
 Every pipeline reply is `{ id, name, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
@@ -284,6 +285,7 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 | `add_redirect` | `path` (the old address, e.g. `/old-offer`; a pasted link is cut to its address), `target` (a path on the domain or a full link), optional `permanent` (default true = 301; false = 302). Saving the same address again changes its target. |
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
 | `set_page_seo` | `page_id`, optional `title`, `description`, `image_url` (https share image; null removes it) and `noindex` (hide from search engines and the sitemap). Omitted fields are kept; live once the page is published. |
+| `set_page_fonts` | `page_id`, optional `heading_font` and `body_font`: any Google font name (Poppins, DM Sans, Playfair Display…), loaded on the page; null or "" goes back to Modern / Classic. Omitted fields are kept; live once the page is published. Section pages only. |
 | `set_site_settings` | `not_found_page_id` (one of the account's pages, shown with status 404 at missing addresses; null = the standard page) and `favicon_url` (https image, e.g. from `upload_media`; null removes it). Omitted fields are kept. |
 | `set_robots_txt` | `robots_txt` (empty = the default, allow everything); a `Sitemap:` line is added when the text has none. Returns what `/robots.txt` now serves. |
 

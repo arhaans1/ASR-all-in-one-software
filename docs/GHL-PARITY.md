@@ -25,7 +25,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Contact bulk actions | Tags, owner, edit a field, workflow, add to pipeline (opportunity), DND, send email / SMS, review requests, merge, delete | Same on the contacts list (SMS: WhatsApp instead), including **Send broadcast** (a draft email or WhatsApp broadcast to exactly the ticked contacts), **Update field** (Company, Source or a custom field set or cleared in bulk, checked by type), **Add to pipeline** (a deal per contact in a stage, skipping open ones) and **Do not disturb** on / off per channel, for ticked contacts or every match up to 5,000 (docs/CONTACTS.md "Bulk actions") |
 | Contacts table columns | Manage fields: pick and order the table's columns, custom fields included | **Columns** on the contacts list: pick up to 12 (email, phone, tags, company, source, owner, lead score, Do not disturb, email status, added, updated, any custom field) and their order; kept per person and account in the browser (docs/CONTACTS.md "Choose columns") |
 | Deal import / export | Opportunities CSV import and export | CSV import into a pipeline (contacts found by email or phone, or added; stage by name; skip or update the same deal; problem report) and CSV export of a pipeline's deals by status (docs/CONTACTS.md "Import and export deals") |
-| Deal views | Board (kanban) and list views, bulk actions | Board and list (`?view=list`): search, sort by any column, open a deal, bulk move to a stage, set status, assign owner, tag the deals' contacts, add them to an automation or delete (docs/CONTACTS.md "Deals list view"); filters by owner, contact tag, source, value and date added on both (docs/CONTACTS.md "Deal filters") |
+| Deal views | Board (kanban) and list views, bulk actions | Board and list (`?view=list`): search, sort by any column, open a deal, bulk move to a stage, set status, assign owner, tag the deals' contacts, add them to an automation or delete (docs/CONTACTS.md "Deals list view"); filters by owner, contact tag, source, value and date added on both (docs/CONTACTS.md "Deal filters"); a lost reason asked for when marking lost, from the account's past reasons (docs/CONTACTS.md "Lost reasons") |
 | Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
 | Filters on deals | Opportunity pipeline, stage, status | Has / has no deal, by pipeline, stage and status (smart lists save it) |
 | Tag manager | Settings › Tags: list, rename, delete | Contacts › Tags: every tag with its contact count and where it's used; rename everywhere (merging into an existing tag) or delete from every contact, without firing tag automations (docs/CONTACTS.md "Manage tags") |
@@ -152,13 +152,14 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Global sections | Save a section as global; edits apply on every page that uses it | Same: **Make global** on a section, add it to other pages from Add section, change it on any page (drafts at once, live pages on publish), **Detach**, rename and delete (pages keep their copies) (docs/FUNNELS.md "Global sections") |
 | Pop-up timing | Pop-ups that open after a delay, on scroll or on exit intent, with how often | Same for the page's pop-up form: after N seconds, after scrolling N%, or on exit intent (computers); once per visit, once a week or every view; never again after it was sent (docs/FUNNELS.md "Pop-up triggers") |
 | Announcement bar | A sticky top bar with a message, countdown and button | "Announcement bar" page section: one line, optional one-line countdown (hidden once over), optional button, sticky by default; can be a global section (docs/FUNNELS.md "Announcement bar") |
-| Evergreen countdown | Countdown timers that start for each visitor | Countdown section and announcement bar: "A set time from each visitor's first visit" (1 minute to 30 days), kept in their browser; or a fixed date and time (docs/FUNNELS.md "Evergreen countdowns") |
+| Evergreen countdown | Countdown timers that start for each visitor | Countdown section and announcement bar: "A set time from each visitor's first visit" (1 minute to 30 days), kept in their browser; or a fixed date and time; when time is up: show a message, hide the section or go to another page (docs/FUNNELS.md "Evergreen countdowns") |
 | Image feature | A picture beside text, bullets and a button | "Image and text" page section: picture left or right, heading, paragraph, up to 8 ticked lines, optional button; the AI builder can write it (docs/FUNNELS.md "Image and text section") |
 | Device visibility | Hide an element on mobile or desktop | Every page section: **Show on** phones and computers, phones only or computers only; marked in the editor (docs/FUNNELS.md "Show on phones or computers") |
 | Section backgrounds | A background colour per section | Every page section: **Background** (page, light brand tint, brand colour, dark, white); text, buttons, header and matching forms follow it (docs/FUNNELS.md "Section backgrounds") |
 | Progress bar and audio | Progress bar and audio player elements | "Progress bar" section (text and a bar filled 0 to 100%) and "Audio" section (a player for an https audio file link) (docs/FUNNELS.md "Progress bar and audio sections") |
 | Process, team and social icons | Steps, team and social icon elements | Steps section ("How it works", numbered), Team section (photo, name, role, bio) and Social links section (up to 8 networks as coloured buttons) (docs/FUNNELS.md "Steps, team and social links sections") |
 | Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
+| Page fonts | Typography: Google fonts for headings and text | **Google fonts** in the page editor: any Google font for headings and for text, buttons and matching forms; Modern / Classic when empty; MCP `set_page_fonts` (docs/FUNNELS.md "Page fonts") |
 | Tabs, image slider and divider | Tabs, image carousel/slider and divider elements | Tabs section (up to 6, keyboard friendly; the AI builder can write it), Image slider section (arrows, dots, optional autoplay that pauses on hover) and Divider / space section (line, dots or space; three sizes) (docs/FUNNELS.md "Tabs, image slider and dividers") |
 
 ## Everyday tools
@@ -194,6 +195,20 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Manual actions | Workflow "Manual action" (call / SMS) steps: a queue the team works through; the workflow waits until each is completed or skipped | Same for calls, WhatsApp messages, emails and anything else: the **Manual action** step (given to the owner, a teammate or anyone) waits in **Contacts → Manual actions** with Call / WhatsApp / Email / Conversation buttons; **Mark done** or **Skip** with a note and the run carries on at once; MCP `list_manual_actions` / `finish_manual_action` (docs/AUTOMATIONS-MCP.md "Manual actions") |
 | Workflow AI builder | Describe an automation; AI builds the workflow | **Build with AI** on the Automations page: the account's own AI writes the trigger, steps and exit goals from a description using the account's forms, calendars, products, courses and pipelines; checked like MCP `create_workflow` and saved as a draft (docs/AUTOMATIONS-MCP.md "Build with AI") |
 
+## Funnel and checkout extras (items 105-121)
+
+Arhaan's decision, 8 Dec 2026: everything in 105-121 stays in scope except three items, which are **skipped by Arhaan** and
+won't be built (their PRs were closed).
+
+| # | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| 114 | Order form: a product's checkout inside a funnel page | In scope: **Order form** page section (PR #461) |
+| 115 | Product catalog / store | **Skipped by Arhaan** (8 Dec 2026) |
+| 116 | Digital downloads delivered after purchase | **Skipped by Arhaan** (8 Dec 2026); course and community access cover digital delivery |
+| 117 | Quantity on the order form | In scope: buyers pick how many of a one-time product (PR #493) |
+| 118 | Shipping address on the order form | **Skipped by Arhaan** (8 Dec 2026) |
+| 119 | Pay in full or in instalments on one checkout | In scope, approved: two prices per product, the buyer picks (PR #455). A failed instalment or renewal pauses access until it's paid, with a pay link by email (docs/PAYMENTS.md) |
+
 ## Reporting
 
 | | GoHighLevel | ASR All-in-One |
@@ -224,16 +239,3 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Prospecting | Audit a prospect's website and send a branded report (SEO, listings, ads, reviews) | Website audit from the agency's Prospecting page: 25 checks across being found on Google, turning visitors into leads, ad tracking and trust, each miss with how to fix it, a score per area, saved for the team, printable or saved as PDF (docs/PROSPECTING.md). No paid listings or ads-spend data |
 | Custom menu links | Links in sub-account menus, per account or all, opened in a new tab or inside the app | Same, with `{{account.id}}` / `{{account.name}}` in the link and up / down ordering (docs/HIERARCHY.md "Custom menu links") |
 | Snapshots | Save an account's setup; load it into a new or existing sub-account | Templates: same, loading into new accounts (or by plan) and into existing ones as drafts, nothing in the account changed (docs/HIERARCHY.md "Templates"). Push updates: refresh a template from its account, then push it to accounts made from it; copies the account changed, switched-on automations and published funnels are left alone (docs/HIERARCHY.md "Pushing updates"). Share links: send a template to another agency, which imports a copy without secrets (docs/HIERARCHY.md "Share links") |
-
-## Payments and store extras (decided 8 Dec 2026)
-
-Arhaan's decision on the GHL extras list (items 105-121): everything stays in scope except the three below.
-
-| # | GoHighLevel | Decision |
-| --- | --- | --- |
-| 114 | Order form (a product's checkout placed on a funnel page) | In scope |
-| 115 | Product catalog / store | **Skipped by Arhaan** (not built; PR #469 closed) |
-| 116 | Digital downloads (files delivered after purchase) | **Skipped by Arhaan** (not built; PR #460 closed) |
-| 117 | Quantity on checkout | In scope |
-| 118 | Shipping address on checkout | **Skipped by Arhaan** (not built; PR #457 closed) |
-| 119 | Pay in full or in instalments on one checkout | In scope |

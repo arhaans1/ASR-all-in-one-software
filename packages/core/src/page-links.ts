@@ -58,6 +58,12 @@ export function safeHref(value: string | null | undefined): string | null {
   }
 }
 
+/** Where a countdown's "Go to another page" sends the visitor: a path on this site or an http(s) link (not #anchors, the pop-up, mail or phone). */
+export function countdownRedirect(href: string | null | undefined): string | null {
+  const safe = safeHref(href);
+  return safe && !safe.startsWith("#") && !/^(mailto:|tel:)/i.test(safe) ? safe : null;
+}
+
 export function safeImageUrl(value: string | null | undefined): string | null {
   const v = (value ?? "").trim();
   if (!v) return null;

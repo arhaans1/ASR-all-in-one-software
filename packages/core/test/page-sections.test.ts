@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AI_SECTION_TYPES, aiSectionSchema, blankSection, evergreenMinutes, timeLeft, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { countdownRedirect } from "../src/page-links";
 
 describe("gallery and logos sections", () => {
   it("have blank versions the editor can add, which pass the schema", () => {
@@ -104,6 +105,16 @@ describe("gallery and logos sections", () => {
     // Not a date, so nothing counts down to it as one.
     expect(timeLeft("evergreen:90")).toBeNull();
     expect(sectionSchema.parse({ ...blankSection("countdown"), endsAt: "evergreen:90" })).toMatchObject({ endsAt: "evergreen:90" });
+  });
+
+  it("countdown 'when time is up': a message by default, hide, or go to a page of the site or an http(s) link", () => {
+    // Older countdowns (no onExpire) keep showing their message.
+    expect(sectionSchema.parse(blankSection("countdown"))).not.toHaveProperty("onExpire");
+    expect(sectionSchema.parse({ ...blankSection("countdown"), onExpire: "redirect", expireHref: "/offer-closed" })).toMatchObject({ onExpire: "redirect", expireHref: "/offer-closed" });
+    expect(sectionSchema.safeParse({ ...blankSection("countdown"), onExpire: "explode" }).success).toBe(false);
+    expect(countdownRedirect("/offer-closed")).toBe("/offer-closed");
+    expect(countdownRedirect("https://example.com/closed?x=1")).toBe("https://example.com/closed?x=1");
+    for (const bad of ["", undefined, null, "#popup", "#contact", "javascript:alert(1)", "//evil.example", "mailto:a@b.c", "tel:+911234"]) expect(countdownRedirect(bad)).toBeNull();
   });
 
   it("map: Google's public embed and a directions link from the address, nothing without one", () => {

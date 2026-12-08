@@ -34,6 +34,7 @@ vi.mock("@asr/core", async (importOriginal) => {
       calls.push(["reorder", ids]);
       for (const st of find(id).stages) st.position = ids.indexOf(st.id);
     },
+    listLostReasons: async (_tx: unknown, _s: string, limit: number) => (calls.push(["lost", limit]), ["Budget", "No reply"]),
     deleteStage: async (_tx: unknown, _s: string, id: string, to: string | null) => void calls.push(["delete_stage", id, to]),
   };
 });
@@ -112,5 +113,11 @@ describe("MCP pipeline tools", () => {
     await expect(setup("admin", ["contacts"])("add_pipeline_stage")({ pipeline_id: P1, name: "X" })).rejects.toThrow("Opportunities isn't turned on for you");
     await expect(setup("admin", ["opportunities"], { opportunities: "locked" })("rename_pipeline")({ pipeline_id: P1, name: "X" })).rejects.toThrow("isn't included in this client account's plan");
     expect(calls).toEqual([]);
+  });
+
+  it("lists lost reasons for anyone with Opportunities, not only admins", async () => {
+    expect(await setup("user")("list_lost_reasons")({ limit: 5 })).toEqual({ reasons: ["Budget", "No reply"] });
+    expect(calls).toEqual([["lost", 5]]);
+    await expect(setup("user", ["contacts"])("list_lost_reasons")({ limit: 5 })).rejects.toThrow("Opportunities isn't turned on for you");
   });
 });

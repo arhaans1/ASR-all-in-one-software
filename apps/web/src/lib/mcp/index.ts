@@ -13,6 +13,7 @@ import { emailTools } from "./tools-email";
 import { engageTools } from "./tools-engage";
 import { listTools } from "./tools-lists";
 import { lmsTools } from "./tools-lms";
+import { funnelTypeTools } from "./tools-funnel-types";
 import { libraryTools } from "./tools-library";
 import { lifecycleTools } from "./tools-lifecycle";
 import { adminExtraTools } from "./tools-admin-extras";
@@ -85,6 +86,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   domainTools(tool, ctx);
   mediaTools(tool, ctx);
   libraryTools(tool, ctx);
+  funnelTypeTools(tool, ctx);
   lifecycleTools(tool, ctx);
   adminExtraTools(tool, ctx);
   templateTools(tool, ctx);
