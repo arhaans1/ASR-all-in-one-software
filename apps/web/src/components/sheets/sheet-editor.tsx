@@ -1,19 +1,35 @@
 "use client";
 
 import { mergeSheetSnapshots } from "@asr/core/sheet-merge";
-import { cleanWorkbook, stableJson, type Workbook } from "@asr/core/sheet-format";
+import { cleanWorkbook, sheetCommentPlaces, stableJson, type SheetCommentThreadView, type Workbook } from "@asr/core/sheet-format";
 import { AlertTriangle, Check, Download, Eye, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadSheetAction, saveSheetAction, sheetRevisionAction } from "@/app/s/[subAccountId]/sheets/actions";
+import {
+  addSheetCommentAction,
+  deleteSheetCommentAction,
+  editSheetCommentAction,
+  loadSheetAction,
+  resolveSheetCommentAction,
+  saveSheetAction,
+  sheetCommentsAction,
+  sheetRevisionAction,
+} from "@/app/s/[subAccountId]/sheets/actions";
 import { Badge, buttonClass } from "@/components/ui";
 import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { cn } from "@/components/ui/cn";
 import { gunzipBase64Json, gzipJson } from "@/lib/sheet-transfer";
-import type { UniverHandle } from "./univer-host";
+import type { CommentBridge, UniverHandle } from "./univer-host";
 
 type Status = "saved" | "dirty" | "saving" | "error";
 
 export type SheetEditorSheet = { id: string; title: string; data: Workbook; revision: number; editedAt: string; updatedByName: string | null };
+export type SheetEditorComments = {
+  threads: SheetCommentThreadView[];
+  stamp: string;
+  user: { id: string; name: string };
+  people: { id: string; name: string }[];
+  canComment: boolean;
+};
 
 const SAVE_IDLE_MS = 1500;
 const SAVE_MAX_WAIT_MS = 10_000;
@@ -35,7 +51,7 @@ function ago(iso: string, now: number) {
  * sheet is merged into yours cell by cell (yours wins on cells you both changed) and saved again. Other people's saves
  * show up within 10 seconds while you have nothing unsaved.
  */
-export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: string; sheet: SheetEditorSheet; canEdit: boolean }) {
+export function SheetEditor({ subAccountId, sheet, canEdit, comments }: { subAccountId: string; sheet: SheetEditorSheet; canEdit: boolean; comments: SheetEditorComments }) {
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<UniverHandle | null>(null);
   const [ready, setReady] = useState(false);
@@ -54,6 +70,9 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
   const inFlight = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const firstDirtyAt = useRef<number | null>(null);
+  /** Comment threads as last loaded, and the stamp that changes when anyone comments. */
+  const commentStamp = useRef(comments.stamp);
+  const lastTouch = useRef(0);
 
   const load = useCallback(async () => {
     const res = await loadSheetAction(subAccountId, sheet.id).catch(() => null);
@@ -67,9 +86,12 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
     if (inFlight.current || !canEdit || !h) return;
     if (!dirty.current && pendingTitle.current === undefined) return;
     let mine: Workbook | undefined;
+    let places: string | null = null;
     if (dirty.current) {
       try {
-        mine = cleanWorkbook(h.snapshot());
+        const snap = h.snapshot();
+        places = JSON.stringify(sheetCommentPlaces(snap));
+        mine = cleanWorkbook(snap);
       } catch (error) {
         setStatus("error");
         setNotice(error instanceof Error ? error.message : "This sheet can't be saved.");
@@ -88,7 +110,10 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
     const form = new FormData();
     form.set("baseRevision", String(revision.current));
     if (sendTitle !== undefined) form.set("title", sendTitle);
-    if (dataChanged && mine) form.set("data", await gzipJson(mine));
+    if (dataChanged && mine) {
+      form.set("data", await gzipJson(mine));
+      if (places && places !== "{}") form.set("commentPlaces", places);
+    }
     const res = await saveSheetAction(subAccountId, sheet.id, form).catch(() => ({ ok: false as const, error: "Couldn't save. Check your connection; we'll keep trying." }));
     inFlight.current = false;
     if (res.ok) {
@@ -141,12 +166,45 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
     import("./univer-host")
       .then(({ mountUniver }) => {
         if (disposed || !host.current) return;
+        const fail = (res: { ok: boolean; error?: string } | null) => {
+          if (res?.ok) return;
+          const message = res && "error" in res && res.error ? res.error : "Couldn't save the comment. Check your connection.";
+          setNotice(message);
+          throw new Error(message);
+        };
+        // After one's own comment: the new stamp, so the next check doesn't reload for it.
+        const settle = () => void sheetCommentsAction(subAccountId, sheet.id).then((r) => r.ok && (commentStamp.current = r.stamp)).catch(() => undefined);
+        const bridge: CommentBridge = {
+          user: comments.user,
+          people: comments.people,
+          canComment: comments.canComment,
+          threads: comments.threads,
+          async add(c) {
+            const res = await addSheetCommentAction(subAccountId, sheet.id, c).catch(() => null);
+            fail(res);
+            settle();
+            return res as { ok: true; id: string; threadId: string };
+          },
+          async edit(id, body) {
+            fail(await editSheetCommentAction(subAccountId, id, body).catch(() => null));
+            settle();
+          },
+          async resolve(id, resolved) {
+            fail(await resolveSheetCommentAction(subAccountId, id, resolved).catch(() => null));
+            settle();
+          },
+          async remove(id) {
+            fail(await deleteSheetCommentAction(subAccountId, id).catch(() => null));
+            settle();
+          },
+        };
         handle.current = mountUniver(host.current, sheet.data, {
           editable: canEdit,
           onChange: () => {
             dirty.current = true;
             queue();
           },
+          comments: bridge,
         });
         setReady(true);
       })
@@ -188,10 +246,19 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
   const refresh = useCallback(async () => {
     if (document.hidden || inFlight.current || dirty.current || pendingTitle.current !== undefined || !handle.current) return;
     const res = await sheetRevisionAction(subAccountId, sheet.id).catch(() => null);
-    if (!res?.ok || res.revision === revision.current) return;
-    const theirs = await load();
-    if (!theirs || inFlight.current || dirty.current || !handle.current) return;
-    handle.current.replace(theirs.data);
+    if (!res?.ok) return;
+    const sheetChanged = res.revision !== revision.current;
+    // New comments from others show when you've paused (a reload would drop a comment you're typing).
+    const commentsChanged = res.comments !== commentStamp.current && Date.now() - lastTouch.current > 5000;
+    if (!sheetChanged && !commentsChanged) return;
+    const [theirs, notes] = await Promise.all([sheetChanged ? load() : Promise.resolve(null), commentsChanged ? sheetCommentsAction(subAccountId, sheet.id).catch(() => null) : Promise.resolve(null)]);
+    if (inFlight.current || dirty.current || !handle.current) return;
+    if (notes?.ok) commentStamp.current = notes.stamp;
+    if (!theirs) {
+      if (notes?.ok) handle.current.replace(base.current, notes.threads);
+      return;
+    }
+    handle.current.replace(theirs.data, notes?.ok ? notes.threads : undefined);
     base.current = theirs.data;
     baseJson.current = stableJson(theirs.data);
     revision.current = theirs.revision;
@@ -200,10 +267,16 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
   }, [subAccountId, sheet.id, load]);
 
   useEffect(() => {
+    const el = host.current;
+    const touch = () => (lastTouch.current = Date.now());
+    el?.addEventListener("pointerdown", touch, true);
+    el?.addEventListener("keydown", touch, true);
     const every = setInterval(() => void refresh(), POLL_MS);
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
     return () => {
+      el?.removeEventListener("pointerdown", touch, true);
+      el?.removeEventListener("keydown", touch, true);
       clearInterval(every);
       window.removeEventListener("focus", onFocus);
     };

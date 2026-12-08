@@ -1,4 +1,4 @@
-import { getSheet } from "@asr/core";
+import { docMentionCandidates, getSheet, listSheetComments, sheetCommentsStamp, sheetCommentViews } from "@asr/core";
 import { ArrowLeft, Copy, History, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -20,10 +20,19 @@ export default async function SheetPage({ params, searchParams }: { params: Prom
   const { subAccountId, sheetId } = await params;
   const importNote = ((await searchParams).imported ?? "").slice(0, 500);
   if (!/^[0-9a-f-]{36}$/i.test(sheetId)) notFound();
-  const load = startLoading(asUser((tx) => getSheet(tx, subAccountId, sheetId)));
+  const load = startLoading(
+    asUser(async (tx) => {
+      const s = await getSheet(tx, subAccountId, sheetId);
+      if (!s) return null;
+      const tabNames = Object.fromEntries(Object.values(s.data.sheets ?? {}).map((t) => [t.id, t.name ?? ""]));
+      const [threads, stamp, people] = await Promise.all([listSheetComments(tx, subAccountId, sheetId, { tabNames }), sheetCommentsStamp(tx, subAccountId, sheetId), docMentionCandidates(tx, subAccountId)]);
+      return { sheet: s, threads, stamp, people };
+    }),
+  );
   const ctx = await requireModule(subAccountId, "docs");
-  const sheet = await load();
-  if (!sheet) notFound();
+  const loaded = await load();
+  if (!loaded) notFound();
+  const { sheet, threads, stamp, people } = loaded;
   const can = docAccess(ctx);
   const base = `/s/${subAccountId}/sheets`;
   const binned = !!sheet.archivedAt;
@@ -78,6 +87,13 @@ export default async function SheetPage({ params, searchParams }: { params: Prom
         subAccountId={subAccountId}
         sheet={{ id: sheet.id, title: sheet.title, data: sheet.data, revision: sheet.revision, editedAt: sheet.editedAt.toISOString(), updatedByName: sheet.updatedByName }}
         canEdit={can.edit && !binned}
+        comments={{
+          threads: sheetCommentViews(threads),
+          stamp,
+          user: { id: ctx.userId, name: people.find((p) => p.userId === ctx.userId)?.name ?? "You" },
+          people: people.map((p) => ({ id: p.userId, name: p.name })),
+          canComment: !binned,
+        }}
       />
     </div>
   );

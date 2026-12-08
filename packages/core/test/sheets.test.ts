@@ -2,7 +2,21 @@ import { subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addSheetComment,
   changeSheet,
+  cleanWorkbook,
+  commentBody,
+  commentText,
+  deleteSheetComment,
+  editSheetComment,
+  listSheetComments,
+  moveSheetComments,
+  setSheetCommentResolved,
+  SHEET_COMMENT_RESOURCE,
+  sheetCommentPlaces,
+  sheetCommentsStamp,
+  sheetCommentViews,
+  withSheetComments,
   createAgency,
   createSheet,
   createSubAccount,
@@ -99,5 +113,54 @@ describe("sheets", () => {
     expect((await as((tx) => listSheets(tx, subAccountId, { bin: true }))).map((s) => s.id)).toEqual([id]);
     await as((tx) => deleteSheetForever(tx, subAccountId, id));
     expect(await as((tx) => getSheet(tx, subAccountId, id))).toBeNull();
+  });
+});
+
+describe("sheet comments", () => {
+  it("comments on cells, replies, mentions, resolves, moves with the editor, and shows in Univer's panel", async () => {
+    const { id, data } = await as((tx) => createSheet(tx, scope(), { title: "Prices", tabs: ["Plans", "Notes"] }));
+    const plans = data.sheetOrder[0]!;
+    const notes = data.sheetOrder[1]!;
+    await expect(as((tx) => addSheetComment(tx, scope(), id, { body: "No cell" }))).rejects.toThrow(/which cell/);
+    const a = await as((tx) => addSheetComment(tx, scope(), id, { body: "Check this @member", cell: "b3:c4" }));
+    expect(a).toMatchObject({ tabId: plans, cell: "B3", threadId: a.id });
+    const b = await as((tx) => addSheetComment(tx, scope(member), id, { body: "On notes", cell: "'Notes'!A1" }), member);
+    expect(b.tabId).toBe(notes);
+    await as((tx) => addSheetComment(tx, scope(member), id, { body: "Looks right", parentId: a.id }), member);
+    await expect(as((tx) => addSheetComment(tx, scope(), id, { body: "x", cell: "Nope!A1" }))).rejects.toThrow(/no tab called "Nope"/);
+
+    let threads = await as((tx) => listSheetComments(tx, subAccountId, id));
+    expect(threads.map((t) => [t.tab, t.cell, t.body, t.replies.map((r) => r.body)])).toEqual([
+      ["Plans", "B3", "Check this @member", ["Looks right"]],
+      ["Notes", "A1", "On notes", []],
+    ]);
+    expect(threads[0]!.mentions).toEqual([{ userId: member, name: "member" }]);
+
+    const stamp = await as((tx) => sheetCommentsStamp(tx, subAccountId, id));
+    await as((tx) => setSheetCommentResolved(tx, subAccountId, a.id, true));
+    expect(await as((tx) => sheetCommentsStamp(tx, subAccountId, id))).not.toBe(stamp);
+    await expect(as((tx) => editSheetComment(tx, scope(member), a.id, "Hijack"), member)).rejects.toThrow(/only edit your own/);
+    await as((tx) => editSheetComment(tx, scope(), a.id, "Check B3 please"));
+
+    // The editor moved the thread (a row inserted above): editors save the new place; unknown ids are ignored.
+    expect(await as((tx) => moveSheetComments(tx, subAccountId, id, { [a.id]: { tabId: plans, cell: "B4" }, [b.id]: { tabId: notes, cell: "A1" }, "00000000-0000-4000-8000-000000000000": { tabId: plans, cell: "A1" } }))).toBe(1);
+    threads = await as((tx) => listSheetComments(tx, subAccountId, id));
+    expect(threads[0]).toMatchObject({ cell: "B4", body: "Check B3 please", resolvedByName: "owner" });
+
+    // In the editor: threads go into Univer's comment resource, and come back out as places; never stored in the sheet.
+    const sheet = (await as((tx) => getSheet(tx, subAccountId, id)))!;
+    const wb = withSheetComments(sheet.data, sheetCommentViews(threads));
+    const res = JSON.parse(wb.resources!.find((r) => r.name === SHEET_COMMENT_RESOURCE)!.data);
+    expect(res[plans][0]).toMatchObject({ id: a.id, threadId: a.id, ref: "B4", resolved: true, authorName: "owner", text: { dataStream: "Check B3 please\r\n" } });
+    expect(res[plans][0].children[0]).toMatchObject({ parentId: a.id, threadId: a.id, authorName: "member" });
+    expect(sheetCommentPlaces(wb)).toEqual({ [a.id]: { tabId: plans, cell: "B4" }, [b.id]: { tabId: notes, cell: "A1" } });
+    expect(cleanWorkbook(wb).resources?.some((r) => r.name === SHEET_COMMENT_RESOURCE) ?? false).toBe(false);
+    expect(commentText(commentBody("Two\nlines"))).toBe("Two\nlines");
+
+    // Deleting a thread takes its replies; a sheet in the bin takes no comments.
+    expect(await as((tx) => deleteSheetComment(tx, subAccountId, a.id))).toEqual({ sheetId: id, threadDeleted: true });
+    expect((await as((tx) => listSheetComments(tx, subAccountId, id))).map((t) => t.id)).toEqual([b.id]);
+    await as((tx) => setSheetBinned(tx, scope(), id, true));
+    await expect(as((tx) => addSheetComment(tx, scope(), id, { body: "x", cell: "A1" }))).rejects.toThrow(/in the bin/);
   });
 });

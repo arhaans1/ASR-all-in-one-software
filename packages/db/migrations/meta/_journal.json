@@ -3305,6 +3305,20 @@
       "when": 1796707090988,
       "tag": "0465_purge_storage_files",
       "breakpoints": true
+    },
+    {
+      "idx": 472,
+      "version": "7",
+      "when": 1796712339332,
+      "tag": "0842_sheet_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 473,
+      "version": "7",
+      "when": 1796712357523,
+      "tag": "0843_sheet_comments_fns",
+      "breakpoints": true
     }
   ]
 }
