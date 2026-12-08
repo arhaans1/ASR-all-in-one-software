@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFontName } from "./fonts";
 import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
@@ -158,6 +159,11 @@ export const countdownSection = z.object({
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
+  onExpire: z
+    .enum(["text", "hide", "redirect"])
+    .optional()
+    .describe('When the time is up: "text" shows expiredText (the default), "hide" removes the whole section, "redirect" sends the visitor to expireHref'),
+  expireHref: z.string().optional().describe('With onExpire "redirect": a page path like "/offer-closed" or a full https:// URL'),
 });
 
 /** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */
@@ -383,6 +389,24 @@ export const themeSchema = z.object({
   font: z.enum(["sans", "serif"]),
 });
 
+/** A page font: one family name (Google fonts are loaded on the page), or "" for the page's Modern / Classic font. */
+const pageFont = z
+  .string()
+  .trim()
+  .max(40)
+  .refine((v) => v === "" || isFontName(v), "Use a Google font name like Poppins")
+  .describe('A Google font name, e.g. Poppins, DM Sans or Playfair Display; "" for the default');
+
+/**
+ * The stored theme: the AI's theme plus optional fonts (GHL's typography settings): `headingFont` for headings,
+ * `bodyFont` for everything else, each any Google font. Unset or "" keeps the Modern / Classic `font`.
+ * docs/FUNNELS.md "Page fonts".
+ */
+export const storedThemeSchema = themeSchema.extend({ headingFont: pageFont.optional(), bodyFont: pageFont.optional() });
+export type PageTheme = z.infer<typeof storedThemeSchema>;
+
+export { pageFonts } from "./fonts";
+
 const seoSchema = z.object({ title: z.string(), description: z.string() });
 
 /**
@@ -452,7 +476,7 @@ export const popupSchema = z.object({
 export type PagePopup = z.infer<typeof popupSchema>;
 
 export type PageContent = {
-  theme: z.infer<typeof themeSchema>;
+  theme: PageTheme;
   seo: z.infer<typeof storedSeoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
@@ -481,7 +505,7 @@ const storedSectionSchema = z.intersection(
 );
 
 export const pageContentSchema = z.object({
-  theme: themeSchema,
+  theme: storedThemeSchema,
   seo: storedSeoSchema,
   sections: z.array(storedSectionSchema).max(MAX_PAGE_SECTIONS),
   popup: popupSchema.nullable().optional(),

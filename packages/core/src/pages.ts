@@ -8,6 +8,7 @@ import { cleanTracking, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
+import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
 import { syncGlobalSections } from "./global-sections";
 import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
@@ -171,6 +172,32 @@ export async function setPageSeo(tx: UserTx, subAccountId: string, pageId: strin
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
   return seo;
+}
+
+/**
+ * Sets a section page's heading and body fonts (docs/FUNNELS.md "Page fonts"): a Google font name, or null / "" for the
+ * page's Modern / Classic font. Omitted ones are kept. Goes live when the page is published.
+ */
+export async function setPageFonts(tx: UserTx, subAccountId: string, pageId: string, input: { headingFont?: string | null; bodyFont?: string | null }) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  if (isHtmlPage(page.content)) throw new UserFacingError("This is a website (HTML) page: set its fonts in its HTML.");
+  const theme = { ...page.content.theme };
+  for (const key of ["headingFont", "bodyFont"] as const) {
+    const v = input[key];
+    if (v === undefined) continue;
+    const name = (v ?? "").trim();
+    if (name && !isFontName(name)) throw new UserFacingError("Use a Google font name like Poppins (letters, digits and spaces).");
+    if (name) theme[key] = name;
+    else delete theme[key];
+  }
+  const rows = await tx
+    .update(pages)
+    .set({ content: sql`jsonb_set(${pages.content}, '{theme}', ${JSON.stringify(theme)}::jsonb)` })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
+    .returning({ id: pages.id });
+  if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  return theme;
 }
 
 /** Sets a page's own head / body code (needs funnels.custom_code; the database refuses others). Goes live when the page is published. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { videoEmbed } from "@asr/core/course-video";
-import { evergreenMinutes, POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
+import { countdownRedirect, evergreenMinutes, POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
 import type { PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
 import dynamic from "next/dynamic";
@@ -254,15 +254,54 @@ export function InlineCountdown({ endsAt, editing, storageKey }: { endsAt: strin
   );
 }
 
-/** Counts down to a date-time (or for a set time from the visitor's first visit); shows the "time's up" text once it has passed. */
-export function Countdown({ endsAt, expiredText, editing, storageKey }: { endsAt: string; expiredText: string; editing: boolean; storageKey: string }) {
+/**
+ * Counts down to a date-time (or for a set time from the visitor's first visit). When the time is up (docs/FUNNELS.md
+ * "Countdown: when time is up") it shows the "time's up" text, tells the section to hide (onExpire "hide"), or sends the
+ * visitor to another page (onExpire "redirect"). The editor always shows the text, with a note for the other two.
+ */
+export function Countdown({
+  endsAt,
+  expiredText,
+  editing,
+  storageKey,
+  onExpire = "text",
+  expireHref,
+  onDone,
+}: {
+  endsAt: string;
+  expiredText: string;
+  editing: boolean;
+  storageKey: string;
+  onExpire?: "text" | "hide" | "redirect";
+  expireHref?: string;
+  onDone?: () => void;
+}) {
   const { now, end } = useCountdown(endsAt, storageKey, editing);
+  const left = endsAt.includes("{{") ? null : timeLeft(end, now ?? Date.parse(end) - 1);
+  const over = !!left?.done && now !== null;
+  const target = onExpire === "redirect" ? countdownRedirect(expireHref) : null;
+  useEffect(() => {
+    if (!over || editing) return;
+    if (target) window.location.assign(target);
+    else if (onExpire === "hide") onDone?.();
+  }, [over, editing, target, onExpire, onDone]);
   if (editing && endsAt.includes("{{")) return <p className="text-sm opacity-60">Counts down to {endsAt.replace(/[{}]/g, "").trim()} (filled in on the live page).</p>;
-  const left = timeLeft(end, now ?? Date.parse(end) - 1);
   if (!left) {
     return editing ? <p className="text-sm opacity-60">Set the end date and time in section settings.</p> : null;
   }
-  if (left.done && now !== null) return <p className="text-xl font-semibold">{expiredText}</p>;
+  if (over) {
+    if (!editing && (target || onExpire === "hide")) return null;
+    return (
+      <>
+        <p className="text-xl font-semibold">{expiredText}</p>
+        {editing && onExpire !== "text" ? (
+          <p className="mt-2 text-xs opacity-60">
+            {onExpire === "hide" ? "On the live page this section disappears now." : target ? `On the live page visitors go to ${target} now.` : "Add the page to go to in section settings."}
+          </p>
+        ) : null}
+      </>
+    );
+  }
   const parts: [number, string][] = [
     [left.days, "Days"],
     [left.hours, "Hours"],

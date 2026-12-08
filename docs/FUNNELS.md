@@ -539,6 +539,17 @@ coming back doesn't restart it; when it's over the Countdown shows its "time is 
 the editor the timer starts afresh each time. In the page's JSON (`update_page`, the AI page builder) it's
 `endsAt: "evergreen:<minutes>"`, e.g. `"evergreen:1440"` for 24 hours.
 
+### Countdown: when time is up
+
+The Countdown section's **When time is up** setting picks what happens once the time has passed: **Show a message**
+(the default, and what older countdowns do), **Hide this section** (heading, timer and button all go), or **Go to
+another page**: a page of the site (`/offer-closed`) or a full http(s) link, where visitors are sent as soon as the
+browser sees the time is up, including when they open the page after it ended. #anchors, the pop-up, `mailto:` and
+`tel:` links aren't followed (`countdownRedirect` in `packages/core/src/page-links.ts`). The editor keeps showing the
+message, with a note saying what the live page does. Works with evergreen timers too, so each visitor's own deadline
+can close the offer. In the page's JSON (`update_section`, `update_page`): `onExpire: "text" | "hide" | "redirect"` and
+`expireHref`.
+
 ## Pop-up triggers
 
 A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also
@@ -555,6 +566,21 @@ Buttons still open it any time. The choice is stored on the page's `popup` (`aut
 `autoRepeat`) and goes live when the page is published; the visitor's side is kept in their browser only
 (`asr_popup_<form id>` in session and local storage). The AI connector sets it with `set_page_popup` (`auto_open`,
 `auto_delay_seconds`, `auto_scroll_percent`, `auto_repeat`).
+
+## Page fonts
+
+Section pages use the **Modern** (sans) or **Classic** (serif) font by default. **Google fonts** in the page editor's
+toolbar sets any Google font for **headings** (h1 to h4) and for **text** (everything else: paragraphs, buttons, and
+forms with "Match page" on), as GHL's typography settings do. The boxes suggest 20 popular fonts; any family on
+fonts.google.com works, and a system font such as Georgia is used without loading anything. Leave a box empty to go
+back to Modern / Classic.
+
+Stored on the page's `theme` as `headingFont` and `bodyFont` (letters, digits and spaces, 40 characters at most; checked
+by `storedThemeSchema` in `packages/core/src/page-schema.ts`), live when the page is published. The renderer
+(`pageFonts`) adds one Google Fonts stylesheet per family (weights 400 to 700, `display=swap`, so text shows at once in
+the fallback font) and sets the CSS from the checked names only. Website (HTML) pages set fonts in their own HTML.
+The AI connector uses `set_page_fonts` (`heading_font`, `body_font`; null clears one); `get_page` shows them and
+`update_page` keeps them unless its theme sets them.
 
 ## Undo and redo, phone preview
 

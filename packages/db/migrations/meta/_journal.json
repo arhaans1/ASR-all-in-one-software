@@ -3225,7 +3225,21 @@
     {
       "idx": 460,
       "version": "7",
-      "when": 1796698150909,
+      "when": 1796700974267,
+      "tag": "0506_agency_funnel_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 461,
+      "version": "7",
+      "when": 1796700975267,
+      "tag": "0507_agency_funnel_types_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 462,
+      "version": "7",
+      "when": 1796700976267,
       "tag": "0635_team_members_people",
       "breakpoints": true
     }

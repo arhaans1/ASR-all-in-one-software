@@ -281,6 +281,31 @@ accounts ignore all of it.
   funnel". Types copied from the starter keep the built-in keys, because existing projects and accounts hold them. Built-in
   keys (`RESERVED_FUNNEL_KEYS`) can't be used for new types, and renaming a type only changes its label.
 
+Built (PR 6, migrations 0506, 0507): funnel types and task templates.
+- `agency_funnel_types` (agency-level, no client account): `key`, `name`, `project_name`, `builder_type`, `template`
+  (phases in order; each with a name, optional `dueAfter` (`onboarding` or `approval`) and `dueDays` (0 to 365), and
+  tasks with a name, `owner` (`team` or `client`), `isApproval` and an optional `taskKey`), `position`, `archived_at`.
+  Agency members read; inserts and updates need `client_delivery.manage`; there are no deletes (archive instead), and
+  the key and agency never change. A trigger checks names, keys (new ones are built-in or `agency_<slug>`), the builder
+  type and every phase and task (30 phases, 100 tasks each, at most 50 types per agency; onboarding tasks can't be added,
+  because every project gets the shared Client Onboarding phase first). Audited.
+- No rows means the built-in list (`BUILTIN_FUNNEL_TYPES` in `@asr/core/project-templates`), so existing agencies see no
+  change. The first change (add, edit, archive, reorder) copies the built-in list into the agency's rows.
+- `app.set_funnel_type` accepts only the agency's live types (`app.funnel_type_ok`); an account keeps its current type
+  if the agency later archives it. `app.funnel_type_name(sub)` gives the client's screens the type's name. The
+  `funnel_type` checks on `sub_accounts` and `projects` are now a key pattern instead of a fixed list.
+- Launch project and "change funnel type (and rebuild)" use the agency's type: the project gets its project name, the
+  Client Onboarding phase, then the template's phases and tasks.
+- In the app: a "Funnel types" card in Client delivery (reorder, archive / restore, "New funnel type" from scratch or a
+  copy of another type) and an editor per type (name, project name, funnel builder type, phases and tasks). Every
+  funnel type picker (new client account, Project overview, the agency's account cards and projects) lists the agency's
+  live types.
+- MCP: `list_agency_funnel_types`, `get_agency_funnel_type`, `create_agency_funnel_type`, `update_agency_funnel_type`,
+  `archive_agency_funnel_type`, `reorder_agency_funnel_types`; `create_client_account`, `set_funnel_type` and
+  `launch_project` take any of the agency's keys.
+- Not yet (follow-up): per-task start offset and duration, default assignee role and "depends on". Phases carry the due
+  offset for now.
+
 ## Data kept
 
 - Intake answers, logins, uploads, projects, phases, tasks, notes and update reads are untouched (only renamed
@@ -317,8 +342,8 @@ Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) 
 | 2 | Dashboard tabs, Project overview, redirects | none | merged (#419) |
 | 3 | Onboarding wizard | none | merged (#425) |
 | 4 | Library + Client delivery foundation | 0502, 0503 | merged (#428) |
-| 5 | Account types | 0504, 0505 | in review |
-| 6 | Funnel types and task templates per agency | | planned |
+| 5 | Account types | 0504, 0505 | merged (#502) |
+| 6 | Funnel types and task templates per agency | 0506, 0507 | in review |
 | 7 | Onboarding steps and Meta access per agency | | planned |
 | 8 | Intake form builder | | planned |
 | 9 | Import from Google Drive | | planned |
