@@ -17,6 +17,7 @@ import {
   FIELD_OPS,
   getChatWidget,
   getSmartList,
+  moveSmartList,
   listSmartLists,
   listTriggerLinks,
   saveChatWidget,
@@ -114,20 +115,22 @@ export function listTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "save_smart_list",
-    "Save a smart list (needs \"Edit contacts\"), or change one with smart_list_id: name and / or filters (filters replace the old ones). Members are worked out when it's opened, so contacts join and leave as they change. Up to 50 per account; names are unique.",
-    { ...subArg, smart_list_id: z.uuid().optional(), name: z.string().min(1).max(80).optional(), filter: filterArg.optional() },
-    async ({ sub_account_id, smart_list_id, name, filter }) => {
+    "Save a smart list (needs \"Edit contacts\"), or change one with smart_list_id: name and / or filters (filters replace the old ones). Members are worked out when it's opened, so contacts join and leave as they change. Up to 50 per account; names are unique. move (up / down, with smart_list_id) changes its place in the list.",
+    { ...subArg, smart_list_id: z.uuid().optional(), name: z.string().min(1).max(80).optional(), filter: filterArg.optional(), move: z.enum(["up", "down"]).optional() },
+    async ({ sub_account_id, smart_list_id, name, filter, move }) => {
       const a = await contactsAccount(sub_account_id);
       const sub = a.scope.subAccountId;
       const f = filter ? toFilter(filter) : undefined;
       if (smart_list_id) {
-        if (name === undefined && f === undefined) throw new UserFacingError("Pass a new name or filter.");
+        if (name === undefined && f === undefined && !move) throw new UserFacingError("Pass a new name, filter or move.");
         await ctx.as(async (tx) => {
           if (!(await getSmartList(tx, sub, smart_list_id))) throw new UserFacingError("No smart list with that id (list_smart_lists shows them).");
-          await updateSmartList(tx, sub, smart_list_id, { name, filter: f });
+          if (name !== undefined || f !== undefined) await updateSmartList(tx, sub, smart_list_id, { name, filter: f });
+          if (move) await moveSmartList(tx, sub, smart_list_id, move);
         });
         return { id: smart_list_id, url: listsUrl(sub, smart_list_id) };
       }
+      if (move) throw new UserFacingError("move needs smart_list_id.");
       if (!name || !f) throw new UserFacingError("A new smart list needs a name and a filter.");
       const id = await ctx.as((tx) => createSmartList(tx, a.scope, name, f));
       return { id, url: listsUrl(sub, id) };
