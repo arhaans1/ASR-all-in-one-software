@@ -94,6 +94,9 @@ export default async function AutomationsPage({ params, searchParams }: { params
             <Link href={`/s/${subAccountId}/automations/links`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
               Trigger links
             </Link>
+            <Link href={`/s/${subAccountId}/automations/lead-scoring`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
+              Lead scoring
+            </Link>
             {buildWithAi}
             {create}
           </div>

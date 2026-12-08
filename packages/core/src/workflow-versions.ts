@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getWorkflow, saveWorkflow } from "./automations";
 import { UserFacingError } from "./errors";
-import { TRIGGER_TYPES, allSteps, describeStep, exitGoalSchema, stepSchema, triggerSchema, type WorkflowStep } from "./workflow-schema";
+import { TRIGGER_TYPES, allSteps, describeStep, elseIfTest, exitGoalSchema, stepSchema, triggerSchema, type WorkflowStep } from "./workflow-schema";
 
 /**
  * Version history of an automation (docs/AUTOMATIONS-MCP.md "Version history"). The database keeps the previous
@@ -27,7 +27,12 @@ export type WorkflowVersion = {
 function outline(steps: WorkflowStep[]): string[] {
   return steps.flatMap((s) =>
     s.type === "if_else"
-      ? [describeStep(s), ...s.yes.map((y) => `  ↳ Yes: ${describeStep(y)}`), ...s.no.map((n) => `  ↳ No: ${describeStep(n)}`)]
+      ? [
+          describeStep(s),
+          ...s.yes.map((y) => `  ↳ Yes: ${describeStep(y)}`),
+          ...(s.branches ?? []).flatMap((b) => [`  ↳ Else ${describeStep(elseIfTest(s, b)).replace(/^If /, "if ")}`, ...b.steps.map((y) => `    ↳ ${describeStep(y)}`)]),
+          ...s.no.map((n) => `  ↳ No: ${describeStep(n)}`),
+        ]
       : [describeStep(s)],
   );
 }
