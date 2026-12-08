@@ -4318,6 +4318,11 @@ describe("editing, archiving, restoring and purging agencies and client accounts
     expect(await t.admin.select().from(memberships).where(eq(memberships.agencyId, agency))).toEqual([]);
   });
 
+  it("only the service role can list Storage files of deleted places", async () => {
+    const rows = await t.admin.execute<{ role: string; ok: boolean }>(sql`select r as role, has_function_privilege(r, 'app.orphan_storage_files(integer)', 'execute') as ok from unnest(array['app_service', 'authenticated', 'anon']) r`);
+    expect(Object.fromEntries(rows.map((r) => [r.role, r.ok]))).toEqual({ app_service: true, authenticated: false, anon: false });
+  });
+
   it("YouTube data goes straight away: on disconnect, when the account or agency is archived, and the purge still works", async () => {
     const { youtubeConnections, webinars } = await import("../src/schema");
     const boss = await t.createUser("yt-boss@example.com");
