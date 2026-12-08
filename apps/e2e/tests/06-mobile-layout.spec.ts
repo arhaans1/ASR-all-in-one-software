@@ -36,17 +36,20 @@ async function expectFits(page: import("@playwright/test").Page, url: string) {
   expect(scroll, `${url} is ${scroll}px wide on a ${width}px screen (widest: ${widest})`).toBeLessThanOrEqual(width);
 }
 
-const flows: [string, (sub: string) => Promise<string[]>][] = [
+/** A flow's pages, or null while the spec that creates its data hasn't run yet (specs run on two workers). */
+const flows: [string, (sub: string) => Promise<string[] | null>][] = [
   ["Funnel", async (sub) => {
     const [c] = await db`select id from contacts where sub_account_id = ${sub} limit 1`;
     const [f] = await db`select id from funnels where sub_account_id = ${sub} limit 1`;
-    return [`/s/${sub}/contacts`, `/s/${sub}/contacts/${c!.id}`, `/s/${sub}/opportunities`, `/s/${sub}/funnels`, `/s/${sub}/funnels/${f!.id}`, `/s/${sub}/automations`, `/s/${sub}/forms`, `/s/${sub}/dashboard`];
+    if (!c || !f) return null;
+    return [`/s/${sub}/contacts`, `/s/${sub}/contacts/${c.id}`, `/s/${sub}/opportunities`, `/s/${sub}/funnels`, `/s/${sub}/funnels/${f.id}`, `/s/${sub}/automations`, `/s/${sub}/forms`, `/s/${sub}/dashboard`];
   }],
   ["Booking", async (sub) => [`/s/${sub}/calendars?tab=calendar`, `/s/${sub}/calendars?tab=calendar&view=month`, `/s/${sub}/calendars?tab=list&range=all`, `/s/${sub}/calendars?tab=calendars`]],
   ["Shop", async (sub) => [`/s/${sub}/payments`, `/s/${sub}/payments/invoices`, `/s/${sub}/payments/revenue`]],
   ["Inbox", async (sub) => {
     const [c] = await db`select id from conversations where sub_account_id = ${sub} limit 1`;
-    return [`/s/${sub}/conversations?c=${c!.id}`, `/s/${sub}/pages`, `/s/${sub}/settings`];
+    if (!c) return null;
+    return [`/s/${sub}/conversations?c=${c.id}`, `/s/${sub}/pages`, `/s/${sub}/settings`];
   }],
 ];
 
@@ -54,8 +57,10 @@ for (const [kind, urls] of flows) {
   test(`phone width: ${kind.toLowerCase()} pages fit the screen`, async ({ browser }) => {
     const o = await owner(kind);
     test.skip(!o, `run the ${kind} flow first`);
+    const list = await urls(o!.sub);
+    test.skip(!list, `run the ${kind} flow first`);
     const page = await phoneAs(browser, o!.email);
-    for (const url of await urls(o!.sub)) await expectFits(page, url);
+    for (const url of list!) await expectFits(page, url);
     if (kind === "Booking") {
       // On a phone the Calendar view opens on one day, not seven narrow columns.
       await page.goto(`/s/${o!.sub}/calendars?tab=calendar`);
