@@ -138,7 +138,8 @@ export async function saveEmailSettings(tx: UserTx, subAccountId: string, input:
     .set({
       provider: d.provider,
       domainId: d.domainId || null,
-      fromLocal: d.domainId ? d.fromLocal : null,
+      // Kept without a domain too: a newly verified domain then sends from this address (app.set_sending_domain_status).
+      fromLocal: d.fromLocal || null,
       fromName: d.fromName || null,
       replyTo: d.replyTo || null,
       physicalAddress: d.physicalAddress || null,
@@ -280,6 +281,102 @@ export async function runSendingDomainChecks(run: Run, ses: SesApi | null = defa
   const agencyDue = await run((tx) => tx.execute<{ id: string; domain: string }>(sql`select * from app.agency_sending_domains_to_check(10)`));
   for (const d of agencyDue) await run((tx) => checkSendingDomain(tx, d.id, d.domain, ses, "agency"));
   return due.length + agencyDue.length;
+}
+
+// ── Overview, partial updates and "Verify now" (the settings page and the MCP tools) ──────────
+
+type ListedDomain = Awaited<ReturnType<typeof listSendingDomains>>[number];
+
+/** One sending domain as people (and AI tools) see it: status, whether it's in use, the DNS records and what to do next. */
+function domainView(d: ListedDomain, inUseId: string | null) {
+  const nextStep =
+    d.status === "verified"
+      ? d.mailFromStatus === "SUCCESS"
+        ? null
+        : "Verified. Add the MAIL FROM records (MX and SPF) too, for the best delivery."
+      : d.status === "failed"
+        ? "Check the DKIM records, then remove the domain and add it again."
+        : "Add the DNS records where the domain's DNS is managed, then verify. Checks also run every 10 minutes for 3 days.";
+  return {
+    id: d.id,
+    domain: d.domain,
+    status: d.status as "pending" | "verified" | "failed",
+    inUse: d.id === inUseId && d.status === "verified",
+    mailFromDomain: d.mailFromDomain,
+    mailFromStatus: d.mailFromStatus,
+    lastError: d.lastError,
+    lastCheckedAt: d.lastCheckedAt,
+    verifiedAt: d.verifiedAt,
+    nextStep,
+    dnsRecords: d.records,
+  };
+}
+
+/** Email settings plus the account's sending domains and the address emails go out from right now. */
+export async function emailSendingOverview(tx: UserTx, subAccountId: string) {
+  const settings = await getEmailSettings(tx, subAccountId);
+  const domains = await listSendingDomains(tx, subAccountId);
+  const ownDomain = domains.find((d) => d.id === settings.domainId && d.status === "verified");
+  const builtin = settings.provider === "builtin_ses";
+  const [smtp] = builtin ? [] : await tx.select({ address: messagingChannels.address }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "email")));
+  const usingOwnDomain = builtin && !!ownDomain && !!settings.fromLocal;
+  return {
+    provider: settings.provider,
+    /** The from address of emails to contacts (automations, funnels, bookings, broadcasts). */
+    sendingFrom: builtin ? (usingOwnDomain ? `${settings.fromLocal}@${ownDomain!.domain}` : settings.fallbackAddress) : (smtp?.address ?? null),
+    usingOwnDomain,
+    fallbackAddress: settings.fallbackAddress,
+    domainId: settings.domainId,
+    fromLocal: settings.fromLocal,
+    fromName: settings.fromName,
+    replyTo: settings.replyTo,
+    physicalAddress: settings.physicalAddress,
+    builtinReady: builtinEmailReady(),
+    pausedAt: settings.pausedAt,
+    pauseReason: settings.pauseReason,
+    inbound: settings.inbound,
+    domains: domains.map((d) => domainView(d, settings.domainId)),
+  };
+}
+
+export type EmailSettingsPatch = {
+  provider?: EmailProvider;
+  /** A verified domain of this account, or null for the shared address. */
+  domainId?: string | null;
+  fromLocal?: string | null;
+  fromName?: string | null;
+  replyTo?: string | null;
+  physicalAddress?: string | null;
+};
+
+/** Changes only the given settings (the rest stay), with the same checks as the settings page. */
+export async function updateEmailSettings(tx: UserTx, subAccountId: string, patch: EmailSettingsPatch) {
+  const cur = await getEmailSettings(tx, subAccountId);
+  let domainId = patch.domainId === undefined ? cur.domainId : patch.domainId;
+  // A domain that stopped being verified isn't kept by an unrelated change (sending already uses the shared address).
+  if (patch.domainId === undefined && domainId) {
+    const [dom] = await tx.select({ status: sendingDomains.status }).from(sendingDomains).where(and(eq(sendingDomains.subAccountId, subAccountId), eq(sendingDomains.id, domainId)));
+    if (dom?.status !== "verified") domainId = null;
+  }
+  const pick = (v: string | null | undefined, old: string | null) => (v === undefined ? (old ?? "") : (v ?? ""));
+  await saveEmailSettings(tx, subAccountId, {
+    provider: patch.provider ?? cur.provider,
+    domainId: domainId ?? "",
+    fromLocal: pick(patch.fromLocal, cur.fromLocal),
+    fromName: pick(patch.fromName, cur.fromName),
+    replyTo: pick(patch.replyTo, cur.replyTo),
+    physicalAddress: pick(patch.physicalAddress, cur.physicalAddress),
+  });
+}
+
+/** "Verify now": the domain is found as the person (RLS), then SES is asked and the result stored server side. */
+export async function verifySendingDomainNow(asPerson: Run, service: Run, subAccountId: string, domainId: string, ses: SesApi | null = defaultSes()) {
+  const domain = (await asPerson((tx) => listSendingDomains(tx, subAccountId))).find((d) => d.id === domainId);
+  if (!domain) throw new UserFacingError("Domain not found.");
+  if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
+  const result = await service((tx) => checkSendingDomain(tx, domain.id, domain.domain, ses));
+  const overview = await asPerson((tx) => emailSendingOverview(tx, subAccountId));
+  return { result, overview, domain: overview.domains.find((d) => d.id === domainId) ?? null };
 }
 
 // ── Agency sending domains (shared by the agency's client accounts) ────────────────────

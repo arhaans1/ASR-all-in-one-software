@@ -323,6 +323,22 @@ domain an A record to `76.76.21.21`, plus a TXT record when the host asks for pr
 registered with the hosting project for automatic HTTPS, and the jobs tick keeps checking it, so it turns active
 on its own once DNS is in place (`automaticChecks: false` means the hosting settings are missing).
 
+## Email sending and channels
+
+Like **Settings → Email sending** (Conversations in the plan, admins of the account). Emails to contacts
+(automations, funnels, booking messages, broadcasts) go out from `sendingFrom`: the account's own verified
+domain, else the shared fallback address.
+
+| Tool | What to pass |
+| --- | --- |
+| `get_email_settings` | The settings, `sendingFrom`, `usingOwnDomain`, `fallbackAddress`, and each sending domain with `status` (pending / verified / failed), `inUse`, `nextStep` and `dnsRecords`. |
+| `update_email_settings` | Any of `from_local` (before the @, can be set before the domain verifies), `from_name`, `reply_to`, `physical_address`, `domain_id` (a verified domain; null = the shared address), `provider` (`builtin_ses` / `custom_smtp`). Omitted fields are kept; null or "" clears. |
+| `add_email_domain` | `domain` (e.g. email.yourbusiness.in), optional `from_local`. Returns the DNS records: 3 DKIM CNAMEs (required), MAIL FROM MX and SPF TXT on `bounce.<domain>` and DMARC TXT (recommended). Idempotent (`created: false`). |
+| `verify_email_domain` | `domain_id` or `domain`: asks Amazon SES now and returns `status`, `problem`, the records and `sendingFrom`. The app also checks every 10 minutes for 3 days, then daily. On the first verification the account switches to the domain unless it already sends from another verified one. |
+| `remove_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES; sending falls back to the shared address. |
+| `send_test_email` | `to`: one test email with the saved settings; returns the from address used. Only when the user asks. |
+| `get_messaging_channels` | Email (built-in or SMTP, from address, domains), WhatsApp API (phone, setup, registration), WhatsApp (QR) numbers, mailbox (IMAP) and chat widget, each with `status` connected / needs_attention / pending / not_connected. No secrets. |
+
 ## Brand kit
 
 | Tool | What it does |
