@@ -619,3 +619,14 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
 | `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
 | `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+
+## Documents: drafts, signers and payments
+
+| Tool | What it does |
+|---|---|
+| `delete_document` | Deletes a draft (sent ones are voided with `void_document`). |
+| `list_document_signers` | The other signers in order, whether they signed, and each one's own link once the document is sent. |
+| `add_document_signer` | Adds a contact who signs on their own link (up to 5; signing on, nobody signed yet). |
+| `remove_document_signer` | Takes a signer off (before anyone signed). |
+| `send_document_to_signer` | Emails or WhatsApps a signer their link (after the document went to the client). |
+| `remove_document_payment` | Takes back an invoice payment recorded by mistake; online payments are refunded from Payments instead. |
