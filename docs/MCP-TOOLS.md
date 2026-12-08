@@ -558,7 +558,7 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
 
-## Appointments, deals, team invitations and webinars
+## Appointments, deals, team invitations, webinars and course structure
 
 | Tool | What it does |
 |---|---|
@@ -573,6 +573,11 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `create_webinar` | A draft webinar (evergreen, 11:00 and 19:00). Returns `url` (editor) and `registrationUrl` (`/w/<id>`). |
 | `update_webinar` | `title`, `description`, `kind`, `status`, `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live), `daily_times` (evergreen), `replay_hours`, `tags`, `password` (empty removes it). Only what's passed changes; the room, timed moments, schedule extras and reminder texts stay as set in the editor. The same checks as the editor (a live one needs `starts_at`; publishing needs a video or, live, a join link). |
 | `delete_webinar` | Deletes a webinar and its registrations. |
+| `delete_course` | Deletes a course with its content, students' access and progress (admins). |
+| `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
+| `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
+| `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
+| `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
 
 Everything runs as the signed-in person under row-level security, so module access and team permissions apply as in
 the app; the calendar push after a move or status change is the same trusted step the app's actions use.
