@@ -26,6 +26,8 @@ export type SiteRoute = {
   kind: "html" | "sections" | null;
   /** The page shows each visitor something of their own (a running split test, a paid video's watch page): never cached. */
   dynamic: boolean;
+  /** A page built from sections that renders light (no Order form section; docs/FUNNELS.md "Speed"). */
+  light?: boolean;
 };
 
 const HOST = /^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
@@ -39,7 +41,7 @@ export function parseSiteRoute(value: unknown): SiteRoute | null {
   const id = typeof v.subAccountId === "string" && /^[0-9a-f-]{36}$/i.test(v.subAccountId) ? v.subAccountId : null;
   const slug = typeof v.slug === "string" && SLUG.test(v.slug) ? v.slug : null;
   const kind = v.kind === "html" || v.kind === "sections" ? v.kind : null;
-  return { subAccountId: id, slug, kind: id && slug ? kind : null, dynamic: v.dynamic === true };
+  return { subAccountId: id, slug, kind: id && slug ? kind : null, dynamic: v.dynamic === true, ...(v.light === true && kind === "sections" ? { light: true } : {}) };
 }
 
 /**

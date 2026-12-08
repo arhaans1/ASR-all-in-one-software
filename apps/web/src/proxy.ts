@@ -1,4 +1,4 @@
-import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
+import { pageSlugRedirect, publishedPageKind, publishedPageLight, resolveDomain } from "@asr/core/domains";
 import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parseSiteRoute, type SiteRoute } from "@asr/core/public-cache";
 import { PAGE_VISIT_COOKIE, PAGE_VISIT_MAX_AGE, TRACKING_HEADER } from "@asr/core/tracking";
 import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
@@ -101,6 +101,17 @@ async function pageKind(subAccountId: string, slug: string) {
   kindCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
+// Whether a page built from sections renders light (lib/page-lite-document.ts), for its /p/<account>/<slug> address.
+const lightCache = new Map<string, { value: boolean; expires: number }>();
+async function pageLight(subAccountId: string, slug: string) {
+  const key = `${subAccountId}/${slug}`;
+  const hit = lightCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => publishedPageLight(tx, subAccountId, slug)).catch(() => false);
+  if (lightCache.size > 5000) lightCache.clear();
+  lightCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
 // Old web addresses of pages (renamed in the funnel editor or the page settings) answer with a 308
 // to the page's current address. Looked up only when nothing is live at the address.
 const movedCache = new Map<string, { value: string | null; expires: number }>();
@@ -150,7 +161,7 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/site-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/site-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
     const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
     const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);
@@ -163,14 +174,15 @@ export async function proxy(request: NextRequest) {
         const visit = pageVisit(request, host);
         const read = request.method === "GET" || request.method === "HEAD";
         if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams)) {
-          const res = cachedRewrite(request, `/cdn/${route.kind === "html" ? "html" : "page"}/${host}/${route.slug}`, visit);
+          // A light section page is rendered by the cached site route itself (lib/page-lite-document.ts).
+          const res = cachedRewrite(request, route.kind === "html" ? `/cdn/html/${host}/${route.slug}` : route.light ? `/cdn/site/${host}/${route.slug}` : `/cdn/page/${host}/${route.slug}`, visit);
           // The page's split test ended: its visitors go back to the edge-cached copy without the proxy.
           if (request.cookies.has(AB_COOKIE)) res.cookies.set(AB_COOKIE, "", { path, maxAge: 0 });
           return res;
         }
         // Rendered for this visitor: a split test, a thank-you page after paying, a paid video's watch link.
         const url = request.nextUrl.clone();
-        url.pathname = route.kind === "html" ? `/site/${route.subAccountId}/${route.slug}` : `/p/${route.subAccountId}/${route.slug}`;
+        url.pathname = route.kind === "html" || route.light ? `/site/${route.subAccountId}/${route.slug}` : `/p/${route.subAccountId}/${route.slug}`;
         markClientDomain(visit.headers, route.subAccountId);
         return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
       }
@@ -226,6 +238,14 @@ export async function proxy(request: NextRequest) {
       const visit = pageVisit(request, host);
       return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
     }
+    // A light section page (plain page loads only: the app's own navigations and server actions stay with /p).
+    const plainLoad = (request.method === "GET" || request.method === "HEAD") && !request.headers.has("rsc") && !request.headers.has("next-action");
+    if (kind === "sections" && plainLoad && process.env.PAGE_LITE !== "off" && (await pageLight(pagePath[1]!, pagePath[2]!))) {
+      const url = request.nextUrl.clone();
+      url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
+      const visit = pageVisit(request, host);
+      return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+    }
     if (kind === null) {
       const to = await movedTo(pagePath[1]!, pagePath[2]!);
       if (to) return moved(request, `/p/${pagePath[1]}/${to}`);
@@ -240,7 +260,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p === "/api/font" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   // Signed preview links (docs/FUNNELS.md "Preview links"): no sign-in; the page checks the link itself.
   if (/^\/preview\/[0-9a-f-]{36}\/[0-9a-f-]{36}(\/html)?$/i.test(p) && request.nextUrl.searchParams.has("pt")) return NextResponse.next();
   // Where the visit was going, for pages that send people on (the sign-in code page keeps it as `next`). Always set here,
@@ -293,7 +313,7 @@ export async function proxy(request: NextRequest) {
 // rewrites, so every visit is handled by exactly one of the two.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|_asr/|api/track/|api/thumb$)(?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)[^/]+/.*)",
+    "/((?!_next/static|_next/image|_asr/|api/track/|api/thumb$|api/font$)(?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)[^/]+/.*)",
     "/((?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)(?:account|admin|agency|api|auth|billing-details|book|cdn|certificate|chat|credit-note|data-deletion|doc|f|fe|invite|invoice|l|learn|login|oauth|p|pay|preview|privacy|prospect|rate|review|reviews|s|site|site-files|site-icon|support|templates|terms|u|w|workspaces|[^/]*[^a-z0-9/-][^/]*|[a-z0-9-]{65,}))",
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "_asr_ab" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "asr_ty" }] },

@@ -35,6 +35,7 @@ export * from "./brand-kit";
 export * from "./page-schema";
 export * from "./pages";
 export * from "./html-speed";
+export * from "./html-fonts";
 export * from "./page-funnel-step";
 export * from "./api-tokens";
 export * from "./domains";

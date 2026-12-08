@@ -913,7 +913,9 @@ Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't
 Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the app's own files), the proxy's matcher,
 `apps/web/src/app/cdn/` (cached copies), `packages/core/src/public-cache.ts`, `apps/web/src/lib/public-cache.ts`,
 `apps/web/src/lib/cdn-internal.ts`, `packages/core/src/html-speed.ts`, `apps/web/src/form-lite/` with
-`apps/web/scripts/build-form-lite.mjs` (the light form), migrations `0844_public_cache.sql`,
+`apps/web/scripts/build-form-lite.mjs` (the light form and section pages), `apps/web/src/page-lite/` with
+`apps/web/src/lib/page-lite-document.ts` (light section pages), `packages/core/src/html-fonts.ts` with
+`apps/web/src/app/api/font/route.ts` (fonts from the page's own address), migrations `0844_public_cache.sql`,
 `0846_public_warm_targets.sql` and `0847_deploy_warm.sql`.
 
 - **No function for a plain visit:** a GET for `/` or `/<slug>` on a host that isn't one of the app's own addresses is
@@ -952,10 +954,39 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   website pages become non-blocking preloads with `display=swap`, with a preconnect to Google's font servers, and the first
   large image (not a logo or icon) gets `fetchpriority="high"` unless the page set its own priority or lazy loading.
   Images after it load lazily (`loading="lazy"`, unless the page chose). Images in the project's public storage
-  (`media`, `branding`) get a `srcset` of resized WebP copies from `/api/thumb` (640–1920 px, cached for a year:
-  file names change when an image does), on website and sections pages; not the hero (its copy would be made on the
-  first visit, delaying the largest paint), logos, icons or small images. Sections pages load their fonts the same
-  non-blocking way.
+  (`media`, `branding`) get a `srcset` of resized WebP copies from `/api/thumb` (320–1920 px, up to twice the width
+  the page shows them at when it says, cached for a year: file names change when an image does), on website and
+  sections pages. The hero gets one too, with `fetchpriority="high"`; so does a logo among the first three images
+  (`1x` / `2x` copies when its width is known). Warming asks for these first-screen copies right after the page, so
+  no visitor waits for one to be made.
+- **Website pages' fonts come from the page's own address** (`html-fonts.ts`): Google Fonts stylesheets and `@import`s
+  are replaced by the `@font-face` rules inline, with every file cut to the characters the page shows (Google's own
+  `text=` subsetting: its text, form placeholders and values, CSS `content:` strings, digits and common punctuation),
+  `font-display: swap`, and the body font preloaded. The files come through `/api/font?u=<path on fonts.gstatic.com>`
+  (only Google's font files; cached for a year), so the page needs no connection to Google and gets one file per
+  family and style instead of seven or so. The fonts keep every variable axis (weight and optical size), so the page
+  looks the same. The answers are kept in memory; if Google can't be reached the page keeps its stylesheet (still
+  non-blocking). The light form does the same with its theme fonts.
+- **Less style and layout work on website pages** (`html-speed.ts`): `<style>` blocks are minified; on long pages (three
+  or more top-level `<section>`s) every top-level section after the first, and the `<footer>`, get `data-asr-cv`
+  (`content-visibility: auto`, so the browser skips laying out what's off screen). Not a section holding a
+  fixed-position element (it would stick to the section instead of the screen), one marked `data-asr-cv="off"`, or a
+  page that uses `content-visibility` itself. Endless CSS animations (`animation: … infinite`) are held still until the
+  page has loaded and the browser is idle (or the first scroll, tap or key), so they don't compete with the first
+  paint. Background images in storage (`url(…)` in a top-level rule) get resized WebP copies with `image-set` (960 /
+  1920 px, 640 / 960 on phones) in an `@supports` rule right after the page's own, which older browsers keep.
+- **Light section pages:** pages built from sections aren't the Next.js app on clients' domains: `lib/page-lite-document.ts`
+  answers one HTML document with the page already rendered by the app's own `PageRenderer`, built with Preact
+  (`src/page-lite`, `renderToString`), its stylesheet inline (Tailwind built from the files the page script is made
+  of), its fonts from `/api/font` as on website pages (Geist when the page sets none), the tracker, the Meta Pixel and
+  head / body code, and one module script, `/_asr/page/page-lite.<hash>.js` (about 20 KB gzipped plus 25 KB shared,
+  budget 60 KB, checked by `test/page-lite.test.ts`), which takes over the HTML. Booking, forms and the pop-up are
+  separate chunks loaded only on pages that show them (`next/dynamic` is swapped for `src/page-lite/dynamic-shim.tsx`:
+  the server notes which ones the page showed, and the browser loads those before taking over). `/cdn/site` renders
+  them itself (no second request to `/cdn/page`); visits of their own (split tests, thank-you pages, watch links, and
+  `/p/<account>/<slug>` addresses) go to `/site/<account>/<slug>` instead of `/p`. Pages with an Order form section
+  stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it. `PAGE_LITE=off` sends every
+  built page back to the Next.js app.
 - **Timing headers:** every response from `/cdn/site` has `server-timing: render;dur=…;desc="cached copy made <time>"`
   (the time the copy was made, so an old date means a HIT), alongside Vercel's `x-vercel-cache`. Pages drawn per visit
   (`/site`) answer `x-asr-cache: BYPASS` and `server-timing` with the database and total time.

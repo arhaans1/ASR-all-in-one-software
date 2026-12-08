@@ -1,4 +1,4 @@
-import { publicWarmUrls } from "@asr/core";
+import { firstScreenAssets, publicWarmUrls } from "@asr/core";
 import { domainCacheTag, siteCacheTag } from "@asr/core/public-cache";
 import { getDatabase, withService } from "@asr/db";
 import { revalidateTag, unstable_cache } from "next/cache";
@@ -55,16 +55,25 @@ export function warmAccountPages(subAccountIds: string[]) {
   }
 }
 
-/** Fetches each address once, a few at a time, within the time budget; answers how many it asked for. */
+/**
+ * Fetches each address once, a few at a time, within the time budget; answers how many pages it asked for. After a
+ * page, also the resized images and fonts its first screen shows (from the same domain, so the edge there keeps them).
+ */
 export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch, options: { parallel?: number; budgetMs?: number } = {}) {
   const queue = [...urls];
   const until = Date.now() + (options.budgetMs ?? 50_000);
   let done = 0;
+  const get = (url: string, accept: string) => fetcher(url, { headers: { "user-agent": "ASR-cache-warm/1.0", accept }, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(WARM_TIMEOUT_MS) });
   const worker = async () => {
     for (let url = queue.shift(); url && Date.now() < until; url = queue.shift()) {
       try {
-        const res = await fetcher(url, { headers: { "user-agent": "ASR-cache-warm/1.0", accept: "text/html" }, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(WARM_TIMEOUT_MS) });
-        await res.body?.cancel();
+        const res = await get(url, "text/html");
+        const html = res.ok && (res.headers.get("content-type") ?? "").includes("text/html") ? await res.text() : (await res.body?.cancel(), "");
+        for (const asset of firstScreenAssets(html)) {
+          if (Date.now() >= until) break;
+          const a = await get(new URL(asset, url).toString(), "*/*").catch(() => null);
+          await a?.body?.cancel().catch(() => undefined);
+        }
       } catch {
         // A slow or failing page: the next visitor renders it, as without warming.
       }

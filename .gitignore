@@ -20,6 +20,7 @@ test-results/
 playwright-report/
 apps/e2e/smoke-report
 
-# The light form (apps/web/scripts/build-form-lite.mjs) is built before dev, build, typecheck and tests
+# The light form and section pages (apps/web/scripts/build-form-lite.mjs) are built before dev, build, typecheck and tests
 apps/web/public/_asr/
 apps/web/src/form-lite/generated/
+apps/web/src/page-lite/generated/

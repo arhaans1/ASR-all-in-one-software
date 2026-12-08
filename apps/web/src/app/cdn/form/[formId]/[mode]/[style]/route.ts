@@ -1,5 +1,6 @@
 import { getPublicForm, PUBLIC_PAGE_REVALIDATE, siteCacheTag, type PublicForm } from "@asr/core";
 import { fontStack, googleFontFamily, googleFontHref } from "@asr/core/fonts";
+import { LATIN_LETTERS, selfHostPageFonts } from "@asr/core/html-fonts";
 import { decodePageLook, hasFormTheme, resolveFormTheme } from "@asr/core/form-theme-look";
 import { trackerCode } from "@asr/core/tracking";
 import { getDatabase, withAnon } from "@asr/db";
@@ -82,6 +83,8 @@ export async function GET(_request: Request, { params }: { params: Params }) {
   if (!form || (p.mode !== "popup" && p.mode !== "embed") || !/^(-|[A-Za-z0-9_-]{1,3000})$/.test(p.style)) {
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   }
-  const html = liteFormDocument(form, p.mode === "popup", p.style === "-" ? null : p.style, (await formPhoneCountry(form)) ?? undefined);
+  const doc = liteFormDocument(form, p.mode === "popup", p.style === "-" ? null : p.style, (await formPhoneCountry(form)) ?? undefined);
+  // The form's fonts from this site, cut to its characters (and the letters its messages use), like HTML pages.
+  const html = await selfHostPageFonts(doc, fetch, LATIN_LETTERS);
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff" } });
 }

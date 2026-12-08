@@ -20,7 +20,7 @@ import {
   submitSiteForm,
   unpublishPage,
 } from "../src";
-import { publishedPageKind } from "../src/domains";
+import { publishedPageKind, publishedPageLight } from "../src/domains";
 
 let t: TestDb;
 let owner: string;
@@ -70,6 +70,13 @@ describe("website pages (whole HTML documents)", () => {
     const built = await as((tx) => createPage(tx, scope(), { title: "Offer", content: emptyPage() }));
     await as((tx) => publishPage(tx, subAccountId, built.id));
     expect(await anon((tx) => publishedPageKind(tx, subAccountId, "offer"))).toBe("sections");
+    // Light (docs/FUNNELS.md "Speed"): built pages without an Order form section; never website pages or missing ones.
+    expect(await anon((tx) => publishedPageLight(tx, subAccountId, "offer"))).toBe(true);
+    expect(await anon((tx) => publishedPageLight(tx, subAccountId, "home"))).toBe(false);
+    expect(await anon((tx) => publishedPageLight(tx, subAccountId, "missing"))).toBe(false);
+    const order = await as((tx) => createPage(tx, scope(), { title: "Order", content: { ...emptyPage(), sections: [{ id: "c", type: "checkout", heading: "Join", subheading: null, productId: null }] } as never }));
+    await as((tx) => publishPage(tx, subAccountId, order.id));
+    expect(await anon((tx) => publishedPageLight(tx, subAccountId, "order"))).toBe(false);
     await expect(as((tx) => saveHtmlPage(tx, subAccountId, built.id, HTML))).rejects.toThrow("built from sections");
     await expect(anon((tx) => submitSiteForm(tx, built.id, { email: "a@example.com" }))).rejects.toThrow("isn't available");
   });

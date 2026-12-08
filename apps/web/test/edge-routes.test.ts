@@ -79,7 +79,7 @@ describe("a client domain's page visits", () => {
   });
 
   it("the cached files the proxy never touched stay that way", () => {
-    for (const path of ["/_next/static/chunks/a.js", "/icon-192.png", "/favicon.ico", "/api/track/visit", "/api/thumb", "/_asr/form-lite.js"]) expect(proxied({ host: "lp.client.test", path }), path).toBe(false);
+    for (const path of ["/_next/static/chunks/a.js", "/icon-192.png", "/favicon.ico", "/api/track/visit", "/api/thumb", "/api/font", "/_asr/form-lite.js"]) expect(proxied({ host: "lp.client.test", path }), path).toBe(false);
   });
 });
 

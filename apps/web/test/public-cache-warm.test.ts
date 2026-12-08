@@ -24,6 +24,17 @@ describe("warming the edge cache", () => {
     expect(most).toBeLessThanOrEqual(4);
   });
 
+  it("also asks for the first screen's resized images and fonts, on the page's own domain", async () => {
+    const seen: string[] = [];
+    const page = `<head><link rel="preload" as="font" href="/api/font?u=%2Fs%2Fa%2Fv1%2Fb.woff2" crossorigin></head><body><img srcset="/api/thumb?w=640&amp;src=x 640w" fetchpriority="high" src="x"></body>`;
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      seen.push(String(url));
+      return String(url).endsWith("/p") ? new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }) : new Response("bytes");
+    }) as unknown as typeof fetch;
+    await warmUrls(["https://lp.example.com/p", "https://lp.example.com/gone"], fetcher);
+    expect(seen.sort()).toEqual(["https://lp.example.com/api/font?u=%2Fs%2Fa%2Fv1%2Fb.woff2", "https://lp.example.com/api/thumb?w=640&src=x", "https://lp.example.com/gone", "https://lp.example.com/p"]);
+  });
+
   it("does nothing with no addresses", async () => {
     const fetcher = vi.fn() as unknown as typeof fetch;
     await warmUrls([], fetcher);

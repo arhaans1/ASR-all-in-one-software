@@ -121,6 +121,18 @@ export async function publishedPageKind(tx: UserTx, subAccountId: string, slug: 
   return rows[0]?.kind ?? null;
 }
 
+/**
+ * For visitors (withAnon): whether a live page built from sections renders light (it has no "Order form" section,
+ * whose checkout the Next.js app renders; docs/FUNNELS.md "Speed"). False for anything else.
+ */
+export async function publishedPageLight(tx: UserTx, subAccountId: string, slug: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !/^[a-z0-9-]{1,64}$/.test(slug)) return false;
+  const rows = await tx.execute<{ light: boolean }>(
+    sql`select not (content::jsonb ? 'html') and not jsonb_path_exists(content::jsonb, '$.sections[*] ? (@.type == "checkout")') as light from app.get_published_page(${subAccountId}::uuid, ${slug})`,
+  );
+  return rows[0]?.light === true;
+}
+
 /** For visitors (withAnon): the current address of a published page that used to live at `slug` (for a 308), or null. */
 export async function pageSlugRedirect(tx: UserTx, subAccountId: string, slug: string): Promise<string | null> {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !/^[a-z0-9-]{1,64}$/.test(slug)) return null;
