@@ -240,7 +240,11 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
     phone the blur comes in the middle of the tap, and a line shown right then would push the consent box
     down so the tap missed it (the box stayed unticked and Submit stayed off). The form notes each pointer
     press; a check that blurs within 800 ms shows its result after the next click (or 500 ms).
-- **While a check is running or has failed:** Next and Submit stay disabled.
+- **After a check failed:** Next and Submit stay disabled until the field is fixed.
+- **While a check is running:** Next and Submit stay on. A click waits for the running check (the same
+  request, not a second one) and then carries on, or shows the error. (They used to turn off as the check
+  started; a click already on its way, such as the one right after ticking the consent box, then landed on a
+  disabled button and was lost, so the visitor stayed on the page.)
 - **Clicking Next or Submit on an unchecked field:** the field is checked first.
 - **On submit:** the server runs every check again (`checkLeads` in `submitForm`), so a script
   that skips the page gets the same answer.

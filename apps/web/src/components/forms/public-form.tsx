@@ -104,6 +104,8 @@ export function PublicForm({
   const valueOf = (f: FormField) => (Array.isArray(values[f.id]) ? "" : String(values[f.id] ?? "")).trim();
 
   const pointerAt = useRef(0);
+  // Email checks still waiting for the server, by field and value: a submit while one runs waits for it.
+  const pendingChecks = useRef(new Map<string, Promise<boolean>>());
   const afterTap: AfterTap = (fn) => {
     if (Date.now() - pointerAt.current > TAP_WINDOW_MS) return fn();
     let done = false;
@@ -137,15 +139,24 @@ export function PublicForm({
     // Lookalikes of the big providers (gmaio.com) are stopped here, with a one-tap fix; the server checks again.
     const typo = checkEmailTypo(p.email);
     if (!typo.ok) return done(false, typo.error);
+    const key = `${f.id}\u0000${value}`;
+    const pending = pendingChecks.current.get(key);
+    if (pending) return pending;
     setChecks((c) => ({ ...c, [f.id]: { value, status: "checking" } }));
-    try {
-      const res = await fetch(`/api/forms/${form.id}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fieldId: f.id, value }) });
-      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      // If the check itself fails (network, rate limit), the server checks again on submit.
-      return res.ok ? done(body.ok === true, body.error) : done(true);
-    } catch {
-      return done(true);
-    }
+    const run = (async () => {
+      try {
+        const res = await fetch(`/api/forms/${form.id}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fieldId: f.id, value }) });
+        const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        // If the check itself fails (network, rate limit), the server checks again on submit.
+        return res.ok ? done(body.ok === true, body.error) : done(true);
+      } catch {
+        return done(true);
+      } finally {
+        pendingChecks.current.delete(key);
+      }
+    })();
+    pendingChecks.current.set(key, run);
+    return run;
   };
 
   if (form.status !== "active" && !preview) {
@@ -225,8 +236,10 @@ export function PublicForm({
   const current = steps[at] ?? { title: null, fields: [] };
   const last = at >= steps.length - 1;
   const leadFields = leads ? current.fields.filter((f) => (f.kind === "email" || f.kind === "phone") && valueOf(f)) : [];
-  // Next / Submit stay off while an email or phone on this step is being checked or didn't pass.
-  const blocked = leadFields.some((f) => checks[f.id]?.value === valueOf(f) && checks[f.id]!.status !== "ok");
+  // Next / Submit stay off while an email or phone on this step didn't pass. While one is still being checked they
+  // stay on (a click then waits for the check): turning the button off as the check starts could swallow a click
+  // that was already on its way.
+  const blocked = leadFields.some((f) => checks[f.id]?.value === valueOf(f) && checks[f.id]!.status === "bad");
   async function checkStep() {
     const results = await Promise.all(leadFields.map((f) => check(f)));
     return results.every(Boolean);
