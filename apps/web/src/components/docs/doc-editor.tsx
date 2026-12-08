@@ -95,6 +95,34 @@ function removeCommentFrom(tr: Transaction, id: string) {
   for (const f of found) tr.removeMark(f.from, f.to, f.mark);
 }
 
+<<<<<<< HEAD
+=======
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+
+function insertImageFiles(editor: Editor, files: File[], pos?: number): boolean {
+  const images = files.filter((f) => /^image\/(png|jpe?g|gif|webp)$/.test(f.type));
+  if (!images.length) return false;
+  for (const file of images) {
+    if (file.size > INLINE_IMAGE_MAX) {
+      toast.error(`"${file.name}" is over 1 MB. Add it to the Library, then insert it with the image button.`);
+      continue;
+    }
+    void readAsDataUrl(file).then((src) => {
+      const chain = editor.chain().focus();
+      (pos !== undefined ? chain.insertContentAt(pos, { type: "image", attrs: { src, alt: file.name } }) : chain.setImage({ src, alt: file.name })).run();
+    });
+  }
+  return true;
+}
+
+>>>>>>> origin/main
 const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 function ago(iso: string, now: number): string {
   const s = Math.round((new Date(iso).getTime() - now) / 1000);

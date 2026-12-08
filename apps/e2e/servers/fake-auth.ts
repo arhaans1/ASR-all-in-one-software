@@ -157,6 +157,8 @@ export function startFakeAuth(port: number, databaseUrl: string) {
     let key: string | undefined;
     if (req.method === "GET" && (key = m(/^\/object\/public\/(.+)$/))) return serve(decodeURIComponent(key));
     if (req.method === "GET" && m(/^\/object\/sign\/(.+)$/)) return serve(tokens.get(url.searchParams.get("token") ?? ""));
+    // Reads with the person's session (private buckets: storage.download).
+    if (req.method === "GET" && (key = m(/^\/object\/(?:authenticated\/)?(.+)$/))) return serve(decodeURIComponent(key));
     if (req.method === "POST" && (key = m(/^\/object\/sign\/(.+)$/))) {
       const t = token();
       tokens.set(t, decodeURIComponent(key));
