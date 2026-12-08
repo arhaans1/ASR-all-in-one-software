@@ -136,9 +136,9 @@ describe("the forms script loads the header's font without Google", () => {
   it("gives its own name to a copy of a family the page has only in other styles (or not loaded), so the page's text never switches", () => {
     const fraunces = "https://fonts.googleapis.com/css2?family=Fraunces:wght@400;500;600;700&display=swap";
     const { links, webfont } = run([{ family: "Fraunces", style: "italic", status: "loaded" }, { family: "DM Sans", style: "normal", status: "unloaded" }]);
-    expect(webfont(fraunces, { h: {} })).toBe('"Fraunces asr", ');
-    expect(webfont(fraunces, { h: {} })).toBe('"Fraunces asr", ');
-    expect(webfont(HREF, { h: {} })).toBe('"DM Sans asr", ');
+    expect(webfont(fraunces, { h: {} })).toBe('"Fraunces asr"');
+    expect(webfont(fraunces, { h: {} })).toBe('"Fraunces asr"');
+    expect(webfont(HREF, { h: {} })).toBe('"DM Sans asr"');
     expect(links.map((l) => l.href)).toEqual([`https://crm.example.test/api/font/css?h=${encodeURIComponent(fraunces)}&as=1`, `https://crm.example.test/api/font/css?h=${encodeURIComponent(HREF)}&as=1`]);
   });
 
@@ -148,9 +148,16 @@ describe("the forms script loads the header's font without Google", () => {
     expect(links).toEqual([]);
   });
 
-  it("puts that name first in the header's font stacks, and keeps the page's h2 / p rules (italic, capitals) off the header", () => {
-    expect(js).toContain("fr.box.style.fontFamily=fa+m.font");
-    expect(js).toContain("?ha+m.headingFont:''");
+  it("swaps that name in for the family in the header's font stacks (the page's own family stays out of them)", () => {
+    const fswap = new Function(`${js.slice(js.indexOf("function fswap("), js.indexOf("function hset("))}; return fswap;`)() as (stack: string, alias: string) => string;
+    expect(fswap('"Fraunces", serif', '"Fraunces asr"')).toBe('"Fraunces asr", serif');
+    expect(fswap("Fraunces, serif", '"Fraunces asr"')).toBe('"Fraunces asr", serif');
+    expect(fswap('"DM Sans", sans-serif', "")).toBe('"DM Sans", sans-serif');
+    expect(js).toContain("fr.box.style.fontFamily=fswap(m.font,fa)");
+    expect(js).toContain("?fswap(m.headingFont,ha):''");
+  });
+
+  it("keeps the page's h2 / p rules (italic, capitals) off the header", () => {
     expect(js).toContain("add('h2',L.title,'margin:0 30px 8px;font-family:inherit;font-style:normal;");
     expect(js).toContain("add('p',L.kicker,'margin:4px 0 2px;font-family:inherit;font-style:normal;");
     expect(js).toContain("add('p',L.offer,'margin:0;font-family:inherit;font-style:normal;");

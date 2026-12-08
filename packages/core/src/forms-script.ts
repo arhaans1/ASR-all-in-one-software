@@ -248,11 +248,11 @@ w.addEventListener('message',function(e){
       if(fr.box&&hex.test(String(m.background)))fr.box.style.background=m.background;
       if(fr.box&&hex.test(String(m.text)))fr.box.style.color=m.text;
       if(fr.hd&&m.popup&&typeof m.popup==='object'){fr.dflt=m.popup;var h=hmerge(fr.given||{},m.popup),j=JSON.stringify(h);if(j!==fr.hj){fr.h=h;fr.hj=j}}
-      // The header's fonts: the page's own copy, or this site's (webfont() names the stack to put first).
+      // The header's fonts: the page's own copy, or this site's (webfont() names the family that takes the font's place).
       var fa=fr.box?webfont(m.fontHref,fr):'',ha=fr.box?webfont(m.headingFontHref,fr):'';
-      if(fr.box&&typeof m.font==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.font))fr.box.style.fontFamily=fa+m.font;
+      if(fr.box&&typeof m.font==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.font))fr.box.style.fontFamily=fswap(m.font,fa);
       if(fr.box&&typeof m.radius==='number'&&m.radius>=0&&m.radius<=40)fr.box.style.borderRadius=Math.round(m.radius)+'px';
-      if(fr.hd){var hf=typeof m.headingFont==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.headingFont)?ha+m.headingFont:'',hk=JSON.stringify(fr.h||{});if(hf!==(fr.hf||'')||hk!==fr.hp){fr.hf=hf;fr.hp=hk;paint(fr)}}
+      if(fr.hd){var hf=typeof m.headingFont==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.headingFont)?fswap(m.headingFont,ha):'',hk=JSON.stringify(fr.h||{});if(hf!==(fr.hf||'')||hk!==fr.hp){fr.hf=hf;fr.hp=hk;paint(fr)}}
       if(fr.box)fit(fr);}
     if(m.type==='asr:form:close'&&open&&open.frame===fr.el)close();
     if(m.type==='asr:form:submitted'){
@@ -278,7 +278,7 @@ function hattrs(from,opt){var a=function(n){return from&&from.getAttribute?from.
 // has: if the page has that family in an upright style that's loaded (or loading), the header uses it. Otherwise a
 // stylesheet from this site (/api/font/css) cut to basic Latin plus the header's other characters: one small file.
 // When the page has the family only in other styles (say italic), that copy gets its own name ("<family> asr"), so the
-// page's text never switches to it. Returns the family to put first in the header's font stack ('' for none).
+// page's text never switches to it. Returns that name ('' for none): it takes the family's place in the header's stack.
 function webfont(h,fr){if(typeof h!=='string'||!/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(h))return '';if(h in fonts)return fonts[h];
   var fam='',seen=0,up=0,x={},t='',hh=fr.h||{};try{fam=decodeURIComponent(h.split('family=')[1].split(/[:&;]/)[0]).replace(/\\+/g,' ')}catch(e){}
   if(!/^[\\w -]{1,80}$/.test(fam))return fonts[h]='';
@@ -286,7 +286,10 @@ function webfont(h,fr){if(typeof h!=='string'||!/^https:\\/\\/fonts\\.googleapis
   if(up)return fonts[h]='';
   for(var i=0;i<HK.length;i++){var v=HK[i]!=='image'&&typeof hh[HK[i]]==='string'?hh[HK[i]]:'';for(var c=0;c<v.length&&t.length<200;c++){var ch=v.charAt(c);if(ch>'~'&&!x[ch]){x[ch]=1;t+=ch}}}
   var lk=d.createElement('link');lk.rel='stylesheet';lk.href=O+'/api/font/css?h='+encodeURIComponent(h)+(t?'&t='+encodeURIComponent(t.split('').sort().join('')):'')+(seen?'&as=1':'');d.head.appendChild(lk);
-  return fonts[h]=seen?'"'+fam+' asr", ':''}
+  return fonts[h]=seen?'"'+fam+' asr"':''}
+// The stack with its first family swapped for that copy: the page's own family stays out of it, or the browser would
+// fetch the page's other styles of it while the copy loads.
+function fswap(stack,alias){return alias?stack.replace(/^\\s*("[^"]*"|'[^']*'|[^,]*)/,alias):stack}
 function hset(o,k){return o&&typeof o[k]==='string'&&(o[k]!==''||k==='kicker')}
 function hmerge(given,dflt){var h={};for(var i=0;i<HK.length;i++){var k=HK[i];if(hset(given,k))h[k]=given[k];else if(hset(dflt,k))h[k]=dflt[k]}return h}
 function gap(){return (w.innerWidth||800)<480?8:16}
