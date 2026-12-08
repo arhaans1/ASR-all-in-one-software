@@ -57,7 +57,6 @@ import {
   renameGlobalSection,
   deleteGlobalSection,
   funnelStepReferences,
-  removeFunnelStep,
   buttonEventsSchema,
   SECTION_TONES,
   type PageContent,

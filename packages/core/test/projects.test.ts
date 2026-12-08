@@ -311,7 +311,7 @@ describe("projects", () => {
     await expect(as(client, (tx) => setFunnelType(tx, subAccountId, "cam"))).rejects.toThrow("You can't change this client's funnel type.");
   });
 
-  it("has seven funnel types, each with a template that starts with the same Client Onboarding phase", () => {
+  it("has nine funnel types, each with a template that starts with the same Client Onboarding phase", () => {
     expect(FUNNEL_TYPES.map((f) => f.longName)).toEqual([
       "Free Webinar Funnel",
       "Paid Webinar Funnel",
@@ -320,6 +320,8 @@ describe("projects", () => {
       "Long-form Call Booking Funnel",
       "CAM Funnel",
       "Lead Magnet Funnel",
+      "Lead Generation Funnel",
+      "Custom Funnel",
     ]);
     for (const f of FUNNEL_TYPES) {
       const t = PROJECT_TEMPLATES[f.value];
