@@ -181,7 +181,7 @@ export function Generators({
           <p className="mt-3 text-xs text-muted">
             Drafts are made at medium quality and checked by AI (title, logo, consistency, artifacts). Approve the ones you like to re-render them at high quality. Batch is half price and returns within 24 hours.{" "}
             <Link href={`/s/${subAccountId}/media`} className="text-brand hover:underline">
-              Open the media library
+              Open the Library
             </Link>
           </p>
         </div>

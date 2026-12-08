@@ -51,7 +51,7 @@ export function DriveDocsImport({ subAccountId }: { subAccountId: string }) {
   );
 }
 
-/** Media library: picked images are handed to the usual upload (the person's own session). Hidden until set up. */
+/** Library: picked images are handed to the usual upload (the person's own session). Hidden until set up. */
 export function DriveImagesImport({ disabled, onFiles }: { disabled?: boolean; onFiles: (files: File[]) => Promise<void> | void }) {
   const [busy, start] = useTransition();
   if (!drivePickerConfig()) return null;

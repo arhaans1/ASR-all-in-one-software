@@ -335,7 +335,7 @@ export const INTAKE_STEP_KEYS = ["fill_worksheet", "domain_access", "payment_gat
  */
 export const INTAKE_UPLOADS = {
   logo: { folder: "brand", step: "upload_logo", title: "Your logo", hint: "The best-quality file you have. A PNG with a transparent background is ideal.", video: false },
-  photo: { folder: "brand", step: "upload_images", title: "Photos of you", hint: "For the \"About\" and \"Meet the founder\" parts of your pages. A mix of professional and natural shots works well.", video: false },
+  photo: { folder: "coach_images", step: "upload_images", title: "Photos of you", hint: "For the \"About\" and \"Meet the founder\" parts of your pages. A mix of professional and natural shots works well.", video: false },
   testimonial: { folder: "testimonials", step: "upload_testimonials", title: "Testimonials and case studies", hint: "Screenshots of messages and reviews, before-and-after results, or short videos.", video: true },
 } as const;
 export type IntakeUploadKind = keyof typeof INTAKE_UPLOADS;

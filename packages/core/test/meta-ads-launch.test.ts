@@ -218,7 +218,7 @@ describe("the builder's rules and Meta payloads", () => {
 describe("drafts and launching", () => {
   it("only people with meta_ads.launch save drafts, with media from this account", async () => {
     await expect(as(member, (tx) => saveMetaLaunchDraft(tx, { agencyId, subAccountId, userId: member }, input()))).rejects.toThrow();
-    await expect(as(clientAdmin, (tx) => saveMetaLaunchDraft(tx, { agencyId, subAccountId, userId: clientAdmin }, input((i) => (i.ad.mediaPath = `${otherSub}/social/x.jpg`))))).rejects.toThrow("media library");
+    await expect(as(clientAdmin, (tx) => saveMetaLaunchDraft(tx, { agencyId, subAccountId, userId: clientAdmin }, input((i) => (i.ad.mediaPath = `${otherSub}/social/x.jpg`))))).rejects.toThrow("Library");
     await expect(as(clientAdmin, (tx) => saveMetaLaunchDraft(tx, { agencyId, subAccountId, userId: clientAdmin }, input((i) => (i.ad.format = "video"))))).rejects.toThrow("Pick a video");
     const { launch, problems } = await as(clientAdmin, (tx) => saveMetaLaunchDraft(tx, { agencyId, subAccountId, userId: clientAdmin }, input((i) => (i.budget.type = "lifetime"))));
     expect(launch).toMatchObject({ status: "draft", adAccountId: act, name: "Spring offer" });

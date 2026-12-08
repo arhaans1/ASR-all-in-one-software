@@ -109,7 +109,7 @@ function insertImageFiles(editor: Editor, files: File[], pos?: number): boolean 
   if (!images.length) return false;
   for (const file of images) {
     if (file.size > INLINE_IMAGE_MAX) {
-      toast.error(`"${file.name}" is over 1 MB. Add it to the media library, then insert it with the image button.`);
+      toast.error(`"${file.name}" is over 1 MB. Add it to the Library, then insert it with the image button.`);
       continue;
     }
     void readAsDataUrl(file).then((src) => {

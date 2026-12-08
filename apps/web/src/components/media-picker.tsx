@@ -10,7 +10,7 @@ import { listMediaAction } from "@/app/media-actions";
 import { Button, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 
-/** "Insert from the media library" for image fields (page and funnel editors). */
+/** "Insert from the Library" for image fields (page and funnel editors). */
 export function MediaPicker({ onPick }: { onPick: (url: string) => void }) {
   const { subAccountId } = useParams<{ subAccountId: string }>();
   const [open, setOpen] = useState(false);
@@ -31,10 +31,10 @@ export function MediaPicker({ onPick }: { onPick: (url: string) => void }) {
       open={open}
       onOpenChange={setOpen}
       wide
-      title="Media library"
+      title="Library"
       description="Pick an image for this field."
       trigger={
-        <Button size="sm" variant="ghost" aria-label="Choose from the media library">
+        <Button size="sm" variant="ghost" aria-label="Choose from the Library">
           <Images /> Library
         </Button>
       }

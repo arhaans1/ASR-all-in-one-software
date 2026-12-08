@@ -151,12 +151,12 @@ export async function deleteMetaLaunchDraft(tx: UserTx, subAccountId: string, id
 
 /** The media library file behind a launch: it must be this account's, not archived, and the right kind. */
 export async function resolveLaunchMedia(tx: UserTx, subAccountId: string, path: string, format: "image" | "video") {
-  if (!path.startsWith(`${subAccountId}/`) || path.includes("..")) throw new UserFacingError("That file isn't in this account's media library.");
+  if (!path.startsWith(`${subAccountId}/`) || path.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
   const [m] = await tx
     .select({ path: mediaAssets.path, mime: mediaAssets.mime, name: mediaAssets.name, sizeBytes: mediaAssets.sizeBytes })
     .from(mediaAssets)
     .where(and(eq(mediaAssets.subAccountId, subAccountId), eq(mediaAssets.path, path), isNull(mediaAssets.deletedAt)));
-  if (!m) throw new UserFacingError("The image or video isn't in the media library any more. Pick it again.");
+  if (!m) throw new UserFacingError("The image or video isn't in the Library any more. Pick it again.");
   const isVideo = m.mime.startsWith("video/");
   if (format === "video" && !isVideo) throw new UserFacingError("Pick a video (MP4 or MOV) for a video ad.");
   if (format === "image" && (isVideo || m.mime === "image/gif")) throw new UserFacingError("Pick a PNG, JPG or WebP image for an image ad.");
@@ -229,7 +229,7 @@ async function uploadImage(client: MetaClient, adAccountId: string, url: string,
     if (!res.ok) throw new Error(String(res.status));
     bytes = Buffer.from(await res.arrayBuffer());
   } catch {
-    throw new UserFacingError("Couldn't read the image from the media library. Try again.");
+    throw new UserFacingError("Couldn't read the image from the Library. Try again.");
   }
   if (bytes.length > 30 * 1024 * 1024) throw new UserFacingError("The image is over 30 MB. Pick a smaller one.");
   const body = await client.post(`${adAccountId}/adimages`, { bytes: bytes.toString("base64"), name: name.slice(0, 100) }, 120_000);
