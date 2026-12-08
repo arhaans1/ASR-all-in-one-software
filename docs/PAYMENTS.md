@@ -295,6 +295,7 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
     My account says "Paused since …".
   - Paused subscriptions aren't in MRR, renewals or expected revenue. The Revenue report lists them under
     "Stopped, paused and failing" with the MRR on hold.
+  - MCP: `pause_subscription` (`paused: true` pauses, `false` resumes), the same request and gateway call.
   - A pause or resume done at the provider (Razorpay dashboard, Stripe "Pause payment collection")
     arrives by webhook (`subscription.paused` / `subscription.resumed`; Stripe's
     `customer.subscription.updated` with `pause_collection`), and both add a contact note.
@@ -352,6 +353,7 @@ viewer's own permissions, so RLS applies to every number).
   state; paused client accounts are in the agency's SaaS report.
 - **CSV**: paid orders in the range (paid time in IST, buyer, product, order bump, one-time or
   subscription payment number, amount, bump, GST, refunded, status).
+- **MCP**: `get_revenue_report` (`range` preset, or `from` + `to`) returns the same numbers (money in paise).
 
 ## Agency billing (ASR charging agencies)
 

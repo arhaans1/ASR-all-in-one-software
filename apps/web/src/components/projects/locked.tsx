@@ -1,15 +1,27 @@
 import type { OnboardingItem } from "@asr/core";
-import { ArrowRight, CheckCircle2, Circle, Lock } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle, ExternalLink, Lock } from "lucide-react";
 import Link from "next/link";
 import { buttonClass, Card } from "@/components/ui";
+import { StepTick, type TickAction } from "./step-tick";
+
+const Mark = ({ done }: { done: boolean }) =>
+  done ? <CheckCircle2 className="size-4 shrink-0 text-success" aria-label="Done" /> : <Circle className="size-4 shrink-0 text-subtle" aria-label="Not done yet" />;
+
+const Label = ({ item }: { item: OnboardingItem }) => (
+  <span className={item.done ? "text-muted line-through" : "text-ink"}>
+    {item.label}
+    {item.required ? null : <span className="ml-1.5 text-xs text-subtle no-underline">(optional)</span>}
+  </span>
+);
 
 /**
  * The client's Project overview before onboarding is complete (docs/ONBOARDING-REVAMP.md §2): visible but gated, with
- * what's still missing and a link to the Onboarding step for each.
+ * what's still missing and a link to the Onboarding step for each. Link and custom steps (the agency's own) are ticked
+ * here; only required steps hold the overview back.
  */
-export function ProjectLocked({ checklist, onboardingHref, projectName }: { checklist: OnboardingItem[]; onboardingHref: string; projectName?: string | null }) {
+export function ProjectLocked({ checklist, onboardingHref, projectName, onTick }: { checklist: OnboardingItem[]; onboardingHref: string; projectName?: string | null; onTick?: TickAction }) {
   const done = checklist.filter((c) => c.done).length;
-  const next = checklist.find((c) => !c.done);
+  const next = checklist.find((c) => !c.done && c.step);
   return (
     <div className="relative min-h-[640px]" data-testid="project-locked">
       {/* A blurred stand-in for the board, so it's clear something is waiting here. */}
@@ -42,10 +54,26 @@ export function ProjectLocked({ checklist, onboardingHref, projectName }: { chec
           <ul className="mt-4 space-y-1.5 text-sm">
             {checklist.map((c) => (
               <li key={c.key}>
-                <Link href={`${onboardingHref}?step=${c.step}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-muted">
-                  {c.done ? <CheckCircle2 className="size-4 shrink-0 text-success" aria-label="Done" /> : <Circle className="size-4 shrink-0 text-subtle" aria-label="Not done yet" />}
-                  <span className={c.done ? "text-muted line-through" : "text-ink"}>{c.label}</span>
-                </Link>
+                {c.step ? (
+                  <Link href={`${onboardingHref}?step=${c.step}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-muted">
+                    <Mark done={c.done} />
+                    <Label item={c} />
+                  </Link>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5" data-testid={`step-${c.key}`}>
+                    <Mark done={c.done} />
+                    <div className="min-w-0 flex-1">
+                      <Label item={c} />
+                      {c.help ? <p className="text-xs text-muted">{c.help}</p> : null}
+                    </div>
+                    {c.url ? (
+                      <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+                        Open <ExternalLink className="size-3" />
+                      </a>
+                    ) : null}
+                    {c.taskId && onTick ? <StepTick taskId={c.taskId} done={c.done} onTick={onTick} /> : null}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

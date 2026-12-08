@@ -561,6 +561,25 @@ describe("calendars", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(appointments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, calendarId: cal!.id, startsAt: tomorrow10, endsAt: new Date(tomorrow10.getTime() + 600_000) })))).toBe("23P01");
   });
 
+  it("teams (team data scope): managers set them up, only with people who work in the account", async () => {
+    const { teams, teamMembers } = await import("../src/schema");
+    // A client user without "change the team" can't add a team; the account admin can.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(teams).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Nope" })))).toBe("42501");
+    const [team] = await as(ids.clientAdmin, (tx) => tx.insert(teams).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Sales" }).returning());
+    const member = (userId: string) => ({ teamId: team!.id, agencyId: ids.agencyA, subAccountId: ids.subA1, userId });
+    await as(ids.clientAdmin, (tx) => tx.insert(teamMembers).values([member(ids.clientUser), member(ids.ownerA)]));
+    // Someone from another agency can't be put on the team.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(teamMembers).values(member(ids.ownerB))))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(teamMembers).values(member(ids.clientAdmin))))).toBe("42501");
+    // The other agency sees none of it.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(teams))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(teamMembers))).toEqual([]);
+    // Members see their own team rows; deleting the team removes its members.
+    expect((await as(ids.clientUser, (tx) => tx.select().from(teamMembers).where(eq(teamMembers.userId, ids.clientUser)))).length).toBe(1);
+    await as(ids.clientAdmin, (tx) => tx.delete(teams).where(eq(teams.id, team!.id)));
+    expect(await t.admin.select().from(teamMembers).where(eq(teamMembers.teamId, team!.id))).toEqual([]);
+  });
+
   it("round-robin teams: managers set them (only people on the client's or agency's team), visitors book through the function", async () => {
     const { calendars, calendarMembers, appointments } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
@@ -4713,6 +4732,64 @@ describe("funnel types per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
     await setType(F.owner, null);
     // Only people who can edit projects there set it.
     expect(await pgError(setType(F.client, "vsl_call"))).toBe("42501");
+  });
+});
+
+describe("onboarding steps per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
+  const O = {} as Record<"owner" | "staff" | "client" | "agency" | "sub", string>;
+
+  beforeAll(async () => {
+    const { agencyMembers } = await import("../src/schema");
+    O.owner = await t.createUser("steps-owner@example.com");
+    O.staff = await t.createUser("steps-staff@example.com");
+    O.client = await t.createUser("steps-client@example.com");
+    O.agency = await as(O.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Steps Agency', 'steps-agency') as id`))[0]!.id);
+    await t.admin.insert(agencyMembers).values({ agencyId: O.agency, userId: O.staff, role: "staff" });
+    await t.admin.execute(sql`update memberships set role_id = (select id from roles where key = 'agency_staff' and agency_id is null) where user_id = ${O.staff} and agency_id = ${O.agency}`);
+    [O.sub] = await as(O.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: O.agency, name: "Steps Client" }).returning({ id: subAccounts.id })).map((r) => r.id) as [string]);
+    await as(O.owner, (tx) => tx.insert(subAccountMembers).values({ agencyId: O.agency, subAccountId: O.sub, userId: O.client, role: "user", modules: ["onboarding"] }));
+  });
+
+  const steps = [
+    { key: "fill_worksheet", kind: "form", name: "Fill in the form", required: true },
+    { key: "step_kickoff", kind: "link", name: "Book the kickoff call", required: true, url: "https://cal.example.com/kickoff" },
+    { key: "step_contract", kind: "custom", name: "Sign the contract", required: false, help: "We email it to you." },
+  ];
+  const read = (who: string) => as(who, async (tx) => (await tx.execute<{ s: unknown }>(sql`select app.account_onboarding_steps(${O.sub}) as s`))[0]!.s);
+
+  it("only people with Client delivery setup change the steps; every step is checked; the account's people read them", async () => {
+    const { agencyDelivery } = await import("../src/schema");
+    await as(O.owner, (tx) => tx.insert(agencyDelivery).values({ agencyId: O.agency }));
+    expect(await read(O.client)).toBeNull(); // the built-in steps
+    const set = (who: string, value: unknown) => as(who, (tx) => tx.update(agencyDelivery).set({ onboardingSteps: value as never }).where(eq(agencyDelivery.agencyId, O.agency)).returning());
+    expect(await set(O.staff, steps)).toEqual([]);
+    expect(await set(O.client, steps)).toEqual([]);
+    expect(await set(ids.ownerB, steps)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.update(agencyDelivery).set({ onboardingSteps: steps as never })))).toBe("42501");
+
+    const bad = (value: unknown) => pgError(set(O.owner, value));
+    expect(await bad([{ ...steps[0], key: "worksheet" }])).toBe("22023"); // built-in kinds keep their key
+    expect(await bad([{ ...steps[1], key: "kickoff" }])).toBe("22023"); // own steps are step_<slug>
+    expect(await bad([steps[0], steps[0]])).toBe("22023");
+    expect(await bad([{ ...steps[1], url: "http://insecure.example.com" }])).toBe("22023");
+    expect(await bad([{ ...steps[2], url: "https://example.com" }])).toBe("22023");
+    expect(await bad([{ ...steps[2], name: " " }])).toBe("22023");
+    expect(await bad([{ ...steps[2], required: "yes" }])).toBe("22023");
+    expect(await bad([{ ...steps[2], kind: "video" }])).toBe("22023");
+    expect(await bad([{ ...steps[2], extra: 1 }])).toBe("22023");
+    expect(await bad([{ ...steps[2], help: "x".repeat(501) }])).toBe("22023");
+    expect(await bad(Array.from({ length: 31 }, (_, i) => ({ key: `step_s${i}`, kind: "custom", name: `S${i}`, required: true })))).toBe("22023");
+    expect(await bad({ not: "a list" })).toBe("22023");
+
+    expect(await set(O.owner, steps)).toHaveLength(1);
+    expect(await read(O.client)).toEqual(steps);
+    expect(await read(O.staff)).toEqual(steps);
+    expect(await read(ids.ownerB)).toBeNull(); // another agency gets nothing
+    expect(await withAnon(t.admin, (tx) => tx.execute(sql`select app.account_onboarding_steps(${O.sub})`)).catch((e: { cause?: { code?: string } }) => e.cause?.code)).toBe("42501");
+    // Back to the built-in steps; audited.
+    expect(await set(O.owner, null)).toHaveLength(1);
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'agency_delivery' and agency_id = ${O.agency} and actor_user_id = ${O.owner}`);
+    expect(audit[0]!.n).toBeGreaterThanOrEqual(3);
   });
 });
 

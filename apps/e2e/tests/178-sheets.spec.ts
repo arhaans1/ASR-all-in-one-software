@@ -39,7 +39,7 @@ const cell = async (id: string, row: number, col: number) => {
   return s.data.sheets[s.data.sheetOrder[0]!]!.cellData[row]?.[col] ?? null;
 };
 
-test("Sheets: type and autosave, MCP changes shown in place, simultaneous edits merged, history, bin", async ({ page, request }) => {
+test("Sheets: type and autosave, MCP reads and writes, simultaneous edits merged, history, bin", async ({ page, request }) => {
   test.setTimeout(180_000);
   const { subAccountId: sub } = await newWorkspace(page, "Sheets");
   await page.goto(`/s/${sub}/docs`);
@@ -52,8 +52,9 @@ test("Sheets: type and autosave, MCP changes shown in place, simultaneous edits 
 
   // The grid starts on A1: type a header row, values and a formula.
   const grid = page.getByTestId("sheet-grid");
-  await expect(grid.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
-  await grid.locator("canvas").first().click({ position: { x: 80, y: 30 } });
+  const cells = grid.locator('canvas[id^="univer-sheet-main-canvas"]');
+  await expect(cells).toBeVisible({ timeout: 30_000 });
+  await cells.click({ position: { x: 80, y: 30 } });
   for (const row of [["Plan", "Price"], ["Basic", "699"], ["Pro", "1999"], ["Total", "=SUM(B2:B3)"]]) {
     await page.keyboard.type(row[0]!);
     await page.keyboard.press("Tab");
@@ -69,7 +70,7 @@ test("Sheets: type and autosave, MCP changes shown in place, simultaneous edits 
   // An AI app reads the sheet and writes to it while it's open.
   const mcp = await connect(page, request);
   await page.goto(`/s/${sub}/sheets/${sheetId}`);
-  await expect(grid.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
+  await expect(cells).toBeVisible({ timeout: 30_000 });
   const read = await mcp<{ values: unknown[][] }>("read_range", { sub_account_id: sub, sheet_id: sheetId, range: "A1:B4" });
   expect(read.values).toEqual([["Plan", "Price"], ["Basic", 699], ["Pro", 1999], ["Total", 2698]]);
   const before = (await stored(sheetId)).revision;
@@ -78,7 +79,7 @@ test("Sheets: type and autosave, MCP changes shown in place, simultaneous edits 
 
   // Both edit at once: the person types in D1 and, before that saves, the AI app changes B2. Both survive (the editor
   // merges their sheet into its own), and the total follows B2.
-  await grid.locator("canvas").first().click({ position: { x: 80, y: 30 } });
+  await cells.click({ position: { x: 80, y: 30 } });
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -98,7 +99,7 @@ test("Sheets: type and autosave, MCP changes shown in place, simultaneous edits 
   await expect(page.getByRole("cell", { name: "Plan" })).toBeVisible();
   await page.getByPlaceholder("Name the current version").fill("Prices v1");
   await page.getByRole("button", { name: "Save named version" }).click();
-  await expect(page.getByText("Prices v1")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Prices v1/ })).toBeVisible();
 
   // Bin, restore from the bin, and delete forever.
   await page.goto(`/s/${sub}/sheets/${sheetId}`);
@@ -106,7 +107,7 @@ test("Sheets: type and autosave, MCP changes shown in place, simultaneous edits 
   await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
   await page.waitForURL(new RegExp(`/s/${sub}/sheets$`));
   await expect(page.getByText("No sheets yet")).toBeVisible();
-  await page.getByRole("link", { name: "Bin" }).click();
+  await page.getByRole("link", { name: "Bin", exact: true }).click();
   await expect(page.getByRole("link", { name: "Price list" })).toBeVisible();
   await page.getByRole("button", { name: "Delete forever" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();

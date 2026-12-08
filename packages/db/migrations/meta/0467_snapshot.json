@@ -1,6 +1,6 @@
 {
-  "id": "3b0eb336-e633-40e0-80ec-4f3ecc4d2e8c",
-  "prevId": "77f088b6-0d3b-4487-b5d9-08c3e16feb23",
+  "id": "af657302-5e24-41ad-81fd-6e72db882f4f",
+  "prevId": "f4f58d69-a1f2-4178-b8b6-3fa2f558836e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -32475,6 +32475,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "onboarding_steps": {
+          "name": "onboarding_steps",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_by": {
           "name": "updated_by",
           "type": "uuid",
@@ -32532,6 +32538,10 @@
         "agency_delivery_library_folders_check": {
           "name": "agency_delivery_library_folders_check",
           "value": "jsonb_typeof(\"agency_delivery\".\"library_folders\") = 'array'"
+        },
+        "agency_delivery_onboarding_steps_check": {
+          "name": "agency_delivery_onboarding_steps_check",
+          "value": "\"agency_delivery\".\"onboarding_steps\" is null or jsonb_typeof(\"agency_delivery\".\"onboarding_steps\") = 'array'"
         }
       },
       "isRLSEnabled": false

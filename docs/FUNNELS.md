@@ -13,7 +13,7 @@ Everything starts as a **draft**: nothing sends until the funnel is published.
 | `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel`, `syncFunnelFormRedirects` |
 | `packages/core/src/funnel-steps.ts` | The step editor: `renameFunnelStep`, `setFunnelStepPath`, `setFunnelStepUrl`, `moveFunnelStep`, `addFunnelStep`, `publishFunnelStepPage`, `funnelStepReferences`, `removeFunnelStep` |
 | `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page with tabs: Overview (step editor), Settings, Products, Publishing |
-| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `remove_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
 
 ## Creating a funnel
 
@@ -87,6 +87,8 @@ the funnel, so only account admins can write):
   there, "not a fit" links, the funnel form it shows, automations whose messages link to it) and asks
   to confirm. The page itself is kept under Pages, so those links keep working. A funnel's only step
   can't be removed.
+- **MCP** `remove_funnel_step` (admins): removes the step and keeps its page. When forms or automations still point
+  at the page it removes nothing and returns them as `references`; call again with `force: true` once the user agrees.
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
   with the steps and the old address that now redirects.
 - **MCP** `add_funnel_step` (admins): attach an **existing page** (`page_id`: a built page or an HTML
@@ -112,6 +114,18 @@ in the copies' JSON, so the copy's forms send people to the copy's pages and its
 A page's head / body code comes along only if the person may add custom code (`funnels.custom_code`). The plan's
 funnel limit applies. All as the signed-in admin (RLS). Contacts, deals, submissions, stats and A/B tests stay with the
 original, which isn't changed.
+
+## Copying a funnel to another client account
+
+**Copy to account** in the funnel's header (admins; shown when the agency has another client account the person
+manages with Funnels turned on) or the MCP tool `copy_funnel_to_account` runs `copyFunnelToAccount` (funnels.ts): the
+same copy as Duplicate, made in the other account. It keeps the funnel's name, its forms' and automations' names and
+its page addresses (made unique there), and the copies' links point at the other account's pages. Only accounts of the
+same agency are offered, and the person must manage both (RLS checks every row written). Things that belong to the
+first account don't come along: the offer product, booking calendar and Meta dataset in the settings are cleared, and
+checkout / upsell steps lose their product; the toast (or `gaps` over MCP) says what to set again. The automations are
+drafts, so check their messages and sender (WhatsApp number, email domain) before publishing. Links to pages outside the
+funnel and custom values aren't changed. The plan's funnel limit applies in the other account.
 
 ## Publishing
 
@@ -387,23 +401,13 @@ browser (Pixel) with the same event id, so Meta counts each once.
   Section pages: each button has **Track click as Meta event** in its section's settings (the same
   event picker; stored as `events` on the section, keyed by the button's path: the name, or
   `{ name, value, currency }` when a value is set), which calls `asrTracking.event(name, { value,
-  currency })` on click.
+  currency })` on click. The AI connector sets them with `update_section` `events` (null removes them); a replaced
+  section keeps them.
 - **Deduplication**: before sending, `app.meta_event_sent(dataset, name, event_id)` checks the log. If
   an automation's "Send Meta event" step for the same thing (or the automatic event) already sent it, the
   second copy is *skipped* and shows in the Events log as "already sent by …". The step's builder warns
   when its trigger overlaps an automatic event; nothing is suppressed silently.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
-
-## Copying a section to another page
-
-Like GoHighLevel's copy and paste between pages: hover a section in the page editor and click **Copy to another
-page** (the clipboard button next to Duplicate). Pick one of the account's other section pages and **At the end** or
-**At the top**. The page's latest edits are saved first, then a copy of the section (with a new id) is added to the
-other page's **draft**, so nothing changes on its live page until it's published; the toast's **Open it** goes there.
-Website (HTML) pages aren't offered, and a page already at 40 sections is refused. The section keeps its settings, so
-a form or booking section points at the same form or calendar; a button that opens the page's popup form opens the
-other page's popup (set one up there if it has none). Over MCP: `copy_section` (`from_page_id`, `section_id`,
-`to_page_id`, optional `position`, 0 = top).
 
 ## Gallery, logos, map, header menu and footer sections
 
@@ -482,34 +486,14 @@ change, remove). The AI page builder can write and rewrite this section (with no
 The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
 `update_page`.
 
-## Tabs, image slider and dividers
-
-- **Tabs:** an optional heading and up to 6 tabs, each a label and its text ("Who it's for", "What you get", "How it
-  works"). Visitors click a tab, or use the arrow keys, Home and End once a tab has focus; screen readers hear real
-  tabs. The AI page builder can write this section.
-- **Image slider:** an optional heading and up to 12 pictures (link, description for screen readers, optional
-  caption), one at a time with previous and next arrows and a dot per picture. **Move to the next picture every 5 seconds**
-  turns on autoplay; it pauses while the pointer or keyboard focus is on the slider, and is off for visitors who ask
-  their device for less motion and inside the editor. Pictures without a link are left out of the live page. Not for
-  the AI builder (it needs real pictures).
-- **Divider / space:** **Show** a thin line, three dots or just space, with **Space** small, medium or large, to
-  separate sections. Not for the AI builder.
-
-## Reviews section
-
-**Reviews** shows the account's own reviews on the page: the newest ones the team chose to show in Reputation (**Show on
-website**), each allowed by the customer on their rating page (docs/REPUTATION.md "Reviews widget"). Settings: a
-heading and **How many reviews** (1 to 24). Cards have the stars, the customer's words, first name and last initial,
-and the month. The live page leaves the section out until there's a review to show (or while Reputation is off); the
-editor says what to do instead. Read signed out through `app.public_reviews` (`loadPageReviews` in
-`apps/web/src/lib/page-forms.ts`). Not for the AI builder (real customers' words only).
-
 ## Section backgrounds
 
 Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
 colour, dark or white (GHL's section background). Text, links, buttons, the header menu and forms set to "Match page"
 follow it: on the brand colour, buttons turn white with brand-coloured text. It's stored on the page's section as
-`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`), which `update_page` / `update_section` can set and keep. On a
+`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`). The AI connector sets it with `update_section` `tone` (null goes
+back to the page's), also without resending the section; a replaced section keeps it. `update_page` replaces every
+section and doesn't keep it. On a
 global section the background is part of the global section, so every page using it shows the same.
 
 ## Show on phones or computers
@@ -518,7 +502,8 @@ Every section's settings end with **Show on**: phones and computers (the default
 only** (GHL's device visibility). The split is at 768 pixels wide, the same point where the header menu turns into its
 phone menu. The live page leaves the section out on the other kind of screen; the editor still shows it, marked
 "Phones only" or "Computers only" in its top-left corner. It's stored on the page's section as `hideOn: "mobile"`
-(computers only) or `"desktop"` (phones only), which `update_page` / `update_section` can set and keep. On a global
+(computers only) or `"desktop"` (phones only). The AI connector sets it with `update_section` `hide_on` (null shows
+it on both); a replaced section keeps it, `update_page` doesn't. On a global
 section it belongs to each page: pages using it choose for themselves.
 
 ## Announcement bar
@@ -627,7 +612,9 @@ Funnels module can use them (like pages). Stored in `global_sections` (`section`
 `id`); pages hold it with `globalId`. Code: `packages/core/src/global-sections.ts` (`syncGlobalSections` runs from
 `savePageContent` and `publishPage`).
 
-The AI connector: `list_global_sections`, and `update_section` with `global_section_id` inserts one; replacing a
+The AI connector: `list_global_sections`, `make_section_global` (a page's saved section, under a name),
+`rename_global_section`, `delete_global_section` (pages keep their copies), and `update_section` with
+`global_section_id` inserts one; replacing a
 section with a `globalId` changes it on every page (as in the editor). `update_page` replaces the whole draft with the
 page's own sections, so links to global sections are dropped there. Pages copied from a template keep a link only if
 the global section is in the same account.

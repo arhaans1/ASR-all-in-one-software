@@ -1,4 +1,4 @@
-import { DELIVERY_STARTERS, funnelTypeChoices, getAgencyDelivery, listAgencyFunnelTypes } from "@asr/core";
+import { DELIVERY_STARTERS, funnelTypeChoices, getAgencyDelivery, getAgencyOnboardingSteps, listAgencyFunnelTypes } from "@asr/core";
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { Card, CardBody, CardHeader, Field, PageHeader, SelectField } from "@/components/ui";
@@ -6,6 +6,7 @@ import { asUser, requireAgency } from "@/lib/session";
 import { createFunnelTypeAction } from "./actions";
 import { LibraryTemplateEditor, StartDelivery } from "./editor";
 import { FunnelTypesList } from "./funnel-types";
+import { OnboardingStepsEditor } from "./onboarding-steps";
 
 export const metadata = { title: "Client delivery" };
 
@@ -18,11 +19,13 @@ export default async function ClientDeliveryPage({ params }: { params: Promise<{
   const { agencyId } = await params;
   const ctx = await requireAgency(agencyId);
   if (!ctx.permissions.includes("client_delivery.manage")) notFound();
-  const [delivery, funnels] = await asUser(async (tx) => [await getAgencyDelivery(tx, agencyId), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })] as const);
+  const [delivery, funnels, onboarding] = await asUser(
+    async (tx) => [await getAgencyDelivery(tx, agencyId), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true }), await getAgencyOnboardingSteps(tx, agencyId)] as const,
+  );
   const choices = funnelTypeChoices(funnels.types);
   return (
     <>
-      <PageHeader title="Client delivery" description="Your process for client accounts you manage: the folders every new client gets in their Library, and the funnel types you build with their tasks. Self-managed accounts don't use any of this." />
+      <PageHeader title="Client delivery" description="Your process for client accounts you manage: the folders every new client gets in their Library, their onboarding steps, and the funnel types you build with their tasks. Self-managed accounts don't use any of this." />
       {!delivery.exists ? (
         <StartDelivery agencyId={agencyId} starters={Object.entries(DELIVERY_STARTERS).map(([key, label]) => ({ key, label }))} />
       ) : (
@@ -36,6 +39,17 @@ export default async function ClientDeliveryPage({ params }: { params: Promise<{
           </CardBody>
         </Card>
       )}
+      {delivery.exists ? (
+        <Card className="mt-6">
+          <CardHeader
+            title="Onboarding steps"
+            description="What a new client gives you before work starts, in order. The onboarding form ticks its steps itself; clients tick link and custom steps. Required steps keep the Project overview locked for the client until they're done."
+          />
+          <CardBody>
+            <OnboardingStepsEditor key={JSON.stringify(onboarding.steps)} agencyId={agencyId} initial={onboarding.steps} customised={onboarding.customised} />
+          </CardBody>
+        </Card>
+      ) : null}
       <Card className="mt-6">
         <CardHeader
           title="Funnel types"
