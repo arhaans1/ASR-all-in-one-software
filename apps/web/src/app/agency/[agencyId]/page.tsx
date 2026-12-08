@@ -1,5 +1,4 @@
-import { listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS, oneByOne } from "@asr/core";
-import { FUNNEL_TYPES } from "@asr/core/project-templates";
+import { listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS, oneByOne } from "@asr/core";
 import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 import { AccountMenu } from "@/components/account-menu";
@@ -24,11 +23,19 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
   const canEdit = ctx.role !== "staff" || canCreate;
   const canDelete = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.delete");
   const now = new Date();
-  const [[subs, onboardings, requests], [archived, plans, snaps]] = await Promise.all([
+  const [[subs, onboardings, requests], [archived, plans, snaps, funnelTypes]] = await Promise.all([
     main(),
     canDelete || canCreate
-      ? asUser((tx) => oneByOne(() => canDelete ? listArchivedSubAccounts(tx, agencyId) : [], () => canCreate ? listClientPlans(tx, agencyId) : [], () => canCreate ? listSnapshots(tx, agencyId) : []))
-      : ([[], [], []] as const),
+      ? asUser((tx) =>
+          oneByOne(
+            () => (canDelete ? listArchivedSubAccounts(tx, agencyId) : []),
+            () => (canCreate ? listClientPlans(tx, agencyId) : []),
+            () => (canCreate ? listSnapshots(tx, agencyId) : []),
+            // The agency's own funnel types (docs/ONBOARDING-REVAMP.md §9), or the built-in list.
+            async () => (canCreate ? (await listAgencyFunnelTypes(tx, agencyId)).types : []),
+          ),
+        )
+      : ([[], [], [], []] as const),
   ]);
   const pendingOwner = new Map(onboardings.recent.filter((o) => o.invitation_id && !o.invitation_accepted && o.sub_account_id).map((o) => [o.sub_account_id!, o.owner_email]));
 
@@ -43,9 +50,9 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
       <Field label="Business name" name="name" placeholder="Dr. Mehta Clinic" required minLength={2} autoFocus />
       <SelectField label="Funnel type (you can change it later)" name="funnelType" defaultValue="">
         <option value="">Decide later</option>
-        {FUNNEL_TYPES.map((f) => (
-          <option key={f.value} value={f.value}>
-            {f.label}
+        {funnelTypes.map((f) => (
+          <option key={f.key} value={f.key}>
+            {f.name}
           </option>
         ))}
       </SelectField>

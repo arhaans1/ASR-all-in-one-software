@@ -191,6 +191,7 @@ export * from "./media";
 export * from "./media-import";
 export * from "./library";
 export * from "./delivery";
+export * from "./agency-funnel-types";
 export * from "./delivery-starter";
 export * from "./onboarding";
 export * from "./saas";

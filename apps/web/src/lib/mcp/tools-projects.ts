@@ -25,7 +25,10 @@ import {
   updateTeamTask,
   UserFacingError,
 } from "@asr/core";
-import { FUNNEL_TYPE_VALUES, PROJECT_STATUSES } from "@asr/core/project-templates";
+import { PROJECT_STATUSES } from "@asr/core/project-templates";
+
+/** A funnel type key: one of the agency's (list_agency_funnel_types); the old VSL / Webinar / CAM spellings still work. */
+const funnelKey = z.string().min(2).max(64).describe("A funnel type key from list_agency_funnel_types (built-in keys like vsl_call, or the agency's own agency_… keys)");
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -98,9 +101,9 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_funnel_type",
-    "Set or change a client account's funnel type (free_webinar, paid_webinar, vsl_call, paid_vsl_call, long_form_call, cam, lead_magnet). " +
+    "Set or change a client account's funnel type: one of its agency's types (list_agency_funnel_types). " +
       "With project_id, that project's board is rebuilt from the new type's template (its Client Onboarding phase and ticks are kept).",
-    { ...subArg, funnel_type: z.enum(FUNNEL_TYPE_VALUES), project_id: z.uuid().optional() },
+    { ...subArg, funnel_type: funnelKey, project_id: z.uuid().optional() },
     async ({ sub_account_id, funnel_type, project_id }) => {
       const a = await ctx.account(sub_account_id);
       const type = await ctx.as((tx) => changeFunnelType(tx, a.scope, funnel_type, project_id ?? null));
@@ -110,9 +113,9 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "launch_project",
-    "Launch the client's project from their funnel type: named after it (e.g. \"Free Webinar Funnel\"), in Onboarding, with that type's tasks, managed by you. " +
+    "Launch the client's project from their funnel type: named after it (the type's project name, e.g. \"Free Webinar Funnel\"), in Onboarding, with the Client Onboarding steps and that type's tasks, managed by you. " +
       "Pass funnel_type to set the type at the same time. Onboarding steps the client already covered in the onboarding form are ticked.",
-    { ...subArg, funnel_type: z.enum(FUNNEL_TYPE_VALUES).optional() },
+    { ...subArg, funnel_type: funnelKey.optional() },
     async ({ sub_account_id, funnel_type }) => {
       const a = await ctx.account(sub_account_id);
       const id = await ctx.as((tx) => launchProject(tx, a.scope, { funnelType: funnel_type ?? null, operatorId: ctx.userId }));
@@ -123,7 +126,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_project",
     "Create a client project, optionally from a funnel type's template (phases and tasks filled in). Prefer launch_project for the client's main project.",
-    { ...subArg, name: z.string().min(1).max(200), template: z.enum([...FUNNEL_TYPE_VALUES, "VSL", "Webinar", "CAM"]).optional(), status: z.enum(PROJECT_STATUS_VALUES).default("onboarding") },
+    { ...subArg, name: z.string().min(1).max(200), template: funnelKey.optional(), status: z.enum(PROJECT_STATUS_VALUES).default("onboarding") },
     async ({ sub_account_id, name, template, status }) => {
       const a = await ctx.account(sub_account_id);
       const id = await ctx.as((tx) => createProject(tx, a.scope, { name, status, operatorId: null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: template ?? null }));

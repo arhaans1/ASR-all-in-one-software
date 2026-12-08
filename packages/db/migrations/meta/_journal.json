@@ -3179,6 +3179,20 @@
       "when": 1796691119466,
       "tag": "0805_doc_images",
       "breakpoints": true
+    },
+    {
+      "idx": 454,
+      "version": "7",
+      "when": 1796696157134,
+      "tag": "0506_agency_funnel_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 455,
+      "version": "7",
+      "when": 1796696158134,
+      "tag": "0507_agency_funnel_types_fns",
+      "breakpoints": true
     }
   ]
 }
