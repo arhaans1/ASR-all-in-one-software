@@ -222,6 +222,8 @@ How it works: `lesson_comments` (tenant table, audited). Students go through `ap
 The team reads with the courses module (RLS), inserts only as itself (`author_user_id = auth.uid()`, a reply only to a
 top-level comment on the same lesson) with `courses.edit`, and deletes with `courses.edit` or its own reply. Comments are
 never edited.
+- The AI connector lists, answers and removes comments: `list_lesson_comments`, `reply_lesson_comment`,
+  `delete_lesson_comment` (docs/MCP-TOOLS.md "Lesson comments").
 
 ## Bundles
 

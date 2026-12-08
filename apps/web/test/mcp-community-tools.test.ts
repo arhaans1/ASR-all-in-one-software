@@ -21,6 +21,15 @@ vi.mock("@asr/core", async (importOriginal) => {
     listCommunityEvents: async () => [{ id: EVT, title: "Live Q&A", description: null, startsAt: new Date("2026-12-21T13:30:00Z"), durationMinutes: 60, location: "https://meet.example/x", reminders: ["1h"] }],
     saveCommunityEvent: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["event", community, input]), EVT),
     deleteCommunityEvent: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteEvent", id]),
+    listPendingPosts: async () => [
+      { id: "w1", channelId: CH, title: null, body: "My win", imageUrl: null, authorName: "Asha", createdAt: new Date() },
+      { id: "w2", channelId: CH, title: null, body: "Photo", imageUrl: "https://x.test/a.png", authorName: "Ravi", createdAt: new Date() },
+    ],
+    listJoinRequests: async () => [{ id: "r1", name: "Meena", email: "m@x.test", questions: ["Why?", "Where?"], answers: ["To learn"], createdAt: new Date() }],
+    approvePendingPost: async (_tx: unknown, _sub: string, id: string) => (calls.push(["approvePost", id]), "post-1"),
+    declinePendingPost: async (_tx: unknown, _sub: string, id: string) => (calls.push(["declinePost", id]), ""),
+    approveJoinRequest: async (_tx: unknown, _sub: string, id: string) => (calls.push(["approveJoin", id]), "c1"),
+    declineJoinRequest: async (_tx: unknown, _sub: string, id: string) => void calls.push(["declineJoin", id]),
   };
 });
 
@@ -67,5 +76,18 @@ describe("MCP community tools", () => {
     expect(calls[0]).toEqual(["event", COM, { id: undefined, title: "Live Q&A", description: "", startsAt: "2026-12-21T19:00", durationMinutes: 60, location: "", reminders: ["1d", "1h"], origin: "https://crm.example.test" }]);
     await setup()("delete_community_event")({ event_id: EVT });
     expect(calls[1]).toEqual(["deleteEvent", EVT]);
+  });
+
+  it("lists waiting posts and join requests, and decides them", async () => {
+    const out = (await setup()("list_community_waiting")({ community_id: COM })) as { posts: { channel: string }[]; joinRequests: { answers: unknown }[] };
+    expect(out.posts[0]!.channel).toBe("Announcements");
+    expect(out.joinRequests[0]!.answers).toEqual([{ question: "Why?", answer: "To learn" }, { question: "Where?", answer: "" }]);
+    expect(await setup()("decide_community_post")({ community_id: COM, pending_id: "w1", decision: "approve" })).toEqual({ postId: "post-1" });
+    await setup()("decide_community_post")({ community_id: COM, pending_id: "w1", decision: "decline" });
+    await expect(setup()("decide_community_post")({ community_id: COM, pending_id: "w2", decision: "decline" })).rejects.toThrow(/has a picture/);
+    await expect(setup()("decide_community_post")({ community_id: COM, pending_id: "gone", decision: "decline" })).rejects.toThrow(/isn't waiting/);
+    await setup()("decide_join_request")({ request_id: "r1", decision: "approve" });
+    await setup()("decide_join_request")({ request_id: "r1", decision: "decline" });
+    expect(calls).toEqual([["approvePost", "w1"], ["declinePost", "w1"], ["approveJoin", "r1"], ["declineJoin", "r1"]]);
   });
 });

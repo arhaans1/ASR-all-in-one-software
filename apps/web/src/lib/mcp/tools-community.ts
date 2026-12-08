@@ -1,12 +1,18 @@
 import "server-only";
 import {
   accountTimeZone,
+  approveJoinRequest,
+  approvePendingPost,
   createTeamPost,
+  declineJoinRequest,
+  declinePendingPost,
   deleteCommunityEvent,
   deleteScheduledPost,
   eventInputValue,
   getCommunity,
   listCommunityEvents,
+  listJoinRequests,
+  listPendingPosts,
   listPosts,
   listScheduledPosts,
   saveCommunityEvent,
@@ -193,5 +199,60 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  // ── Waiting posts and join requests (docs/COMMUNITY.md "Post approval", "Joining groups") ──
+  tool(
+    "list_community_waiting",
+    "What's waiting for a moderator in a community: members' posts held for approval (oldest first) and requests to join (with their answers to the group's questions).",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const c = await community(tx, sub, community_id);
+        const [posts, requests] = await Promise.all([listPendingPosts(tx, sub, community_id), listJoinRequests(tx, sub, community_id)]);
+        const channel = new Map(c.channels.map((ch) => [ch.id, ch.name]));
+        return {
+          posts: posts.map((p) => ({ id: p.id, channel: channel.get(p.channelId) ?? null, title: p.title, body: p.body, imageUrl: p.imageUrl, author: p.authorName, createdAt: p.createdAt })),
+          joinRequests: requests.map((r) => ({ id: r.id, name: r.name, email: r.email, answers: r.questions.map((q, i) => ({ question: q, answer: r.answers[i] ?? "" })), createdAt: r.createdAt })),
+          url: adminUrl(sub, community_id),
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "decide_community_post",
+    "Approve a member's waiting post (it goes up in the feed as theirs) or decline it (it's deleted). Admins and moderators. A declined post with a picture is declined in the app instead, so its picture is removed too.",
+    { ...subArg, community_id: z.uuid(), pending_id: z.uuid(), decision: z.enum(["approve", "decline"]) },
+    async ({ sub_account_id, community_id, pending_id, decision }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (decision === "approve") return { postId: await approvePendingPost(tx, sub, pending_id) };
+        const waiting = (await listPendingPosts(tx, sub, community_id)).find((p) => p.id === pending_id);
+        if (!waiting) throw new UserFacingError("That post isn't waiting any more (list_community_waiting shows what is).");
+        if (waiting.imageUrl) throw new UserFacingError(`This post has a picture: decline it in the app (${adminUrl(sub, community_id)}) so the picture is removed too.`);
+        await declinePendingPost(tx, sub, pending_id);
+        return { ok: true };
+      });
+    },
+  );
+
+  tool(
+    "decide_join_request",
+    "Approve a request to join a group (they become a member) or decline it. Admins and moderators.",
+    { ...subArg, request_id: z.uuid(), decision: z.enum(["approve", "decline"]) },
+    async ({ sub_account_id, request_id, decision }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        if (decision === "approve") await approveJoinRequest(tx, sub, request_id);
+        else await declineJoinRequest(tx, sub, request_id);
+      });
+      return { ok: true, decision };
+    },
   );
 }

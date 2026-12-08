@@ -7,11 +7,14 @@ import {
   createCourse,
   createCourseGroup,
   courseAssignmentSubmissions,
+  deleteLessonComment,
   getCommunity,
   getCourse,
   linkGroupToCourse,
   listCommunities,
+  listCourseComments,
   listCourses,
+  replyToLessonComment,
   reviewAssignment,
   saveChannel,
   updateCommunity,
@@ -333,5 +336,49 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => reviewAssignment(tx, a.scope.subAccountId, submission_id, { status: decision, feedback: feedback ?? null }));
       return { ok: true, status: decision };
     },
+  );
+
+  // ── Lesson comments (docs/COURSES.md "Lesson comments") ──
+  tool(
+    "list_lesson_comments",
+    "A course's lesson comments from students (the newest 100 threads, newest first) with their replies: lesson, author (student or team), text and time.",
+    { ...subArg, course_id: z.uuid() },
+    async ({ sub_account_id, course_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const course = await getCourse(tx, sub, course_id);
+        if (!course) throw new UserFacingError("No course with that id (list_courses shows them).");
+        const threads = await listCourseComments(tx, course_id);
+        return { commentsOn: course.commentsEnabled, threads, url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=comments` };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "reply_lesson_comment",
+    'Reply to a student\'s lesson comment as the connected person (needs "Edit courses"); the student sees it under their comment in the portal. Show the user the reply before sending.',
+    { ...subArg, comment_id: z.uuid(), text: z.string().min(1).max(2000) },
+    async ({ sub_account_id, comment_id, text }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const id = await ctx.as((tx) => replyToLessonComment(tx, a.scope, comment_id, text));
+      return { id };
+    },
+  );
+
+  tool(
+    "delete_lesson_comment",
+    'Remove a lesson comment and its replies (needs "Edit courses", or it\'s your own reply). Ask the user first.',
+    { ...subArg, comment_id: z.uuid() },
+    async ({ sub_account_id, comment_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      await ctx.as((tx) => deleteLessonComment(tx, a.scope.subAccountId, comment_id));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 }

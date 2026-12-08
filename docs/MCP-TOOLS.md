@@ -121,6 +121,14 @@ the module and lesson ids.
 | `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
 | `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
 
+### Lesson comments
+
+| Tool | What it does |
+|---|---|
+| `list_lesson_comments` | `course_id`: the newest 100 comment threads (lesson, author, text, replies), whether comments are on, and the Comments tab link. Needs Courses. |
+| `reply_lesson_comment` | `comment_id`, `text` (up to 2,000 characters): replies as the connected person; the student sees it in the portal. Needs "Edit courses". |
+| `delete_lesson_comment` | Removes a comment and its replies. Needs "Edit courses" (or it's your own reply). |
+
 ### Community posts and events
 
 With the Community module, as the connected person (RLS decides: events need "Moderate the community", pinning is
@@ -135,6 +143,9 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `list_community_events` | Upcoming (default) or past events. |
 | `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
 | `delete_community_event` | Deletes it. |
+| `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
+| `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
+| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
 
 ## Products and checkout links
 
@@ -383,6 +394,10 @@ from the planner's publisher at their time. There's no "post now".
 | `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
 | `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
 | `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
+| `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
+| `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
+| `delete_social_feed` | Removes the feed; posts it made stay. |
 
 ## Website audits (agency Prospecting)
 
