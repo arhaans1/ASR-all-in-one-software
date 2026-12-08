@@ -16,8 +16,9 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
 }
 
 /** One sheet in the editor (view only for people with docs.view only, and for sheets in the bin). */
-export default async function SheetPage({ params }: { params: Promise<{ subAccountId: string; sheetId: string }> }) {
+export default async function SheetPage({ params, searchParams }: { params: Promise<{ subAccountId: string; sheetId: string }>; searchParams: Promise<{ imported?: string }> }) {
   const { subAccountId, sheetId } = await params;
+  const importNote = ((await searchParams).imported ?? "").slice(0, 500);
   if (!/^[0-9a-f-]{36}$/i.test(sheetId)) notFound();
   const load = startLoading(asUser((tx) => getSheet(tx, subAccountId, sheetId)));
   const ctx = await requireModule(subAccountId, "docs");
@@ -59,6 +60,11 @@ export default async function SheetPage({ params }: { params: Promise<{ subAccou
           ) : null}
         </div>
       </div>
+      {importNote ? (
+        <div role="status" className="mb-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-ink">
+          Imported. {importNote}
+        </div>
+      ) : null}
       {binned ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm">
           <span>This sheet is in the bin. Restore it to edit it again.</span>

@@ -2,10 +2,11 @@
 
 import { mergeSheetSnapshots } from "@asr/core/sheet-merge";
 import { cleanWorkbook, stableJson, type Workbook } from "@asr/core/sheet-format";
-import { AlertTriangle, Check, Eye, Loader2 } from "lucide-react";
+import { AlertTriangle, Check, Download, Eye, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadSheetAction, saveSheetAction, sheetRevisionAction } from "@/app/s/[subAccountId]/sheets/actions";
-import { Badge } from "@/components/ui";
+import { Badge, buttonClass } from "@/components/ui";
+import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { cn } from "@/components/ui/cn";
 import { gunzipBase64Json, gzipJson } from "@/lib/sheet-transfer";
 import type { UniverHandle } from "./univer-host";
@@ -208,6 +209,22 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
     };
   }, [refresh]);
 
+  /** Downloads what's on screen: unsaved changes are saved first (the file is made from the saved sheet). */
+  const download = useCallback(
+    async (format: "xlsx" | "csv") => {
+      const settle = async () => {
+        for (let i = 0; i < 100 && inFlight.current; i++) await new Promise((r) => setTimeout(r, 100));
+      };
+      await settle();
+      await flush();
+      await settle();
+      const tab = format === "csv" ? handle.current?.activeTab() : null;
+      const q = new URLSearchParams({ format, ...(tab ? { tab } : {}) });
+      window.location.assign(`/s/${subAccountId}/sheets/${sheet.id}/export?${q}`);
+    },
+    [flush, subAccountId, sheet.id],
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -254,6 +271,20 @@ export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: st
           <span>
             {lastEdit.by ? `Edited by ${lastEdit.by}` : "Edited"} {ago(lastEdit.at, now)}
           </span>
+          <DropdownMenu
+            trigger={
+              <button type="button" className={buttonClass("ghost", "sm")} disabled={!ready}>
+                <Download /> Download
+              </button>
+            }
+          >
+            <DropdownItem onSelect={() => void download("xlsx")}>
+              <FileSpreadsheet /> Excel (.xlsx)
+            </DropdownItem>
+            <DropdownItem onSelect={() => void download("csv")}>
+              <FileText /> CSV (this tab)
+            </DropdownItem>
+          </DropdownMenu>
         </div>
       </div>
       {notice ? (

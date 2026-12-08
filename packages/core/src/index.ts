@@ -229,6 +229,7 @@ export * from "./sheets";
 export * from "./sheet-format";
 export * from "./sheet-engine";
 export * from "./sheet-merge";
+export * from "./sheet-xlsx";
 export * from "./doc-images";
 export * from "./share-links";
 export * from "./social-import";
