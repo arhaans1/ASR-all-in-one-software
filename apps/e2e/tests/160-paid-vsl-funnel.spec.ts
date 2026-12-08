@@ -167,8 +167,8 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   expect(tagged!.tags).toEqual(expect.arrayContaining(["fn-pvsl-watched"]));
 
   // Delete: refused while published; then with its parts. The order stays.
-  await expect(mcp("delete_funnel", { sub_account_id: sub, funnel_id: funnelId })).rejects.toThrow("Unpublish the funnel first.");
+  await expect(mcp("delete_funnel", { sub_account_id: sub, funnel_id: funnelId, delete_parts: true })).rejects.toThrow("Unpublish the funnel first.");
   await mcp("publish_funnel", { sub_account_id: sub, funnel_id: funnelId, published: false });
-  expect(await mcp("delete_funnel", { sub_account_id: sub, funnel_id: funnelId, delete_parts: true })).toMatchObject({ deleted: true, removed: { pages: 4, productArchived: true } });
+  expect(await mcp("delete_funnel", { sub_account_id: sub, funnel_id: funnelId, delete_parts: true })).toMatchObject({ ok: true, deleted: { id: funnelId }, removed: { pages: 4, productArchived: true } });
   expect((await db`select id from orders where sub_account_id = ${sub} and contact_id = ${buyer!.id}`).length).toBe(1);
 });

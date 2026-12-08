@@ -73,7 +73,8 @@ test("Start from scratch funnel: add typed pages (starter layout, blank, copy), 
     if (name) await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel(start).check();
     await dialog.getByRole("button", { name: "Add step" }).click();
-    await expect(page.getByText("Page added as a draft. Edit it, then publish.")).toBeVisible();
+    // Adding steps back to back stacks the toasts, so any one of them will do.
+    await expect(page.getByText("Page added as a draft. Edit it, then publish.").first()).toBeVisible();
     await expect(dialog).toBeHidden();
   };
 
