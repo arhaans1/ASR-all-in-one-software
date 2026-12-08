@@ -70,13 +70,46 @@ export function toLibraryFile(r: typeof mediaAssets.$inferSelect): LibraryFile {
   };
 }
 
-/** Files in one folder (`null`: Unfiled), newest first; or the archived ones of the whole account. */
-export async function listLibraryFiles(tx: UserTx, subAccountId: string, opts: { folderId: string | null; archived?: boolean }): Promise<LibraryFile[]> {
+/** How many files the Library shows at a time ("Load more" asks for the next ones). */
+export const LIBRARY_PAGE_SIZE = 100;
+
+/** One page of a folder's files and where the next page starts (null: no more). */
+export type LibraryFilesPage = { files: LibraryFile[]; next: string | null };
+
+// A page cursor: the last file's created_at (as Postgres writes it, to the microsecond) and id, so pages don't shift
+// when files are added. Opaque to the browser (base64url).
+const cursorRe = /^(\d{4}-\d{2}-\d{2}[ T][\d:.]+(?:[+-]\d{2}(?::?\d{2})?|Z))\|([0-9a-f-]{36})$/;
+const readCursor = (c: string) => cursorRe.exec(Buffer.from(c, "base64url").toString("utf8"));
+
+/**
+ * Files in one folder (`null`: Unfiled), newest first; or the archived ones of the whole account. `before` is the
+ * `next` of the page before. Served by media_assets_live_folder_idx (sub_account_id, folder_id, created_at, id).
+ */
+export async function listLibraryFilesPage(
+  tx: UserTx,
+  subAccountId: string,
+  opts: { folderId: string | null; archived?: boolean; before?: string | null; limit?: number },
+): Promise<LibraryFilesPage> {
+  const limit = Math.min(Math.max(opts.limit ?? LIBRARY_PAGE_SIZE, 1), 1000);
   const where = [eq(mediaAssets.subAccountId, subAccountId)];
   if (opts.archived) where.push(isNotNull(mediaAssets.deletedAt));
   else where.push(isNull(mediaAssets.deletedAt), opts.folderId ? eq(mediaAssets.folderId, opts.folderId) : isNull(mediaAssets.folderId));
-  const rows = await tx.select().from(mediaAssets).where(and(...where)).orderBy(desc(mediaAssets.createdAt)).limit(1000);
-  return rows.map(toLibraryFile);
+  const cursor = opts.before ? readCursor(opts.before) : null;
+  if (opts.before && !cursor) throw new UserFacingError("That page of files doesn't exist.");
+  if (cursor) where.push(sql`(${mediaAssets.createdAt}, ${mediaAssets.id}) < (${cursor[1]}::timestamptz, ${cursor[2]}::uuid)`);
+  const rows = await tx
+    .select({ row: mediaAssets, at: sql<string>`${mediaAssets.createdAt}::text` })
+    .from(mediaAssets)
+    .where(and(...where))
+    .orderBy(desc(mediaAssets.createdAt), desc(mediaAssets.id))
+    .limit(limit + 1);
+  const last = rows.length > limit ? rows[limit - 1] : undefined;
+  return { files: rows.slice(0, limit).map((r) => toLibraryFile(r.row)), next: last ? Buffer.from(`${last.at}|${last.row.id}`).toString("base64url") : null };
+}
+
+/** Files in one folder (`null`: Unfiled), newest first, up to 1000; or the archived ones of the whole account. */
+export async function listLibraryFiles(tx: UserTx, subAccountId: string, opts: { folderId: string | null; archived?: boolean }): Promise<LibraryFile[]> {
+  return (await listLibraryFilesPage(tx, subAccountId, { ...opts, limit: 1000 })).files;
 }
 
 /** How many live files sit in no folder (the Unfiled tab shows only while there are some). */

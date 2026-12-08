@@ -12,6 +12,12 @@ open-source tools we can self-host later, and designs where usage costs land on 
 `"regions": ["sin1"]` in `vercel.json` (also set in the Vercel dashboard). A function anywhere else pays a
 Pacific round trip (~200 ms) on every query. Don't set `preferredRegion` on a route to anything else.
 
+**Speed:** every database round trip counts, so a page loads its data in one `asUser` transaction with independent
+reads in `Promise.all`, and screens that switch often (the Library's tabs and folders) switch in the browser: a small
+JSON route plus a client cache, loaded ahead on hover, never a full page request. Long lists are paged (the Library:
+100 files, keyset cursor). `apps/e2e/perf/pages.perf.ts` measures pages with the database made far away by
+`scripts/perf/latency-proxy.py`; run it before and after a speed change.
+
 ## Who's who
 
 ```
