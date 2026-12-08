@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  isSupportStaff,
   getAgencyAccess,
   getSubAccountAccess,
   isModuleKey,
@@ -142,6 +143,16 @@ export function startLoading<T>(load: Promise<T>): () => Promise<T> {
  */
 export async function asSuperAdmin<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
   const result = await asUser(async (tx, user) => ((await isPlatformAdmin(tx)) ? { value: await fn(tx, user) } : null));
+  if (!result) notFound();
+  return result.value;
+}
+
+/**
+ * Support pages (help articles, the support inbox; docs/SUPPORT.md): platform owners, admins and support staff
+ * (app.is_support_staff). Anyone else gets a 404 and the page's queries don't run.
+ */
+export async function asSupportStaff<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
+  const result = await asUser(async (tx, user) => ((await isSupportStaff(tx)) ? { value: await fn(tx, user) } : null));
   if (!result) notFound();
   return result.value;
 }

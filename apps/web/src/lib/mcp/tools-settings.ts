@@ -1,6 +1,7 @@
 import "server-only";
 import {
   createMenuLink,
+  DEFAULT_BRAND_COLOR,
   deleteMenuLink,
   EMAIL_SIGNATURE_MAX,
   getAgencyAccess,
@@ -8,8 +9,12 @@ import {
   listMenuLinks,
   MENU_LINK_LIMIT,
   moveMenuLink,
+  onboardingSettings,
+  resolveBranding,
   saveEmailSignature,
+  updateAgencySettings,
   updateMenuLink,
+  updateOnboardingSettings,
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
@@ -39,6 +44,12 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
   const agency = async (agencyId: string) => {
     const access = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
     if (!access) throw new UserFacingError("You're not a member of that agency.");
+    return access;
+  };
+  const agencySettings = (a: { id: string; name: string; branding: Record<string, unknown> }) => {
+    const brand = resolveBranding(a.branding);
+    const onboarding = onboardingSettings(a.branding);
+    return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, url: settingsUrl(a.id) };
   };
   const settingsUrl = (agencyId: string) => `${ctx.origin}/agency/${agencyId}/settings`;
 
@@ -97,5 +108,39 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  tool(
+    "get_agency_settings",
+    "The agency's settings: its name, brand colour and logo (used in client accounts and its emails), and client onboarding (the Meta Business ID clients add as a partner, the welcome video on the onboarding page).",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => agencySettings((await agency(agency_id)).agency),
+    { readOnly: true },
+  );
+
+  tool(
+    "update_agency_settings",
+    "Change the agency's name, brand colour (#rrggbb, dark enough for white button text), Meta Business ID or welcome video link (https; \"\" removes either). Agency owners only. Pass only what changes; the logo is changed in the app.",
+    {
+      agency_id: z.uuid(),
+      name: z.string().min(2).max(100).optional(),
+      primary_color: z.string().max(7).optional(),
+      meta_business_id: z.string().max(20).optional(),
+      welcome_video_url: z.string().max(1000).optional(),
+    },
+    async ({ agency_id, name, primary_color, meta_business_id, welcome_video_url }) => {
+      const before = await agency(agency_id);
+      if (before.role !== "owner" && before.role !== "platform_admin") throw new UserFacingError("Only agency owners can change these settings.");
+      const now = agencySettings(before.agency);
+      if (name !== undefined || primary_color !== undefined) {
+        await ctx.as((tx) => updateAgencySettings(tx, agency_id, { name: name ?? now.name, primaryColor: primary_color ?? now.primaryColor }));
+      }
+      if (meta_business_id !== undefined || welcome_video_url !== undefined) {
+        await ctx.as((tx) =>
+          updateOnboardingSettings(tx, agency_id, { metaBusinessId: meta_business_id ?? now.metaBusinessId ?? "", welcomeVideoUrl: welcome_video_url ?? now.welcomeVideoUrl ?? "" }),
+        );
+      }
+      return agencySettings((await agency(agency_id)).agency);
+    },
   );
 }

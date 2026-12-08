@@ -1,0 +1,554 @@
+import { agencySupportSettings, supportMessages, supportNotifications, supportThreads, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
+import { verifyAuthHook } from "./auth-emails";
+import { stripQuotedReply } from "./imap-inbox";
+import { sendPlatformEmail, type PlatformEmail } from "./platform-email";
+
+/**
+ * Support tickets (docs/SUPPORT.md): agencies and client accounts write to ASR's support staff; staff answer from the
+ * super admin panel (Support inbox) or by email, and customers can answer by email too. Threads and messages are read
+ * through row-level security and written only through the app.support_* functions, which do the checks.
+ */
+export type SupportStatus = "bot" | "open" | "pending" | "solved";
+export type SupportPriority = "normal" | "high";
+export const SUPPORT_STATUSES: readonly SupportStatus[] = ["open", "pending", "solved"];
+export const SUPPORT_STATUS_LABELS: Record<SupportStatus, string> = { bot: "With the assistant", open: "Open", pending: "Waiting on customer", solved: "Solved" };
+/** What customers see: "pending" means support answered and it's their turn. */
+export const SUPPORT_CUSTOMER_STATUS_LABELS: Record<SupportStatus, string> = { bot: "With the assistant", open: "Waiting on support", pending: "Support replied", solved: "Solved" };
+
+export type SupportThread = {
+  id: string;
+  number: number;
+  agencyId: string;
+  subAccountId: string | null;
+  requesterId: string | null;
+  kind: "chat" | "ticket";
+  status: SupportStatus;
+  priority: SupportPriority;
+  subject: string;
+  channel: string;
+  assignedTo: string | null;
+  lastCustomerAt: Date | null;
+  lastStaffAt: Date | null;
+  customerReadAt: Date | null;
+  staffReadAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  requesterName: string | null;
+  requesterEmail: string | null;
+  agencyName: string | null;
+  subAccountName: string | null;
+  assignedName: string | null;
+};
+export type SupportMessage = {
+  id: string;
+  authorKind: "customer" | "staff" | "ai" | "system";
+  authorId: string | null;
+  body: string;
+  internal: boolean;
+  via: string;
+  createdAt: Date;
+};
+export type SupportStaffMember = { userId: string; name: string; email: string; role: "owner" | "admin" | "support" };
+
+export const SUPPORT_BODY_MAX = 20_000;
+
+function rethrow(error: unknown, denied = "You can't do that on this ticket."): never {
+  if (isPermissionDenied(error)) throw new UserFacingError(denied);
+  if (hasPgCode(error, "P0002")) throw new UserFacingError("That ticket doesn't exist.");
+  if (hasPgCode(error, "22023")) {
+    const e = error as { message?: string; cause?: { message?: string } };
+    const message = e.cause?.message ?? e.message ?? "";
+    throw new UserFacingError(/^bad /.test(message) ? "That option isn't allowed." : message);
+  }
+  throw error;
+}
+
+async function call<T>(run: () => Promise<T>, denied?: string): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    rethrow(error, denied);
+  }
+}
+
+const cleanBody = (body: string) => body.replace(/\r\n/g, "\n").trim().slice(0, SUPPORT_BODY_MAX);
+
+// ── Customers ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Can the signed-in person raise a ticket for this agency (subAccountId null) or client account? */
+export async function supportCanOpen(tx: UserTx, agencyId: string, subAccountId: string | null): Promise<boolean> {
+  const rows = await tx.execute<{ ok: boolean }>(sql`select app.support_can_open(${agencyId}::uuid, ${subAccountId}::uuid) as ok`);
+  return rows[0]?.ok === true;
+}
+
+export type OpenTicketInput = { agencyId: string; subAccountId: string | null; subject: string; body: string; priority?: SupportPriority; channel?: "app" | "mcp" };
+
+export async function openSupportTicket(tx: UserTx, input: OpenTicketInput): Promise<{ id: string; number: number }> {
+  const rows = await call(
+    () =>
+      tx.execute<{ id: string }>(sql`
+        select app.support_open_ticket(${input.agencyId}::uuid, ${input.subAccountId}::uuid, ${input.subject.replace(/\s+/g, " ").trim()},
+          ${cleanBody(input.body)}, ${input.priority ?? "normal"}, ${input.channel ?? "app"}) as id`),
+    "You can't raise tickets here.",
+  );
+  const id = rows[0]!.id;
+  // A separate statement: the new row isn't visible to the statement that made it.
+  const [t] = await tx.select({ number: supportThreads.number }).from(supportThreads).where(eq(supportThreads.id, id));
+  return { id, number: Number(t?.number ?? 0) };
+}
+
+export async function replyAsCustomer(tx: UserTx, threadId: string, body: string, via: "app" | "mcp" | "chat" = "app"): Promise<string> {
+  const rows = await call(() => tx.execute<{ id: string }>(sql`select app.support_customer_reply(${threadId}::uuid, ${cleanBody(body)}, ${via}) as id`));
+  return rows[0]!.id;
+}
+
+export async function solveAsCustomer(tx: UserTx, threadId: string): Promise<void> {
+  await call(() => tx.execute(sql`select app.support_customer_solve(${threadId}::uuid)`));
+}
+
+// ── Reading ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type ListThreadsOptions = {
+  /** Only this agency's threads (its own and its client accounts'), or only one client account's. */
+  agencyId?: string;
+  subAccountId?: string;
+  /** Agency-level threads only (not its client accounts'). */
+  agencyOnly?: boolean;
+  status?: SupportStatus | "active";
+  /** Staff: "me", "none" (unassigned) or a staff member's id. */
+  assigned?: string;
+  kind?: "chat" | "ticket";
+  query?: string;
+  limit?: number;
+  offset?: number;
+};
+
+async function withPeople(tx: UserTx, rows: (typeof supportThreads.$inferSelect)[]): Promise<SupportThread[]> {
+  if (!rows.length) return [];
+  const people = await tx.execute<{ thread_id: string; requester_name: string | null; requester_email: string | null; agency_name: string | null; sub_account_name: string | null; assigned_name: string | null }>(
+    sql`select * from app.support_thread_people(${sql`array[${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}]`})`,
+  );
+  const byId = new Map(people.map((p) => [p.thread_id, p]));
+  return rows.map((r) => {
+    const p = byId.get(r.id);
+    return {
+      id: r.id,
+      number: Number(r.number),
+      agencyId: r.agencyId,
+      subAccountId: r.subAccountId,
+      requesterId: r.requesterId,
+      kind: r.kind as SupportThread["kind"],
+      status: r.status as SupportStatus,
+      priority: r.priority as SupportPriority,
+      subject: r.subject,
+      channel: r.channel,
+      assignedTo: r.assignedTo,
+      lastCustomerAt: r.lastCustomerAt,
+      lastStaffAt: r.lastStaffAt,
+      customerReadAt: r.customerReadAt,
+      staffReadAt: r.staffReadAt,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      requesterName: p?.requester_name ?? null,
+      requesterEmail: p?.requester_email ?? null,
+      agencyName: p?.agency_name ?? null,
+      subAccountName: p?.sub_account_name ?? null,
+      assignedName: p?.assigned_name ?? null,
+    };
+  });
+}
+
+/** Threads the signed-in person can see (row-level security), newest activity first. */
+export async function listSupportThreads(tx: UserTx, userId: string, o: ListThreadsOptions = {}): Promise<SupportThread[]> {
+  const where: SQL[] = [];
+  if (o.agencyId) where.push(eq(supportThreads.agencyId, o.agencyId));
+  if (o.subAccountId) where.push(eq(supportThreads.subAccountId, o.subAccountId));
+  if (o.agencyOnly) where.push(isNull(supportThreads.subAccountId));
+  if (o.kind) where.push(eq(supportThreads.kind, o.kind));
+  if (o.status === "active") where.push(inArray(supportThreads.status, ["open", "pending"]));
+  else if (o.status) where.push(eq(supportThreads.status, o.status));
+  if (o.assigned === "me") where.push(eq(supportThreads.assignedTo, userId));
+  else if (o.assigned === "none") where.push(isNull(supportThreads.assignedTo));
+  else if (o.assigned && /^[0-9a-f-]{36}$/i.test(o.assigned)) where.push(eq(supportThreads.assignedTo, o.assigned));
+  const q = (o.query ?? "").trim().slice(0, 200);
+  if (q) {
+    const n = /^#?(\d{1,12})$/.exec(q);
+    where.push(n ? eq(supportThreads.number, Number(n[1])) : or(ilike(supportThreads.subject, `%${q.replace(/[%_\\]/g, "\\$&")}%`))!);
+  }
+  const rows = await tx
+    .select()
+    .from(supportThreads)
+    .where(where.length ? and(...where) : undefined)
+    .orderBy(desc(supportThreads.updatedAt))
+    .limit(Math.max(1, Math.min(o.limit ?? 50, 200)))
+    .offset(Math.max(0, o.offset ?? 0));
+  return withPeople(tx, rows);
+}
+
+/** A thread and its messages, or null when it doesn't exist or isn't theirs. Staff notes come only to staff (RLS). */
+export async function getSupportThread(tx: UserTx, threadId: string): Promise<{ thread: SupportThread; messages: SupportMessage[] } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(threadId)) return null;
+  const rows = await tx.select().from(supportThreads).where(eq(supportThreads.id, threadId));
+  if (!rows.length) return null;
+  const [thread] = await withPeople(tx, rows);
+  const messages = await tx
+    .select({
+      id: supportMessages.id,
+      authorKind: supportMessages.authorKind,
+      authorId: supportMessages.authorId,
+      body: supportMessages.body,
+      internal: supportMessages.internal,
+      via: supportMessages.via,
+      createdAt: supportMessages.createdAt,
+    })
+    .from(supportMessages)
+    .where(eq(supportMessages.threadId, threadId))
+    .orderBy(asc(supportMessages.createdAt), asc(supportMessages.id));
+  return { thread: thread!, messages: messages as SupportMessage[] };
+}
+
+/** Find a thread by its number ("#1042") or id. */
+export async function findSupportThreadId(tx: UserTx, ref: string): Promise<string | null> {
+  const n = /^#?(\d{1,12})$/.exec(ref.trim());
+  if (!n) return /^[0-9a-f-]{36}$/i.test(ref.trim()) ? ref.trim() : null;
+  const rows = await tx.select({ id: supportThreads.id }).from(supportThreads).where(eq(supportThreads.number, Number(n[1])));
+  return rows[0]?.id ?? null;
+}
+
+/** Where the signed-in person reads a ticket: the support inbox for staff, else the client account's or agency's Help. */
+export async function supportThreadPath(tx: UserTx, threadId: string): Promise<string | null> {
+  const staff = await tx.execute<{ ok: boolean }>(sql`select app.is_support_staff() as ok`);
+  if (staff[0]?.ok) return `/admin/support/${threadId}`;
+  const found = await getSupportThread(tx, threadId);
+  if (!found) return null;
+  const { thread } = found;
+  if (thread.subAccountId) {
+    const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can_access_sub_account(${thread.subAccountId}::uuid) as ok`);
+    if (row?.ok) return `/s/${thread.subAccountId}/help/tickets/${threadId}`;
+  }
+  return `/agency/${thread.agencyId}/help/tickets/${threadId}`;
+}
+
+export async function markSupportRead(tx: UserTx, threadId: string): Promise<void> {
+  await tx.execute(sql`select app.support_mark_read(${threadId}::uuid)`);
+}
+
+/** Customer side: threads with a staff reply they haven't opened yet. */
+export function customerUnread(t: Pick<SupportThread, "lastStaffAt" | "customerReadAt">): boolean {
+  return !!t.lastStaffAt && (!t.customerReadAt || t.customerReadAt < t.lastStaffAt);
+}
+/** Staff side: threads with a customer message nobody on staff has opened since. */
+export function staffUnread(t: Pick<SupportThread, "lastCustomerAt" | "staffReadAt">): boolean {
+  return !!t.lastCustomerAt && (!t.staffReadAt || t.staffReadAt < t.lastCustomerAt);
+}
+
+// ── Staff ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export async function replyAsStaff(
+  tx: UserTx,
+  threadId: string,
+  body: string,
+  o: { internal?: boolean; status?: Exclude<SupportStatus, "bot">; via?: "app" | "mcp" } = {},
+): Promise<string> {
+  const rows = await call(
+    () => tx.execute<{ id: string }>(sql`select app.support_staff_reply(${threadId}::uuid, ${cleanBody(body)}, ${o.internal ?? false}, ${o.status ?? null}, ${o.via ?? "app"}) as id`),
+    "Only support staff can answer tickets.",
+  );
+  return rows[0]!.id;
+}
+
+/** Status, priority and assignment; `assignTo: null` unassigns, leaving it out keeps who it's assigned to. */
+export async function updateSupportThread(
+  tx: UserTx,
+  threadId: string,
+  o: { status?: Exclude<SupportStatus, "bot">; priority?: SupportPriority; assignTo?: string | null },
+): Promise<void> {
+  const assign = o.assignTo !== undefined;
+  await call(
+    () => tx.execute(sql`select app.support_update_thread(${threadId}::uuid, ${o.status ?? null}, ${o.priority ?? null}, ${assign}, ${assign ? o.assignTo : null}::uuid)`),
+    "Only support staff can change tickets.",
+  );
+}
+
+export async function listSupportStaff(tx: UserTx): Promise<SupportStaffMember[]> {
+  const rows = await call(() => tx.execute<{ user_id: string; name: string | null; email: string | null; role: SupportStaffMember["role"] }>(sql`select * from app.support_staff_list()`), "Only support staff can see the team.");
+  return rows.map((r) => ({ userId: r.user_id, name: r.name ?? r.email ?? "", email: r.email ?? "", role: r.role }));
+}
+
+/** Platform owner only: add someone (by the email they signed in with) as support staff or an admin. */
+export async function setSupportStaff(tx: UserTx, email: string, role: "admin" | "support"): Promise<string> {
+  const rows = await call(() => tx.execute<{ id: string }>(sql`select app.platform_set_staff(${email.trim()}, ${role}) as id`), "Only the platform owner can change the support team.");
+  return rows[0]!.id;
+}
+
+export async function removeSupportStaff(tx: UserTx, userId: string): Promise<void> {
+  await call(() => tx.execute(sql`select app.platform_remove_staff(${userId}::uuid)`), "Only the platform owner can change the support team.");
+}
+
+export type SupportNotification = { id: string; threadId: string; kind: string; createdAt: Date; number: number; subject: string };
+
+/** The signed-in staff member's unread notices, newest first. */
+export async function listSupportNotifications(tx: UserTx, userId: string, limit = 30): Promise<SupportNotification[]> {
+  const rows = await tx
+    .select({ id: supportNotifications.id, threadId: supportNotifications.threadId, kind: supportNotifications.kind, createdAt: supportNotifications.createdAt, number: supportThreads.number, subject: supportThreads.subject })
+    .from(supportNotifications)
+    .innerJoin(supportThreads, eq(supportThreads.id, supportNotifications.threadId))
+    .where(and(eq(supportNotifications.staffId, userId), isNull(supportNotifications.readAt)))
+    .orderBy(desc(supportNotifications.createdAt))
+    .limit(limit);
+  return rows.map((r) => ({ ...r, number: Number(r.number) }));
+}
+
+export async function markSupportNotificationsRead(tx: UserTx): Promise<void> {
+  await tx.execute(sql`select app.support_mark_notifications_read()`);
+}
+
+/** Staff side counts for the inbox's filters. */
+export async function supportInboxCounts(tx: UserTx, userId: string): Promise<{ open: number; pending: number; mine: number; unassigned: number }> {
+  const rows = await tx.execute<{ open: number; pending: number; mine: number; unassigned: number }>(sql`
+    select count(*) filter (where status = 'open')::int as open,
+           count(*) filter (where status = 'pending')::int as pending,
+           count(*) filter (where status in ('open', 'pending') and assigned_to = ${userId}::uuid)::int as mine,
+           count(*) filter (where status = 'open' and assigned_to is null)::int as unassigned
+    from public.support_threads`);
+  return rows[0] ?? { open: 0, pending: 0, mine: 0, unassigned: 0 };
+}
+
+// ── Agency setting ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** "asr": the agency's client accounts can contact ASR support; "off": the agency supports its clients itself. */
+export async function getClientSupport(tx: UserTx, agencyId: string): Promise<"asr" | "off"> {
+  const rows = await tx.select({ v: agencySupportSettings.clientSupport }).from(agencySupportSettings).where(eq(agencySupportSettings.agencyId, agencyId));
+  return rows[0]?.v === "off" ? "off" : "asr";
+}
+
+export async function setClientSupport(tx: UserTx, agencyId: string, value: "asr" | "off"): Promise<void> {
+  await call(
+    () =>
+      tx
+        .insert(agencySupportSettings)
+        .values({ agencyId, clientSupport: value })
+        .onConflictDoUpdate({ target: agencySupportSettings.agencyId, set: { clientSupport: value } }),
+    "Only people who manage white-label settings can change this.",
+  );
+}
+
+// ── Email ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Every customer-facing email carries a signed Reply-To (t<thread id>.<sig>@SUPPORT_EMAIL_DOMAIN). Replies arrive
+// through Resend's inbound webhook (/api/support/inbound), are checked against the thread's requester or the support
+// team, and are added to the thread with the quoted history cut off.
+
+export const supportEmailDomain = () => (process.env.SUPPORT_EMAIL_DOMAIN ?? "").trim().toLowerCase() || null;
+
+function supportKey() {
+  const raw = process.env.APP_ENCRYPTION_KEY;
+  if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
+  return createHmac("sha256", Buffer.from(raw, "base64")).update("support-reply").digest();
+}
+const signThread = (body: string) => createHmac("sha256", supportKey()).update(body).digest("hex").slice(0, 16);
+const toUuid = (h: string) => `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+
+export function supportReplyAddress(threadId: string, domain = supportEmailDomain()): string | null {
+  if (!domain || !/^[0-9a-f-]{36}$/i.test(threadId)) return null;
+  const body = `t${threadId.replace(/-/g, "").toLowerCase()}`;
+  return `${body}.${signThread(body)}@${domain}`;
+}
+
+/** The thread a reply address names, or null when it isn't ours or the signature doesn't match. */
+export function parseSupportReplyAddress(address: string, domain = supportEmailDomain()): string | null {
+  if (!domain) return null;
+  const bare = /<([^<>]+)>/.exec(address)?.[1] ?? address;
+  const m = /^t([0-9a-f]{32})\.([0-9a-f]{16})@(.+)$/.exec(bare.trim().toLowerCase());
+  if (!m || m[3] !== domain) return null;
+  const expected = Buffer.from(signThread(`t${m[1]}`));
+  const given = Buffer.from(m[2]!);
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  return toUuid(m[1]!);
+}
+
+const appUrl = () => (process.env.APP_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "");
+
+type CustomerEmailRow = {
+  message_id: string;
+  thread_id: string;
+  number: number;
+  subject: string;
+  kind: "opened" | "reply";
+  body: string;
+  author_name: string;
+  to_email: string;
+  to_name: string;
+  agency_name: string;
+  sub_account_name: string | null;
+  refs: string[];
+};
+
+/** The email for one claimed message: a copy of a new ticket, or a staff reply. */
+export function supportCustomerEmail(r: CustomerEmailRow, link: string | null): PlatformEmail & { headers: Record<string, string> } {
+  const tag = `[Ticket #${r.number}]`;
+  const subject = r.kind === "opened" ? `${tag} We've got your request: ${r.subject}` : `Re: ${tag} ${r.subject}`;
+  const intro =
+    r.kind === "opened"
+      ? `Hi ${r.to_name},\n\nThanks for getting in touch. We've received your request and someone from the support team will reply soon. You can reply to this email to add anything.\n\nYour message:\n\n${r.body}`
+      : `Hi ${r.to_name},\n\n${r.body}\n\n${r.author_name}\nASR Support`;
+  const view = link ? `\n\nSee the whole conversation: ${link}` : "";
+  const replyTo = supportReplyAddress(r.thread_id);
+  const headers: Record<string, string> = {};
+  const last = r.refs.at(-1);
+  if (last) {
+    headers["In-Reply-To"] = last;
+    headers.References = r.refs.slice(-10).join(" ");
+  }
+  return {
+    to: r.to_email,
+    subject,
+    text: `${intro}${view}\n\n${replyTo ? "Reply to this email to answer." : ""}`.trim(),
+    fromName: "ASR Support",
+    ...(replyTo ? { replyTo } : {}),
+    headers,
+  };
+}
+
+type StaffEmailRow = {
+  notification_id: string;
+  kind: string;
+  thread_id: string;
+  number: number;
+  subject: string;
+  to_email: string;
+  to_name: string;
+  requester_name: string | null;
+  agency_name: string;
+  sub_account_name: string | null;
+  last_body: string | null;
+};
+
+const STAFF_EMAIL_INTRO: Record<string, string> = {
+  new_ticket: "New ticket",
+  handoff: "A chat needs a person",
+  customer_reply: "The customer replied",
+  assigned: "Assigned to you",
+};
+
+export function supportStaffEmail(r: StaffEmailRow): PlatformEmail {
+  const where = [r.agency_name, r.sub_account_name].filter(Boolean).join(" › ");
+  const link = appUrl() ? `${appUrl()}/admin/support/${r.thread_id}` : null;
+  const replyTo = supportReplyAddress(r.thread_id);
+  const quote = r.last_body ? `\n\n${r.last_body.slice(0, 2000)}` : "";
+  return {
+    to: r.to_email,
+    subject: `${STAFF_EMAIL_INTRO[r.kind] ?? "Support"}: #${r.number} ${r.subject}`,
+    text: `${STAFF_EMAIL_INTRO[r.kind] ?? "Support"} from ${r.requester_name ?? "a customer"} (${where}).${quote}${link ? `\n\nOpen it: ${link}` : ""}${replyTo ? "\n\nReplying to this email answers the customer." : ""}`,
+    fromName: "ASR Support",
+    ...(replyTo ? { replyTo } : {}),
+  };
+}
+
+type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+
+/** The jobs tick: emails customers (new-ticket copies, staff replies) and staff (unread notices). */
+export async function runSupportEmails(run: Run, send: (m: PlatformEmail & { headers?: Record<string, string> }) => Promise<string | null> = sendPlatformEmail): Promise<{ sent: number; failed: number }> {
+  let sent = 0;
+  let failed = 0;
+  const customer = await run((tx) => tx.execute<CustomerEmailRow>(sql`select * from app.support_email_claim(20)`));
+  for (const r of customer) {
+    const link = appUrl() ? `${appUrl()}/support/${r.thread_id}` : null;
+    try {
+      // Our own Message-ID, so the customer's reply and later emails thread onto it.
+      const messageId = `<support.${r.message_id}@${supportEmailDomain() ?? "asrmediapro.com"}>`;
+      const email = supportCustomerEmail({ ...r, number: Number(r.number), refs: r.refs ?? [] }, link);
+      await send({ ...email, headers: { ...email.headers, "Message-ID": messageId } });
+      await run((tx) => tx.execute(sql`select app.support_email_sent(${r.message_id}::uuid, ${messageId})`));
+      sent += 1;
+    } catch (error) {
+      failed += 1;
+      console.error("support email failed", error instanceof Error ? error.message : "error");
+    }
+  }
+  const staff = await run((tx) => tx.execute<StaffEmailRow>(sql`select * from app.support_staff_email_claim(20)`));
+  for (const r of staff) {
+    try {
+      await send(supportStaffEmail({ ...r, number: Number(r.number) }));
+      sent += 1;
+    } catch (error) {
+      failed += 1;
+      console.error("support staff email failed", error instanceof Error ? error.message : "error");
+    }
+  }
+  return { sent, failed };
+}
+
+/** Plain text from an email's HTML when it has no text part. */
+export function htmlToPlain(html: string): string {
+  return html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export type ReceivedSupportEmail = { to: string[]; from: string; text: string | null; html: string | null; messageId: string | null; autoSubmitted?: boolean };
+export type RecordEmailResult = "customer" | "staff" | "duplicate" | "unknown_thread" | "unknown_sender" | "not_ours" | "automated";
+
+/** Adds a reply received by email to its thread (service role: the inbound webhook, after the signature check). */
+export async function recordSupportEmail(run: Run, email: ReceivedSupportEmail): Promise<RecordEmailResult> {
+  if (email.autoSubmitted) return "automated";
+  const threadId = email.to.map((a) => parseSupportReplyAddress(a)).find(Boolean);
+  if (!threadId) return "not_ours";
+  const from = (/<([^<>]+)>/.exec(email.from)?.[1] ?? email.from).trim().toLowerCase();
+  const raw = email.text?.trim() ? email.text : email.html ? htmlToPlain(email.html) : "";
+  const body = stripQuotedReply(raw).slice(0, SUPPORT_BODY_MAX);
+  const rows = await run((tx) => tx.execute<{ r: RecordEmailResult }>(sql`select app.support_record_email(${threadId}::uuid, ${from}, ${body}, ${email.messageId}) as r`));
+  return rows[0]?.r ?? "unknown_thread";
+}
+
+/**
+ * Resend's inbound webhook (email.received): checks the Standard Webhooks signature (RESEND_INBOUND_SECRET), fetches
+ * the received email from Resend (the event carries no body) and adds it to its thread. "invalid" means a bad signature.
+ */
+export async function handleResendInbound(
+  run: Run,
+  raw: string,
+  h: { id: string | null; timestamp: string | null; signature: string | null },
+  f: typeof fetch = fetch,
+): Promise<RecordEmailResult | "invalid" | "ignored"> {
+  const secret = process.env.RESEND_INBOUND_SECRET;
+  if (!secret || !verifyAuthHook(secret, h, raw)) return "invalid";
+  let event: { type?: string; data?: { email_id?: string; to?: string[] } };
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return "ignored";
+  }
+  const emailId = event.data?.email_id;
+  if (event.type !== "email.received" || !emailId || !/^[\w-]{1,100}$/.test(emailId)) return "ignored";
+  // Not one of our reply addresses: nothing to fetch.
+  if (!(event.data?.to ?? []).some((a) => parseSupportReplyAddress(a))) return "not_ours";
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw new Error("RESEND_API_KEY is not set");
+  const res = await f(`https://api.resend.com/emails/receiving/${emailId}`, { headers: { Authorization: `Bearer ${key}` } });
+  if (!res.ok) throw new Error(`Resend: received email ${res.status}`);
+  const email = (await res.json()) as { to?: string[]; from?: string; text?: string | null; html?: string | null; message_id?: string; headers?: Record<string, string> | null };
+  const headers = Object.fromEntries(Object.entries(email.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+  const auto = headers["auto-submitted"];
+  return recordSupportEmail(run, {
+    to: email.to ?? event.data?.to ?? [],
+    from: email.from ?? "",
+    text: email.text ?? null,
+    html: email.html ?? null,
+    messageId: email.message_id ?? null,
+    autoSubmitted: (!!auto && auto.toLowerCase() !== "no") || !!headers["x-autoreply"] || /^(bulk|junk|list|auto_reply)$/i.test(headers.precedence ?? ""),
+  });
+}
