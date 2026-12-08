@@ -5,7 +5,7 @@ import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation
 import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAppHost } from "@/lib/hosts";
+import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
 
@@ -232,7 +232,14 @@ export async function proxy(request: NextRequest) {
   if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   // Signed preview links (docs/FUNNELS.md "Preview links"): no sign-in; the page checks the link itself.
   if (/^\/preview\/[0-9a-f-]{36}\/[0-9a-f-]{36}(\/html)?$/i.test(p) && request.nextUrl.searchParams.has("pt")) return NextResponse.next();
-  let response = NextResponse.next({ request });
+  // Where the visit was going, for pages that send people on (the sign-in code page keeps it as `next`). Always set here,
+  // so a value sent by the browser never gets through.
+  const onward = () => {
+    const headers = new Headers(request.headers);
+    headers.set(REQUEST_PATH_HEADER, (request.nextUrl.pathname + request.nextUrl.search).slice(0, 2000));
+    return NextResponse.next({ request: { headers } });
+  };
+  let response = onward();
   const { url, key } = supabaseEnv();
 
   const supabase = createServerClient(url, key, {
@@ -242,7 +249,7 @@ export async function proxy(request: NextRequest) {
       },
       setAll(cookiesToSet) {
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
+        response = onward();
         for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
       },
     },

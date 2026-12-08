@@ -15,9 +15,11 @@ import {
 } from "@asr/core";
 import { mfaRequired } from "@asr/core/two-factor";
 import { getDatabase, withUser, type UserClaims, type UserTx } from "@asr/db";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { REQUEST_PATH_HEADER } from "./hosts";
+import { safeNext } from "./safe-next";
 import { createSupabaseServerClient } from "./supabase/server";
 
 /** The "log in as" session cookie (the session id; the database decides whether it's live). */
@@ -51,7 +53,11 @@ export const requireRealUser = cache(async (): Promise<UserClaims> => {
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims as UserClaims | undefined;
   if (!claims?.sub) redirect("/login");
-  if (await needsSecondStep(claims)) redirect("/auth/mfa");
+  if (await needsSecondStep(claims)) {
+    // Back to where they were going afterwards (an AI app's OAuth consent, say); the proxy names it.
+    const next = safeNext((await headers()).get(REQUEST_PATH_HEADER));
+    redirect(next === "/" ? "/auth/mfa" : `/auth/mfa?next=${encodeURIComponent(next)}`);
+  }
   return claims;
 });
 
