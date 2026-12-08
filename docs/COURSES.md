@@ -54,7 +54,7 @@ The course's **Progress** tab (GHL's course analytics): students with access now
 least one lesson), how many **finished** every lesson, and the **average progress**; then every lesson in course order
 with how many of those students finished it and the share, so a big drop shows where students stop. Students whose
 access was removed or ended don't count. Code: `courseProgress` in `packages/core/src/courses.ts` (read as the signed-in
-person: Courses module).
+person: Courses module). MCP: `get_course_progress` (with quiz results; docs/MCP-TOOLS.md "Progress and quiz results").
 
 ## Unlock at a level
 
@@ -132,6 +132,8 @@ How it works:
   allows only "approved" or "changes", records who reviewed it and when, and adds the lesson's completion on
   approval. Answers are audited.
 - AI connector: `create_course` lessons take `assignment: { prompt, required }` (null removes it).
+
+The AI connector lists answers and reviews them: `list_assignment_submissions`, `review_assignment` (docs/MCP-TOOLS.md).
 
 ## Completing with the video
 
@@ -220,6 +222,8 @@ How it works: `lesson_comments` (tenant table, audited). Students go through `ap
 The team reads with the courses module (RLS), inserts only as itself (`author_user_id = auth.uid()`, a reply only to a
 top-level comment on the same lesson) with `courses.edit`, and deletes with `courses.edit` or its own reply. Comments are
 never edited.
+- The AI connector lists, answers and removes comments: `list_lesson_comments`, `reply_lesson_comment`,
+  `delete_lesson_comment` (docs/MCP-TOOLS.md "Lesson comments").
 
 ## Bundles
 
