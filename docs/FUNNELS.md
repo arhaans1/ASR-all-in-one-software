@@ -394,6 +394,17 @@ browser (Pixel) with the same event id, so Meta counts each once.
   when its trigger overlaps an automatic event; nothing is suppressed silently.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
 
+## Copying a section to another page
+
+Like GoHighLevel's copy and paste between pages: hover a section in the page editor and click **Copy to another
+page** (the clipboard button next to Duplicate). Pick one of the account's other section pages and **At the end** or
+**At the top**. The page's latest edits are saved first, then a copy of the section (with a new id) is added to the
+other page's **draft**, so nothing changes on its live page until it's published; the toast's **Open it** goes there.
+Website (HTML) pages aren't offered, and a page already at 40 sections is refused. The section keeps its settings, so
+a form or booking section points at the same form or calendar; a button that opens the page's popup form opens the
+other page's popup (set one up there if it has none). Over MCP: `copy_section` (`from_page_id`, `section_id`,
+`to_page_id`, optional `position`, 0 = top).
+
 ## Gallery, logos, map, header menu and footer sections
 
 Sections for pages built from sections (Pages → a page → **Add section**), like GoHighLevel's image gallery,
