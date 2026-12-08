@@ -73,6 +73,9 @@ import {
   listStages,
   listTags,
   moveOpportunity,
+  getOpportunity,
+  updateOpportunity,
+  deleteOpportunity,
   parseCustomValues,
   setOpportunityStatus,
   updateContact,
@@ -800,15 +803,51 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_opportunity",
-    "Move a deal to another stage and/or mark it won, lost (with a reason) or abandoned.",
-    { ...subArg, opportunity_id: z.uuid(), stage_id: z.uuid().optional(), status: z.enum(["open", "won", "lost", "abandoned"]).optional(), lost_reason: z.string().max(500).optional() },
-    async ({ sub_account_id, opportunity_id, stage_id, status, lost_reason }) => {
+    "Change a deal: move it to another stage of its pipeline, mark it won, lost (with a reason) or abandoned, rename it, change its value or the contact it's for. Only what you pass changes. Get the id from list_opportunities.",
+    {
+      ...subArg,
+      opportunity_id: z.uuid(),
+      stage_id: z.uuid().optional(),
+      status: z.enum(["open", "won", "lost", "abandoned"]).optional(),
+      lost_reason: z.string().max(500).optional(),
+      title: z.string().trim().min(1).max(200).optional(),
+      value: z.number().min(0).max(1e12).optional().describe("In the deal's currency (usually INR)"),
+      contact_id: z.uuid().optional(),
+    },
+    async ({ sub_account_id, opportunity_id, stage_id, status, lost_reason, title, value, contact_id }) => {
       const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
       await ctx.as(async (tx) => {
-        if (stage_id) await moveOpportunity(tx, a.scope.subAccountId, opportunity_id, stage_id);
-        if (status) await setOpportunityStatus(tx, a.scope.subAccountId, opportunity_id, status, lost_reason);
+        if (stage_id) await moveOpportunity(tx, sub, opportunity_id, stage_id);
+        if (title === undefined && value === undefined && contact_id === undefined) {
+          if (status) await setOpportunityStatus(tx, sub, opportunity_id, status, lost_reason);
+          return;
+        }
+        const d = await getOpportunity(tx, sub, opportunity_id);
+        if (!d) throw new UserFacingError("That deal no longer exists.");
+        const nextStatus = status ?? (d.status as "open" | "won" | "lost" | "abandoned");
+        await updateOpportunity(tx, sub, opportunity_id, {
+          title: title ?? d.title,
+          value: value ?? Number(d.value),
+          contactId: contact_id ?? d.contactId,
+          status: nextStatus,
+          lostReason: lost_reason ?? d.lostReason ?? undefined,
+        });
       });
+      const d = await ctx.as((tx) => getOpportunity(tx, sub, opportunity_id));
+      return { ...d, url: d ? `${ctx.origin}/s/${sub}/opportunities?pipeline=${d.pipelineId}&deal=${d.id}` : null };
+    },
+  );
+
+  tool(
+    "delete_opportunity",
+    "Delete a deal for good (its contact stays). Ask the user first.",
+    { ...subArg, opportunity_id: z.uuid() },
+    async ({ sub_account_id, opportunity_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => deleteOpportunity(tx, a.scope.subAccountId, opportunity_id));
       return { ok: true };
     },
+    { destructive: true },
   );
 }

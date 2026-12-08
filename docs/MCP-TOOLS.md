@@ -557,3 +557,22 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 - `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
+
+## Appointments, deals, team invitations and webinars
+
+| Tool | What it does |
+|---|---|
+| `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
+| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). |
+| `update_opportunity` | Besides `stage_id` and `status` / `lost_reason`: `title`, `value` and `contact_id`. Only what's passed changes; returns the deal with a link that opens it on the board. |
+| `delete_opportunity` | Deletes a deal (the contact stays). |
+| `list_team_invitations` | Pending invitations to the client account's team (admins): email, sent, expires, expired. |
+| `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
+| `revoke_team_invitation` | Cancels a pending invitation of this client account. |
+| `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
+| `create_webinar` | A draft webinar (evergreen, 11:00 and 19:00). Returns `url` (editor) and `registrationUrl` (`/w/<id>`). |
+| `update_webinar` | `title`, `description`, `kind`, `status`, `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live), `daily_times` (evergreen), `replay_hours`, `tags`, `password` (empty removes it). Only what's passed changes; the room, timed moments, schedule extras and reminder texts stay as set in the editor. The same checks as the editor (a live one needs `starts_at`; publishing needs a video or, live, a join link). |
+| `delete_webinar` | Deletes a webinar and its registrations. |
+
+Everything runs as the signed-in person under row-level security, so module access and team permissions apply as in
+the app; the calendar push after a move or status change is the same trusted step the app's actions use.
