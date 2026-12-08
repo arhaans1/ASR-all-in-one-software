@@ -1,5 +1,5 @@
 {
-  "id": "ab5d26d5-4c3a-4cd7-81be-e05e52efa0d6",
+  "id": "db2b0d4f-81a0-4116-b471-43d446b1c3a7",
   "prevId": "57d01b81-c6b7-4d4f-90df-7dc775587d6e",
   "version": "7",
   "dialect": "postgresql",
@@ -1221,6 +1221,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "management": {
+          "name": "management",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'managed'"
+        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -1319,6 +1326,10 @@
         "sub_accounts_status_check": {
           "name": "sub_accounts_status_check",
           "value": "\"sub_accounts\".\"status\" in ('active', 'suspended')"
+        },
+        "sub_accounts_management_check": {
+          "name": "sub_accounts_management_check",
+          "value": "\"sub_accounts\".\"management\" in ('managed', 'self')"
         },
         "sub_accounts_funnel_type_check": {
           "name": "sub_accounts_funnel_type_check",
@@ -33408,217 +33419,6 @@
         "prospect_audits_url_check": {
           "name": "prospect_audits_url_check",
           "value": "\"prospect_audits\".\"url\" ~ '^https://' and \"prospect_audits\".\"final_url\" ~ '^https://' and char_length(\"prospect_audits\".\"url\") <= 2000 and char_length(\"prospect_audits\".\"final_url\") <= 2000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.kb_articles": {
-      "name": "kb_articles",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "summary": {
-          "name": "summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "audience": {
-          "name": "audience",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "area": {
-          "name": "area",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'general'"
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1000
-        },
-        "body_md": {
-          "name": "body_md",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "body_html": {
-          "name": "body_html",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "published": {
-          "name": "published",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "seed_hash": {
-          "name": "seed_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "search": {
-          "name": "search",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(summary, '')), 'B') || setweight(to_tsvector('english', coalesce(body_md, '')), 'C')",
-            "type": "stored"
-          }
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "kb_articles_search_idx": {
-          "name": "kb_articles_search_idx",
-          "columns": [
-            {
-              "expression": "search",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        },
-        "kb_articles_audience_idx": {
-          "name": "kb_articles_audience_idx",
-          "columns": [
-            {
-              "expression": "audience",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "position",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "kb_articles_created_by_profiles_id_fk": {
-          "name": "kb_articles_created_by_profiles_id_fk",
-          "tableFrom": "kb_articles",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "kb_articles_updated_by_profiles_id_fk": {
-          "name": "kb_articles_updated_by_profiles_id_fk",
-          "tableFrom": "kb_articles",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "kb_articles_slug_unique": {
-          "name": "kb_articles_slug_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "kb_articles_audience_check": {
-          "name": "kb_articles_audience_check",
-          "value": "\"kb_articles\".\"audience\" in ('agency', 'account', 'admin')"
-        },
-        "kb_articles_slug_check": {
-          "name": "kb_articles_slug_check",
-          "value": "\"kb_articles\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(\"kb_articles\".\"slug\") <= 80"
-        },
-        "kb_articles_area_check": {
-          "name": "kb_articles_area_check",
-          "value": "\"kb_articles\".\"area\" ~ '^[a-z_]{1,40}$'"
-        },
-        "kb_articles_title_check": {
-          "name": "kb_articles_title_check",
-          "value": "length(\"kb_articles\".\"title\") between 1 and 200"
         }
       },
       "isRLSEnabled": false

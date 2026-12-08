@@ -7,11 +7,12 @@ import { asUser, canUseLibrary, requireSubAccount, type SubAccountContext } from
 
 /**
  * The Dashboard tabs this person sees (docs/ONBOARDING-REVAMP.md §2). Onboarding and Project overview follow the
- * Client onboarding and Projects modules (the client has the first, the team the second).
+ * Client onboarding and Projects modules (the client has the first, the team the second), in accounts the agency
+ * manages only: a self-managed account has neither (§6).
  */
 export function dashboardTabs(ctx: SubAccountContext): DashboardTabKey[] {
   const keys = visibleModules(ctx.level, ctx.modules).map((m) => m.key as string);
-  const workspace = keys.includes("onboarding") || keys.includes("projects");
+  const workspace = ctx.subAccount.management !== "self" && (keys.includes("onboarding") || keys.includes("projects"));
   return ["dashboard", ...(workspace ? (["onboarding", "project"] as const) : []), ...(canUseLibrary(ctx) ? (["library"] as const) : [])];
 }
 

@@ -163,6 +163,8 @@ export const onboardInput = z.object({
   snapshotId: optionalId,
   ownerEmail: z.preprocess((v) => (v === "" ? null : v), z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")).nullable().default(null)),
   ownerName: z.string().trim().max(100).optional(),
+  /** Managed by the agency (default) or self-managed by the client (docs/ONBOARDING-REVAMP.md §6). */
+  management: z.enum(["managed", "self"]).default("managed"),
 });
 
 export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAccountId: string | null; invitationId: string | null; token: string | null };
@@ -171,11 +173,15 @@ export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAcc
 export async function onboardClient(tx: UserTx, agencyId: string, input: z.input<typeof onboardInput>): Promise<OnboardResult> {
   const d = onboardInput.parse(input);
   const invite = d.ownerEmail ? newInviteToken() : null;
+  // The new account's type, read by the sub_accounts insert trigger (0505) so a self-managed account never gets the
+  // agency's fixed Library folders; cleared again afterwards (a failure rolls the whole transaction back).
+  await tx.execute(sql`select set_config('app.new_account_management', ${d.management}, true)`);
   const r = await templateGuarded(async () =>
     (await tx.execute<{ r: { status: OnboardResult["status"]; sub_account_id?: string; invitation_id?: string } }>(sql`
       select app.onboard_client(${agencyId}::uuid, ${d.name}, ${d.timezone}, ${d.kind}, ${d.planId}::uuid, ${d.snapshotId}::uuid,
         ${d.ownerEmail}, ${d.ownerName ?? null}, ${invite?.hash ?? null}) as r`))[0]!.r,
   );
+  await tx.execute(sql`select set_config('app.new_account_management', '', true)`);
   return { status: r.status, subAccountId: r.sub_account_id ?? null, invitationId: r.invitation_id ?? null, token: r.invitation_id ? (invite?.token ?? null) : null };
 }
 
