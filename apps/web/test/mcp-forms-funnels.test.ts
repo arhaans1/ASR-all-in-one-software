@@ -29,6 +29,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     idleFormAutomations: async () => idleRows,
     getPage: async () => pageRow,
     savePageContent: async (_tx: unknown, _s: string, id: string, content: unknown) => void calls.push(["save_page", id, content]),
+    setFunnelLook: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["look", id, input]), { updated: 3, skipped: 1 }),
+    getFunnelLook: async () => ({ theme: { primaryColor: "#aa3366", style: "dark", font: "sans", headingFont: "Poppins" }, sectionPages: 3, htmlPages: 1 }),
     setPageFonts: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["fonts", id, input]), { primaryColor: "#123456", headingFont: input.headingFont ?? undefined }),
     listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
     getBoard: async (_tx: unknown, _s: string, pipelineId: string) => (calls.push(["board", pipelineId]), [{ id: `${pipelineId}-s1`, name: "New", total: 0, opportunities: [] }]),
@@ -250,6 +252,18 @@ describe("MCP create_custom_field and forms", () => {
     await setup("admin")("update_page")({ sub_account_id: SUB, page_id: PAGE, page: { theme: { ...theme, headingFont: "Poppins", bodyFont: "" }, seo: { title: "T", description: "" }, sections: [] } });
     expect((calls[0] as [string, string, { theme: unknown }])[2].theme).toEqual({ ...theme, headingFont: "Poppins" });
     pageRow = null;
+  });
+
+  it("set_funnel_look sets every page's look (admins), and reads it with no fields", async () => {
+    const out = await setup("admin")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL, primary_color: "#AA3366", style: "dark", heading_font: "Poppins", body_font: null });
+    expect(calls).toEqual([["look", FUNNEL, { primaryColor: "#AA3366", style: "dark", font: undefined, headingFont: "Poppins", bodyFont: null }]]);
+    expect(out).toMatchObject({ updatedPages: 3, skippedHtmlPages: 1, look: { style: "dark", headingFont: "Poppins" }, sectionPages: 3, htmlPages: 1 });
+    calls.length = 0;
+    const read = await setup("admin")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL });
+    expect(calls).toEqual([]);
+    expect(read).not.toHaveProperty("updatedPages");
+    expect(read).toMatchObject({ look: { primaryColor: "#aa3366" } });
+    await expect(setup("user")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL, style: "light" })).rejects.toThrow(/Only admins/);
   });
 
   it("list_opportunities without a pipeline lists every pipeline", async () => {

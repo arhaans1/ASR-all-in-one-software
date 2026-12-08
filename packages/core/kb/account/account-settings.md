@@ -69,7 +69,7 @@ Only agency staff with the **Delete client accounts** permission see this.
 1. Click **Delete account**.
 2. Type the account's name to confirm, and click **Delete account**.
 
-What happens: "Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it." The agency can restore it from its client accounts for 30 days. After that it's deleted for good with all its data. See [Client accounts](/help/client-accounts).
+What happens: "Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it." The agency can restore it from its client accounts for 7 days. After that it's deleted for good with all its data. See [Client accounts](/help/client-accounts).
 
 ## How it connects
 
@@ -84,7 +84,7 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
 - `get_brand_kit`: the business name, brand kit (colours, font, tagline, tone of voice, logo) and custom values. AI apps read this before writing pages or messages.
 - `update_brand_kit`: change the brand kit. Only the fields given change. Needs permission to change the account's settings.
 - `update_client_account`: rename the account or change its time zone (or, for agency staff, its kind).
-- `delete_client_account`: delete (archive) the account, restorable for 30 days (agency staff only).
+- `delete_client_account`: delete (archive) the account, restorable for 7 days (agency staff only).
 
 ## Troubleshooting
 

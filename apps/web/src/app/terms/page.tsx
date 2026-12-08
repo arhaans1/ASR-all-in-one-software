@@ -4,7 +4,7 @@ export const metadata = { title: "Terms of service", description: "The terms for
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of service" updated="2 December 2026">
+    <LegalPage title="Terms of service" updated="8 December 2026">
       <p>
         These terms govern your use of ASR All-in-One (“the app”, at crm.asrmediapro.com), operated by ASR Media Pro, Mumbai, India (“we”, “us”). By creating an account or using the app you agree to them. Contact:{" "}
         <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>.
@@ -34,6 +34,23 @@ export default function TermsPage() {
       <p>
         When you connect a third-party service (such as Google Calendar or YouTube), the app acts on your behalf within the permissions you grant, and you can disconnect at any time. Those services are governed by
         their own terms.
+      </p>
+
+      <h2>YouTube</h2>
+      <p>
+        The app’s YouTube webinar feature (Connect YouTube, which creates and runs live broadcasts on your channel) uses the YouTube API Services. By using it you agree to be bound by the{" "}
+        <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">
+          YouTube Terms of Service
+        </a>
+        . Google’s handling of your data is described in the{" "}
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
+          Google Privacy Policy
+        </a>
+        , and ours in our <a href="/privacy">privacy policy</a>. You can disconnect YouTube at any time on a webinar’s YouTube card or in your{" "}
+        <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noreferrer">
+          Google security settings
+        </a>
+        .
       </p>
 
       <h2>Plans and payment</h2>

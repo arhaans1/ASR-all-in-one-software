@@ -111,7 +111,7 @@ async function tick(request: Request) {
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // RSS feeds in the social planner: each about once an hour; new items become posts (docs/SOCIAL.md "RSS feeds").
   const socialFeeds = Date.now() - started < 50_000 ? await runSocialFeeds(run, {}, { limit: 10, deadline: started + 52_000 }).catch((error) => (console.error("social feeds failed", error instanceof Error ? error.message : "error"), null)) : null;
-  // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
+  // Agencies and client accounts deleted (archived) 7 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
   return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, waRegistrations, socialOutbox, socialInsights, socialFeeds, communityPosts });
 }

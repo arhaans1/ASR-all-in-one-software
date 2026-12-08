@@ -594,6 +594,19 @@ the fallback font) and sets the CSS from the checked names only. Website (HTML) 
 The AI connector uses `set_page_fonts` (`heading_font`, `body_font`; null clears one); `get_page` shows them and
 `update_page` keeps them unless its theme sets them.
 
+## Funnel look
+
+A funnel's **Overview** tab (admins) has a **Funnel look** card: brand colour, Light / Dark, Modern / Classic and the
+Google fonts for headings and text. **Apply to all pages** sets them on every section page of the funnel at once, as
+GHL's funnel-wide settings do, so the opt-in, sales, checkout and thank-you pages match. It changes the drafts;
+**Publish funnel** makes them live. Website (HTML) pages keep their own look, and the card says how many there are.
+Nothing is stored on the funnel: each page keeps its own `theme`, and a page can still be changed on its own later.
+A font box left empty goes back to Modern / Classic. The form starts from the first section page's look.
+
+Code: `setFunnelLook` / `getFunnelLook` in `packages/core/src/funnel-look.ts` (runs as the person, so RLS applies; a
+page shared by two steps is changed once). The AI connector uses `set_funnel_look` (`primary_color`, `style`, `font`,
+`heading_font`, `body_font`; omitted fields are kept, null or "" clears a font; with no fields it only reads the look).
+
 ## Undo and redo, phone preview
 
 The page editor's toolbar has **Undo** and **Redo** next to the save badge; Ctrl+Z (Cmd+Z on a Mac) undoes and
