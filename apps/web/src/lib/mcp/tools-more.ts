@@ -15,6 +15,15 @@ import {
   appRoas,
   buildAdsReport,
   appointmentReport,
+  teamReport,
+  customReportParams,
+  customReportSchema,
+  describeReport,
+  getCustomReport,
+  listCustomReports,
+  runCustomReport,
+  saveCustomReport,
+  teamShowRate,
   conversationReport,
   emailReport,
   attributionReport,
@@ -324,6 +333,95 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         totals: rates(r.totals),
         url: `${ctx.origin}/s/${sub}/reporting/appointments?days=${r.days}&date=${r.date}&by=${r.group}`,
       };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "run_custom_report",
+    "Builds and runs a custom report for a client account (GoHighLevel's custom reports), like Reporting → Custom reports: what to count (`source`: contacts, deals, appointments, payments), `measure` (count; or value for deals and payments, in paise), `group_by` (none, day, week, month; contacts: source, owner, tag; deals: pipeline, stage, status, owner; appointments: calendar, status, assigned; payments: product, provider), optional filters and `days` (7, 30, 90, 365). Counted as the connected person (their access applies). Set `save_as` to also save it for the team under that name. Or pass `report_id` to run a saved one.",
+    {
+      ...subArg,
+      report_id: z.string().uuid().optional(),
+      source: z.enum(["contacts", "deals", "appointments", "payments"]).optional(),
+      measure: z.enum(["count", "value"]).optional(),
+      group_by: z.enum(["none", "day", "week", "month", "source", "owner", "tag", "pipeline", "stage", "status", "calendar", "assigned", "product", "provider"]).optional(),
+      chart: z.enum(["bar", "table", "number"]).optional(),
+      days: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]).optional(),
+      filters: z
+        .object({
+          pipeline_id: z.string().uuid().optional(),
+          deal_status: z.enum(["open", "won", "lost", "abandoned"]).optional(),
+          calendar_id: z.string().uuid().optional(),
+          appointment_status: z.enum(["booked", "completed", "no_show", "cancelled", "pending_payment"]).optional(),
+          tag: z.string().max(100).optional(),
+          product_id: z.string().uuid().optional(),
+        })
+        .optional(),
+      save_as: z.string().max(120).optional(),
+    },
+    async ({ sub_account_id, report_id, source, measure, group_by, chart, days, filters, save_as }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const saved = report_id ? await ctx.as((tx) => getCustomReport(tx, sub, report_id)) : null;
+      if (report_id && !saved) throw new UserFacingError("No saved report with that id in this account.");
+      const definition = saved
+        ? saved.definition
+        : customReportSchema.parse({
+            source: source ?? "contacts",
+            measure,
+            groupBy: group_by,
+            chart,
+            days,
+            filters: filters
+              ? Object.fromEntries(
+                  Object.entries({ pipelineId: filters.pipeline_id, dealStatus: filters.deal_status, calendarId: filters.calendar_id, appointmentStatus: filters.appointment_status, tag: filters.tag, productId: filters.product_id }).filter(([, v]) => v !== undefined),
+                )
+              : undefined,
+          });
+      const r = await ctx.as((tx) => runCustomReport(tx, sub, definition));
+      const id = save_as && !saved ? await ctx.as((tx) => saveCustomReport(tx, a.scope, { name: save_as, definition })) : (saved?.id ?? null);
+      return {
+        title: describeReport(definition),
+        money: r.money,
+        rows: r.rows,
+        total: r.total,
+        truncated: r.truncated,
+        report_id: id,
+        url: id ? `${ctx.origin}/s/${sub}/reporting/custom/${id}` : `${ctx.origin}/s/${sub}/reporting/custom/new?${new URLSearchParams(customReportParams(definition))}`,
+      };
+    },
+  );
+
+  tool(
+    "list_custom_reports",
+    "The client account's saved custom reports (Reporting → Custom reports): id, name, what each shows and its definition. Run one with run_custom_report and report_id.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const list = await ctx.as((tx) => listCustomReports(tx, sub));
+      return { reports: list.map((r) => ({ id: r.id, name: r.name, shows: describeReport(r.definition), definition: r.definition, url: `${ctx.origin}/s/${sub}/reporting/custom/${r.id}` })) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_team_report",
+    "What each team member of a client account did over 7, 30 or 90 days (GoHighLevel's agent reporting): messages sent, first replies to customers and the median time to them, appointments assigned to them with showed / no-show and the show rate, deals they own won (with value in rupees) or lost, tasks they finished, and open tasks assigned to them that are overdue now. Everyone on the account's team gets a row; people who left are added up as \"Former team members\". Modules the connected person can't see count nothing.",
+    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => teamReport(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, reportDays(days)));
+      const rate = <T extends Parameters<typeof teamShowRate>[0]>(x: T) => {
+        const s = teamShowRate(x);
+        return { ...x, showRate: s == null ? null : Math.round(s * 1000) / 1000 };
+      };
+      return { ...r, rows: r.rows.map(rate), totals: rate(r.totals), url: `${ctx.origin}/s/${sub}/reporting/team?days=${r.days}` };
     },
     { readOnly: true },
   );

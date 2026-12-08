@@ -246,6 +246,24 @@ A chat bubble for any website, like GoHighLevel's chat widget. Visitors type a m
 - **Limits:** 2,000 characters a message; 20 messages per 5 minutes per chat; 60 new chat messages a minute per account; per visitor address 5 new chats and 60 messages per 10 minutes; a hidden honeypot field drops bots. No files and no CAPTCHA.
 - **Automations:** a chat message ends runs waiting for "they reply", and new contacts start "Contact created" automations as usual. "Customer replied" is for email and WhatsApp only.
 
+### Office hours
+
+GoHighLevel's chat widget office hours. In the chat's settings (Conversations → Channels → Website chat → Edit):
+
+- **Office hours**: the days and the times you're open, on the client account's own clock (its time zone in
+  Settings). Outside them the chat's header says "Away" and the visitor sees the **away message** above the form and
+  after their first message, with the office hours under it (e.g. "Mon–Sat, 10:00 am – 7:00 pm (IST)").
+- **Away message**: your own words, up to 300 characters. Left empty, it says "We're away right now. Leave a
+  message and we'll reply when we're back, tomorrow at 10:00 am." with the next opening filled in ("today",
+  "tomorrow" or the weekday).
+- Visitors can still write while you're away, and the messages land in Conversations as usual. If AI replies are on
+  for website chat, the AI still answers. Nothing is sent or saved by the away message itself: it's only shown.
+- **Button on the**: right (default) or left of the page.
+- Stored on the chat's `messaging_channels.settings` (`hoursOn`, `hoursDays`, `hoursFrom`, `hoursTo`,
+  `awayMessage`, `position`). The signed-out function `app.chat_widget` returns them with the account's time zone
+  (migration 0811); `chatAwayState` in `packages/core/src/chat-widget.ts` works out "away" and "back at" when the chat
+  opens and each time the loader script asks.
+
 ## AI replies
 
 The AI can answer website chat and WhatsApp messages for the client account, using the account's own AI key
@@ -257,6 +275,12 @@ Conversations → Channels → **AI replies** (admins).
   e.g. "help people choose a treatment and get them to book a free consultation: <booking link>") and
   **business details** (services, prices, hours, address, links, FAQs). It uses only these facts and never invents
   prices, offers or promises.
+- **Add from a page** (under Business details): pick one of the account's pages (what's published, else the draft) or
+  paste a public website address, then **Add text**. The page's words (headings, text, prices, FAQ answers; never links,
+  images or settings) are added at the end of the box under "From <page title>:", at most 8,000 characters per page and
+  20,000 in all, for the team to trim before **Save**. Website addresses must be https and public (checked again on
+  every redirect, 2 MB at most); pages that only show text with JavaScript have nothing to read
+  (`packages/core/src/ai-knowledge-import.ts`).
 - **Handing off**: when the person asks for a human, is upset, has a payment or refund problem, needs advice the
   details don't cover, or after the set number of AI replies in one conversation (10 by default), the AI hands the
   conversation to the team: it sends the hand-off message ("Someone from our team will reply shortly") if it has
@@ -285,12 +309,20 @@ Conversations → Channels → **AI replies** (admins).
 - Not shown for internal notes or for WhatsApp template messages.
 - Cost: it uses the account's own AI key (Pages → AI settings). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
 
+## Summarise
+
+**Summarise** in a conversation's header asks the account's AI for 2 to 5 bullet points on where things stand (what the customer wants, what's been said or promised, what's still open) and one suggested next step. It reads the same messages as "Suggest a reply" (the last 20 the person can see, internal notes left out). Nothing is saved: **Add as note** keeps it in the conversation as an internal note ("Summary (AI): …") for whoever picks it up next. One AI request with the account's own key (feature `conversation_summary`). Code: `summarizeConversation` in `packages/core/src/ai-writing.ts` and `summarizeConversationAction`.
+
 ## Broadcasts
 
 One email (or approved WhatsApp template) to many contacts at once, under **Broadcasts** (`/s/<account>/broadcasts`).
 Admins create and send them; they go out in batches every minute, now or at a scheduled time.
 
 ### Who gets it
+- **Picked contacts:** **Send broadcast** on the contacts list (docs/CONTACTS.md "Bulk actions") starts a draft for
+  exactly the ticked contacts (`audience.contactIds`, up to 5,000; contacts deleted since drop out). The editor shows
+  "N contacts picked on the Contacts list", with **Send to tags or a smart list instead** to switch back. One of
+  picked contacts, a smart list or a resend at a time; tags apply on top of any of them.
 - **Smart list (optional):** pick one of the account's saved smart lists (docs/CONTACTS.md "Smart lists"). Its
   members are worked out when the broadcast is sent, as the person sending (the contacts they can see).
 - **Tags:** contacts with any of these tags, except contacts with any of the excluded tags. With a smart list or a

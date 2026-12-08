@@ -12,6 +12,8 @@ import {
   listRedirects,
   normalizeHostname,
   registrableDomain,
+  removeDomain,
+  removeDomainFromVercel,
   removeRedirect,
   robotsTxt,
   saveRedirect,
@@ -267,5 +269,24 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
         return { hostname: d.hostname, notFoundPageId: s?.notFoundPageId ?? null, faviconUrl: s?.faviconUrl ?? null };
       });
     },
+  );
+
+  tool(
+    "remove_domain",
+    "Disconnect a domain from a client account (admins): its pages stop opening at that address (they stay at their app links), and its redirects, robots.txt and site settings go with it. Only when the user clearly asks.",
+    { ...subArg, domain_id: z.uuid().optional(), hostname: z.string().max(253).optional() },
+    async ({ sub_account_id, domain_id, hostname }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const removed = await ctx.as(async (tx) => {
+        const d = await find(tx, sub, { domain_id, hostname });
+        return removeDomain(tx, sub, d.id);
+      });
+      if (!removed) throw new UserFacingError("Your role doesn't allow removing this domain.");
+      // Released at the host after the database change (as the app does).
+      await removeDomainFromVercel(removed.hostname);
+      return { ok: true, removed: removed.hostname };
+    },
+    { destructive: true },
   );
 }

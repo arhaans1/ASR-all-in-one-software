@@ -2,10 +2,17 @@
 
 import {
   addDocComment,
+  convertDocx,
   createDoc,
+  createImportedDoc,
   deleteDocComment,
   deleteDocForever,
   DocConflictError,
+  docOriginalPath,
+  DOCS_BUCKET,
+  DOCX_MAX_BYTES,
+  DOCX_MIME,
+  downloadDocFile,
   editDocComment,
   getDoc,
   listDocComments,
@@ -24,6 +31,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { docAccess } from "@/lib/docs";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { commentsView, type DocCommentsState } from "./comments-view";
 
 export type { DocCommentsState, DocCommentView } from "./comments-view";
@@ -88,10 +96,49 @@ export async function restoreDocAction(sub: string, docId: string, _: ActionStat
   }, "restoreDoc");
 }
 
+/**
+ * "Import": a Word file (or a Google Docs file picked from Drive, sent as its Word export) or a Google Docs link
+ * becomes a doc, with its comments. The file is kept in the docs bucket for download (as the person: storage rules).
+ */
+export async function importDocAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let id = "";
+  const result = await runAction(async () => {
+    const scope = await access(sub, "edit");
+    const file = form.get("file");
+    const link = formText(form, "link");
+    let got: { data: Buffer; name: string; source: "docx" | "google_doc" };
+    if (file instanceof File && file.size > 0) {
+      if (file.size > DOCX_MAX_BYTES) throw new UserFacingError("Word files can be up to 10 MB.");
+      got = { data: Buffer.from(await file.arrayBuffer()), name: file.name || "Document.docx", source: form.get("source") === "google_doc" ? "google_doc" : "docx" };
+    } else if (link) got = await downloadDocFile(link);
+    else throw new UserFacingError("Choose a Word file (.docx), or paste a Google Docs link.");
+    const converted = await convertDocx(got.data);
+    const name = got.name.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || "Document.docx";
+    const path = docOriginalPath(sub, name);
+    const storage = (await createSupabaseServerClient()).storage.from(DOCS_BUCKET);
+    const { error } = await storage.upload(path, new Uint8Array(got.data), { contentType: DOCX_MIME, upsert: false });
+    if (error) {
+      console.error("doc import upload failed", error.message);
+      throw new UserFacingError("The file couldn't be saved. Please try again.");
+    }
+    try {
+      id = (await asUser((tx) => createImportedDoc(tx, scope, converted, { fileName: name, source: got.source, original: { path, name } }))).id;
+    } catch (e) {
+      await storage.remove([path]).catch(() => undefined);
+      throw e;
+    }
+  }, "importDoc");
+  if (result?.error || !id) return result;
+  revalidatePath(base(sub));
+  redirect(`${base(sub)}/${id}`);
+}
+
 export async function deleteDocForeverAction(sub: string, docId: string, _: ActionState, __: FormData): Promise<ActionState> {
   return runAction(async () => {
     await access(sub, "delete");
-    await asUser((tx) => deleteDocForever(tx, sub, docId));
+    const { originalPath } = await asUser((tx) => deleteDocForever(tx, sub, docId));
+    // The imported file goes too (as the person: storage rules let people who can delete docs remove it).
+    if (originalPath) await (await createSupabaseServerClient()).storage.from(DOCS_BUCKET).remove([originalPath]).catch(() => undefined);
     revalidatePath(base(sub), "layout");
   }, "deleteDocForever");
 }

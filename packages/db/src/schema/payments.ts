@@ -208,6 +208,15 @@ export const subscriptions = pgTable(
     changeRequestedAt: timestamp("change_requested_at", { withTimezone: true }),
     changeSentAt: timestamp("change_sent_at", { withTimezone: true }),
     changeConfirmedAt: timestamp("change_confirmed_at", { withTimezone: true }),
+    /**
+     * Paused (docs/PAYMENTS.md "Pausing"): the provider makes no charges until it's resumed; status stays active.
+     * A pause or resume asked for in the app (action pause | resume) is sent by the server like a cancellation.
+     */
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    pauseAction: text("pause_action"),
+    pauseRequestedAt: timestamp("pause_requested_at", { withTimezone: true }),
+    pauseRequestedBy: uuid("pause_requested_by").references(() => profiles.id, { onDelete: "set null" }),
+    pauseSentAt: timestamp("pause_sent_at", { withTimezone: true }),
     lastError: text("last_error"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),

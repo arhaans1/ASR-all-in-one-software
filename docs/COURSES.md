@@ -12,6 +12,24 @@ Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.
 
+## Build with AI
+
+Courses → **Build with AI** (people who can manage courses) plans a whole course from a sentence, for example "Spoken
+English for job interviews: introductions, common questions, body language and mock interviews". It runs on the client
+account's own AI key (Pages → AI settings; one AI request from the plan, billed to their Claude, ChatGPT, Grok or
+OpenRouter account), so a teammate without Funnels & Websites (where the key lives) is asked to go to an admin.
+
+- The AI writes the title, a short description, modules in learning order and their lessons. Each lesson gets notes the
+  coach records from and students read under the video: the goal, talking points and one action, with
+  `[placeholders]` for the coach's own stories, prices or links (it's told never to invent them).
+- Checks: a title, at least one module, no empty module, at most 10 modules and 50 lessons. If a check fails, the
+  problem is sent back once; if that fails too, nothing is saved.
+- It's saved as a **draft** course (nothing for students yet) and opens in the course editor to add videos, quizzes and
+  a cover, then publish.
+
+Code: `packages/core/src/course-ai.ts` (`buildCourseWithAi`, `checkAiCourse`), the dialog in
+`apps/web/src/app/s/[subAccountId]/courses/build-with-ai.tsx`.
+
 ## Drip and lessons in order
 
 Each module opens either **days after enrolling** (0 = straight away) or **on a date** (the module row's "Opens"
@@ -62,6 +80,12 @@ Any lesson can have a quiz (lesson editor → **Quiz**):
 - **Pass mark** (default 70%).
 - **Must pass to complete the lesson**: when on, the "Mark as complete" button is replaced by the quiz, and passing
   completes the lesson. Without it, passing also completes the lesson, but students can still mark it complete.
+- **Write questions with AI** (GoHighLevel's AI quiz generator): the account's own AI key writes 5 multiple-choice
+  questions from the lesson's title and notes, skipping ones the quiz already asks. They're added to the quiz (a blank
+  starter question is replaced) for the person to check and change before **Save lesson**; nothing is saved by the AI.
+  Each question goes through the same check as the editor, and ones that don't fit are dropped
+  (`writeQuizQuestions` in `@asr/core/quiz-ai`, `writeQuizQuestionsAction`; counts as an AI request of the plan, feature
+  `quiz_questions`).
 
 How it works:
 

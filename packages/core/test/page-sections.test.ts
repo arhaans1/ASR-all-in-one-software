@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_SECTION_TYPES, aiSectionSchema, blankSection, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { AI_SECTION_TYPES, aiSectionSchema, blankSection, evergreenMinutes, timeLeft, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
 
 describe("gallery and logos sections", () => {
   it("have blank versions the editor can add, which pass the schema", () => {
@@ -52,6 +52,58 @@ describe("gallery and logos sections", () => {
     // At most 8 menu links.
     const many = { ...header, links: Array.from({ length: 9 }, (_, i) => ({ label: `L${i}`, href: "#faq" })) };
     expect(sectionSchema.safeParse(many).success).toBe(false);
+  });
+
+  it("announcement bar: blank version passes, sticky, no countdown, and isn't offered to the AI", () => {
+    const bar = sectionSchema.parse(blankSection("bar"));
+    expect(bar).toMatchObject({ type: "bar", endsAt: "", sticky: true, ctaHref: "#popup" });
+    expect(AI_SECTION_TYPES).not.toContain("bar");
+    expect(SECTION_LABELS.bar).toBe("Announcement bar");
+  });
+
+  it("image and text: blank version passes, the AI can write it, at most 8 lines", () => {
+    const split = sectionSchema.parse(blankSection("split"));
+    expect(split).toMatchObject({ type: "split", imageSide: "left", imageUrl: null, ctaLabel: null });
+    expect(AI_SECTION_TYPES).toContain("split");
+    expect(SECTION_LABELS.split).toBe("Image and text");
+    expect(aiSectionSchema.safeParse({ section: split }).success).toBe(true);
+    expect(sectionSchema.safeParse({ ...split, bullets: Array.from({ length: 9 }, (_, i) => ({ text: `L${i}` })) }).success).toBe(false);
+  });
+
+  it("progress bar and audio: blank versions pass, 0 to 100%, not offered to the AI", () => {
+    expect(sectionSchema.parse(blankSection("progress"))).toMatchObject({ type: "progress", percent: 50 });
+    expect(sectionSchema.parse(blankSection("audio"))).toMatchObject({ type: "audio", audioUrl: "" });
+    expect(sectionSchema.safeParse({ ...blankSection("progress"), percent: 101 }).success).toBe(false);
+    expect(sectionSchema.safeParse({ ...blankSection("progress"), percent: 33.5 }).success).toBe(false);
+    expect(AI_SECTION_TYPES).not.toContain("progress");
+    expect(AI_SECTION_TYPES).not.toContain("audio");
+    expect([SECTION_LABELS.progress, SECTION_LABELS.audio]).toEqual(["Progress bar", "Audio"]);
+  });
+
+  it("tabs, image slider and divider: blank versions pass; only tabs goes to the AI", () => {
+    const tabs = blankSection("tabs");
+    expect(sectionSchema.parse(tabs)).toMatchObject({ type: "tabs", items: [{ label: "Who it's for" }, { label: "What you get" }, { label: "How it works" }] });
+    expect(sectionSchema.safeParse({ ...tabs, items: Array.from({ length: 7 }, () => ({ label: "x", body: "y" })) }).success).toBe(false);
+    expect(sectionSchema.parse(blankSection("slider"))).toMatchObject({ type: "slider", autoplay: true, slides: [{ imageUrl: "" }, {}, {}] });
+    expect(sectionSchema.parse(blankSection("divider"))).toEqual({ type: "divider", style: "line", size: "md" });
+    expect(sectionSchema.safeParse({ type: "divider", style: "zigzag", size: "md" }).success).toBe(false);
+    expect(AI_SECTION_TYPES).toContain("tabs");
+    expect(AI_SECTION_TYPES).not.toContain("slider");
+    expect(AI_SECTION_TYPES).not.toContain("divider");
+    expect(aiSectionSchema.safeParse({ section: blankSection("tabs") }).success).toBe(true);
+    expect([SECTION_LABELS.tabs, SECTION_LABELS.slider, SECTION_LABELS.divider]).toEqual(["Tabs", "Image slider", "Divider / space"]);
+  });
+
+  it("evergreen countdowns: 'evergreen:<minutes>' up to 30 days, not a date", () => {
+    expect(evergreenMinutes("evergreen:90")).toBe(90);
+    expect(evergreenMinutes(" evergreen:1440 ")).toBe(1440);
+    expect(evergreenMinutes("evergreen:0")).toBeNull();
+    expect(evergreenMinutes("evergreen:43201")).toBeNull();
+    expect(evergreenMinutes("evergreen:-5")).toBeNull();
+    expect(evergreenMinutes("2026-03-14T19:00:00+05:30")).toBeNull();
+    // Not a date, so nothing counts down to it as one.
+    expect(timeLeft("evergreen:90")).toBeNull();
+    expect(sectionSchema.parse({ ...blankSection("countdown"), endsAt: "evergreen:90" })).toMatchObject({ endsAt: "evergreen:90" });
   });
 
   it("map: Google's public embed and a directions link from the address, nothing without one", () => {

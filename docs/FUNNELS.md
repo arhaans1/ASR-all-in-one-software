@@ -100,6 +100,19 @@ Tabs: **Overview** (steps and what the funnel created), **Settings** (settings a
 **Stats** (views, unique visitors, opt-ins and sales per step, see "Stats" below), **Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
 (publish or unpublish, every page's address and state, the setup checklist).
 
+## Duplicating a funnel
+
+**Duplicate** in the funnel's header (admins) or the MCP tool `duplicate_funnel` runs `duplicateFunnel` (funnels.ts):
+a draft funnel named "<name> (copy)" (then "(copy 2)", …) of the same type and settings, with its own pipeline (same
+stages), linked webinar (time from the settings; the original's room, video, interactions and replay), forms (paused),
+pages (drafts; the original's address prefix swapped for the new name's, made unique) and automations (drafts; one with
+the inbound webhook trigger gets its own URL), renamed `<new name>: …`. Steps keep their keys, names and order. Every id
+(forms, pages, automations, pipeline and stages, webinar) and every `/p/<account>/<old address>` link is then swapped
+in the copies' JSON, so the copy's forms send people to the copy's pages and its automations start on the copy's forms.
+A page's head / body code comes along only if the person may add custom code (`funnels.custom_code`). The plan's
+funnel limit applies. All as the signed-in admin (RLS). Contacts, deals, submissions, stats and A/B tests stay with the
+original, which isn't changed.
+
 ## Publishing
 
 `publishFunnel` checks that the event time is set and in the future (and the Zoom or Meet link for
@@ -381,6 +394,17 @@ browser (Pixel) with the same event id, so Meta counts each once.
   when its trigger overlaps an automatic event; nothing is suppressed silently.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
 
+## Copying a section to another page
+
+Like GoHighLevel's copy and paste between pages: hover a section in the page editor and click **Copy to another
+page** (the clipboard button next to Duplicate). Pick one of the account's other section pages and **At the end** or
+**At the top**. The page's latest edits are saved first, then a copy of the section (with a new id) is added to the
+other page's **draft**, so nothing changes on its live page until it's published; the toast's **Open it** goes there.
+Website (HTML) pages aren't offered, and a page already at 40 sections is refused. The section keeps its settings, so
+a form or booking section points at the same form or calendar; a button that opens the page's popup form opens the
+other page's popup (set one up there if it has none). Over MCP: `copy_section` (`from_page_id`, `section_id`,
+`to_page_id`, optional `position`, 0 = top).
+
 ## Gallery, logos, map, header menu and footer sections
 
 Sections for pages built from sections (Pages → a page → **Add section**), like GoHighLevel's image gallery,
@@ -421,6 +445,139 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
+
+## Image and text section
+
+A picture beside a heading, a short paragraph, up to 8 ticked lines and an optional button (GHL's image feature
+element). **Picture on the** left or right (alternate them down a sales page); on phones the picture comes first.
+Without a picture the live page shows the text alone. Lines are edited on the page or in the section's settings (add,
+change, remove). The AI page builder can write and rewrite this section (with no picture unless one was given).
+
+## Progress bar and audio sections
+
+- **Progress bar:** a line of text ("Step 2 of 3") and a bar in the page's colour filled to a percentage (0 to 100),
+  for multi-step funnels (GHL's progress bar element). Screen readers hear it as a progress bar with its value.
+- **Audio:** an optional heading and a player for an https link to an audio file (.mp3, .m4a, .ogg or .wav; a podcast
+  episode, a guided meditation). The file isn't uploaded or copied; the visitor's browser plays it from the link.
+  Without a link the section is left out of the live page.
+
+The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
+`update_page`.
+
+## Tabs, image slider and dividers
+
+- **Tabs:** an optional heading and up to 6 tabs, each a label and its text ("Who it's for", "What you get", "How it
+  works"). Visitors click a tab, or use the arrow keys, Home and End once a tab has focus; screen readers hear real
+  tabs. The AI page builder can write this section.
+- **Image slider:** an optional heading and up to 12 pictures (link, description for screen readers, optional
+  caption), one at a time with previous and next arrows and a dot per picture. **Move to the next picture every 5 seconds**
+  turns on autoplay; it pauses while the pointer or keyboard focus is on the slider, and is off for visitors who ask
+  their device for less motion and inside the editor. Pictures without a link are left out of the live page. Not for
+  the AI builder (it needs real pictures).
+- **Divider / space:** **Show** a thin line, three dots or just space, with **Space** small, medium or large, to
+  separate sections. Not for the AI builder.
+
+## Reviews section
+
+**Reviews** shows the account's own reviews on the page: the newest ones the team chose to show in Reputation (**Show on
+website**), each allowed by the customer on their rating page (docs/REPUTATION.md "Reviews widget"). Settings: a
+heading and **How many reviews** (1 to 24). Cards have the stars, the customer's words, first name and last initial,
+and the month. The live page leaves the section out until there's a review to show (or while Reputation is off); the
+editor says what to do instead. Read signed out through `app.public_reviews` (`loadPageReviews` in
+`apps/web/src/lib/page-forms.ts`). Not for the AI builder (real customers' words only).
+
+## Section backgrounds
+
+Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
+colour, dark or white (GHL's section background). Text, links, buttons, the header menu and forms set to "Match page"
+follow it: on the brand colour, buttons turn white with brand-coloured text. It's stored on the page's section as
+`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`), which `update_page` / `update_section` can set and keep. On a
+global section the background is part of the global section, so every page using it shows the same.
+
+## Show on phones or computers
+
+Every section's settings end with **Show on**: phones and computers (the default), **phones only** or **computers
+only** (GHL's device visibility). The split is at 768 pixels wide, the same point where the header menu turns into its
+phone menu. The live page leaves the section out on the other kind of screen; the editor still shows it, marked
+"Phones only" or "Computers only" in its top-left corner. It's stored on the page's section as `hideOn: "mobile"`
+(computers only) or `"desktop"` (phones only), which `update_page` / `update_section` can set and keep. On a global
+section it belongs to each page: pages using it choose for themselves.
+
+## Announcement bar
+
+A thin bar in the page's colour for a short notice (GHL's sticky announcement bar): one line of text ("Limited offer:
+20% off this week only"), an optional **countdown** (days, hours, minutes and seconds on one line, hidden once the time
+has passed) and an optional button (to `#popup`, a section or another page). **Stay at the top while scrolling** is on
+by default; put the bar first. If the page also has a sticky header menu, turn it off on one of them (two sticky bars
+would cover each other). Pages of a site usually share one bar: make it a global section (below). The AI page builder
+doesn't add it; add it in the editor (Add section → Announcement bar) or through MCP `update_page`.
+
+## Evergreen countdowns
+
+A Countdown section, and the announcement bar's countdown, can count down to a date and time or (**Counts down to → A
+set time from each visitor's first visit**, GHL's evergreen timer) run for a set length, from 1 minute to 30 days, from
+the first time each visitor opens the page. The start is kept in the visitor's browser (per page and section), so
+coming back doesn't restart it; when it's over the Countdown shows its "time is up" text and the bar's timer goes. In
+the editor the timer starts afresh each time. In the page's JSON (`update_page`, the AI page builder) it's
+`endsAt: "evergreen:<minutes>"`, e.g. `"evergreen:1440"` for 24 hours.
+
+## Pop-up triggers
+
+A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also
+**open by itself** (GHL's pop-up timing):
+
+- **After some seconds** on the page (1 to 300, 10 by default);
+- **After scrolling down** part of the page (10% to 100%, half by default);
+- **When they're about to leave**: the mouse leaves the page towards the browser's tabs or address bar (exit intent).
+  Phones have no such movement, so it doesn't open by itself there.
+
+**How often:** once per visit (the browser tab; the default), once a week, or every time the page opens. It never opens
+by itself again on that browser once the form was sent from the pop-up, and never while another pop-up is open.
+Buttons still open it any time. The choice is stored on the page's `popup` (`autoOpen`, `autoDelay`, `autoScroll`,
+`autoRepeat`) and goes live when the page is published; the visitor's side is kept in their browser only
+(`asr_popup_<form id>` in session and local storage). The AI connector sets it with `set_page_popup` (`auto_open`,
+`auto_delay_seconds`, `auto_scroll_percent`, `auto_repeat`).
+
+## Undo and redo, phone preview
+
+The page editor's toolbar has **Undo** and **Redo** next to the save badge; Ctrl+Z (Cmd+Z on a Mac) undoes and
+Ctrl+Shift+Z or Ctrl+Y redoes while the focus isn't in a text box (text boxes keep their own undo). Every edit in this
+visit counts: text, section settings, adding, moving, duplicating and deleting sections, colour, font and style, SEO and
+the pop-up. Changes to the same field within a second (dragging the colour picker, typing in one settings box) are one
+step. An undo is saved like any other edit, so it reaches the live page when you publish. Up to 100 steps; the history
+starts fresh when the editor is opened again. The MCP has no undo: `get_page` / `update_page` read and set the content
+directly.
+
+**Phone preview** (next to Preview) saves any pending edits and shows the draft in a 390 px wide frame inside the
+editor, the layout phones get; **Reload** after more edits. Preview still opens the full-width draft in a new tab.
+
+## Global sections
+
+A section used on several pages, such as the header menu, the footer or a testimonials block, can be a **global
+section** (GHL's global sections): set it up once, change it in one place.
+
+- **Make global** (the layers button on a section in the page editor) saves it under a name. The page's section is
+  now linked to it (a "Global: <name>" badge).
+- **Add section** lists the account's global sections above the blank ones; adding one puts a linked copy on the page.
+- **Changing it on any page** changes it everywhere: saving the page updates the global section and the drafts of
+  every page using it. Live pages change when they're published, as with any edit; publishing a page also puts its
+  global sections on the live version of every other published page that uses them.
+- **Detach** (the unlink button) makes that page's copy its own again; later changes to the global section don't
+  reach it.
+- **More → Global sections** lists them with how many pages use each, to rename or delete one. Deleting keeps every
+  page's copy (draft and live) as its own.
+
+Each page keeps a full copy of the section, so published pages, previews, A/B tests and duplicates work as before.
+An editor left open while someone changed the global section on another page doesn't undo that change: only the
+global sections changed in that editor are saved from it, and the others come back up to date. Everyone with the
+Funnels module can use them (like pages). Stored in `global_sections` (`section` is the section without its per-page
+`id`); pages hold it with `globalId`. Code: `packages/core/src/global-sections.ts` (`syncGlobalSections` runs from
+`savePageContent` and `publishPage`).
+
+The AI connector: `list_global_sections`, and `update_section` with `global_section_id` inserts one; replacing a
+section with a `globalId` changes it on every page (as in the editor). `update_page` replaces the whole draft with the
+page's own sections, so links to global sections are dropped there. Pages copied from a template keep a link only if
+the global section is in the same account.
 
 ## Website (HTML) pages
 

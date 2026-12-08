@@ -435,6 +435,26 @@ existed have no copies on record; load the template into them once to start.
 
 `snapshot_copies` is read by people who manage the agency's templates (RLS); only the template functions write it.
 
+### Share links
+
+GoHighLevel's snapshot share links: one agency hands a template to another agency.
+
+- **Share** on a template (people with `snapshots.manage`, `app.share_snapshot`) turns on a link,
+  `/templates/shared/<token>` (a random 64-character token stored as `snapshots.share_token`; agency members can read
+  it, as they can the template itself). **New link** makes another and the old one stops working; **Stop sharing**
+  turns it off. Deleting the template stops the link too.
+- Opening the link (signed in; signed-out visitors sign in first) shows the template's name, description, what's in
+  it and the sharing agency's name (`app.snapshot_share_info`, granted to `authenticated` only, nothing else of the
+  template). **Import template** copies it into one of the person's agencies where they have `snapshots.manage`
+  (`app.import_shared_snapshot`); Templates → **Import from a link** does the same with a pasted link.
+- The copy is the template as it is when imported; later refreshes of the original don't reach it. It's listed as
+  "Imported from <template> · <agency>" (`imported_from`), has no source account (so no Refresh), and loads, starts
+  accounts and pushes like any template. A name the agency already uses gets " (shared)", then a number.
+- Left out of the copy (`app.snapshot_scrub_secrets`): webhook steps' signing secrets, custom webhook header values and
+  custom values' values (keys and names stay, values empty for the importer to fill in). The original accounts' and
+  agency's ids are replaced with the nil id; ids of things the template didn't copy (calendars, products, people)
+  stay and point at nothing in the importer's accounts, so re-pick them before switching automations on.
+
 **v1 gaps:**
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
