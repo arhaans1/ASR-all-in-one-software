@@ -1,5 +1,5 @@
 {
-  "id": "8c9294ee-cde0-4278-a7b3-aa681fad7455",
+  "id": "f6cc3e65-3ff2-47fc-8227-3d1ed66064ee",
   "prevId": "65bbe0f9-9b31-4797-a3e9-8d24f14dee85",
   "version": "7",
   "dialect": "postgresql",
@@ -9170,7 +9170,7 @@
       "checkConstraints": {
         "payment_accounts_provider_check": {
           "name": "payment_accounts_provider_check",
-          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe')"
+          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         }
       },
       "isRLSEnabled": false
@@ -9649,7 +9649,7 @@
         },
         "products_provider_check": {
           "name": "products_provider_check",
-          "value": "\"products\".\"provider\" in ('razorpay', 'stripe')"
+          "value": "\"products\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         },
         "products_status_check": {
           "name": "products_status_check",
@@ -9670,6 +9670,10 @@
         "products_trial_check": {
           "name": "products_trial_check",
           "value": "\"products\".\"trial_days\" is null or (\"products\".\"billing\" = 'subscription' and \"products\".\"trial_days\" between 1 and 365)"
+        },
+        "products_recurring_provider_check": {
+          "name": "products_recurring_provider_check",
+          "value": "\"products\".\"billing\" = 'one_time' or \"products\".\"provider\" in ('razorpay', 'stripe')"
         }
       },
       "isRLSEnabled": false

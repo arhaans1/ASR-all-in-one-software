@@ -78,6 +78,7 @@ describe("Paid VSL MCP tools", () => {
     const out = (await setup("admin").run("update_paid_vsl_funnel")({
       funnel_id: FUNNEL,
       price: "₹149",
+      gateway: "payu",
       video_url: "https://youtu.be/x",
       book_after_minutes: 40,
       calendar_id: null,
@@ -93,6 +94,7 @@ describe("Paid VSL MCP tools", () => {
       FUNNEL,
       {
         price: "₹149",
+        gateway: "payu",
         videoUrl: "https://youtu.be/x",
         bookAfterMinutes: 40,
         calendarId: null,

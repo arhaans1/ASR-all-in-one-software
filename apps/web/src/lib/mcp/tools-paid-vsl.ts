@@ -52,7 +52,7 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_paid_vsl_funnel",
-    'Create a "Paid VSL call booking" funnel (admins), all as drafts: a landing page whose buttons open a pop-up form (name, phone, email), a Razorpay checkout for a small payment (its own product, ₹99 by default, on sale once published), a locked watch page (buyers only), a booking page, a confirmation page, a pipeline (Registered, Paid, Watched, Booked), the abandoned-payment follow-up and the paid / watched / booked / no-show automations. Nothing sends until publish_funnel. Needs Razorpay connected (connect_payment_gateway) to take payments.',
+    'Create a "Paid VSL call booking" funnel (admins), all as drafts: a landing page whose buttons open a pop-up form (name, phone, email), a checkout for a small payment (its own product, ₹99 by default, on sale once published; it uses the connected gateway: Razorpay first, else PayU, Cashfree, Instamojo or Stripe), a locked watch page (buyers only), a booking page, a confirmation page, a pipeline (Registered, Paid, Watched, Booked), the abandoned-payment follow-up and the paid / watched / booked / no-show automations. Nothing sends until publish_funnel. Needs a payment gateway connected (connect_payment_gateway) to take payments; switch it later with update_paid_vsl_funnel gateway.',
     {
       ...subArg,
       name: z.string().trim().min(1).max(80).describe("Funnel name, e.g. Strategy call VSL"),
@@ -69,13 +69,13 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
       const created = await ctx.as((tx) =>
         instantiateFunnelTemplate(tx, a.scope, { type: "paid_vsl_call", name, settings: { price, bookAfterMinutes: book_after_minutes, timezone, whatsappChannel: whatsapp_channel, ...(video_url ? { videoUrl: video_url } : {}), ...(calendar_id ? { calendarId: calendar_id } : {}) } }),
       );
-      return { ...(await overview(sub, created.id)), next: "Fill in the video link, calendar and qualifying questions (update_paid_vsl_funnel), replace the [placeholder] copy (update_paid_vsl_funnel / update_section / set_paid_vsl_followup / update_workflow), connect Razorpay, then publish_funnel." };
+      return { ...(await overview(sub, created.id)), next: "Fill in the video link, calendar and qualifying questions (update_paid_vsl_funnel), replace the [placeholder] copy (update_paid_vsl_funnel / update_section / set_paid_vsl_followup / update_workflow), connect the payment gateway (and set update_paid_vsl_funnel gateway if it isn't the one shown in payment.gateway), then publish_funnel." };
     },
   );
 
   tool(
     "get_paid_vsl_funnel",
-    "Everything a Paid VSL call booking funnel is made of, in one read: settings (price, video link, minutes before the Book button, calendar, WhatsApp), the product and whether Razorpay is connected (test/live, key's last 4 only), the landing page's hero and pop-up, the pop-up form's fields and button, the watch page's player settings, the booking calendar and its qualifying questions, pipeline stages, the abandoned-payment reminders, its automations and checklist, with live links.",
+    "Everything a Paid VSL call booking funnel is made of, in one read: settings (price, video link, minutes before the Book button, calendar, WhatsApp), the product and its payment gateway (payment.gateway: which one, connected, test/live, key's last 4 only), the landing page's hero and pop-up, the pop-up form's fields and button, the watch page's player settings, the booking calendar and its qualifying questions, pipeline stages, the abandoned-payment reminders, its automations and checklist, with live links.",
     { ...subArg, funnel_id: z.uuid() },
     async ({ sub_account_id, funnel_id }) => {
       const a = await reader(sub_account_id);
@@ -86,11 +86,12 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_paid_vsl_funnel",
-    'Change a Paid VSL call booking funnel (admins); only what\'s passed changes. Settings: price (the funnel\'s product follows), video_url, book_after_minutes, calendar_id (its booking pages and automations follow; null clears), whatsapp_channel. Content: landing (the hero\'s heading, subheading, button text), popup (the pop-up\'s heading and subheading, the form\'s button text and thank-you message), player (the watch page\'s heading, subheading, its own video link or null for the funnel\'s, its own unlock minutes or null for the funnel\'s, button text, tag added on unlock, message for people without access). Also qualifying_questions (the booking calendar\'s questions, replaced) and stage_names (rename Registered / Paid / Watched / Booked). Page changes go live at once when the funnel is published. Changing the calendar or WhatsApp channel rebuilds the funnel\'s automations from the template, so do that before editing their copy. Returns the funnel as get_paid_vsl_funnel does.',
+    'Change a Paid VSL call booking funnel (admins); only what\'s passed changes. Settings: price (the funnel\'s product follows), gateway (the checkout\'s payment gateway: razorpay, payu, cashfree, instamojo or stripe; must be connected), video_url, book_after_minutes, calendar_id (its booking pages and automations follow; null clears), whatsapp_channel. Content: landing (the hero\'s heading, subheading, button text), popup (the pop-up\'s heading and subheading, the form\'s button text and thank-you message), player (the watch page\'s heading, subheading, its own video link or null for the funnel\'s, its own unlock minutes or null for the funnel\'s, button text, tag added on unlock, message for people without access). Also qualifying_questions (the booking calendar\'s questions, replaced) and stage_names (rename Registered / Paid / Watched / Booked). Page changes go live at once when the funnel is published. Changing the calendar or WhatsApp channel rebuilds the funnel\'s automations from the template, so do that before editing their copy. Returns the funnel as get_paid_vsl_funnel does.',
     {
       ...subArg,
       funnel_id: z.uuid(),
       price: z.string().trim().min(1).max(40).optional(),
+      gateway: z.enum(["razorpay", "payu", "cashfree", "instamojo", "stripe"]).optional().describe("The checkout's payment gateway (the funnel's product); connect it first with connect_payment_gateway"),
       video_url: videoUrl.optional(),
       book_after_minutes: minutes.optional(),
       calendar_id: z.uuid().nullable().optional(),
@@ -111,12 +112,13 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
       qualifying_questions: bookingQuestionsSchema.optional().describe("Replaces the calendar's booking questions: [{ id (a-z0-9, ≤12), label, kind: text | long | choice, required, options (choice) }], up to 10"),
       stage_names: z.object({ registered: z.string().max(60).optional(), paid: z.string().max(60).optional(), watched: z.string().max(60).optional(), booked: z.string().max(60).optional() }).optional(),
     },
-    async ({ sub_account_id, funnel_id, video_url, book_after_minutes, calendar_id, whatsapp_channel, landing, popup, player, qualifying_questions, stage_names, price }) => {
+    async ({ sub_account_id, funnel_id, video_url, book_after_minutes, calendar_id, whatsapp_channel, landing, popup, player, qualifying_questions, stage_names, price, gateway }) => {
       const a = await admin(sub_account_id);
       const sub = a.scope.subAccountId;
       const res = await ctx.as((tx) =>
         updatePaidVsl(tx, a.scope, funnel_id, {
           price,
+          gateway,
           videoUrl: video_url,
           bookAfterMinutes: book_after_minutes,
           calendarId: calendar_id,

@@ -219,7 +219,7 @@ export const paidVslCall: FunnelTemplate = {
   checklist: ({ settings: s }) => [
     { key: "video", label: "Add the video link (YouTube unlisted, Vimeo or .mp4)", detail: "Funnel settings → Video link. It plays on the watch page with no seeking or speed change.", done: s.videoUrl !== "" },
     { key: "minutes", label: `"Book your call" appears after ${formatWatchDelay(s.bookAfterMinutes)} of watching`, detail: "Funnel settings → Book button after (minutes like 10 or 0.5, or m:ss like 1:30). Counts time actually watched, and remembers where they got to.", done: true },
-    { key: "razorpay", label: "Connect Razorpay (Payments → Connect)", detail: "The checkout uses your own Razorpay account." },
+    { key: "razorpay", label: "Connect your payment gateway (Payments → Connect)", detail: "The checkout uses your own account: Razorpay, PayU, Cashfree, Instamojo or Stripe. The funnel's product uses the one connected (Razorpay first); change it in the funnel's settings or on the product." },
     { key: "product", label: `Check the ${s.price || "₹99"} product in Payments`, detail: "The funnel made it; it goes on sale when you publish. After paying, buyers go straight to the watch page.", done: s.offerProductId !== "" },
     { key: "calendar", label: "Pick the booking calendar in settings", detail: "Then open the booking page and choose it in the booking section.", done: s.calendarId !== "" },
     { key: "questions", label: "Add your qualifying questions to the calendar", detail: "Calendars → the calendar → Booking questions. People answer them when they book." },

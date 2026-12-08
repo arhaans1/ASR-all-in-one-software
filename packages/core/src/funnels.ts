@@ -21,7 +21,7 @@ import {
 } from "./funnel-settings";
 import type { PageContent } from "./page-schema";
 import { createPage, deletePage, publishPage, unpublishPage, withIds } from "./pages";
-import { createProduct } from "./payments";
+import { createProduct, defaultOneTimeGateway } from "./payments";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -268,7 +268,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
         description: null,
         price: priceAmount(settings.price) ?? 99,
         currency: "INR",
-        provider: "razorpay",
+        provider: await defaultOneTimeGateway(tx, scope.subAccountId),
         tags: [],
         successMessage: null,
         redirectUrl: origin && path ? `${origin}${path}` : null,

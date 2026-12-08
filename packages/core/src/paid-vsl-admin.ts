@@ -12,7 +12,8 @@ import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
 import { getForm, saveForm } from "./forms";
 import { getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
 import { getPage, publishPage, savePageContent } from "./pages";
-import { listPaymentAccounts } from "./payments";
+import { listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
+import type { ProviderKey } from "./payment-providers";
 import { renameStage } from "./pipelines";
 import type { WorkflowStep } from "./workflow-schema";
 
@@ -84,6 +85,8 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
   const player = sectionsOf(watchPage?.content).find((x) => x.type === "vsl_watch") ?? null;
   const stageKeyById = Object.fromEntries(Object.entries(f.assets.stageIds ?? {}).map(([k, id]) => [id, k]));
   const rzp = gateways.find((g) => g.provider === "razorpay");
+  const provider = (product?.provider ?? "razorpay") as ProviderKey;
+  const gw = gateways.find((g) => g.provider === provider);
   return {
     id: f.id,
     name: f.name,
@@ -91,6 +94,8 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
     settings: { price: s.price, videoUrl: s.videoUrl, bookAfterMinutes: s.bookAfterMinutes, bookAfter: formatWatchDelay(s.bookAfterMinutes), calendarId: s.calendarId || null, whatsappChannel: s.whatsappChannel, timezone: s.timezone, checkoutLink: s.offerLink || null },
     payment: {
       product: product ? { ...product, amount: product.amount / 100 } : null,
+      // The gateway the checkout uses (the product's), and whether it's connected.
+      gateway: { provider, name: PAYMENT_PROVIDERS[provider] ?? provider, ...(gw ? { connected: true, mode: gw.testMode ? "test" : "live", keyHint: gw.keyHint, webhook: gw.hasWebhookSecret } : { connected: false }) },
       razorpay: rzp ? { connected: true, mode: rzp.testMode ? "test" : "live", keyHint: rzp.keyHint, webhook: rzp.hasWebhookSecret } : { connected: false },
     },
     landing: landing ? { pageId: landing.pageId, slug: landing.slug, hero: hero ? { heading: hero.heading ?? null, subheading: hero.subheading ?? null, ctaLabel: hero.ctaLabel ?? null } : null, popup: landingPage?.content.popup ?? null } : null,
@@ -129,6 +134,8 @@ const nullableText = (max: number) => text(max).nullable();
 export const paidVslUpdateInput = z
   .object({
     price: text(40).min(1).optional(),
+    // The checkout's gateway (the funnel's product); it must be connected.
+    gateway: z.enum(Object.keys(PAYMENT_PROVIDERS) as [ProviderKey, ...ProviderKey[]]).optional(),
     // Not the settings schema's fields themselves: those have defaults, so a key left out would come back as "" / "qr"
     // and wipe the saved value.
     videoUrl: funnelSettingsSchema.shape.videoUrl.unwrap().optional(),
@@ -165,7 +172,7 @@ async function editSections(tx: UserTx, subAccountId: string, pageId: string, li
 const patch = (s: Section, changes: Record<string, unknown>) => ({ ...s, ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) });
 
 /**
- * Changes a Paid VSL funnel: settings (price → the product's amount, video link, minutes before the button, calendar,
+ * Changes a Paid VSL funnel: settings (price → the product's amount, the checkout's gateway, video link, minutes before the button, calendar,
  * WhatsApp channel), the landing page's hero, the pop-up form's header and button, the watch page's player, the
  * calendar's qualifying questions and the pipeline's stage names. Only what's passed changes. Page edits go live at once
  * when the funnel is published (its pages are republished), otherwise they wait for publish.
@@ -186,6 +193,16 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
   if (Object.keys(settings).length) {
     await saveFunnelSettings(tx, scope, funnelId, { ...f.settings, ...settings });
     changed.push("settings");
+  }
+
+  if (input.gateway !== undefined) {
+    const productId = productIdOf(f);
+    if (!productId) throw new UserFacingError("The funnel has no product of its own to change.");
+    const accounts = await listPaymentAccounts(tx, sub);
+    if (!accounts.some((a) => a.provider === input.gateway)) throw new UserFacingError(`Connect ${PAYMENT_PROVIDERS[input.gateway]} first (Payments → Connect, or connect_payment_gateway).`);
+    const rows = await tx.update(products).set({ provider: input.gateway }).where(and(eq(products.subAccountId, sub), eq(products.id, productId))).returning({ id: products.id });
+    if (!rows.length) throw new UserFacingError("The funnel's product no longer exists.");
+    changed.push("gateway");
   }
 
   if (input.landing && Object.keys(input.landing).length) {

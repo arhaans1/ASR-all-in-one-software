@@ -21,9 +21,15 @@ import {
   createRefund,
   getRazorpayPayment,
   getRazorpaySubscription,
+  isRecurringProvider,
   parseWebhook,
+  payuPaymentForm,
+  PHONE_REQUIRED_GATEWAYS,
+  INR_ONLY_GATEWAYS,
+  PROVIDER_KEYS,
   ProviderError,
   verifyCredentials,
+  verifyPayuResponseHash,
   verifyRazorpayLinkCallback,
   verifyRazorpaySubscriptionCallback,
   type BillingInterval,
@@ -31,8 +37,9 @@ import {
   type RazorpayLinkCallback,
 } from "./payment-providers";
 import { descNullsLast } from "./sql-order";
+import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
 
-export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe" } as const;
+export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe", payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo" } as const satisfies Record<ProviderKey, string>;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
 
 // Making an Intl formatter costs 30-70 µs and pages format a value per row, so each currency's is made once.
@@ -77,6 +84,8 @@ export function portalReturnPath(back: unknown, subAccountId: string): string | 
 
 // ── Connected accounts ──────────────────────────────────────────────────────────────
 
+const gatewayMode = z.enum(["test", "live"], { error: "Pick Test or Live" });
+
 export const paymentAccountInput = z.discriminatedUnion("provider", [
   z.object({
     provider: z.literal("razorpay"),
@@ -88,6 +97,34 @@ export const paymentAccountInput = z.discriminatedUnion("provider", [
     provider: z.literal("stripe"),
     secret: z.string().trim().regex(/^(sk|rk)_(test|live)_\w{10,}$/, "Stripe secret keys start with sk_test_, sk_live_ or rk_"),
     webhookSecret: z.string().trim().max(200).optional(),
+  }),
+  // PayU: the merchant key and salt (the salt also checks PayU's replies and webhooks).
+  z.object({
+    provider: z.literal("payu"),
+    mode: gatewayMode,
+    publicKey: z.string().trim().regex(/^[A-Za-z0-9]{4,20}$/, "Paste the PayU merchant key (letters and digits)"),
+    secret: z.string().trim().regex(/^[A-Za-z0-9+/=_.-]{8,200}$/, "Paste the PayU salt"),
+  }),
+  // Cashfree: the App ID and secret key (the secret key also signs Cashfree's webhooks).
+  z
+    .object({
+      provider: z.literal("cashfree"),
+      mode: gatewayMode,
+      publicKey: z.string().trim().regex(/^[A-Za-z0-9_-]{6,100}$/, "Paste the Cashfree App ID"),
+      secret: z.string().trim().regex(/^[A-Za-z0-9_.-]{10,200}$/, "Paste the Cashfree secret key"),
+    })
+    .superRefine((d, ctx) => {
+      // Cashfree's test keys say so (App ID TEST…, secret cfsk_ma_test_…); live keys used in test mode fail at Cashfree anyway.
+      if (d.mode === "live" && (/^TEST/.test(d.publicKey) || /_test_/.test(d.secret))) ctx.addIssue({ code: "custom", path: ["mode"], message: "These are Cashfree test keys: pick Test" });
+      if (d.mode === "test" && /_prod_/.test(d.secret)) ctx.addIssue({ code: "custom", path: ["mode"], message: "These are Cashfree live keys: pick Live" });
+    }),
+  // Instamojo: the API client id and secret, and the private salt (checks Instamojo's webhooks).
+  z.object({
+    provider: z.literal("instamojo"),
+    mode: gatewayMode,
+    publicKey: z.string().trim().regex(/^[A-Za-z0-9]{10,100}$/, "Paste the Instamojo client ID"),
+    secret: z.string().trim().regex(/^[A-Za-z0-9]{10,200}$/, "Paste the Instamojo client secret"),
+    webhookSecret: z.string().trim().regex(/^[A-Za-z0-9]{10,100}$/, "Paste the Instamojo private salt"),
   }),
 ]);
 
@@ -105,6 +142,15 @@ export async function listPaymentAccounts(tx: UserTx, subAccountId: string) {
     .where(eq(paymentAccounts.subAccountId, subAccountId));
 }
 
+/** The order a product made for the person (e.g. a funnel's own product) picks its gateway in: the first one connected. */
+export const DEFAULT_GATEWAY_ORDER = ["razorpay", "payu", "cashfree", "instamojo", "stripe"] as const satisfies readonly ProviderKey[];
+
+/** The gateway for a new one-time product the app makes: the first connected in DEFAULT_GATEWAY_ORDER, else Razorpay. */
+export async function defaultOneTimeGateway(tx: UserTx, subAccountId: string): Promise<ProviderKey> {
+  const connected = new Set((await listPaymentAccounts(tx, subAccountId).catch(() => [])).map((a) => a.provider));
+  return DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p)) ?? "razorpay";
+}
+
 /** Checks the keys with the provider, then stores them encrypted (replacing any earlier ones). */
 export async function connectPaymentAccount(
   tx: UserTx,
@@ -113,9 +159,13 @@ export async function connectPaymentAccount(
   verify: typeof verifyCredentials = verifyCredentials,
 ) {
   const data = paymentAccountInput.parse(input);
-  const publicKey = data.provider === "razorpay" ? data.publicKey : null;
+  const publicKey = "publicKey" in data ? data.publicKey : null;
+  // Razorpay and Stripe keys say whether they're test keys; the other gateways are told (Test / Live).
+  const testMode = "mode" in data ? data.mode === "test" : /_test_/.test(publicKey ?? data.secret);
+  // PayU and Cashfree sign their webhooks with the salt / secret key itself; Instamojo with its private salt.
+  const webhookSecret = data.provider === "payu" || data.provider === "cashfree" ? data.secret : data.webhookSecret;
   try {
-    await verify({ provider: data.provider, publicKey, secret: data.secret });
+    await verify({ provider: data.provider, publicKey, secret: data.secret, testMode });
   } catch (error) {
     if (error instanceof ProviderError) throw new UserFacingError(error.message);
     throw new UserFacingError(`Couldn't reach ${PAYMENT_PROVIDERS[data.provider]}. Try again in a minute.`);
@@ -123,9 +173,9 @@ export async function connectPaymentAccount(
   const values = {
     publicKey,
     encryptedSecret: encryptSecret(data.secret),
-    encryptedWebhookSecret: data.webhookSecret ? encryptSecret(data.webhookSecret) : null,
+    encryptedWebhookSecret: webhookSecret ? encryptSecret(webhookSecret) : null,
     keyHint: data.secret.slice(-4),
-    testMode: /_test_/.test(publicKey ?? data.secret) ? 1 : 0,
+    testMode: testMode ? 1 : 0,
   };
   try {
     await tx
@@ -153,7 +203,7 @@ export const productInput = z
   description: z.string().trim().max(2000).nullable(),
   price: z.coerce.number().min(1, "Price must be at least 1").max(1_000_000),
   currency: z.enum(CURRENCIES),
-  provider: z.enum(["razorpay", "stripe"]),
+  provider: z.enum(PROVIDER_KEYS),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   successMessage: z.string().trim().max(1000).nullable(),
   redirectUrl: z
@@ -189,7 +239,11 @@ export const productInput = z
 })
   .superRefine((d, ctx) => {
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
+    if (INR_ONLY_GATEWAYS.includes(d.provider) && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["currency"], message: `${PAYMENT_PROVIDERS[d.provider]} takes INR prices only` });
     if (!d.billing || d.billing === "one_time") return;
+    if (!isRecurringProvider(d.provider)) {
+      ctx.addIssue({ code: "custom", path: ["provider"], message: `${PAYMENT_PROVIDERS[d.provider]} takes one-time payments only: pick Razorpay or Stripe for subscriptions and instalments` });
+    }
     if (!d.billingInterval) ctx.addIssue({ code: "custom", path: ["billingInterval"], message: "Pick how often to charge" });
     if (d.billingInterval === "year" && (d.billingIntervalCount ?? 1) !== 1) ctx.addIssue({ code: "custom", path: ["billingIntervalCount"], message: "Yearly plans are charged every year" });
     if (d.trialDays && d.billing !== "subscription") ctx.addIssue({ code: "custom", path: ["trialDays"], message: "Free trials are for subscriptions only" });
@@ -340,8 +394,12 @@ async function saasPlanGuard<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    const cause = (error as { cause?: { code?: string; message?: string; constraint_name?: string } }).cause;
     if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    // A subscription or instalments product kept its billing while its gateway changed to a one-time-only one.
+    if (cause?.code === "23514" && cause.constraint_name === "products_recurring_provider_check") {
+      throw new UserFacingError("Subscriptions and instalments need Razorpay or Stripe: PayU, Cashfree and Instamojo take one-time payments only.");
+    }
     throw error;
   }
 }
@@ -638,6 +696,8 @@ export type PublicProduct = {
   trialDays: number;
   /** Limited stock (null: no limit). */
   stock: { limit: number; left: number; soldOut: boolean; showLeft: boolean } | null;
+  /** The gateway needs the buyer's phone (PayU, Cashfree). */
+  phoneRequired: boolean;
 };
 
 export type ProductGst = { rate: number; inclusive: boolean; charge: number; tax: number };
@@ -725,8 +785,9 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
     status: r.status,
     businessName: r.business_name,
     branding: r.branding ?? {},
-    // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved.
-    ready: r.status === "active" && !!r.encrypted_secret && (!recurring || b.has_webhook_secret),
+    phoneRequired: PHONE_REQUIRED_GATEWAYS.includes(r.provider),
+    // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved (and Razorpay or Stripe).
+    ready: r.status === "active" && !!r.encrypted_secret && (!recurring || (b.has_webhook_secret && isRecurringProvider(r.provider))),
   };
 }
 
@@ -806,6 +867,7 @@ export async function startCheckout(
   const cancelUrl = back ? `${origin}${back}` : (input.cancelUrl ?? `${origin}/pay/${productId}`);
   const billing = await billingRowOf(tx, productId);
   if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl }, input.tracking);
+  if (PHONE_REQUIRED_GATEWAYS.includes(r.provider) && customer.phone.replace(/\D/g, "").length < 10) throw new UserFacingError("Enter your phone number.");
   const quote = await quoteCheckout(tx, productId, extras);
   if (!quote) throw new UserFacingError("This product can't be bought right now.");
   if (quote.couponError) throw new UserFacingError(quote.couponError);
@@ -830,12 +892,25 @@ export async function startCheckout(
     if (!done?.id) throw new UserFacingError("This order couldn't be completed. Please try again.");
     return { orderId, url: ret };
   }
+  const creds = await gatewayCredentials(tx, r.sub_account_id, { provider: r.provider, public_key: r.public_key, encrypted_secret: r.encrypted_secret });
   let result;
   try {
     result = await createCheckout(
-      { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) },
-      // Stripe keeps the card when an upsell or downsell follows, so saying yes to it is one click.
-      { orderId, amount: quote.amount, currency: r.currency, productName, description, customer, returnUrl: ret, cancelUrl, saveCard: r.provider === "stripe" && !back && (await productHasOffers(tx, productId)) },
+      creds,
+      {
+        orderId,
+        amount: quote.amount,
+        currency: r.currency,
+        productName,
+        description,
+        customer,
+        returnUrl: ret,
+        cancelUrl,
+        // Stripe keeps the card when an upsell or downsell follows, so saying yes to it is one click.
+        saveCard: r.provider === "stripe" && !back && (await productHasOffers(tx, productId)),
+        notifyUrl: paymentWebhookUrl(origin, r.provider, r.sub_account_id),
+        startUrl: payuStartUrl(origin, orderId, back),
+      },
       f,
     );
   } catch (error) {
@@ -866,7 +941,7 @@ async function startRecurringCheckout(
   ret: { backQuery: string; cancelUrl: string } = { backQuery: "", cancelUrl: `${origin}/pay/${r.id}` },
   tracking: TrackingValues = {},
 ) {
-  if (!b.has_webhook_secret || !b.billing_interval) throw new UserFacingError("This product can't be bought right now.");
+  if (!b.has_webhook_secret || !b.billing_interval || !isRecurringProvider(r.provider)) throw new UserFacingError("This product can't be bought right now.");
   const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret!) };
   const intervalCount = b.billing_interval_count ?? 1;
   const totalCount = b.billing === "instalments" ? b.instalment_count : null;
@@ -982,7 +1057,7 @@ export async function confirmOrder(
   if (!o) return null;
   let status = o.status;
   if (status === "pending" && o.encrypted_secret) {
-    const creds = { provider: o.provider, publicKey: o.public_key, secret: decryptSecret(o.encrypted_secret) };
+    const creds = await gatewayCredentials(tx, o.sub_account_id, { provider: o.provider, public_key: o.public_key, encrypted_secret: o.encrypted_secret });
     // Razorpay's payment link sends the buyer back with a signed result. A valid signature for
     // this order's link is proof of payment; otherwise we ask Razorpay (as for Stripe).
     const signed = o.provider === "razorpay" ? razorpayLinkCallback(callback) : null;
@@ -1006,6 +1081,54 @@ export async function confirmOrder(
     successMessage: o.success_message,
     redirectUrl: status === "paid" && o.redirect_url ? safeHref(o.redirect_url) : null,
   };
+}
+
+
+// ── PayU (a browser form post instead of an API call) ───────────────────────────────
+
+/** A member-portal page to come back to, passed through PayU's return (checked again by /pay/return). */
+const portalBack = (back: string | null | undefined) => (back && /^\/learn\/[0-9a-f-]{36}(\/[A-Za-z0-9_-]+)*$/i.test(back) ? back : null);
+
+/**
+ * PayU's start page for a pending order (withService): the signed form the buyer's browser posts to PayU. Null when
+ * the order isn't a pending PayU order made in the last day. Only the order id (a random uuid) is needed, like the
+ * hosted pages of the other gateways; the hash proves the amount to PayU and holds no secret.
+ */
+export async function payuStartForm(service: UserTx, orderId: string, origin: string, back?: string | null) {
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) return null;
+  const [o] = await service.execute<OrderRow>(sql`select * from app.get_order(${orderId})`);
+  if (!o || o.provider !== "payu" || o.status !== "pending" || !o.encrypted_secret) return null;
+  const [payer] = await service.execute<{ c: { name?: string; email?: string; phone?: string } | null }>(sql`select app.pending_order_payer(${orderId}) as c`);
+  if (!payer?.c) return null;
+  const creds = await gatewayCredentials(service, o.sub_account_id, { provider: o.provider, public_key: o.public_key, encrypted_secret: o.encrypted_secret });
+  const b = portalBack(back);
+  const ret = `${origin.replace(/\/+$/, "")}/api/pay/payu/return/${orderId}${b ? `?back=${encodeURIComponent(b)}` : ""}`;
+  return payuPaymentForm(creds, {
+    txnid: o.provider_ref,
+    amount: o.amount,
+    productInfo: o.product_name,
+    firstname: payer.c.name ?? "",
+    email: payer.c.email ?? "",
+    phone: payer.c.phone ?? "",
+    surl: ret,
+    furl: ret,
+    udf1: orderId,
+  });
+}
+
+/**
+ * PayU posts the result to our surl / furl. The reverse hash (with the salt) must match this order, and then PayU's
+ * Verify Payment API must say "success" (confirmOrder → checkPaid) before the order is marked paid. Returns whether
+ * the reply checked out; the buyer goes to /pay/return either way, which asks PayU again.
+ */
+export async function confirmPayuReturn(service: UserTx, orderId: string, fields: Record<string, string>, f: typeof fetch = fetch, afterPaid?: AfterPaid) {
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) return false;
+  const [o] = await service.execute<OrderRow>(sql`select * from app.get_order(${orderId})`);
+  if (!o || o.provider !== "payu" || !o.encrypted_secret) return false;
+  const salt = decryptSecret(o.encrypted_secret);
+  if (fields.txnid !== o.provider_ref || fields.udf1 !== orderId || !verifyPayuResponseHash(salt, fields)) return false;
+  if (fields.status === "success") await confirmOrder(service, orderId, f, afterPaid);
+  return true;
 }
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : Array.isArray(v) ? (v[0] ?? "") : "");
@@ -1525,7 +1648,8 @@ export async function processRefund(
     return { status: ok ? ("succeeded" as const) : ("failed" as const), error };
   };
   if (!c.encrypted_secret) return finish(false, null, `${name} isn't connected any more. Connect it again, or refund in your ${name} dashboard.`, null);
-  const creds = { provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) };
+  const sealed = c.encrypted_secret;
+  const creds = await service((tx) => gatewayCredentials(tx, c.sub_account_id, { provider: c.provider, public_key: c.public_key, encrypted_secret: sealed }));
   let paymentId = c.provider_payment_id;
   let foundId: string | null = null;
   if (!paymentId) {
