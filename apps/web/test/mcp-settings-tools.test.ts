@@ -78,6 +78,8 @@ describe("MCP settings tools", () => {
       logoUrl: null,
       metaBusinessId: "510878439923195",
       welcomeVideoUrl: null,
+      metaInstructions: null,
+      metaVideoUrl: null,
       url: `https://crm.example.test/agency/${AG}/settings`,
     });
     const out = await setup()("update_agency_settings")({ agency_id: AG, welcome_video_url: "https://loom.test/v" });
@@ -88,6 +90,9 @@ describe("MCP settings tools", () => {
       ["agency", { name: "Bright Media", primaryColor: "#1d4ed8" }],
       ["onboarding", { metaBusinessId: "", welcomeVideoUrl: "https://loom.test/v" }],
     ]);
+    // The Meta step's instructions and video go through only when passed.
+    await setup()("update_agency_settings")({ agency_id: AG, meta_instructions: "Add both pages.", meta_video_url: "https://loom.test/meta" });
+    expect(calls.at(-1)).toEqual(["onboarding", { metaBusinessId: "", welcomeVideoUrl: "https://loom.test/v", metaInstructions: "Add both pages.", metaVideoUrl: "https://loom.test/meta" }]);
     await expect(setup()("update_agency_settings")({ agency_id: STAFF, name: "New" })).rejects.toThrow(/Only agency owners/);
     await expect(setup()("get_agency_settings")({ agency_id: OTHER })).rejects.toThrow(/not a member/);
   });
