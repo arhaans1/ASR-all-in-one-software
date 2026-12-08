@@ -506,6 +506,26 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 
+## Webinars: settings, questions, host console and YouTube
+
+The webinar editor and host console. Needs the Webinars module. Webinar ids come from `list_webinars`; registrations,
+analytics and watch time are `list_webinar_registrations` and `get_webinar_analytics`.
+
+| Tool | What it does |
+|---|---|
+| `get_webinar` | `webinar_id`: every setting (kind, status, video / stream and Zoom/Meet links, time zone, live start or evergreen schedule, room, `moments`, reminder emails, replay, tags, pitch time) and its links: editor, registration page `/w/<id>`, tracked join link. |
+| `create_webinar` | `title`, plus any `update_webinar` setting: a draft, evergreen at 11:00 and 19:00 unless set otherwise. |
+| `update_webinar` | `webinar_id` and only what changes: `title`, `description`, `kind` (`live` / `evergreen`), `status` (`published` opens registration), `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live; `"2026-12-10T19:00"` in the webinar's time zone), `daily_times`, `schedule` (`weekdays`, `specificDates`, `blackoutDates`, `justInTime`, `instantWatch`, `sessionsShown`; merged), `room` (`hostName`, `hostTitle`, `chat`, `attendees`, `reactions`, `lateJoinMinutes`; merged), `moments` (scripted chat, offers, polls, handouts, announcements; replaces the list), `reminders` (by kind; merged), `password` (`null` removes it), `replay_hours`, `tags`, `pitch_at_seconds`. The editor's checks apply. |
+| `delete_webinar` | `webinar_id`: deletes it with its registrations, questions and chat. Contacts stay. |
+| `copy_webinar_as_evergreen` | `webinar_id` of a live webinar whose session has ended: a draft evergreen copy that replays the live chat, offers, polls and handouts at the times they were shown. |
+| `list_webinar_questions` | `webinar_id`: attendees' questions, newest first, with answers and whether hidden. |
+| `answer_webinar_question` | `question_id`, `answer` (the attendee sees it in the room; `""` removes it) and/or `hidden`. |
+| `get_webinar_live` | `webinar_id` of a live webinar: the host console (status, minutes in, what's showing, chat mode, viewers, registered, moments, poll votes, the latest chat messages, attendees online). |
+| `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
+| `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
+| `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
+| `disconnect_youtube` | Disconnects the account's YouTube channel. |
+
 ## Payments: refunds, subscriptions, tax invoices, gateways
 
 The rest of the Payments page. Needs the Payments module; the database checks the refund / manage-payments permissions, and gateway calls use the client's own keys as the app's trusted server step, after the person's request is recorded. Ids are checked to belong to the account. Amounts are in rupees (or the currency's main unit).
@@ -570,9 +590,6 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
 | `revoke_team_invitation` | Cancels a pending invitation of this client account. |
 | `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
-| `create_webinar` | A draft webinar (evergreen, 11:00 and 19:00). Returns `url` (editor) and `registrationUrl` (`/w/<id>`). |
-| `update_webinar` | `title`, `description`, `kind`, `status`, `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live), `daily_times` (evergreen), `replay_hours`, `tags`, `password` (empty removes it). Only what's passed changes; the room, timed moments, schedule extras and reminder texts stay as set in the editor. The same checks as the editor (a live one needs `starts_at`; publishing needs a video or, live, a join link). |
-| `delete_webinar` | Deletes a webinar and its registrations. |
 | `delete_course` | Deletes a course with its content, students' access and progress (admins). |
 | `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
