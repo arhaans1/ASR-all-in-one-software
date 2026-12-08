@@ -388,6 +388,18 @@ Changing rules needs an admin with Automations, the same as the rules page.
 | `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
 | `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
 
+## Custom field groups
+
+Who can change custom fields (`settings.edit`, enforced by RLS) manages groups; `list_custom_fields` shows fields by
+group.
+
+| Tool | What it does |
+|---|---|
+| `create_custom_field` `group` | Puts the new field under that group (by name; made if missing). |
+| `save_custom_field_group` | Adds a group (`name`), renames one (`group_id` + `name`; not the system groups) and / or moves it (`move` up / down). `object` contact (default) or opportunity. |
+| `delete_custom_field_group` | Deletes a group; its fields move to Ungrouped with their values. |
+| `move_custom_fields` | `field_keys` into `group_id` (null: Ungrouped). |
+
 ## Contact activity
 
 | Tool | What it does |

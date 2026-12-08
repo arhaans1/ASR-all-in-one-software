@@ -1,5 +1,10 @@
 import "server-only";
 import {
+  createCustomFieldGroup,
+  deleteCustomFieldGroup,
+  moveCustomFieldGroup,
+  moveCustomFields,
+  renameCustomFieldGroup,
   ACTIVITY_KINDS,
   contactActivity,
   type ActivityKind,
@@ -190,7 +195,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_custom_field",
-    "Add a contact (or deal) custom field (admins). Its key (returned) is how forms (create_form kind custom), update_contact and merge fields such as {{contact.<key>}} refer to it. Types: text, textarea, list (text-box list: several entries; give them one per line, stored as a list), email, phone, url, number, monetary, select / multi_select / radio (need options), checkbox (yes/no), date, time (stored HH:MM), datetime (stored YYYY-MM-DDTHH:MM, local time). If a field with the same name exists, its key is returned instead.",
+    "Add a contact (or deal) custom field (admins), optionally under a group. Its key (returned) is how forms (create_form kind custom), update_contact and merge fields such as {{contact.<key>}} refer to it. Types: text, textarea, list (text-box list: several entries; give them one per line, stored as a list), email, phone, url, number, monetary, select / multi_select / radio (need options), checkbox (yes/no), date, time (stored HH:MM), datetime (stored YYYY-MM-DDTHH:MM, local time). If a field with the same name exists, its key is returned instead.",
     {
       ...subArg,
       label: z.string().min(1).max(60).describe("Field name, e.g. Budget"),
@@ -198,17 +203,73 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       options: z.array(z.string().min(1).max(200)).max(100).optional().describe("Choices for select, multi_select and radio"),
       placeholder: z.string().max(100).optional(),
       object: z.enum(["contact", "opportunity"]).default("contact"),
+      group: z.string().min(1).max(40).optional().describe("Group (heading) to put a new field under, by name; made if it doesn't exist"),
     },
-    async ({ sub_account_id, label, type, options, placeholder, object }) => {
+    async ({ sub_account_id, label, type, options, placeholder, object, group }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const existing = (await listCustomFields(tx, sub, object)).find((f) => f.label.toLowerCase() === label.trim().toLowerCase());
         if (existing) return { id: existing.id, key: existing.key, label: existing.label, type: existing.type, options: existing.options, created: false };
         const id = await createCustomField(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { object, label, type, options: options ?? [], placeholder });
+        if (group) {
+          const g = (await listCustomFieldGroups(tx, sub, object)).find((x) => x.name.toLowerCase() === group.trim().toLowerCase());
+          await moveCustomFields(tx, sub, [id], g?.id ?? (await createCustomFieldGroup(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { object, name: group })));
+        }
         const f = (await listCustomFields(tx, sub, object)).find((x) => x.id === id)!;
         return { id: f.id, key: f.key, label: f.label, type: f.type, options: f.options, created: true };
       });
+    },
+  );
+
+  tool(
+    "save_custom_field_group",
+    "Add a custom field group (a heading fields show under on the contact or deal page), rename one (group_id), or move it up / down. The system groups (Qualifying details, Tracking details) can move but not be renamed. Admins (who can change custom fields).",
+    { ...subArg, object: z.enum(["contact", "opportunity"]).default("contact"), group_id: z.uuid().optional(), name: z.string().min(1).max(40).optional(), move: z.enum(["up", "down"]).optional() },
+    async ({ sub_account_id, object, group_id, name, move }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (!group_id && !name) throw new UserFacingError("Give a name to add a group, or group_id to change one.");
+      const id = await ctx.as(async (tx) => {
+        let gid = group_id;
+        if (!gid) gid = await createCustomFieldGroup(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { object, name: name! });
+        else if (name) await renameCustomFieldGroup(tx, sub, gid, name);
+        if (move) await moveCustomFieldGroup(tx, sub, object, gid, move);
+        return gid;
+      });
+      return { id };
+    },
+  );
+
+  tool(
+    "delete_custom_field_group",
+    "Delete a custom field group; its fields move to Ungrouped and keep their values. Not the system groups. Admins.",
+    { ...subArg, group_id: z.uuid() },
+    async ({ sub_account_id, group_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => deleteCustomFieldGroup(tx, a.scope.subAccountId, group_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "move_custom_fields",
+    "Put custom fields (by key, from list_custom_fields) under a group (group_id), or Ungrouped (group_id null), after the fields already there. Admins.",
+    { ...subArg, object: z.enum(["contact", "opportunity"]).default("contact"), field_keys: z.array(z.string().min(1).max(80)).min(1).max(500), group_id: z.uuid().nullable() },
+    async ({ sub_account_id, object, field_keys, group_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        const defs = await listCustomFields(tx, sub, object);
+        const ids = field_keys.map((k) => {
+          const f = defs.find((d) => d.key === k);
+          if (!f) throw new UserFacingError(`No ${object === "contact" ? "contact" : "deal"} field with the key "${k}" (list_custom_fields shows them).`);
+          return f.id;
+        });
+        await moveCustomFields(tx, sub, ids, group_id);
+      });
+      return { ok: true };
     },
   );
 
