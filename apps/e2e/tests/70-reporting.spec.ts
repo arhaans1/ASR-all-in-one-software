@@ -51,4 +51,16 @@ test("Reporting: tiles and charts count the same calendar days, in the account's
   await expect(page).toHaveURL(/days=30/);
   await expect(tile("New leads").locator("p.text-2xl")).toHaveText("4");
   await expect(page.getByRole("img", { name: /^New leads per day:/ })).toHaveAccessibleName("New leads per day: 4 in total");
+
+  // Print or save as PDF: the report alone, without the app's menu, the button or the links to other reports.
+  const print = page.getByRole("button", { name: "Print or save as PDF" });
+  await expect(print).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(print).toBeHidden();
+  await expect(page.locator("aside[data-safe-area=side]")).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Reports" })).toBeHidden();
+  await expect(page.getByRole("img", { name: /^New leads per day:/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "page");
+  await page.emulateMedia({ media: "screen" });
+  await expect(page.locator("aside[data-safe-area=side]")).toBeVisible();
 });

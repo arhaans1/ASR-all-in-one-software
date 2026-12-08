@@ -2,6 +2,7 @@ import { formatMoney, pipelineReport, reportDays, stageConversion } from "@asr/c
 import Link from "next/link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
+import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -34,7 +35,7 @@ export default async function PipelineReportPage({ params, searchParams }: { par
         title="Pipeline"
         description="How many deals reach each stage, how many move on, and how long they stay."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<RangeTabs base={base} days={days} query={r.pipelineId ? `pipeline=${r.pipelineId}` : undefined} />}
+        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={r.pipelineId ? `pipeline=${r.pipelineId}` : undefined} /><PrintReportButton /></div>}
       />
       {r.pipelines.length > 1 && (
         <div className="mb-4">
