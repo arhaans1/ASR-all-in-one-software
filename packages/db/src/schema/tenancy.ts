@@ -123,7 +123,7 @@ export const subAccounts = pgTable(
     check("sub_accounts_kind_check", sql`${t.kind} in ('client', 'internal')`),
     check("sub_accounts_status_check", sql`${t.status} in ('active', 'suspended')`),
     check("sub_accounts_management_check", sql`${t.management} in ('managed', 'self')`),
-    check("sub_accounts_funnel_type_check", sql`${t.funnelType} in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')`),
+    check("sub_accounts_funnel_type_check", sql`${t.funnelType} ~ '^[a-z][a-z0-9_]{1,63}$'`),
     // Target for the composite foreign keys on every tenant table.
     unique("sub_accounts_id_agency_key").on(t.id, t.agencyId),
     index("sub_accounts_agency_idx").on(t.agencyId),

@@ -4,6 +4,7 @@ import { getClientIntake, listIntakeUploads } from "./client-intake";
 import { intakeStepsDone, type IntakeStepKey } from "./client-intake-form";
 import { summarizeProject } from "./project-progress";
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
+import { accountFunnelTypeName } from "./agency-funnel-types";
 import { getFunnelType, getProject } from "./projects";
 
 /**
@@ -63,6 +64,8 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
   const checklist = onboardingChecklist(intakeDone, project ? project.phases.flatMap((p) => p.tasks) : null);
   return {
     funnelType,
+    /** Its name, for the client too (who can't read the agency's list). */
+    funnelTypeName: await accountFunnelTypeName(tx, subAccountId, funnelType),
     projects: list,
     project,
     intake: { status: intake.status, completion: intake.completion },

@@ -4633,6 +4633,89 @@ describe("Library (docs/ONBOARDING-REVAMP.md §4, §9)", () => {
   });
 });
 
+describe("funnel types per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
+  const F = {} as Record<"owner" | "staff" | "client" | "agency" | "sub", string>;
+  const phases: import("../src/schema").FunnelTemplatePhase[] = [{ name: "Build", dueAfter: "approval", dueDays: 5, tasks: [{ name: "Build the page", owner: "team" }, { name: "Approve it", owner: "client", isApproval: true, taskKey: "approve_copy" }] }];
+
+  beforeAll(async () => {
+    const { agencyMembers } = await import("../src/schema");
+    F.owner = await t.createUser("funnels-owner@example.com");
+    F.staff = await t.createUser("funnels-staff@example.com");
+    F.client = await t.createUser("funnels-client@example.com");
+    F.agency = await as(F.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Funnel Types Agency', 'funnel-types-agency') as id`))[0]!.id);
+    await t.admin.insert(agencyMembers).values({ agencyId: F.agency, userId: F.staff, role: "staff" });
+    await t.admin.execute(sql`update memberships set role_id = (select id from roles where key = 'agency_staff' and agency_id is null) where user_id = ${F.staff} and agency_id = ${F.agency}`);
+    [F.sub] = await as(F.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: F.agency, name: "Funnel Client" }).returning({ id: subAccounts.id })).map((r) => r.id) as [string]);
+    await as(F.owner, (tx) => tx.insert(subAccountMembers).values({ agencyId: F.agency, subAccountId: F.sub, userId: F.client, role: "user", modules: ["onboarding"] }));
+  });
+
+  const setType = (who: string, type: string | null) => as(who, (tx) => tx.execute(sql`select app.set_funnel_type(${F.sub}, ${type})`));
+
+  it("before the agency customises, accounts pick from the built-in list", async () => {
+    await setType(F.owner, "vsl_call");
+    expect(await pgError(setType(F.owner, "agency_workshop"))).toBe("22023");
+    expect(await pgError(setType(F.owner, "Not A Key"))).toBe("22023");
+  });
+
+  it("only people with Client delivery setup add and change types; keys and templates are checked; the team reads them", async () => {
+    const { agencyFunnelTypes } = await import("../src/schema");
+    const row = { agencyId: F.agency, key: "vsl_call", name: "VSL call", projectName: "VSL Call Funnel", template: phases };
+    expect(await pgError(as(F.staff, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    expect(await pgError(as(F.client, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    // New keys start with agency_ (built-in ones may be copied); names, builder type and the template are checked.
+    const bad = (patch: Record<string, unknown>) => pgError(as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values({ ...row, key: "agency_bad", ...patch } as typeof row)));
+    expect(await bad({ key: "workshop" })).toBe("22023");
+    expect(await bad({ name: " " })).toBe("22023");
+    expect(await bad({ builderType: "Not valid" })).toBe("22023");
+    expect(await bad({ template: [{ name: "", tasks: [] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", tasks: [{ name: "T", owner: "nobody" }] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", dueDays: 400, tasks: [] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", dueAfter: "launch", tasks: [] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", tasks: [{ name: "T", owner: "client", isOnboarding: true }] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", tasks: [{ name: "T", owner: "team", taskKey: "Bad Key" }] }] })).toBe("22023");
+    // The owner adds the built-in one and an own one; updated_by is the person.
+    const [vsl] = await as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values(row).returning());
+    expect(vsl!.updatedBy).toBe(F.owner);
+    await as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values({ ...row, key: "agency_workshop", name: "Workshop", projectName: "Workshop Funnel", position: 1 }));
+    expect(await pgError(as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values({ ...row, key: "agency_workshop" })))).toBe("23505");
+    // A key never changes (the column can't even be updated); renaming changes the name.
+    expect(await pgError(as(F.owner, (tx) => tx.update(agencyFunnelTypes).set({ key: "agency_other" }).where(eq(agencyFunnelTypes.id, vsl!.id))))).toBe("42501");
+    expect(await pgError(t.admin.update(agencyFunnelTypes).set({ key: "agency_other" }).where(eq(agencyFunnelTypes.id, vsl!.id)))).toBe("22023");
+    expect(await as(F.owner, (tx) => tx.update(agencyFunnelTypes).set({ name: "VSL booking" }).where(eq(agencyFunnelTypes.id, vsl!.id)).returning())).toHaveLength(1);
+    // The agency team reads them; the client and other agencies don't; staff can't change them; no deletes.
+    expect(await as(F.staff, (tx) => tx.select().from(agencyFunnelTypes).where(eq(agencyFunnelTypes.agencyId, F.agency)))).toHaveLength(2);
+    expect(await as(F.client, (tx) => tx.select().from(agencyFunnelTypes))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(agencyFunnelTypes).where(eq(agencyFunnelTypes.agencyId, F.agency)))).toEqual([]);
+    expect(await as(F.staff, (tx) => tx.update(agencyFunnelTypes).set({ name: "X" }).where(eq(agencyFunnelTypes.agencyId, F.agency)).returning())).toEqual([]);
+    expect(await pgError(as(F.owner, (tx) => tx.delete(agencyFunnelTypes).where(eq(agencyFunnelTypes.id, vsl!.id))))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(agencyFunnelTypes)))).toBe("42501");
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'agency_funnel_types' and agency_id = ${F.agency} and actor_user_id = ${F.owner}`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(3);
+  });
+
+  it("once customised, accounts pick the agency's live types; the account keeps an archived one; everyone in the account reads its name", async () => {
+    const { agencyFunnelTypes } = await import("../src/schema");
+    // Built-in keys the agency didn't copy are gone; its own key works.
+    expect(await pgError(setType(F.owner, "cam"))).toBe("22023");
+    await setType(F.owner, "agency_workshop");
+    const name = (who: string) => as(who, (tx) => tx.execute<{ name: string | null }>(sql`select app.funnel_type_name(${F.sub}) as name`)).then((r) => r[0]!.name);
+    expect(await name(F.client)).toBe("Workshop");
+    expect(await name(F.staff)).toBe("Workshop");
+    expect(await name(ids.ownerB)).toBeNull();
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.funnel_type_name(${F.sub})`)))).toBe("42501");
+    // Archived: no new picks, but the account on it may keep it.
+    await as(F.owner, (tx) => tx.update(agencyFunnelTypes).set({ archivedAt: new Date() }).where(and(eq(agencyFunnelTypes.agencyId, F.agency), eq(agencyFunnelTypes.key, "agency_workshop"))));
+    await setType(F.owner, "agency_workshop");
+    await setType(F.owner, "vsl_call");
+    expect(await pgError(setType(F.owner, "agency_workshop"))).toBe("22023");
+    await setType(F.owner, null);
+    // Only people who can edit projects there set it.
+    expect(await pgError(setType(F.client, "vsl_call"))).toBe("42501");
+  });
+});
+
 describe("client onboarding intake", () => {
   it("the client and the team read and fill the answers; nobody else does", async () => {
     const { clientIntake } = await import("../src/schema");
