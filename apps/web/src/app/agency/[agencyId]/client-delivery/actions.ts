@@ -7,6 +7,7 @@ import {
   DELIVERY_STARTERS,
   reorderAgencyFunnelTypes,
   saveLibraryTemplate,
+  saveOnboardingSteps,
   startAgencyDelivery,
   updateAgencyFunnelType,
   UserFacingError,
@@ -14,6 +15,7 @@ import {
   type DeliveryStarter,
   type FunnelTypePhase,
   type LibraryTemplateFolder,
+  type OnboardingStep,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -97,4 +99,16 @@ export async function reorderFunnelTypesAction(agencyId: string, keys: string[])
     revalidatePath(page(agencyId));
     return null;
   }, "reorderFunnelTypes");
+}
+
+// ── Onboarding steps ────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Saves the onboarding checklist; null goes back to the built-in steps. */
+export async function saveOnboardingStepsAction(agencyId: string, steps: OnboardingStep[] | null): Promise<DataResult<{ customised: boolean; steps: OnboardingStep[] }>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    const saved = await asUser((tx) => saveOnboardingSteps(tx, agencyId, steps));
+    revalidatePath(page(agencyId));
+    return saved;
+  }, "saveOnboardingSteps");
 }

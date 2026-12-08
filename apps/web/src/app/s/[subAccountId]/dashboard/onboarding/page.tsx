@@ -71,6 +71,7 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
   }
 
   const [intake, uploads] = await asUser((tx) => Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId)]));
+  const settings = onboardingSettings(ctx.agency.branding);
   return (
     <>
       {toggle}
@@ -78,7 +79,7 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
       <IntakeForm
         initial={{ answers: intake.answers, status: intake.status, secretsSaved: intake.secretsSaved, uploads }}
         startStep={sp.step}
-        meta={{ agencyName: ctx.agency.name, businessId: onboardingSettings(ctx.agency.branding).metaBusinessId }}
+        meta={{ agencyName: ctx.agency.name, businessId: settings.metaBusinessId, instructions: settings.metaInstructions, videoUrl: settings.metaVideoUrl }}
         onSaveSection={saveIntakeSectionAction.bind(null, subAccountId)}
         onSaveSecret={saveIntakeSecretAction.bind(null, subAccountId)}
         onConnectGateway={connectIntakeGatewayAction.bind(null, subAccountId)}

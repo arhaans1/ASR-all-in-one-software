@@ -49,7 +49,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
   const agencySettings = (a: { id: string; name: string; branding: Record<string, unknown> }) => {
     const brand = resolveBranding(a.branding);
     const onboarding = onboardingSettings(a.branding);
-    return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, url: settingsUrl(a.id) };
+    return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, metaInstructions: onboarding.metaInstructions, metaVideoUrl: onboarding.metaVideoUrl, url: settingsUrl(a.id) };
   };
   const settingsUrl = (agencyId: string) => `${ctx.origin}/agency/${agencyId}/settings`;
 
@@ -120,24 +120,31 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_agency_settings",
-    "Change the agency's name, brand colour (#rrggbb, dark enough for white button text), Meta Business ID or welcome video link (https; \"\" removes either). Agency owners only. Pass only what changes; the logo is changed in the app.",
+    "Change the agency's name, brand colour (#rrggbb, dark enough for white button text), Meta Business ID, welcome video link, or the Meta access instructions and video shown on the client's Meta step (links are https; \"\" removes one). Agency owners only. Pass only what changes; the logo is changed in the app.",
     {
       agency_id: z.uuid(),
       name: z.string().min(2).max(100).optional(),
       primary_color: z.string().max(7).optional(),
       meta_business_id: z.string().max(20).optional(),
       welcome_video_url: z.string().max(1000).optional(),
+      meta_instructions: z.string().max(1000).optional(),
+      meta_video_url: z.string().max(1000).optional(),
     },
-    async ({ agency_id, name, primary_color, meta_business_id, welcome_video_url }) => {
+    async ({ agency_id, name, primary_color, meta_business_id, welcome_video_url, meta_instructions, meta_video_url }) => {
       const before = await agency(agency_id);
       if (before.role !== "owner" && before.role !== "platform_admin") throw new UserFacingError("Only agency owners can change these settings.");
       const now = agencySettings(before.agency);
       if (name !== undefined || primary_color !== undefined) {
         await ctx.as((tx) => updateAgencySettings(tx, agency_id, { name: name ?? now.name, primaryColor: primary_color ?? now.primaryColor }));
       }
-      if (meta_business_id !== undefined || welcome_video_url !== undefined) {
+      if (meta_business_id !== undefined || welcome_video_url !== undefined || meta_instructions !== undefined || meta_video_url !== undefined) {
         await ctx.as((tx) =>
-          updateOnboardingSettings(tx, agency_id, { metaBusinessId: meta_business_id ?? now.metaBusinessId ?? "", welcomeVideoUrl: welcome_video_url ?? now.welcomeVideoUrl ?? "" }),
+          updateOnboardingSettings(tx, agency_id, {
+            metaBusinessId: meta_business_id ?? now.metaBusinessId ?? "",
+            welcomeVideoUrl: welcome_video_url ?? now.welcomeVideoUrl ?? "",
+            ...(meta_instructions !== undefined ? { metaInstructions: meta_instructions } : {}),
+            ...(meta_video_url !== undefined ? { metaVideoUrl: meta_video_url } : {}),
+          }),
         );
       }
       return agencySettings((await agency(agency_id)).agency);
