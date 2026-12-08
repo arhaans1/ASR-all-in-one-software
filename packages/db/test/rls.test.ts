@@ -5872,3 +5872,50 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
     }
   });
 });
+
+describe("sheets (docs/SHEETS.md)", () => {
+  it("same access as docs: docs.view reads, docs.edit writes, docs.delete bins and deletes; other agencies and visitors see nothing", async () => {
+    const { sheets, sheetVersions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    const data = { id: "wb", sheetOrder: ["s1"], sheets: { s1: { id: "s1", name: "Sheet1", rowCount: 10, columnCount: 5, cellData: {} } } };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sheets).values({ ...base, title: "Nope", data, createdBy: ids.clientUser })))).toBe("42501");
+    const [sheet] = await as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Leads", data, createdBy: ids.clientAdmin }).returning());
+    expect(sheet!.updatedBy).toBe(ids.clientAdmin);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Spoof", data, createdBy: ids.ownerA })))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(sheets))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(sheets))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(sheets)).catch(() => [])).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(sheets).values({ ...base, title: "X", data, createdBy: ids.ownerB })))).toBe("42501");
+
+    // A member given Docs reads and edits (and becomes the last editor), but can't bin or delete.
+    await t.admin.update(sam).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    try {
+      expect((await as(ids.clientUser, (tx) => tx.select().from(sheets))).map((s) => s.title)).toEqual(["Leads"]);
+      const [edited] = await as(ids.clientUser, (tx) => tx.update(sheets).set({ title: "Leads 2026", updatedBy: ids.clientAdmin }).where(eq(sheets.id, sheet!.id)).returning());
+      expect(edited!.updatedBy).toBe(ids.clientUser);
+      // Moving it to a folder isn't an edit: the last editor stays.
+      const [moved] = await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ libraryFolder: "general" }).where(eq(sheets.id, sheet!.id)).returning());
+      expect(moved!.updatedBy).toBe(ids.clientUser);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheets).set({ archivedAt: new Date() }).where(eq(sheets.id, sheet!.id))))).toBe("42501");
+      expect(await as(ids.clientUser, (tx) => tx.delete(sheets).where(eq(sheets.id, sheet!.id)).returning())).toEqual([]);
+      const [v] = await as(ids.clientUser, (tx) => tx.insert(sheetVersions).values({ ...base, sheetId: sheet!.id, revision: 2, title: "Leads", data, createdBy: ids.clientUser }).returning());
+      expect(await as(ids.clientAdmin, (tx) => tx.update(sheetVersions).set({ label: "x" }).where(eq(sheetVersions.id, v!.id)).returning())).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.delete(sheetVersions).where(eq(sheetVersions.id, v!.id)).returning())).toEqual([]);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheetVersions).set({ sheetId: ids.subA2 }).where(eq(sheetVersions.id, v!.id))))).toBe("42501");
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    }
+    expect(await as(ids.clientUser, (tx) => tx.select().from(sheetVersions))).toEqual([]);
+
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(sheets).set({ subAccountId: ids.subA2 }).where(eq(sheets.id, sheet!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(sheets).set({ createdBy: ids.ownerA }).where(eq(sheets.id, sheet!.id))))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ archivedAt: new Date() }).where(eq(sheets.id, sheet!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ archivedAt: null }).where(eq(sheets.id, sheet!.id)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: " ", data, createdBy: ids.clientAdmin })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Bad", data: [1], createdBy: ids.clientAdmin })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Bad", data, source: "pdf", createdBy: ids.clientAdmin })))).toBe("23514");
+    expect((await as(ids.clientAdmin, (tx) => tx.delete(sheets).where(eq(sheets.id, sheet!.id)).returning())).length).toBe(1);
+    expect(await t.admin.select().from(sheetVersions).where(eq(sheetVersions.sheetId, sheet!.id))).toEqual([]);
+  });
+});

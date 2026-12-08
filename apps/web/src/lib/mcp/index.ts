@@ -6,6 +6,7 @@ import { communityTools } from "./tools-community";
 import { crmTools } from "./tools-crm";
 import { documentTools } from "./tools-documents";
 import { docTools } from "./tools-docs";
+import { sheetTools } from "./tools-sheets";
 import { helpTools } from "./tools-help";
 import { supportTools } from "./tools-support";
 import { domainTools } from "./tools-domains";
@@ -106,6 +107,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   paymentGatewayTools(tool, ctx);
   documentTools(tool, ctx);
   docTools(tool, ctx);
+  sheetTools(tool, ctx);
   helpTools(tool, ctx);
   supportTools(tool, ctx);
   projectTools(tool, ctx);

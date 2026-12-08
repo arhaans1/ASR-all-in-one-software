@@ -41,6 +41,8 @@ import {
   savePageContent,
   setPageSeo,
   setPageFonts,
+  getFunnelLook,
+  setFunnelLook,
   storedThemeSchema,
   sectionSchema,
   SECTION_LABELS,
@@ -615,6 +617,31 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           steps: f.steps.map((s) => ({ name: s.name, kind: s.kind, liveUrl: s.slug ? urls(sub).live(s.slug) : null })),
           url: funnelUrl(sub, funnel_id),
         };
+      });
+    },
+  );
+
+  tool(
+    "set_funnel_look",
+    'Set the look of every section page in a funnel at once (admins): brand colour (#rrggbb), style (light or dark), font (sans = Modern, serif = Classic) and Google fonts for headings and text (heading_font, body_font; null or "" back to the default). Omitted fields are kept on each page. Changes the drafts; publish_funnel makes them live. Website (HTML) pages keep their own look. Call with no fields to read the current look (the first page\'s).',
+    {
+      ...subArg,
+      funnel_id: z.uuid(),
+      primary_color: z.string().optional(),
+      style: z.enum(["light", "dark"]).optional(),
+      font: z.enum(["sans", "serif"]).optional(),
+      heading_font: z.string().max(40).nullable().optional(),
+      body_font: z.string().max(40).nullable().optional(),
+    },
+    async ({ sub_account_id, funnel_id, primary_color, style, font, heading_font, body_font }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const changing = [primary_color, style, font, heading_font, body_font].some((v) => v !== undefined);
+        const result = changing ? await setFunnelLook(tx, sub, funnel_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font }) : null;
+        const look = await getFunnelLook(tx, sub, funnel_id);
+        return { ...(result ? { updatedPages: result.updated, skippedHtmlPages: result.skipped } : {}), look: look.theme, sectionPages: look.sectionPages, htmlPages: look.htmlPages, url: funnelUrl(sub, funnel_id) };
       });
     },
   );
