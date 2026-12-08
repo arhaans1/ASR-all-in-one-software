@@ -34,6 +34,7 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `rename_pipeline_stage` | New `name` for `stage_id` (unique in its pipeline, ignoring case). |
 | `reorder_pipeline_stages` | Every stage id of the pipeline, once each, in the new order. |
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
+| `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
 
 Every pipeline reply is `{ id, name, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
