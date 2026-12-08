@@ -32,7 +32,7 @@ import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 import { answerText, signaturePath } from "./form-signature";
-import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
+import { cleanPageUrl, cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
 import { accountTimeZones } from "./custom-values";
@@ -464,25 +464,28 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   const cleanMeta: Record<string, string> = Object.fromEntries(
     Object.entries(meta)
       .filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && !k.startsWith("survey_") && typeof v === "string")
-      .map(([k, v]) => [k, v.slice(0, 300)])
+      // forms.js's internal parameters (asr_trk, asr_style…) never stay on a stored address.
+      .map(([k, v]) => [k, (((k === "page" || k === "referrer") && cleanPageUrl(v)) || v).slice(0, 300)])
       .slice(0, 15),
   );
   if (score !== null) cleanMeta.survey_score = String(Math.max(-9999999, Math.min(9999999, score)));
   if (outcomeIndex !== null) cleanMeta.survey_outcome = String(outcomeIndex);
-  await tx.execute(
-    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb)`,
+  const [saved] = await tx.execute<{ id: string | null }>(
+    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb) as id`,
   );
+  // The contact the response went to: only for the server (the checkout hand-off), never sent to the browser.
+  const contactId = saved?.id ?? null;
   if (disqualified) {
     const d = form.settings.disqualify;
-    return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null };
+    return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null, contactId };
   }
   if (score !== null) {
     const label = outcome?.label ?? "";
     // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
     const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
-    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null, score, outcome: outcome?.label ?? null };
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null, score, outcome: outcome?.label ?? null, contactId };
   }
-  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null };
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null, contactId };
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);

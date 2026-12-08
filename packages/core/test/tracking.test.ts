@@ -137,7 +137,7 @@ describe("mergeTracking: atomic latest touch, write-once first touch", () => {
 
   it("our own pages aren't a referrer; a first direct visit lets a later ad set the first touch", () => {
     const s1 = mergeTracking(null, { touch: null, url: "https://x.in/", referrer: "https://x.in/other", host: "x.in" });
-    expect(s1).toEqual({ lp: "https://x.in/" });
+    expect(s1).toEqual({ lp: "https://x.in/", ir: "direct" });
     const s2 = mergeTracking(s1, { touch: ad2, url: "https://x.in/b", host: "x.in" });
     expect(s2).toMatchObject({ f: ad2, l: ad2, lp: "https://x.in/" });
   });
@@ -406,5 +406,52 @@ describe("tracker on pages from the edge cache", () => {
     (globalThis as unknown as { location: unknown }).location = { hash: "", href: "https://x/" };
     new Function("window", "document", trackerCode({ visitor_id: visit.visitor_id, utm_source: "server" }, {}))(w, { cookie: `${PAGE_VISIT_COOKIE}=${encodeFields({ ...visit, utm_source: "cookie" })}` });
     expect((w.asrTracking as { data: Record<string, string> }).data.utm_source).toBe("server");
+  });
+});
+
+describe("launch fixes: pop-up page address, Cloudflare IP, direct visits", () => {
+  const FRAME = "https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788?embed=1&asr_parent=1&asr_popup=1&asr_style=eyJ4IjoxfQ";
+  const getIn = (href: string, hash = "") => {
+    const w: Record<string, unknown> = {};
+    const g = globalThis as unknown as { location?: unknown };
+    const saved = g.location;
+    g.location = { hash, href: href + hash };
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie: "" });
+      return (w.asrTracking as { get: () => Record<string, string> }).get();
+    } finally {
+      g.location = saved;
+    }
+  };
+
+  it("a pop-up's event_source_url is the page around it, never the frame's address", () => {
+    const t = getIn(FRAME, `#asr_trk=${encodeFields({ event_source_url: "https://lp.example.com/?utm_source=fb", utm_source: "fb" })}`);
+    expect(t.event_source_url).toBe("https://lp.example.com/?utm_source=fb");
+    // No page address in the hand-over: the frame's own, cleaned.
+    expect(getIn(FRAME).event_source_url).toBe("https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788");
+    expect(getIn("https://lp.example.com/?utm_source=x").event_source_url).toBe("https://lp.example.com/?utm_source=x");
+  });
+
+  it("stored addresses lose forms.js's internal parameters", () => {
+    const clean = sanitizeIncoming({ event_source_url: `${FRAME}#asr_trk=abc`, landing_page_url: "https://lp.example.com/?embed=1&utm_source=fb" });
+    expect(clean.event_source_url).toBe("https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788");
+    expect(clean.landing_page_url).toBe("https://lp.example.com/?embed=1&utm_source=fb"); // a page's own embed=1 stays
+  });
+
+  it("the visitor's IP behind Cloudflare comes from cf-connecting-ip", () => {
+    const h = (o: Record<string, string>) => new Headers(o);
+    expect(requestIp(h({ "cf-connecting-ip": "49.36.10.20", "x-forwarded-for": "172.68.1.1, 76.76.21.21", "x-real-ip": "172.68.1.1" }))).toBe("49.36.10.20");
+    expect(requestIp(h({ "cf-connecting-ip": "not-an-ip", "x-real-ip": "49.36.10.21", "x-forwarded-for": "172.68.1.1" }))).toBe("49.36.10.21");
+    expect(requestIp(h({ "x-forwarded-for": "49.36.10.22, 172.68.1.1" }))).toBe("49.36.10.22");
+  });
+
+  it("a first visit without a referrer is 'direct'; a later visit doesn't change it, a real referrer wins", () => {
+    const first = mergeTracking(null, { touch: null, url: "https://lp.example.com/", referrer: null, host: "lp.example.com" });
+    expect(first.ir).toBe("direct");
+    expect(mergeTracking(first, { touch: null, url: "https://lp.example.com/b", referrer: "https://google.com/", host: "lp.example.com" }).ir).toBe("direct");
+    expect(mergeTracking(null, { touch: null, url: "https://lp.example.com/", referrer: "https://google.com/x", host: "lp.example.com" }).ir).toBe("https://google.com/x");
+    expect(decodeState(encodeState(first))?.ir).toBe("direct");
+    expect(sanitizeIncoming({ initial_referrer: "direct" }).initial_referrer).toBe("direct");
+    expect(sanitizeIncoming({ initial_referrer: "javascript:alert(1)" }).initial_referrer).toBeUndefined();
   });
 });

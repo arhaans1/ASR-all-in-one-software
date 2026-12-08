@@ -131,6 +131,7 @@ export * from "./community-join";
 export * from "./member-chat";
 export * from "./community-images";
 export * from "./thumbnails";
+export * from "./checkout-handoff";
 export * from "./webinar-schedule";
 export * from "./webinars";
 export * from "./webinar-watch";

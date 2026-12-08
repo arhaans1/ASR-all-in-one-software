@@ -25,6 +25,24 @@ only (see "PayU, Cashfree and Instamojo"); subscriptions and instalments use Raz
 
 The browser never sends a price. It only says "bump: yes or no" and a coupon code.
 
+## From a form to the checkout
+
+A funnel's form usually sends the lead on to `/pay/<product>` on the app's address, where none of the landing
+page's cookies reach (another domain). So the form's redirect carries a signed hand-off (`packages/core/src/checkout-handoff.ts`):
+
+- **The token**: `asr_h=<contact id>.<expiry>.<HMAC>` (keyed from `APP_ENCRYPTION_KEY`, valid 6 hours). The submit
+  routes (`/api/forms/<id>/submit`, `/headless`) add it only to a redirect that goes to `/pay/<uuid>`; any other link
+  is left as it is. The contact id is never sent to the browser otherwise.
+- **The checkout page** checks the signature and reads `app.checkout_handoff(contact, product)` (`withService`): the
+  contact (only in the product's client account) and the tracking of their latest form response there in the last
+  day. It prefills the buyer's name, email and phone. A forged, expired or other-account token is ignored.
+- **Start** (`POST /api/pay/<product>` with `handoff`): the order keeps the funnel's tracking (UTMs, click ids,
+  `fbc` / `fbp`, landing page, first referrer) with the checkout's own IP, browser, page and event id
+  (`handoffTracking`). If the buyer's email (or the last ten digits of the phone) still matches, the pending order
+  is linked to that contact (`app.checkout_link_contact`), and `app.mark_order_paid` keeps it instead of finding a
+  contact by email. Someone else paying through a forwarded link is not linked.
+- So the Purchase event (Conversions API) has the same `fbp` / `fbc` and UTMs as the Lead event from the form.
+
 ## Thank-you page and redirect
 
 Both providers send the buyer back, and the server verifies the payment before showing the

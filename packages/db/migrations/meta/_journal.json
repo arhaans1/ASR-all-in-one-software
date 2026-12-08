@@ -3389,6 +3389,13 @@
       "when": 1796734681005,
       "tag": "0844_public_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1796734741005,
+      "tag": "0845_checkout_handoff",
+      "breakpoints": true
     }
   ]
 }

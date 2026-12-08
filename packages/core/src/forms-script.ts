@@ -45,8 +45,10 @@ function own(){
   var touch={},has=false;
   if(q)for(var i=0;i<C.t.length;i++){var v=cut(q.get(C.t[i]),300);if(v){touch[C.t[i]]=v;has=true}}
   if(has){if(!st.f)st.f=touch;st.l=touch}
+  var first=!st.lp&&!st.ir;
   if(!st.lp)st.lp=cut(location.href,1000);
   if(!st.ir&&d.referrer){try{if(new URL(d.referrer).host!==location.host)st.ir=cut(d.referrer,1000)}catch(e){}}
+  if(!st.ir&&first)st.ir='direct';
   if(!st.v||!U.test(st.v))st.v=uid();
   ls('asr_t',st);
   var now=Date.now(),fbc=ck('_fbc'),fbp=ck('_fbp');

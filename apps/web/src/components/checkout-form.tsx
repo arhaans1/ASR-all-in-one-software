@@ -18,6 +18,9 @@ const money = (amount: number, currency: string) => new Intl.NumberFormat("en-IN
  * Buyer details, the order bump tick-box and a coupon box. Prices shown here come from the server
  * (/api/pay/<id>/quote), which also prices the real checkout; nothing here sets a price.
  */
+/** Straight from a funnel's form: the signed hand-off and the details it filled in (the buyer can still change them). */
+export type CheckoutHandoffPrefill = { token: string; name: string; email: string; phone: string };
+
 export function CheckoutForm({
   productId,
   amount,
@@ -33,6 +36,7 @@ export function CheckoutForm({
   prefill,
   phoneRequired = false,
   phoneCountry,
+  handoff,
 }: {
   productId: string;
   amount: number;
@@ -54,6 +58,7 @@ export function CheckoutForm({
   phoneRequired?: boolean;
   /** The country the phone field starts on (the client account's); unset: the visitor's. */
   phoneCountry?: string | null;
+  handoff?: CheckoutHandoffPrefill;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +105,7 @@ export function CheckoutForm({
       const res = await fetch(`/api/pay/${productId}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied, back, tracking: browserTracking() }),
+        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied, back, tracking: browserTracking(), handoff: handoff?.token }),
       });
       const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
       if (res.ok && body.razorpay && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
@@ -117,7 +122,7 @@ export function CheckoutForm({
 
   return (
     <form onSubmit={submit} className="space-y-4" style={{ "--cp": color } as React.CSSProperties}>
-      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name} className={inputCls} /></label>
+      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name ?? handoff?.name} className={inputCls} /></label>
       {prefill ? (
         <p className="text-sm">
           <span className="font-medium">Email</span>
@@ -125,9 +130,9 @@ export function CheckoutForm({
           <span className="mt-1 block text-xs text-[var(--ck-muted,rgb(0_0_0/0.5))]">Access is added to this account.</span>
         </p>
       ) : (
-        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
+        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" defaultValue={handoff?.email} className={inputCls} /></label>
       )}
-      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} defaultCountry={isCountryCode(phoneCountry) ? (phoneCountry!.toUpperCase() as CountryCode) : null} />
+      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} defaultCountry={isCountryCode(phoneCountry) ? (phoneCountry!.toUpperCase() as CountryCode) : null} defaultValue={handoff?.phone} />
 
       {bump ? (
         <label className="flex cursor-pointer gap-3 rounded-xl border-2 border-dashed p-4" style={{ borderColor: color, backgroundColor: `${color}0d` }}>

@@ -384,8 +384,12 @@ the form builder shows a locked row "Tracking fields are captured automatically"
   - It passes the fields to the page in the `x-asr-trk` request header (any copy sent by the visitor
     is removed). Pages put them in `window.asrTracking`; website (HTML) pages also get hidden inputs
     added to their forms, without touching inputs the author filled.
-  - The submit routes add the IP (`x-forwarded-for`) and browser from the request, never from the
-    form, and make an `event_id` (returned to the page for T7's browser events).
+  - The submit routes add the IP and browser from the request, never from the form, and make an
+    `event_id` (returned to the page for T7's browser events). The IP is `cf-connecting-ip` first (client
+    domains behind Cloudflare), then `x-real-ip`, then the first `x-forwarded-for`.
+  - A first visit with no referrer from another site saves `initial_referrer` as `direct`.
+  - Pop-ups and embeds (`asr_parent=1`) keep the parent page as `event_source_url` and page, and forms.js's
+    own parameters (`asr_trk`, `asr_style`, `asr_parent`, `asr_popup`) are removed from every stored address.
   - An embedded form on another site only sees its own address and the parent's referrer.
 - **Other places a lead converts** (T5) send the same tracking, and the server adds the IP and browser:
   - Webinar registration (`/w/<id>`): kept on `webinar_registrations.tracking`, contact updated now.

@@ -1,4 +1,4 @@
-import { accountPhoneCountry, getPublicProduct, portalReturnPath, productFunnelLook } from "@asr/core";
+import { accountPhoneCountry, getPublicProduct, HANDOFF_PARAM, loadCheckoutHandoff, portalReturnPath, productFunnelLook } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: { params: Promise<{ productId
 }
 
 /** Public checkout: buyer details, then the payment page of the gateway the product uses (Razorpay, PayU, …). */
-export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ productId: string }>; searchParams: Promise<{ coupon?: string | string[]; back?: string | string[] }> }) {
+export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ productId: string }>; searchParams: Promise<{ coupon?: string | string[]; back?: string | string[]; [HANDOFF_PARAM]?: string | string[] }> }) {
   const p = await load((await params).productId);
   const sp = await searchParams;
   // ?back=/learn/<account>/...: after paying, back to that member-portal page.
@@ -26,12 +26,25 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   // A link like /pay/<id>?coupon=DIWALI20 fills in the code (it's still checked on the server).
   const couponParam = typeof sp.coupon === "string" && /^[A-Za-z0-9_-]{3,30}$/.test(sp.coupon) ? sp.coupon.toUpperCase() : "";
   if (!p) notFound();
-  const [theme, phoneCountry] = await Promise.all([loadLook(p.id), accountPhoneCountry((fn) => withService(getDatabase(), fn), p.subAccountId)]);
+  // Straight from a funnel's form: the buyer's details are filled in (docs/PAYMENTS.md "From a form to the checkout").
+  const token = typeof sp[HANDOFF_PARAM] === "string" ? sp[HANDOFF_PARAM] : null;
+  const [theme, phoneCountry, handoff] = await Promise.all([
+    loadLook(p.id),
+    accountPhoneCountry((fn) => withService(getDatabase(), fn), p.subAccountId),
+    token ? withService(getDatabase(), (tx) => loadCheckoutHandoff(tx, token, p.id)).catch(() => null) : null,
+  ]);
   const look = checkoutLook(theme);
   return (
     <>
       <TrackerScript />
-      <CheckoutCard p={p} couponParam={couponParam} back={back ?? undefined} look={look} phoneCountry={phoneCountry} />
+      <CheckoutCard
+        p={p}
+        couponParam={couponParam}
+        back={back ?? undefined}
+        look={look}
+        phoneCountry={phoneCountry}
+        handoff={handoff && token ? { token, name: handoff.name, email: handoff.email, phone: handoff.phone } : undefined}
+      />
     </>
   );
 }

@@ -117,12 +117,24 @@ export const isValidEventId = (v: unknown): v is string => typeof v === "string"
 
 // ── Merging visits ──────────────────────────────────────────────────────────────────────────
 
+/** What forms.js adds to a pop-up's or embed's address (the page's look, the page's tracking): never stored. */
+const INTERNAL_PARAMS = ["asr_trk", "asr_style", "asr_parent", "asr_popup"];
+
+/** A page address as stored: http(s) only, without forms.js's internal parameters. */
 const cleanUrl = (v: unknown, max = 1000): string | undefined => {
   if (typeof v !== "string") return undefined;
   const u = toUrl(v.trim());
   if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) return undefined;
+  if (u.searchParams.has("asr_parent")) u.searchParams.delete("embed");
+  for (const k of INTERNAL_PARAMS) u.searchParams.delete(k);
+  if (/(^#|&)asr_trk=/.test(u.hash)) u.hash = "";
   return u.toString().slice(0, max);
 };
+export { cleanUrl as cleanPageUrl };
+
+/** The first referrer of a visit that came from nowhere (typed, bookmarked, an app): like the original GHL script. */
+export const DIRECT_REFERRER = "direct";
+const cleanReferrer = (v: unknown, max = 1000): string | undefined => (v === DIRECT_REFERRER ? DIRECT_REFERRER : cleanUrl(v, max));
 
 const sameTouch = (a: Touch | undefined, b: Touch | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
@@ -152,6 +164,7 @@ export function mergeTracking(prev: TrackingState | null, visit: { touch: Touch 
       changed = true;
     }
   }
+  const firstVisit = !prev?.lp && !prev?.ir;
   if (!state.ir && visit.referrer) {
     const ref = cleanUrl(visit.referrer);
     // Our own pages linking to each other aren't a referrer.
@@ -160,6 +173,11 @@ export function mergeTracking(prev: TrackingState | null, visit: { touch: Touch 
       state.ir = ref;
       changed = true;
     }
+  }
+  // The first visit came from nowhere: say so, rather than leaving it blank.
+  if (!state.ir && firstVisit && state.lp) {
+    state.ir = DIRECT_REFERRER;
+    changed = true;
   }
   return changed ? state : (prev ?? state);
 }
@@ -205,7 +223,7 @@ export function decodeState(raw: string | undefined | null): TrackingState | nul
     if (f) state.f = f;
     if (l) state.l = l;
     const lp = cleanUrl(o.lp);
-    const ir = cleanUrl(o.ir);
+    const ir = cleanReferrer(o.ir);
     if (lp) state.lp = lp;
     if (ir) state.ir = ir;
     return state;
@@ -275,6 +293,7 @@ export function sanitizeIncoming(obj: unknown): TrackingValues {
     else if (f.key === "fbp") clean = isValidFbp(v) ? v : undefined;
     else if (f.key === "visitor_id" || f.key === "session_id") clean = isValidId(v) ? v : undefined;
     else if (f.key === "event_id") clean = isValidEventId(v) ? v : undefined;
+    else if (f.key === "initial_referrer") clean = cleanReferrer(v, f.max);
     else if (f.type === "url") clean = cleanUrl(v, f.max);
     else clean = isValidValue(v, f.max) ? v.trim() : undefined;
     if (clean) out[f.key] = clean;
@@ -305,9 +324,12 @@ export function fillFromBrowser(server: TrackingValues, browser: TrackingValues)
   return out;
 }
 
-/** The visitor's IP from the hosting headers: the first x-forwarded-for address, else x-real-ip. */
+/**
+ * The visitor's IP from the hosting headers. A client domain behind Cloudflare reaches us from Cloudflare's addresses, so
+ * its cf-connecting-ip (the visitor) comes first; then x-real-ip and the first x-forwarded-for address (Vercel's).
+ */
 export function requestIp(headers: { get(name: string): string | null }): string | null {
-  const candidates = [...(headers.get("x-forwarded-for") ?? "").split(","), headers.get("x-real-ip") ?? ""].map((s) => s.trim()).filter(Boolean);
+  const candidates = [headers.get("cf-connecting-ip") ?? "", headers.get("x-real-ip") ?? "", ...(headers.get("x-forwarded-for") ?? "").split(",")].map((s) => s.trim()).filter(Boolean);
   const valid = candidates.filter(isValidIp);
   return valid[0] ?? null;
 }
@@ -507,11 +529,14 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "function rd(s){try{var b=atob(s.replace(/-/g,'+').replace(/_/g,'/')),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);var o=JSON.parse(new TextDecoder().decode(u));return o&&typeof o==='object'?o:null}catch(x){return null}}" +
     "function put(o){if(!o)return;for(var i=0;i<c.K.length;i++){var v=o[c.K[i]];if(typeof v==='string'&&v.length<=2000)data[c.K[i]]=v}}" +
     "if(!data.visitor_id){try{var m=new RegExp('(?:^|; *)'+c.C+'=([A-Za-z0-9_-]+)').exec(d.cookie||'');if(m)put(rd(m[1]))}catch(x){}}" +
-    "try{var h=/[#&]asr_trk=([A-Za-z0-9_-]+)/.exec(location.hash||'');if(h)put(rd(h[1]))}catch(x){}" +
+    // In a pop-up or embed the page that counts is the one around the frame (its address came with #asr_trk); anywhere
+    // else this page, without forms.js's internal parameters.
+    "var P=null;try{var h=/[#&]asr_trk=([A-Za-z0-9_-]+)/.exec(location.hash||'');if(h){var po=rd(h[1]);put(po);if(po&&typeof po.event_source_url==='string'&&/^https?:/.test(po.event_source_url))P=po.event_source_url}}catch(x){}" +
+    "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
     "function send(u,b){try{if(!(navigator.sendBeacon&&navigator.sendBeacon(u,new Blob([b],{type:'text/plain'}))))fetch(u,{method:'POST',body:b,keepalive:true,credentials:'omit',headers:{'content-type':'text/plain'}}).catch(function(){})}catch(x){}}" +
-    "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(location.href).slice(0,1000);o.event_id=id();return o}," +
+    "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(P||here()).slice(0,1000);o.event_id=id();return o}," +
     "track:function(n,v,e){if(typeof n!=='string'||!N.test(n)||typeof w.fbq!=='function')return;try{w.fbq(c.s.indexOf(n)>=0?'track':'trackCustom',n,v&&typeof v==='object'?v:{},e?{eventID:String(e)}:{})}catch(x){}}," +
     "lead:function(n,e){if(c.l&&e)t.track(n||'Lead',{},e)}," +
     "name:function(x){var v=c.n&&c.n[x];return typeof v==='string'&&N.test(v)?v:x}," +
