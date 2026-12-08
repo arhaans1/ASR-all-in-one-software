@@ -1,5 +1,5 @@
 import { createAgency } from "@asr/core";
-import { platformAdmins, withUser, type UserTx } from "@asr/db";
+import { platformAdmins, withService, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
 
@@ -29,7 +29,7 @@ afterAll(async () => {
 function setup(userId: string) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
-  const ctx = { userId, origin: "https://crm.example.test", as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn) };
+  const ctx = { userId, origin: "https://crm.example.test", as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn), service: <T,>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn) };
   supportTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
 }
@@ -63,5 +63,31 @@ describe("MCP support tools", () => {
     const mine = (await c("list_support_tickets")({ agency_id: agencyId })) as { tickets: { number: number; status: string }[] };
     expect(mine.tickets).toEqual([expect.objectContaining({ number: made.number, status: "solved" })]);
     await expect(s("set_support_staff")({ email: "outsider-mcp@example.com" })).rejects.toThrow("Only the platform owner");
+  });
+
+  it("asks the help assistant (no AI key: matching articles), carries the chat on, then hands it to a person", async () => {
+    vi.stubEnv("SUPPORT_AI_API_KEY", "");
+    const c = setup(owner);
+    const s = setup(staff);
+    await expect(c("ask_support")({ question: "How do I verify a domain?" })).rejects.toThrow("Give sub_account_id");
+    await expect(setup(outsider)("ask_support")({ agency_id: agencyId, question: "hi" })).rejects.toThrow();
+    const asked = (await c("ask_support")({ agency_id: agencyId, question: "How do I verify a domain?" })) as { conversation_id: string; answer: string; suggest_human: boolean };
+    expect(asked).toMatchObject({ suggest_human: true });
+    expect(asked.answer).toContain("support team");
+    expect(((await c("list_support_tickets")({ agency_id: agencyId })) as { tickets: { id: string }[] }).tickets.some((x) => x.id === asked.conversation_id)).toBe(false);
+    const again = (await c("ask_support")({ conversation_id: asked.conversation_id, question: "Still stuck" })) as { conversation_id: string; answer: string };
+    expect(again.conversation_id).toBe(asked.conversation_id);
+    // Staff don't see it as waiting until it's handed over.
+    const waiting = async () => ((await s("list_support_inbox")({})) as { threads: { id: string }[] }).threads.some((x) => x.id === asked.conversation_id);
+    expect(await waiting()).toBe(false);
+    expect(await c("request_human_support")({ conversation_id: asked.conversation_id })).toMatchObject({ kind: "chat", status: "open" });
+    expect(await waiting()).toBe(true);
+    const mine = (await c("list_support_tickets")({ agency_id: agencyId })) as { tickets: { id: string; kind: string }[] };
+    expect(mine.tickets.find((x) => x.id === asked.conversation_id)).toMatchObject({ kind: "chat" });
+    const later = (await c("ask_support")({ conversation_id: asked.conversation_id, question: "Any news?" })) as { status: string; answer?: string };
+    expect(later).toMatchObject({ status: "open" });
+    expect(later.answer).toBeUndefined();
+    expect(await c("request_human_support")({ conversation_id: asked.conversation_id, as_ticket: true })).toMatchObject({ kind: "ticket" });
+    vi.unstubAllEnvs();
   });
 });

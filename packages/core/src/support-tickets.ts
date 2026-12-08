@@ -1,5 +1,5 @@
 import { agencySupportSettings, supportMessages, supportNotifications, supportThreads, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 import { verifyAuthHook } from "./auth-emails";
@@ -49,6 +49,8 @@ export type SupportMessage = {
   body: string;
   internal: boolean;
   via: string;
+  /** Help articles the assistant used (its answers only). */
+  articleSlugs: string[];
   createdAt: Date;
 };
 export type SupportStaffMember = { userId: string; name: string; email: string; role: "owner" | "admin" | "support" };
@@ -120,7 +122,8 @@ export type ListThreadsOptions = {
   status?: SupportStatus | "active";
   /** Staff: "me", "none" (unassigned) or a staff member's id. */
   assigned?: string;
-  kind?: "chat" | "ticket";
+  /** "ticket": tickets only. "customer": what a customer's ticket list shows, tickets and chats handed to a person. */
+  kind?: "chat" | "ticket" | "customer";
   query?: string;
   limit?: number;
   offset?: number;
@@ -167,7 +170,8 @@ export async function listSupportThreads(tx: UserTx, userId: string, o: ListThre
   if (o.agencyId) where.push(eq(supportThreads.agencyId, o.agencyId));
   if (o.subAccountId) where.push(eq(supportThreads.subAccountId, o.subAccountId));
   if (o.agencyOnly) where.push(isNull(supportThreads.subAccountId));
-  if (o.kind) where.push(eq(supportThreads.kind, o.kind));
+  if (o.kind === "customer") where.push(or(eq(supportThreads.kind, "ticket"), ne(supportThreads.status, "bot"))!);
+  else if (o.kind) where.push(eq(supportThreads.kind, o.kind));
   if (o.status === "active") where.push(inArray(supportThreads.status, ["open", "pending"]));
   else if (o.status) where.push(eq(supportThreads.status, o.status));
   if (o.assigned === "me") where.push(eq(supportThreads.assignedTo, userId));
@@ -202,6 +206,7 @@ export async function getSupportThread(tx: UserTx, threadId: string): Promise<{ 
       body: supportMessages.body,
       internal: supportMessages.internal,
       via: supportMessages.via,
+      articleSlugs: supportMessages.articleSlugs,
       createdAt: supportMessages.createdAt,
     })
     .from(supportMessages)

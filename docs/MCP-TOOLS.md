@@ -176,7 +176,9 @@ Settings: `price` (in rupees, e.g. 699; per period for subscriptions, per instal
 `currency` (default INR), `billing` (one_time / subscription / instalments), `interval` (week / month / year),
 `interval_count`, `instalment_count`, `trial_days`, `end_revokes_access`, `plan_group`, `provider` (default: the
 connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e.g. a funnel's thank-you page),
-`course_id`, `community_id`, `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
+`course_id`, `community_id`, `saas_plan_id` (sells a client plan from `list_client_plans`: a paid checkout creates a
+client account on it; only in the agency's own account, by people who manage client plans; null makes it a normal
+product), `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
 be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
 checkout), `status` (archived stops new sales).
 
@@ -235,6 +237,7 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 |---|---|
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
 | `duplicate_funnel` | `funnel_id`: a draft copy named "<name> (copy)" with its own pages (drafts at addresses based on the new name), forms (paused), automations (drafts), pipeline and webinar, every id and link swapped, like Duplicate in the app. Returns the copy's id, link and steps. |
+| `copy_funnel_to_account` | `funnel_id`, `target_sub_account_id` (another client account of the same agency; admin of both): the same copy as `duplicate_funnel`, made there, keeping the name and page addresses. The offer product, calendar and Meta dataset are cleared and checkout / upsell steps lose their product; `gaps` lists what to set again. Returns the copy's id, account, link and steps. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
 
 ## Page sections
@@ -243,6 +246,7 @@ Needs the Funnels module. Pages made of sections are built with `create_page` / 
 
 | Tool | What it does |
 |---|---|
+| `update_section` | Replace a section (`section_id` + `section`), insert one (`section`, optional `position`; or `global_section_id`), or change only a section's settings (`section_id` and any of these): `tone` (its own background: `soft`, `brand`, `dark`, `light`; null = the page's), `hide_on` (`"mobile"` = computers only, `"desktop"` = phones only; null = both) and `events` (the Meta events its buttons fire, keyed by the button's path: `{ "button": "Lead" }` or `{ "button": { "name": "AddToCart", "value": 1999, "currency": "INR" } }`; null removes them; invalid entries are dropped). A replaced section keeps its global link, background, device setting and button events unless they're passed. |
 | `copy_section` | `from_page_id`, `section_id` (from `get_page`), `to_page_id` (the same page makes a copy on it) and optional `position` (0 = top; default the end). The copy gets a new id and goes into the target's draft; returns `sectionId`, `type` and the target's `editorUrl`. Refused for website (HTML) pages and pages already at 40 sections (docs/FUNNELS.md "Copying a section to another page"). |
 
 ## Manual actions
@@ -261,6 +265,9 @@ Needs the Funnels module (docs/FUNNELS.md "Global sections").
 | Tool | What it does |
 |---|---|
 | `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section; its `tone` (background: `soft`, `brand`, `dark`, `light`) goes with the global section. |
+| `make_section_global` | `page_id`, `section_id` (a saved section, from `get_page`), `name`: makes it a global section, like **Make global** in the editor; the page's section is linked to it. Returns `globalSectionId`. |
+| `rename_global_section` | `global_section_id`, `name`. |
+| `delete_global_section` | `global_section_id`: deletes it; every page using it keeps its copy (draft and live) as its own. Returns `pagesKeepingTheirCopy`. |
 
 ## Funnel stats
 
@@ -384,7 +391,9 @@ in the database, as in the app.
 | Tool | What it does |
 |---|---|
 | `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
-| `list_support_tickets` | Tickets you can see (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
+| `ask_support` | Ask ASR's help assistant (`question`; a new chat needs `sub_account_id` or `agency_id`, the next questions `conversation_id`). Answers from the help articles: `answer`, `articles`, `confident`, `suggest_human`. Once a person has the chat it returns its `status` only (they answer in the app and by email). |
+| `request_human_support` | Hand a chat (`conversation_id`) to ASR's support team; `as_ticket` turns it into a ticket. |
+| `list_support_tickets` | Tickets you can see, and chats handed to a person (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
 | `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
 | `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
 | `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |
@@ -578,6 +587,8 @@ The rest of the Payments page. Needs the Payments module; the database checks th
 | `list_tax_invoices` | GST tax invoices and credit notes (number, date, total) with links to open them in the app. |
 | `refund_order` | `order_id`, `amount` (leave out: everything not refunded yet), `reason`, `revoke_access`. Sent to the gateway at once; a gateway error is the tool's error. Only when the user clearly asks. |
 | `cancel_subscription` | `subscription_id`, `when` `period_end` (default) or `now`, at the gateway. |
+| `pause_subscription` | `subscription_id`, `paused` (true pauses, false resumes), at the gateway, like Pause / Resume on the Payments page: no charges while paused. |
+| `get_revenue_report` | Payments → Revenue: gross, net after refunds, GST, one-time vs recurring, orders, refunds, average order, the change from the previous period, by month, by product and by sales role, and subscriptions (active, MRR, expected charges). `range` (`7d`, `30d` (default), `90d`, `this_month`, `last_month`, `12m`, `this_fy`, `last_fy`) or `from` + `to` (YYYY-MM-DD, India time). Money here is in paise (the smallest unit), as `amountsIn` says. |
 | `change_subscription_plan` | `subscription_id`, `product_id` (a plan in the same plan group): dearer plans start now (the gateway charges the difference), cheaper ones at the next renewal. |
 | `issue_order_invoice` | `order_id`: the GST tax invoice for a paid order without one (needs the business profile's GSTIN, legal name and address, and GST on the product). Returns its link. |
 | `issue_credit_note` | `refund_id`: the GST credit note for a refund that went through once the order had its invoice. Returns its link. |
