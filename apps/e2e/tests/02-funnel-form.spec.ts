@@ -12,7 +12,7 @@ test("funnel page form: the visitor becomes a tagged contact and the 'Form submi
   await page.getByRole("dialog").getByRole("button", { name: "Create funnel" }).click();
   await page.waitForURL(/funnels\/[0-9a-f-]{36}/);
   await page.getByRole("button", { name: "Publish funnel" }).click();
-  // The template's messages still have placeholder copy; publishing anyway is allowed.
+  // The template's messages still have placeholder copy; publishing anyway is allowed (those messages are skipped).
   await page.getByRole("button", { name: "Publish anyway" }).click();
   await expect(page.getByRole("button", { name: "Unpublish" })).toBeVisible();
   const optinUrl = await page.getByRole("link", { name: /Open the page/ }).first().getAttribute("href");
@@ -39,23 +39,19 @@ test("funnel page form: the visitor becomes a tagged contact and the 'Form submi
   const [submission] = await db`select id from form_submissions where sub_account_id = ${subAccountId} and contact_id = ${contact.id}`;
   expect(submission).toBeTruthy();
 
-  // "Form submitted" started W1; the runner then sends the delivery email.
+  // "Form submitted" started W1. Its delivery email still has the template's [EDIT] placeholder copy, so the runner
+  // skips it (placeholder text never reaches a contact) and the rest of the automation runs.
   const [enrollment] = await db`select e.id, e.status, w.name from workflow_enrollments e join workflows w on w.id = e.workflow_id where e.contact_id = ${contact.id}`;
   expect(enrollment).toMatchObject({ name: "Free guide: W1 Delivery and 7-day nurture", status: "active" });
   await tick();
-  const emailed = await eventually(async () => (await sentTo("ses")).find((r) => JSON.stringify(r.body).includes(email)), "the delivery email");
-  const content = JSON.stringify(emailed.body);
-  expect(content).toContain("Here's your free [guide]");
-  // The single "Name" field was split, so the greeting uses the first name only.
-  expect(content).toContain("Hi Priya,");
-  const events = await db`select kind, detail::text from workflow_events where enrollment_id = ${enrollment!.id} order by created_at`;
+  const events = await eventually(async () => {
+    const rows = await db`select kind, detail::text from workflow_events where enrollment_id = ${enrollment!.id} order by created_at`;
+    return rows.at(-1)?.kind === "waiting" ? rows : null;
+  }, "the automation to reach its first wait");
   expect(events.map((e) => e.kind)).not.toContain("error");
-  expect(events.map((e) => e.detail)).toEqual(expect.arrayContaining(["form_submitted", "Add tag “fn-lm-optin”", "Email: Here's your free [guide]"]));
-  expect(events.at(-1)).toMatchObject({ kind: "waiting" });
+  expect(events.map((e) => e.detail)).toEqual(expect.arrayContaining(["form_submitted", "Add tag “fn-lm-optin”", "Email: Here's your free [guide]: not sent, the message still has placeholder copy marked [EDIT]"]));
+  expect((await sentTo("ses")).some((r) => JSON.stringify(r.body).includes(email))).toBe(false);
   // The deal is on the funnel's pipeline at "Opted in".
   const [deal] = await db`select s.name from opportunities o join pipeline_stages s on s.id = o.stage_id where o.contact_id = ${contact.id}`;
   expect(deal?.name).toBe("Opted in");
-  // The email shows in the contact's conversation.
-  const [msg] = await db`select m.status, m.channel from messages m join conversations c on c.id = m.conversation_id where c.contact_id = ${contact.id} and m.channel = 'email'`;
-  expect(msg).toMatchObject({ channel: "email" });
 });
