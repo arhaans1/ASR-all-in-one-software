@@ -336,7 +336,7 @@ describe("onboarding settings", () => {
     const { eq } = await import("drizzle-orm");
     await as(owner, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc" }));
     let [a] = await t.admin.select().from(agencies).where(eq(agencies.id, agencyId));
-    expect(onboardingSettings(a!.branding)).toEqual({ metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc" });
+    expect(onboardingSettings(a!.branding)).toEqual({ metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc", metaInstructions: null, metaVideoUrl: null });
     await as(owner, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "", welcomeVideoUrl: "https://youtu.be/abc" }));
     [a] = await t.admin.select().from(agencies).where(eq(agencies.id, agencyId));
     expect(onboardingSettings(a!.branding).metaBusinessId).toBeNull();

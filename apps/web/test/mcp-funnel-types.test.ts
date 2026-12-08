@@ -19,6 +19,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     updateAgencyFunnelType: async (_tx: unknown, agencyId: string, key: string, input: unknown) => (calls.push(["update", agencyId, key, input]), workshop),
     archiveAgencyFunnelType: async (_tx: unknown, agencyId: string, key: string, archived: boolean) => void calls.push(["archive", agencyId, key, archived]),
     reorderAgencyFunnelTypes: async (_tx: unknown, agencyId: string, keys: string[]) => void calls.push(["reorder", agencyId, keys]),
+    getAgencyOnboardingSteps: async () => ({ customised: false, steps: real.BUILTIN_ONBOARDING_STEPS }),
+    saveOnboardingSteps: async (_tx: unknown, agencyId: string, steps: unknown) => (calls.push(["steps", agencyId, steps]), steps === null ? { customised: false, steps: real.BUILTIN_ONBOARDING_STEPS } : { customised: true, steps: real.cleanOnboardingSteps(steps) }),
   };
 });
 
@@ -37,7 +39,7 @@ describe("MCP funnel type tools", () => {
 
   it("are agency scope only", () => {
     expect(setup("11111111-2222-4333-8444-555555555555").names).toEqual([]);
-    expect(setup().names.sort()).toEqual(["archive_agency_funnel_type", "create_agency_funnel_type", "get_agency_funnel_type", "list_agency_funnel_types", "reorder_agency_funnel_types", "update_agency_funnel_type"]);
+    expect(setup().names.sort()).toEqual(["archive_agency_funnel_type", "create_agency_funnel_type", "get_agency_funnel_type", "get_onboarding_steps", "list_agency_funnel_types", "reorder_agency_funnel_types", "update_agency_funnel_type", "update_onboarding_steps"]);
   });
 
   it("lists and reads types with their template (snake_case for MCP)", async () => {
@@ -86,5 +88,31 @@ describe("MCP funnel type tools", () => {
       ["archive", AGENCY, "agency_workshop", false],
       ["reorder", AGENCY, ["agency_workshop", "cam"]],
     ]);
+  });
+
+  it("reads and replaces the onboarding steps, or resets them", async () => {
+    const t = setup();
+    const got = (await t.run("get_onboarding_steps", { agency_id: AGENCY })) as { customised: boolean; steps: { key: string; url: string | null }[] };
+    expect(got.customised).toBe(false);
+    expect(got.steps[0]).toEqual({ key: "fill_worksheet", kind: "form", name: "Fill in the onboarding form", required: true, url: null, help: null });
+    const saved = await t.run("update_onboarding_steps", {
+      agency_id: AGENCY,
+      reset: false,
+      steps: [
+        { kind: "meta", name: "Meta access", required: true },
+        { kind: "link", name: "Kickoff call", required: false, url: "https://cal.test/k", help: "Pick a time" },
+      ],
+    });
+    expect(saved).toEqual({
+      customised: true,
+      steps: [
+        { key: "meta_access", kind: "meta", name: "Meta access", required: true, url: null, help: null },
+        { key: "step_kickoff_call", kind: "link", name: "Kickoff call", required: false, url: "https://cal.test/k", help: "Pick a time" },
+      ],
+    });
+    expect(await t.run("update_onboarding_steps", { agency_id: AGENCY, reset: true })).toMatchObject({ customised: false });
+    expect(calls.filter((c) => c[0] === "steps").map((c) => c[2] === null)).toEqual([false, true]);
+    await expect(t.run("update_onboarding_steps", { agency_id: AGENCY, reset: false })).rejects.toThrow("Pass steps, or reset true.");
+    await expect(t.run("get_onboarding_steps", { agency_id: OTHER })).rejects.toThrow("You aren't in that agency.");
   });
 });

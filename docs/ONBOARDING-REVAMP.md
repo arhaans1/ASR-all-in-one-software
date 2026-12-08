@@ -267,7 +267,7 @@ accounts ignore all of it.
 | Task templates | per funnel type: phases, tasks, order, start offset and duration (days), default assignee role, depends on (another task of the template) | the project's tasks and timeline |
 | Onboarding steps | checklist: form / upload to a Library folder / Meta access / payment keys / DNS / link / custom; required or optional | the Onboarding tab; required steps unlock Project overview |
 | Intake form | sections, fields (text, long text, select, multi-select, upload, repeatable rows), placeholders / examples, help, required | the Onboarding wizard |
-| Meta access | its own Business Manager ID, optional instructions and video link | the client's Meta step and partner guide |
+| Meta access (in Agency settings → Client onboarding) | its own Business Manager ID, optional instructions and video link | the client's Meta step and partner guide |
 
 - Storage: `agency_delivery` (one row per agency: `library_folders`, `onboarding_steps`, `intake_form` as validated
   JSON, Meta fields) and `agency_funnel_types` (one row per type, with its task template). Agency members read them;
@@ -306,6 +306,29 @@ Built (PR 6, migrations 0506, 0507): funnel types and task templates.
 - Not yet (follow-up): per-task start offset and duration, default assignee role and "depends on". Phases carry the due
   offset for now.
 
+Built (PR 7, migrations 0508, 0509): onboarding steps and Meta access.
+- `agency_delivery.onboarding_steps` (null = the built-in seven steps, `BUILTIN_ONBOARDING_STEPS` in
+  `@asr/core/onboarding-steps`): an ordered list of steps, each with a `kind`, `name`, `required` and optional `help`.
+  The kinds the onboarding form covers (`form`, `logo`, `photos`, `testimonials`, `meta`, `payment`, `domain`) keep their
+  fixed task keys, so the form still ticks them, and each can be listed once; `link` (with an https `url`) and `custom`
+  steps get `step_<slug>` keys and the client ticks them. Up to 30. `app.onboarding_steps_check` checks every step;
+  only `client_delivery.manage` updates the column; audited with the row.
+- Clients read their account's list through `app.account_onboarding_steps(sub)` (agency members, account members,
+  platform staff with the account's support grant).
+- A launched project's Client Onboarding phase is built from the list: required steps are onboarding tasks (they keep
+  the Project overview locked for the client), optional ones ordinary client tasks. No steps: no onboarding phase and
+  no lock. Projects already running keep their tasks.
+- The client's checklist (Dashboard tab badge, project card, the locked Project overview) follows the list; link and
+  custom steps are ticked with "Mark done" on the locked Project overview (with their help line and link).
+- Meta access: the Business ID was already per agency (Agency settings → Client onboarding); that card now also takes
+  optional Meta instructions and a how-to video, shown on the client's Meta step and its guide.
+- In the app: an "Onboarding steps" card in Client delivery (once it's set up): rename, reorder, required or optional,
+  remove, add a form-covered step back or a link or custom step, "Use the built-in steps".
+- MCP: `get_onboarding_steps`, `update_onboarding_steps` (the whole list, or `reset`); `update_agency_settings` and
+  `get_agency_settings` gain `meta_instructions` / `meta_video_url`.
+- Not yet: removing a step doesn't hide its part of the onboarding form (the form's sections are PR 8, the intake form
+  builder).
+
 ## Data kept
 
 - Intake answers, logins, uploads, projects, phases, tasks, notes and update reads are untouched (only renamed
@@ -343,7 +366,7 @@ Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) 
 | 3 | Onboarding wizard | none | merged (#425) |
 | 4 | Library + Client delivery foundation | 0502, 0503 | merged (#428) |
 | 5 | Account types | 0504, 0505 | merged (#502) |
-| 6 | Funnel types and task templates per agency | 0506, 0507 | in review |
-| 7 | Onboarding steps and Meta access per agency | | planned |
+| 6 | Funnel types and task templates per agency | 0506, 0507 | merged (#504) |
+| 7 | Onboarding steps and Meta access per agency | 0508, 0509 | in review |
 | 8 | Intake form builder | | planned |
 | 9 | Import from Google Drive | | planned |

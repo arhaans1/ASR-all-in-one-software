@@ -52,12 +52,15 @@ export async function updateAgencySettings(tx: UserTx, agencyId: string, input: 
 export const onboardingSettingsInput = z.object({
   metaBusinessId: z.string().trim().regex(/^(\d{6,20})?$/, "A Meta Business ID is a number, e.g. 510878439923195"),
   welcomeVideoUrl: z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\//.test(v), "Use a full https:// link"),
+  /** Optional extra Meta access instructions and a how-to video for the client's Meta step. */
+  metaInstructions: z.string().trim().max(1000, "Meta instructions can be up to 1,000 characters").optional(),
+  metaVideoUrl: z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\//.test(v), "Use a full https:// link for the Meta video").optional(),
 });
 
 /** The agency's client-onboarding settings (owners only, enforced by RLS). Empty values are removed. */
 export async function updateOnboardingSettings(tx: UserTx, agencyId: string, input: z.input<typeof onboardingSettingsInput>) {
   const v = onboardingSettingsInput.parse(input);
-  const set = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== ""));
+  const set = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== ""));
   const unset = Object.keys(v).filter((k) => v[k as keyof typeof v] === "");
   try {
     const rows = await tx
@@ -75,7 +78,9 @@ export async function updateOnboardingSettings(tx: UserTx, agencyId: string, inp
 export function onboardingSettings(branding: Record<string, unknown> | null | undefined) {
   const id = typeof branding?.metaBusinessId === "string" && /^\d{6,20}$/.test(branding.metaBusinessId) ? branding.metaBusinessId : null;
   const video = typeof branding?.welcomeVideoUrl === "string" && /^https:\/\//.test(branding.welcomeVideoUrl) ? branding.welcomeVideoUrl : null;
-  return { metaBusinessId: id, welcomeVideoUrl: video };
+  const instructions = typeof branding?.metaInstructions === "string" && branding.metaInstructions.trim() ? branding.metaInstructions.trim() : null;
+  const metaVideo = typeof branding?.metaVideoUrl === "string" && /^https:\/\//.test(branding.metaVideoUrl) ? branding.metaVideoUrl : null;
+  return { metaBusinessId: id, welcomeVideoUrl: video, metaInstructions: instructions, metaVideoUrl: metaVideo };
 }
 
 /** Point the agency at an uploaded logo, or remove it (null). Returns the previous logo URL. */

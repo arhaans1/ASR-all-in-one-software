@@ -76,7 +76,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
     );
   }
 
-  if (client && ws.locked) return <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} />;
+  if (client && ws.locked) return <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} onTick={setStepAction.bind(null, subAccountId)} />;
 
   const summary = summarizeProject(project.phases);
   const journey = buildJourney(summary);
@@ -85,7 +85,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   // The client's own tasks after onboarding (approvals, recordings, handover), each with its short guide.
   const settings = onboardingSettings(ctx.agency.branding);
   const toStep = (t: ProjectTask): ClientStep => {
-    const guide = guideFor(t.taskKey, { agencyName: ctx.agency.name, metaBusinessId: settings.metaBusinessId });
+    const guide = guideFor(t.taskKey, { agencyName: ctx.agency.name, metaBusinessId: settings.metaBusinessId, metaInstructions: settings.metaInstructions, metaVideoUrl: settings.metaVideoUrl, steps: ws.checklist });
     const links = { driveFolderUrl: null, assetsFolderUrl: null, startVideoUrl: null, worksheetUrl: null, welcomeVideoUrl: null, intakeUrl: onboardingHref };
     return {
       id: t.id,
