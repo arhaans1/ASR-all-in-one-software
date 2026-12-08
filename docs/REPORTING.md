@@ -7,8 +7,8 @@ person can't open counts as zero rather than failing.
 
 ## Print or save as PDF
 
-Every report (the Reporting page, Attribution, Appointments, Pipeline, Conversations, Team, Emails and each custom
-report) has **Print or save as PDF** at the top. It opens the browser's print dialog, where "Save as PDF" is one of the
+Every report (the Reporting page, Attribution, Appointments, Pipeline, Conversations, Team, Emails, each custom
+report, a form's Analytics and the agency's Reports page) has **Print or save as PDF** at the top. It opens the browser's print dialog, where "Save as PDF" is one of the
 printers. The printed page shows the report alone: the app's menu and top bar, the button itself, the links to other
 reports and a custom report's Edit / Delete buttons are left off, and the chart colours are kept. The date range
 chosen at the top is printed with it.
