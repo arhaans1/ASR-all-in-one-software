@@ -469,8 +469,8 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     };
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
-    const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel;
-    if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room or the WhatsApp channel (its automations are rebuilt).");
+    const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel || (f.type === "lead_gen" && prev.sendResourceEmail !== next.sendResourceEmail);
+    if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room, the WhatsApp channel or the delivery email (its automations are rebuilt).");
     // Funnels made before Zoom / Meet rooms had a linked webinar get one while they're a draft.
     if (template?.webinar && !assets.webinarId && (next.room === "in_app" || f.status === "draft")) assets.webinarId = await createLinkedWebinar(tx, scope, f.name, next);
     else if (assets.webinarId) await syncWebinar(tx, assets.webinarId, f.name, next);

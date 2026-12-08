@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   accountFunnelTypeName,
+  addBuiltinFunnelType,
   archiveAgencyFunnelType,
   BUILTIN_FUNNEL_TYPES,
   changeFunnelType,
@@ -15,6 +16,7 @@ import {
   getProject,
   launchProject,
   listAgencyFunnelTypes,
+  missingBuiltinFunnelTypes,
   ONBOARDING_PHASE,
   reorderAgencyFunnelTypes,
   setFunnelType,
@@ -55,7 +57,11 @@ describe("funnel types per agency", () => {
   it("uses the built-in list until the agency changes something", async () => {
     const list = await as(owner, (tx) => listAgencyFunnelTypes(tx, agencyId));
     expect(list.customised).toBe(false);
-    expect(list.types.map((x) => x.key)).toEqual(["free_webinar", "paid_webinar", "vsl_call", "paid_vsl_call", "long_form_call", "cam", "lead_magnet"]);
+    expect(list.types.map((x) => x.key)).toEqual(["free_webinar", "paid_webinar", "vsl_call", "paid_vsl_call", "long_form_call", "cam", "lead_magnet", "lead_gen", "blank"]);
+    expect(list.types.filter((x) => ["lead_gen", "blank"].includes(x.key)).map((x) => [x.name, x.builderType])).toEqual([
+      ["Lead generation", "lead_gen"],
+      ["Start from scratch", "blank"],
+    ]);
     // The templates leave out the shared onboarding phase; built-ins that the funnel builder has map to it.
     expect(BUILTIN_FUNNEL_TYPES.every((x) => x.template.every((p) => !p.tasks.some((k) => "isOnboarding" in k)))).toBe(true);
     expect(list.types.find((x) => x.key === "cam")!.builderType).toBe("cam");
@@ -75,7 +81,7 @@ describe("funnel types per agency", () => {
     expect(list.customised).toBe(true);
     expect(list.types.map((x) => x.key)).toEqual([...BUILTIN_FUNNEL_TYPES.map((x) => x.key), "agency_workshop", "agency_workshop_2"]);
     // Staff read them; renaming by staff is refused.
-    expect((await as(staff, (tx) => listAgencyFunnelTypes(tx, agencyId))).types).toHaveLength(9);
+    expect((await as(staff, (tx) => listAgencyFunnelTypes(tx, agencyId))).types).toHaveLength(BUILTIN_FUNNEL_TYPES.length + 2);
     await expect(as(staff, (tx) => updateAgencyFunnelType(tx, agencyId, "agency_workshop", { name: "X" }))).rejects.toThrow("Only agency owners and admins");
     await expect(as(owner, (tx) => updateAgencyFunnelType(tx, agencyId, "agency_nope", { name: "X" }))).rejects.toThrow("Funnel type not found.");
   });
@@ -131,5 +137,36 @@ describe("funnel types per agency", () => {
     await expect(as(owner, (tx) => archiveAgencyFunnelType(tx, agencyId, keys[0]!))).rejects.toThrow("Keep at least one funnel type.");
     const rows = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from agency_funnel_types where agency_id = ${agencyId} and archived_at is null`);
     expect(rows[0]!.n).toBe(1);
+  });
+
+  it("adds built-in types an agency's own copy doesn't have (added to the built-in list later), or brings an archived one back", async () => {
+    const other = await as(owner, (tx) => createAgency(tx, { name: "Older Co", slug: "older-co" }));
+    // Its copy predates Lead generation and Start from scratch.
+    await as(owner, (tx) => createAgencyFunnelType(tx, other, { name: "Workshop" }));
+    await t.admin.execute(sql`delete from agency_funnel_types where agency_id = ${other} and key in ('lead_gen', 'blank')`);
+    const before = await as(owner, (tx) => listAgencyFunnelTypes(tx, other, { includeArchived: true }));
+    expect(missingBuiltinFunnelTypes(before.types).map((x) => x.key)).toEqual(["lead_gen", "blank"]);
+
+    await expect(as(staff, (tx) => addBuiltinFunnelType(tx, other, "lead_gen"))).rejects.toThrow();
+    await expect(as(owner, (tx) => addBuiltinFunnelType(tx, other, "agency_workshop"))).rejects.toThrow("That isn't one of the built-in funnel types.");
+    const added = await as(owner, (tx) => addBuiltinFunnelType(tx, other, "lead_gen"));
+    expect(added).toMatchObject({ key: "lead_gen", name: "Lead generation", projectName: "Lead Generation Funnel", builderType: "lead_gen", archived: false });
+    expect(added.template).toEqual(BUILTIN_FUNNEL_TYPES.find((x) => x.key === "lead_gen")!.template);
+    const after = await as(owner, (tx) => listAgencyFunnelTypes(tx, other));
+    expect(after.types.at(-1)!.key).toBe("lead_gen");
+    expect(missingBuiltinFunnelTypes(after.types).map((x) => x.key)).toEqual(["blank"]);
+
+    // Adding it again changes nothing; an archived copy comes back.
+    await as(owner, (tx) => addBuiltinFunnelType(tx, other, "lead_gen"));
+    await as(owner, (tx) => archiveAgencyFunnelType(tx, other, "lead_gen"));
+    expect((await as(owner, (tx) => addBuiltinFunnelType(tx, other, "lead_gen"))).archived).toBe(false);
+    const rows = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from agency_funnel_types where agency_id = ${other} and key = 'lead_gen'`);
+    expect(rows[0]!.n).toBe(1);
+
+    // Accounts can pick and launch it.
+    const acct = await as(owner, (tx) => createSubAccount(tx, { agencyId: other, name: "Leads" }));
+    await as(owner, (tx) => setFunnelType(tx, acct, "lead_gen"));
+    await as(owner, (tx) => addBuiltinFunnelType(tx, other, "blank"));
+    await as(owner, (tx) => setFunnelType(tx, acct, "blank"));
   });
 });

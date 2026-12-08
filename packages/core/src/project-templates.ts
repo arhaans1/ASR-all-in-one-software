@@ -15,6 +15,8 @@ export const FUNNEL_TYPES = [
   { value: "long_form_call", label: "Long-form call booking", longName: "Long-form Call Booking Funnel" },
   { value: "cam", label: "CAM", longName: "CAM Funnel" },
   { value: "lead_magnet", label: "Lead magnet", longName: "Lead Magnet Funnel" },
+  { value: "lead_gen", label: "Lead generation", longName: "Lead Generation Funnel" },
+  { value: "blank", label: "Start from scratch", longName: "Custom Funnel" },
 ] as const;
 
 export type FunnelType = (typeof FUNNEL_TYPES)[number]["value"];
@@ -237,6 +239,24 @@ const LEAD_MAGNET: TemplatePhase[] = [
   launch(),
 ];
 
+const LEAD_GEN: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Offer & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Lead magnet or free offer"), team("Opt-in page copy"), team("Thank-you page and delivery email")] },
+  copyApproval("Review and approve the opt-in page copy and the free offer"),
+  CREATIVES,
+  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Opt-in and thank-you page design"), team("Lead form, pipeline stage and team alert"), team("Nurture sequence")] },
+  launch(),
+];
+
+const BLANK: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Plan & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Map the funnel steps"), team("Page copy")] },
+  copyApproval("Review and approve the funnel plan and copy"),
+  CREATIVES,
+  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Build and connect the funnel pages"), team("Forms, automations and follow-ups")] },
+  launch(),
+];
+
 export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = {
   free_webinar: FREE_WEBINAR,
   paid_webinar: PAID_WEBINAR,
@@ -245,6 +265,8 @@ export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = {
   long_form_call: LONG_FORM_CALL,
   cam: CAM,
   lead_magnet: LEAD_MAGNET,
+  lead_gen: LEAD_GEN,
+  blank: BLANK,
 };
 
 export const templateTaskCount = (type: FunnelType) => PROJECT_TEMPLATES[type].reduce((n, p) => n + p.tasks.length, 0);
@@ -293,6 +315,10 @@ export const BUILTIN_FUNNEL_TYPES: AgencyFunnelType[] = FUNNEL_TYPES.map((f) => 
   template: withoutOnboarding(PROJECT_TEMPLATES[f.value]),
   archived: false,
 }));
+
+/** Built-in types an agency's own list doesn't have (added later, or archived and deleted): "Add" puts them back. */
+export const missingBuiltinFunnelTypes = (types: readonly Pick<AgencyFunnelType, "key">[]): AgencyFunnelType[] =>
+  BUILTIN_FUNNEL_TYPES.filter((b) => !types.some((t) => t.key === b.key));
 
 /** A funnel type key from a form or an API value: old spellings mapped, otherwise the key itself when well-formed. */
 export const normalizeFunnelKey = (v: unknown): string | null =>

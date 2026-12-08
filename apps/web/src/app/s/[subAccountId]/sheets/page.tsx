@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocsSheetsNav } from "@/components/docs/docs-sheets-nav";
+import { SheetImport } from "@/components/sheets/sheet-import";
 import { EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { docAccess } from "@/lib/docs";
@@ -47,8 +48,15 @@ export default async function SheetsPage({ params, searchParams }: { params: Pro
       <DocsSheetsNav subAccountId={subAccountId} current="sheets" />
       <PageHeader
         title="Sheets"
-        description="Spreadsheets with formulas, formatting and tabs, saved as you type. Paste from Excel or Google Sheets. AI apps can read and update sheets too."
-        actions={newSheet}
+        description="Spreadsheets with formulas, formatting and tabs, saved as you type. Import or paste from Excel and Google Sheets, download as Excel or CSV. AI apps can read and update sheets too."
+        actions={
+          newSheet ? (
+            <div className="flex flex-wrap gap-2">
+              <SheetImport subAccountId={subAccountId} />
+              {newSheet}
+            </div>
+          ) : null
+        }
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Sheets views" className="flex gap-1">
@@ -63,7 +71,7 @@ export default async function SheetsPage({ params, searchParams }: { params: Pro
       </div>
       {rows.length === 0 ? (
         <EmptyState icon={bin ? Trash2 : Sheet} title={q ? "No sheets match your search" : bin ? "The bin is empty" : "No sheets yet"} action={!q && !bin ? newSheet : null}>
-          {q ? "Try other words." : bin ? "Sheets you move to the bin show up here." : "Start a blank sheet and paste in data from Excel or Google Sheets. It saves as you type."}
+          {q ? "Try other words." : bin ? "Sheets you move to the bin show up here." : "Start a blank sheet, or import an Excel, CSV or Google Sheets file. It saves as you type."}
         </EmptyState>
       ) : (
         <div className={table.wrap}>

@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  addBuiltinFunnelType,
   applyLibraryTemplate,
   archiveAgencyFunnelType,
   createAgencyFunnelType,
@@ -90,6 +91,15 @@ export async function archiveFunnelTypeAction(agencyId: string, key: string, arc
     revalidatePath(page(agencyId));
     return null;
   }, "archiveFunnelType");
+}
+
+export async function addBuiltinFunnelTypeAction(agencyId: string, key: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    await asUser((tx) => addBuiltinFunnelType(tx, agencyId, key));
+    revalidatePath(page(agencyId));
+    return null;
+  }, "addBuiltinFunnelType");
 }
 
 export async function reorderFunnelTypesAction(agencyId: string, keys: string[]): Promise<DataResult<null>> {

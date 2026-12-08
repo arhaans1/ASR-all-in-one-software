@@ -31,6 +31,8 @@ import type { Workbook } from "@asr/core/sheet-format";
 export type UniverHandle = {
   /** The workbook as it is now (Univer's snapshot). */
   snapshot(): Workbook;
+  /** The id of the tab that's open. */
+  activeTab(): string | null;
   /** Shows other data in place (someone else's save, or a merge), keeping the open tab. */
   replace(data: Workbook): void;
   dispose(): void;
@@ -73,6 +75,7 @@ export function mountUniver(container: HTMLElement, data: Workbook, opts: { edit
   });
   return {
     snapshot: () => wb.save() as unknown as Workbook,
+    activeTab: () => wb.getActiveSheet()?.getSheetId() ?? null,
     replace(next) {
       const active = wb.getActiveSheet()?.getSheetId() ?? null;
       univerAPI.disposeUnit(wb.getId());

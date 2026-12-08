@@ -1,7 +1,9 @@
 import type { FunnelKind } from "../funnel-settings";
 import { longFormCall, vslCall } from "./call-booking";
+import { blank } from "./blank";
 import { cam } from "./cam";
 import { freeWebinar } from "./free-webinar";
+import { leadGen } from "./lead-gen";
 import { leadMagnet } from "./lead-magnet";
 import { paidVslCall } from "./paid-vsl";
 import { paidWebinar } from "./paid-webinar";
@@ -18,4 +20,6 @@ export const TEMPLATES: Partial<Record<FunnelKind, FunnelTemplate>> = {
   cam,
   lead_magnet: leadMagnet,
   paid_vsl_call: paidVslCall,
+  lead_gen: leadGen,
+  blank,
 };

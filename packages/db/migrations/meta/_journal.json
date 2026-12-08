@@ -3284,6 +3284,34 @@
       "when": 1796707087988,
       "tag": "0464_youtube_data_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 469,
+      "version": "7",
+      "when": 1796707088988,
+      "tag": "0444_funnel_builder_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 470,
+      "version": "7",
+      "when": 1796707089988,
+      "tag": "0636_funnel_types_builtin_more",
+      "breakpoints": true
+    },
+    {
+      "idx": 471,
+      "version": "7",
+      "when": 1796711058282,
+      "tag": "0439_paid_vsl",
+      "breakpoints": true
+    },
+    {
+      "idx": 472,
+      "version": "7",
+      "when": 1796711077649,
+      "tag": "0440_paid_vsl_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -15,10 +15,51 @@ export const FUNNEL_KINDS = {
   cam: { label: "CAM", description: "Course sales page (₹699 by default), checkout, welcome page, buyer onboarding and an assessment call after module 3." },
   lead_magnet: { label: "Lead magnet", description: "Opt-in page for a free guide or video, delivery page and a 7-day nurture." },
   paid_vsl_call: { label: "Paid VSL call booking", description: "Page with a pop-up form and a small payment (₹99 by default), a locked video that can't be skipped, then a \"Book your call\" button after the minutes you set." },
+  lead_gen: { label: "Lead generation", description: "Opt-in page with a name, email and phone form, a download page for your lead magnet, a pipeline stage and an optional delivery email." },
+  blank: { label: "Start from scratch", description: "A blank funnel with no fixed steps. Add your own pages (opt-in, sales, order, upsell, thank-you, booking, webinar…), name and reorder them." },
 } as const;
 export type FunnelKind = keyof typeof FUNNEL_KINDS;
 export const FUNNEL_KIND_KEYS = Object.keys(FUNNEL_KINDS) as FunnelKind[];
 export const isFunnelKind = (v: unknown): v is FunnelKind => typeof v === "string" && v in FUNNEL_KINDS;
+
+/**
+ * Keys the funnel builder uses for its own types. Agency-defined
+ * funnel types (projects) must not use them: theirs start with "agency_" (or are referenced by id), so a built-in type
+ * added later never clashes with one an agency made.
+ */
+export const RESERVED_FUNNEL_KEYS = FUNNEL_KIND_KEYS;
+export const AGENCY_FUNNEL_KEY_PREFIX = "agency_";
+export const isReservedFunnelKey = (key: string) => (RESERVED_FUNNEL_KEYS as readonly string[]).includes(key);
+/** A key an agency-defined funnel type may use: "agency_" and then lowercase letters, numbers or underscores. */
+export const isAgencyFunnelKey = (key: string) => /^agency_[a-z0-9_]{1,60}$/.test(key) && !isReservedFunnelKey(key);
+
+/**
+ * What a page step is for (GHL's step types). Kept in the step's key ("<type>_<random>"), so it needs no column; steps
+ * made before page types (key "custom_…") and template steps read as "custom" unless their key says otherwise.
+ */
+export const FUNNEL_PAGE_TYPES = {
+  optin: { label: "Opt-in page", hint: "Collect name, email and phone for a free offer." },
+  sales: { label: "Sales page", hint: "Sell the offer: promise, benefits, proof, price." },
+  order: { label: "Checkout / order page", hint: "The price and a button to pay." },
+  upsell: { label: "Upsell page", hint: "A one-time offer right after the purchase." },
+  thank_you: { label: "Thank-you page", hint: "Confirm and say what happens next." },
+  booking: { label: "Booking page", hint: "A calendar to book a call." },
+  webinar_registration: { label: "Webinar registration", hint: "Date, time and a sign-up form." },
+  watch: { label: "Watch page", hint: "A video and a button under it." },
+  custom: { label: "Custom page", hint: "Anything else." },
+} as const;
+export type FunnelPageType = keyof typeof FUNNEL_PAGE_TYPES;
+export const FUNNEL_PAGE_TYPE_KEYS = Object.keys(FUNNEL_PAGE_TYPES) as [FunnelPageType, ...FunnelPageType[]];
+
+/** A page step's type, read from its key. */
+export function funnelStepPageType(key: string): FunnelPageType {
+  const m = /^([a-z_]+)_[0-9a-f]{8}$/.exec(key);
+  if (m?.[1] && m[1] in FUNNEL_PAGE_TYPES) return m[1] as FunnelPageType;
+  if (key in FUNNEL_PAGE_TYPES) return key as FunnelPageType;
+  if (key === "thankyou" || key === "delivery") return "thank_you";
+  if (key === "registration") return "webinar_registration";
+  return "custom";
+}
 
 const link = z
   .string()
@@ -57,12 +98,14 @@ export const funnelSettingsSchema = z.object({
   orderBumpPrice: z.string().trim().max(40).default(""),
   upsellPrice: z.string().trim().max(40).default(""),
   upsellLink: link,
-  /** Lead magnet: the guide or video people get. */
+  /** Lead magnet / lead generation: the guide, file or video people get. */
   resourceLink: link,
   /** Paid VSL: the video sales letter (YouTube unlisted, Vimeo or an .mp4 link) on the locked watch page. */
   videoUrl: link,
   /** Paid VSL: minutes of the video they must actually watch before "Book your call" appears (0 = straight away). */
   bookAfterMinutes: z.coerce.number().int("Use whole minutes").min(0, "0 or more minutes").max(600, "At most 600 minutes").default(10),
+  /** Lead generation: also email the lead magnet's link right after they opt in (part of the "Lead form submitted" automation). */
+  sendResourceEmail: z.boolean().default(true),
   whatsappChannel: z.enum(["qr", "api", "none"]).default("qr"),
   /** Tracking (T2): the Meta dataset (pixel) for the funnel's pages and Conversions API events; "" = the site's default. */
   metaDatasetId: z.union([z.literal(""), z.string().uuid()]).default(""),

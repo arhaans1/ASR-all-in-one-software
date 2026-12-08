@@ -9,6 +9,8 @@ test("agency funnel types: add one with its tasks, archive a built-in, launch a 
   await page.goto(`/agency/${agencyId}/client-delivery`);
   await expect(page.getByText("Built-in list: your first change makes it your own copy")).toBeVisible();
   await expect(page.getByTestId("funnel-type-cam")).toBeVisible();
+  await expect(page.getByTestId("funnel-type-lead_gen")).toContainText("Lead generation");
+  await expect(page.getByTestId("funnel-type-blank")).toContainText("Start from scratch");
 
   // A new type with no tasks opens its editor.
   await page.getByRole("button", { name: "New funnel type" }).click();
@@ -17,7 +19,7 @@ test("agency funnel types: add one with its tasks, archive a built-in, launch a 
   await dialog.getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/\/client-delivery\/funnel-types\/agency_workshop$/);
   await expect(page.getByRole("heading", { name: "Workshop", exact: true })).toBeVisible();
-  expect(await db`select key from agency_funnel_types where agency_id = ${agencyId} order by position`).toHaveLength(8); // 7 built-ins copied + this one
+  expect(await db`select key from agency_funnel_types where agency_id = ${agencyId} order by position`).toHaveLength(10); // 9 built-ins copied + this one
 
   // A phase due 3 days after the client's approval, with a team task and a client approval.
   await page.getByLabel("Project name").fill("Workshop Launch");
