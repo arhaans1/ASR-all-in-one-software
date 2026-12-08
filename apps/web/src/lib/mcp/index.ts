@@ -13,6 +13,7 @@ import { listTools } from "./tools-lists";
 import { lmsTools } from "./tools-lms";
 import { libraryTools } from "./tools-library";
 import { lifecycleTools } from "./tools-lifecycle";
+import { contactExtraTools } from "./tools-contact-extras";
 import { mediaTools } from "./tools-media";
 import { metaAdsTools } from "./tools-meta-ads";
 import { moreTools } from "./tools-more";
@@ -76,6 +77,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   mediaTools(tool, ctx);
   libraryTools(tool, ctx);
   lifecycleTools(tool, ctx);
+  contactExtraTools(tool, ctx);
   moreTools(tool, ctx);
   lmsTools(tool, ctx);
   productTools(tool, ctx);

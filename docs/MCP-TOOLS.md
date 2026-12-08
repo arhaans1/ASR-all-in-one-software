@@ -595,3 +595,14 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Contact extras
+
+| Tool | What it does |
+|---|---|
+| `pin_contact_note` | Pins a note to the top of its contact's notes (`pinned: false` unpins). Note ids from `get_contact`. |
+| `delete_contact_call` | Deletes a logged call (who logged it, or an admin). |
+| `update_custom_field` | Renames a custom field (by `field_key`) or changes its choices or placeholder (admins); only what's passed changes; key and type stay. The app's own fields are refused. |
+| `delete_custom_field` | Deletes a custom field and its values on every contact (or deal) (admins). |
+| `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
+| `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
