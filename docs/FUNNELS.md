@@ -98,7 +98,8 @@ the funnel, so only account admins can write):
 - **MCP** `remove_funnel_step` (admins): removes the step and keeps its page. When forms or automations still point
   at the page it removes nothing and returns them as `references`; call again with `force: true` once the user agrees.
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
-  with the steps and the old address that now redirects.
+  with the steps and the old address that now redirects. With `page_id` it puts another page on a page step (see
+  "Use your own page for a step" below).
 - **MCP** `add_funnel_step` (admins): attach an **existing page** (`page_id`: a built page or an HTML
   website page; it keeps its web address, and a page is a step of one funnel only), or add a draft
   page (`name` and / or `page_type`, `start`: `blank` | `layout` | `copy` with `copy_page_id`) or a link
@@ -635,6 +636,54 @@ A font box left empty goes back to Modern / Classic. The form starts from the fi
 Code: `setFunnelLook` / `getFunnelLook` in `packages/core/src/funnel-look.ts` (runs as the person, so RLS applies; a
 page shared by two steps is changed once). The AI connector uses `set_funnel_look` (`primary_color`, `style`, `font`,
 `heading_font`, `body_font`; omitted fields are kept, null or "" clears a font; with no fields it only reads the look).
+
+### Funnel theme (tokens)
+
+To make the whole funnel match a design, such as the client's own HTML landing page, the look also takes **theme
+tokens** (`content.theme.tokens` on each section page; `PageTokens` in `packages/core/src/page-tokens.ts`):
+`background`, `surface` (cards, the booking box, the pop-up box), `text`, `heading`, `muted`, `border` (#rrggbb),
+`accent2` (buttons become a gradient from the brand colour to it), `buttonText`, `radius` (cards and boxes, 0–40 px)
+and `buttonRadius` (buttons and inputs, 0–40 px; 40 is a pill). Only #rrggbb colours and whole numbers are stored
+(`pageTokensSchema`), so nothing else can reach the CSS.
+
+- **Pages:** the renderer sets CSS variables on the page root only when tokens exist (`pageTokenVars`: `--page-bg`,
+  `--page-text`, `--page-surface`, `--page-heading`, `--page-muted`, `--page-border`, `--btn-bg`, `--btn-text`,
+  `--btn-r`, `--card-r`), so pages without tokens look exactly as before. Buttons, cards, the locked VSL player
+  (watch page: no seeking, the Book button after the delay and the watch tracking are unchanged), the booking
+  calendar (selected day, Confirm, Move, the meeting link) and the thank-you page's booking box read them, each
+  with its old look as the fallback.
+- **Forms:** `set_funnel_look` also gives the funnel's forms (`assets.forms` and the forms its pages show) the same
+  look as their own theme (`formThemeForPage`: light or dark from the surface, the button colour and gradient, the
+  surface as the form's background, text, borders, button text, corners from `buttonRadius`, and the fonts),
+  with Match page off. `apply_to_forms: false` (`forms: false`) leaves them alone. Form themes take a
+  `buttonGradient` and `headingFont` for this (docs/FORMS.md).
+- **Pop-ups:** the pop-up box (forms.js on HTML pages, and the section-page pop-up) takes the form's background,
+  text, font, heading font and corners, so a pop-up opened from an HTML landing page looks native to it.
+- **Changing them:** a token set to null is cleared and the others kept; `tokens: null` (`clear_tokens`) removes them
+  all. Like the rest of the look it changes drafts and runs as the person (RLS: whoever can edit the pages).
+- **MCP:** `set_funnel_look` takes `background`, `surface`, `text_color`, `heading_color`, `muted_color`,
+  `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`, `clear_tokens` and `apply_to_forms`, and
+  replies with `updatedPages`, `skippedHtmlPages`, `updatedForms` and the look; `get_funnel_look` reads it.
+
+### Use your own page for a step
+
+A page step can show another page of the account instead of the one the template made, for example a website
+(HTML) page with the client's own design as the landing page (`replaceFunnelStepPage` in `funnel-steps.ts`, admins;
+MCP `update_funnel_step` with `page_id`). The step keeps its role (key, position, stats), so a Paid VSL funnel's
+registration form still sends people to the checkout, then the watch page.
+
+- With `keep_address` (default) the new page takes over the step's web address and any domain whose home page was
+  the old page; the old page moves to `<address>-old` (made unique) and stays under Pages. With `keep_address:
+  false` the new page keeps its own address.
+- It refuses link and checkout steps, the step's own page and a page that is already another funnel's step.
+- The funnel's form redirects are re-pointed (`syncFunnelFormRedirects`). On an HTML page, buttons with
+  `data-asr-popup="<form id>"` (plus the `data-asr-popup-title`, `-price`… header attributes, docs/CUSTOM-PAGES.md)
+  open the funnel's form as a pop-up in the funnel's look; the form is then counted as shown on that step, so it
+  sends people to the next step. The reply lists the forms the old page showed, with a hint for any the new page
+  doesn't show yet.
+- The Paid VSL overview (`get_paid_vsl_funnel`) reports such a landing page as `kind: "html"` with its pop-up form
+  and whether a button opens it; its hero and pop-up headings are then edited in the HTML (`update_website_page`),
+  not with `update_paid_vsl_funnel`.
 
 ## Undo and redo, phone preview
 

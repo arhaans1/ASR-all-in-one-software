@@ -36,7 +36,8 @@ describe("funnel look", () => {
     expect(before.theme).toMatchObject({ style: expect.any(String) });
 
     const res = await as((tx) => setFunnelLook(tx, subAccountId, funnelId, { primaryColor: "#AA3366", style: "dark", headingFont: " Playfair Display ", bodyFont: "Poppins" }));
-    expect(res).toEqual({ updated: before.sectionPages, skipped: 1 });
+    expect(res).toMatchObject({ updated: before.sectionPages, skipped: 1 });
+    expect(res.forms).toBeGreaterThan(0);
     const f = (await as((tx) => getFunnel(tx, subAccountId, funnelId)))!;
     for (const s of f.steps.filter((x) => x.pageId && x.pageId !== html.id)) {
       const p = (await as((tx) => getPage(tx, subAccountId, s.pageId!)))!;

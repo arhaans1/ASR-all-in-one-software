@@ -1,4 +1,4 @@
-import { forms, funnelSteps, funnels, pages, workflows, type UserTx } from "@asr/db";
+import { domains, forms, funnelSteps, funnels, pages, workflows, type UserTx } from "@asr/db";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -399,6 +399,70 @@ export async function funnelStepReferences(tx: UserTx, subAccountId: string, fun
   const wf = await tx.select({ id: workflows.id, name: workflows.name }).from(workflows).where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.steps}::text like ${like}`)).catch(() => []);
   for (const r of wf) out.push({ kind: "automation", id: r.id, name: r.name });
   return out;
+}
+
+/** The pop-up and embedded forms a page shows: section pages' pop-up and form sections, HTML pages' data-asr-* attributes. */
+export function pageFormIds(content: unknown): string[] {
+  const ids = new Set<string>();
+  const json = JSON.stringify(content ?? {});
+  for (const m of json.matchAll(/"formId":"([0-9a-f-]{36})"/gi)) ids.add(m[1]!.toLowerCase());
+  const html = (content as { html?: unknown } | null)?.html;
+  if (typeof html === "string") {
+    for (const m of html.matchAll(/data-asr-(?:popup|form|embed)\s*=\s*["']([0-9a-f-]{36})["']|#popup:([0-9a-f-]{36})/gi)) ids.add((m[1] ?? m[2])!.toLowerCase());
+  }
+  return [...ids];
+}
+
+/**
+ * Puts another page of the account on a page step (docs/FUNNELS.md "Use your own page for a step"), e.g. a custom HTML
+ * landing page in place of the template's section page. The step keeps its place, name and role (a Paid VSL's landing
+ * step stays the landing step). With `keepAddress` (the default) the new page takes over the step's web address and the
+ * domains whose home page it was, and the old page moves to "<address>-old" (it's kept under Pages); otherwise the new
+ * page keeps its own address. The funnel's forms are re-pointed. Returns the funnel forms the old page showed and
+ * whether the new page shows them, so a pop-up form can be wired (data-asr-popup="<form id>") on an HTML page.
+ */
+export async function replaceFunnelStepPage(tx: UserTx, subAccountId: string, funnelId: string, stepId: string, pageId: string, opts: { keepAddress?: boolean } = {}) {
+  const keepAddress = opts.keepAddress ?? true;
+  try {
+    const { funnel, steps } = await loadSteps(tx, subAccountId, funnelId);
+    const step = findStep(steps, stepId);
+    if (step.kind !== "page" || !step.pageId) throw new UserFacingError("Only page steps can show another page.");
+    if (step.pageId === pageId) throw new UserFacingError("That page is already this step's page.");
+    const [page] = await tx.select({ id: pages.id, slug: pages.slug, content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+    if (!page) throw new UserFacingError("That page no longer exists in this account.");
+    const [used] = await tx
+      .select({ funnel: funnels.name })
+      .from(funnelSteps)
+      .innerJoin(funnels, eq(funnels.id, funnelSteps.funnelId))
+      .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.pageId, page.id)))
+      .limit(1);
+    if (used) throw new UserFacingError(`That page is already a step of the funnel "${used.funnel}".`);
+    const [old] = await tx.select({ id: pages.id, slug: pages.slug, content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, step.pageId)));
+    let slug = page.slug;
+    let previousSlug = old?.slug ?? null;
+    if (keepAddress && old) {
+      // Free the step's address first (addresses are unique in an account), then give it to the new page.
+      const taken = new Set((await tx.select({ slug: pages.slug }).from(pages).where(eq(pages.subAccountId, subAccountId))).map((r) => r.slug));
+      const base = `${old.slug.slice(0, 56).replace(/-+$/, "")}-old`;
+      let moved = base;
+      for (let i = 2; taken.has(moved); i++) moved = `${base}-${i}`;
+      const a = await tx.update(pages).set({ slug: moved }).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, old.id))).returning({ id: pages.id });
+      if (a.length === 0) throw new UserFacingError(ADMIN_ONLY);
+      await tx.update(pages).set({ slug: old.slug }).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, page.id)));
+      await tx.update(domains).set({ homePageId: page.id }).where(and(eq(domains.subAccountId, subAccountId), eq(domains.homePageId, old.id)));
+      slug = old.slug;
+      previousSlug = moved;
+    }
+    const rows = await tx.update(funnelSteps).set({ pageId: page.id }).where(and(eq(funnelSteps.funnelId, funnelId), eq(funnelSteps.id, step.id))).returning({ id: funnelSteps.id });
+    if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+    await syncFunnelFormRedirects(tx, subAccountId, funnelId);
+    const funnelForms = new Set((funnel.assets?.formIds ?? []).map((f) => f.toLowerCase()));
+    const oldForms = pageFormIds(old?.content).filter((f) => funnelForms.has(f));
+    const shown = new Set(pageFormIds(page.content));
+    return { stepId: step.id, pageId: page.id, slug, previousPageId: old?.id ?? null, previousSlug, forms: oldForms.map((formId) => ({ formId, shownOnNewPage: shown.has(formId) })) };
+  } catch (error) {
+    rethrow(error);
+  }
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
+import { fontStack, hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
 import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -75,7 +75,11 @@ export function PopupDialog({
     ),
   );
   const fitRef = useFitImage(Boolean(header?.image));
-  const shell = look ? { backgroundColor: look.background === "transparent" ? (look.dark ? "#0b0b10" : "#ffffff") : look.background, color: look.text } : undefined;
+  const shell = look
+    ? { backgroundColor: look.background === "transparent" ? (look.dark ? "#0b0b10" : "#ffffff") : look.background, color: look.text, ...(look.radius !== null ? ({ "--popup-r": `${Math.min(32, look.radius + 8)}px` } as Record<string, string>) : {}) }
+    : undefined;
+  // The title in the form theme's heading font (docs/FORMS.md "Design").
+  const titleFont = look?.headingFont ? { fontFamily: fontStack(look.headingFont) } : undefined;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -105,7 +109,7 @@ export function PopupDialog({
             "fixed z-[61] overflow-y-auto bg-white text-[#0b0b10] shadow-2xl outline-none",
             // Phones: a bottom sheet. Desktop: a centred dialog.
             "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up",
-            "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-7",
+            "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[var(--popup-r,1.5rem)] sm:p-7",
           )}
         >
           <div aria-hidden className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-current/15 sm:hidden" />
@@ -114,7 +118,7 @@ export function PopupDialog({
           </DialogPrimitive.Close>
           {header ? (
             <div data-asr-popup-header="" className="text-center">
-              <DialogPrimitive.Title className={cn("px-8 text-xl leading-tight font-bold tracking-tight sm:text-2xl", !header.title && "sr-only")}>{header.title || "Your details"}</DialogPrimitive.Title>
+              <DialogPrimitive.Title style={titleFont} className={cn("px-8 text-xl leading-tight font-bold tracking-tight sm:text-2xl", !header.title && "sr-only")}>{header.title || "Your details"}</DialogPrimitive.Title>
               {header.image ? (
                 // eslint-disable-next-line @next/next/no-img-element -- any https image (the bundle or collage), sized to fit
                 <img data-asr-popup-image="" src={header.image} alt={header.title ?? ""} className="mx-auto mt-2 block h-auto w-auto max-w-full bg-transparent object-contain" style={{ maxHeight: 220 }} />
@@ -129,7 +133,7 @@ export function PopupDialog({
             </div>
           ) : (
             <>
-              <DialogPrimitive.Title className="pr-8 text-xl font-bold tracking-tight">Your details</DialogPrimitive.Title>
+              <DialogPrimitive.Title style={titleFont} className="pr-8 text-xl font-bold tracking-tight">Your details</DialogPrimitive.Title>
               {popup.subheading ? (
                 <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm opacity-70">
                   {popup.subheading}

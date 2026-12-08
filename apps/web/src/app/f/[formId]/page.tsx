@@ -66,6 +66,9 @@ export default async function HostedForm({ params, searchParams }: { params: Pro
           popupHeader={popup ? (form.settings.popup ?? {}) : null}
           font={popup ? (look?.font ? fontStack(look.font) : POPUP_DEFAULT_FONT) : null}
           fontHref={popup && look?.font && googleFontFamily(look.font) ? googleFontHref(googleFontFamily(look.font)!) : null}
+          headingFont={popup && look?.headingFont ? fontStack(look.headingFont) : null}
+          headingFontHref={popup && look?.headingFont && googleFontFamily(look.headingFont) ? googleFontHref(googleFontFamily(look.headingFont)!) : null}
+          radius={popup && look?.radius != null ? Math.min(32, look.radius + 8) : null}
         />
       ) : null}
       <div className={cn("mx-auto w-full", !embed && "max-w-lg rounded-3xl p-6 shadow-sm ring-1 ring-black/5 sm:p-8")} style={embed ? undefined : { backgroundColor: cardBg }}>
