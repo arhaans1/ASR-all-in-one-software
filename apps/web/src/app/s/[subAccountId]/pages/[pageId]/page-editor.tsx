@@ -2,7 +2,7 @@
 
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink } from "lucide-react";
+  ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -10,13 +10,14 @@ import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
-import { PageRenderer } from "@/components/page/page-renderer";
+import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { changeKey, emptyHistory, isTextTarget, recordChange, redoStep, undoStep } from "@/lib/edit-history";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { addPopupFormAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
+import { addPopupFormAction, copySectionAction, copyTargetsAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
 import { GlobalSectionsDialog, MakeGlobalDialog } from "./global-sections";
 import { SectionSettings } from "./section-settings";
 
@@ -45,6 +46,7 @@ export function PageEditor({
   forms,
   formOptions,
   calendars,
+  reviews,
   calendarOptions,
   brandColors = [],
   globals: initialGlobals = [],
@@ -60,6 +62,7 @@ export function PageEditor({
   forms: Record<string, PublicFormData>;
   formOptions: { id: string; name: string }[];
   calendars: Record<string, BookingCalendarData>;
+  reviews: PageReviews;
   calendarOptions: { id: string; name: string }[];
   /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
   brandColors?: string[];
@@ -71,9 +74,15 @@ export function PageEditor({
   const [live, setLive] = useState(published);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [rewriteFor, setRewriteFor] = useState<string | null>(null);
+  // "Copy to another page" (docs/FUNNELS.md): the section, and the account's other section pages once loaded.
+  const [copyFor, setCopyFor] = useState<string | null>(null);
+  const [copyTargets, setCopyTargets] = useState<{ id: string; title: string; slug: string }[] | null>(null);
+  const [copying, startCopying] = useTransition();
   const [addAt, setAddAt] = useState<number | null>(null);
   const [details, setDetails] = useState(false);
   const [popupOpen, setPopupOpen] = useState(false);
+  // "Phone preview" (docs/FUNNELS.md "Undo and redo, phone preview"): the saved draft in a phone-sized frame.
+  const [phoneAt, setPhoneAt] = useState<number | null>(null);
   const [creatingPopup, startCreatingPopup] = useTransition();
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -126,7 +135,8 @@ export function PageEditor({
     return res.ok === true;
   }, [subAccountId, pageId]);
 
-  const change = useCallback(
+  // Shows a value and saves it shortly after (every edit, undo and redo goes through here).
+  const apply = useCallback(
     (next: PageContent) => {
       latest.current = next;
       setContent(next);
@@ -137,6 +147,49 @@ export function PageEditor({
     },
     [flush],
   );
+
+  // Undo / redo (docs/FUNNELS.md "Undo and redo, phone preview"): this visit's edits, typing in one field merged into one step.
+  const history = useRef(emptyHistory<PageContent>());
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const syncHistory = () => {
+    setCanUndo(history.current.past.length > 0);
+    setCanRedo(history.current.future.length > 0);
+  };
+  const change = useCallback(
+    (next: PageContent) => {
+      history.current = recordChange(history.current, latest.current, changeKey(latest.current, next), Date.now());
+      syncHistory();
+      apply(next);
+    },
+    [apply],
+  );
+  const step = useCallback(
+    (dir: "undo" | "redo") => {
+      const res = (dir === "undo" ? undoStep : redoStep)(history.current, latest.current);
+      if (!res) return;
+      history.current = res.history;
+      syncHistory();
+      // Global sections whose copy this brings back count as edited, so saving updates them too.
+      for (const s of res.value.sections) markEdited(s);
+      apply(res.value);
+    },
+    // markEdited only touches a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [apply],
+  );
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || isTextTarget(e.target)) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) step("undo");
+      else if ((k === "z" && e.shiftKey) || k === "y") step("redo");
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step]);
 
   // Warn before leaving with unsaved edits.
   useEffect(() => {
@@ -212,6 +265,7 @@ export function PageEditor({
           <ToolButton label="Make global" onClick={() => setMakeGlobalFor(s.id)}><Layers /></ToolButton>
         )}
         <ToolButton label="Duplicate" onClick={() => insert(i + 1, { ...structuredClone(s), id: newId() })}><Copy /></ToolButton>
+        <ToolButton label="Copy to another page" onClick={() => void openCopy(s.id)}><ClipboardCopy /></ToolButton>
         <ToolButton label="Delete section" disabled={sections.length <= 1} onClick={() => change({ ...content, sections: sections.filter((x) => x.id !== s.id) })}><Trash2 /></ToolButton>
       </div>
       {children}
@@ -223,6 +277,18 @@ export function PageEditor({
     </div>
   );
 
+  const openCopy = async (sectionId: string) => {
+    setCopyFor(sectionId);
+    setCopyTargets(null);
+    const res = await copyTargetsAction(subAccountId, pageId);
+    if (!res.ok) {
+      setCopyFor(null);
+      return void toast.error(res.error);
+    }
+    setCopyTargets(res.data);
+  };
+  const copySection = sections.find((s) => s.id === copyFor);
+
   const settingsSection = sections.find((s) => s.id === settingsFor);
   const rewriteSection = sections.find((s) => s.id === rewriteFor);
 
@@ -230,6 +296,10 @@ export function PageEditor({
     <div>
       <div className="sticky top-14 z-30 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:px-8">
         <SaveBadge state={save} />
+        <div className="flex items-center" data-undo-redo>
+          <ToolButton label="Undo" hint="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => step("undo")}><Undo2 /></ToolButton>
+          <ToolButton label="Redo" hint="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => step("redo")}><Redo2 /></ToolButton>
+        </div>
         <div className="mx-1 h-5 w-px bg-line" />
         <label className="flex items-center gap-1.5 text-xs text-muted">
           Colour
@@ -283,6 +353,16 @@ export function PageEditor({
           >
             <Eye className="size-3.5" /> Preview
           </a>
+          <button
+            type="button"
+            onClick={async () => {
+              if (save !== "saved" && !(await flush())) return;
+              setPhoneAt(Date.now());
+            }}
+            className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"
+          >
+            <Smartphone className="size-3.5" /> Phone preview
+          </button>
           {live.at ? (
             <a href={liveUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
               View live <ExternalLink className="size-3.5" />
@@ -330,13 +410,68 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} reviews={reviews} />
         </EditContext.Provider>
       </div>
 
       <Sheet open={settingsSection !== undefined} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsSection ? `${SECTION_LABELS[settingsSection.type]} settings` : ""} description="Links, images, layout and list items.">
         {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} calendarOptions={calendarOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
       </Sheet>
+
+      <Dialog
+        open={copySection !== undefined}
+        onOpenChange={(o) => !o && !copying && setCopyFor(null)}
+        title="Copy to another page"
+        description={copySection ? `A copy of this ${SECTION_LABELS[copySection.type].toLowerCase()} section goes into the other page's draft. Publish that page to put it live.` : ""}
+      >
+        {copyTargets === null ? (
+          <p className="flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" /> Loading your pages…</p>
+        ) : copyTargets.length === 0 ? (
+          <p className="text-sm text-muted">There's no other page to copy to yet. Create one under Pages first (website pages made of HTML can't take sections).</p>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              const toPageId = String(f.get("toPage") ?? "");
+              const where = f.get("where") === "top" ? "top" : "end";
+              const target = copySection!;
+              const to = copyTargets.find((p) => p.id === toPageId);
+              startCopying(async () => {
+                // The copy is made from the saved page, so save the latest edits first.
+                if (save !== "saved" && !(await flush())) return;
+                const res = await copySectionAction(subAccountId, pageId, target.id, toPageId, where);
+                if (!res.ok) return void toast.error(res.error);
+                setCopyFor(null);
+                toast.success(`Section copied to "${to?.title ?? "the page"}".`, {
+                  action: { label: "Open it", onClick: () => router.push(`/s/${subAccountId}/pages/${toPageId}`) },
+                });
+              });
+            }}
+            className="space-y-3"
+          >
+            <div>
+              <Label htmlFor="copy-to-page">Page</Label>
+              <Select id="copy-to-page" name="toPage" required defaultValue="">
+                <option value="" disabled>Choose a page</option>
+                {copyTargets.map((p) => (
+                  <option key={p.id} value={p.id}>{p.title} (/{p.slug})</option>
+                ))}
+              </Select>
+            </div>
+            <fieldset className="flex gap-4 text-sm">
+              <legend className="sr-only">Where on the page</legend>
+              <label className="flex items-center gap-1.5"><input type="radio" name="where" value="end" defaultChecked /> At the end</label>
+              <label className="flex items-center gap-1.5"><input type="radio" name="where" value="top" /> At the top</label>
+            </fieldset>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={copying}>
+                {copying ? <Loader2 className="animate-spin" /> : <ClipboardCopy />} Copy section
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
 
       <Dialog open={rewriteSection !== undefined} onOpenChange={(o) => !o && !aiBusy && setRewriteFor(null)} title="Rewrite with AI" description="Say what to change. Your AI key is used.">
         <form
@@ -544,6 +679,28 @@ export function PageEditor({
         </div>
       </Dialog>
 
+      <Dialog open={phoneAt !== null} onOpenChange={(o) => !o && setPhoneAt(null)} title="Phone preview" description="Your saved draft at phone width (390 px). Links and forms work as on the live page.">
+        {phoneAt !== null ? (
+          <div className="flex flex-col items-center gap-2">
+            <iframe
+              key={phoneAt}
+              title="Phone preview"
+              src={`/preview/${subAccountId}/${pageId}?t=${phoneAt}`}
+              className="h-[min(70vh,740px)] w-[390px] max-w-full rounded-2xl border-4 border-ink/80 bg-white"
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                if (save !== "saved" && !(await flush())) return;
+                setPhoneAt(Date.now());
+              }}
+            >
+              Reload
+            </Button>
+          </div>
+        ) : null}
+      </Dialog>
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this page?" description="It goes offline immediately. This can't be undone.">
         <ActionForm action={deletePageAction.bind(null, subAccountId, pageId)}>
           <div className="flex justify-end gap-2">
@@ -601,9 +758,9 @@ export function PageEditor({
   );
 }
 
-function ToolButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+function ToolButton({ label, hint, onClick, disabled, children }: { label: string; hint?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">
+    <button type="button" title={hint ?? label} aria-label={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">
       {children}
     </button>
   );

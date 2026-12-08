@@ -42,7 +42,7 @@ describe("webinar settings for partial edits", () => {
     const after = await as(async (tx) => (await getWebinar(tx, subAccountId, id))!);
     expect(webinarSettings(after)).toEqual(webinarSettings(before));
     expect(after.passwordHash).toBe(before.passwordHash);
-    expect(webinarSettings(after).interactions.map((m) => m.id)).toEqual(["chat-1", "offer-1"]);
+    expect(webinarSettings(after).interactions?.map((m) => m.id)).toEqual(["chat-1", "offer-1"]);
 
     await as((tx) => updateWebinar(tx, subAccountId, id, { ...webinarSettings(after), title: "Fertility masterclass 2" }));
     const renamed = await as(async (tx) => (await getWebinar(tx, subAccountId, id))!);

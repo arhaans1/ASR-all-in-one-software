@@ -169,6 +169,9 @@ export async function listReviewRequests(tx: UserTx, subAccountId: string, opts:
       feedback: reputationRequests.feedback,
       ratedAt: reputationRequests.ratedAt,
       reviewClickedAt: reputationRequests.reviewClickedAt,
+      testimonial: reputationRequests.testimonial,
+      publicOk: reputationRequests.publicOk,
+      shownAt: reputationRequests.shownAt,
     })
     .from(reputationRequests)
     .innerJoin(contacts, eq(contacts.id, reputationRequests.contactId))
@@ -197,7 +200,15 @@ export async function reviewStats(tx: UserTx, subAccountId: string, days = 30) {
 
 // ── The contact's link (signed out: withAnon) ────────────────────────────────────────────────────────────────────
 
-export type PublicReviewRequest = { business: string | null; first_name: string | null; rating: number | null; has_feedback: boolean; has_review_url: boolean };
+export type PublicReviewRequest = {
+  business: string | null;
+  first_name: string | null;
+  rating: number | null;
+  has_feedback: boolean;
+  has_review_url: boolean;
+  has_testimonial: boolean;
+  public_ok: boolean;
+};
 
 const cleanToken = (token: string) => (/^[A-Za-z0-9_-]{20,64}$/.test(token) ? token : null);
 
@@ -225,4 +236,52 @@ export async function reviewSiteLink(tx: UserTx, token: string): Promise<string 
   const [row] = await tx.execute<{ url: string | null }>(sql`select app.reputation_review_link(${t}) as url`);
   const url = row?.url ?? null;
   return url && /^https:\/\//.test(url) ? url : null;
+}
+
+/** The contact's words for others to read (once, after rating) and whether they may be shown on the website. */
+export async function saveReviewTestimonial(tx: UserTx, token: string, text: string, publicOk: boolean): Promise<{ has_testimonial: boolean; public_ok: boolean } | null> {
+  const t = cleanToken(token);
+  if (!t) return null;
+  const words = text.trim().slice(0, 1000);
+  if (!words) throw new UserFacingError("Write a few words first.");
+  const [row] = await tx.execute<{ r: { has_testimonial: boolean; public_ok: boolean } | null }>(sql`select app.reputation_testimonial(${t}, ${words}, ${publicOk}) as r`);
+  return row?.r ?? null;
+}
+
+// ── Reviews widget (docs/REPUTATION.md "Reviews widget") ─────────────────────────────────────────────────────────
+
+/** Show a review on the website or hide it again (Change review settings). Only reviews the contact allowed. */
+export async function setReviewShown(tx: UserTx, subAccountId: string, requestId: string, shown: boolean) {
+  const [r] = await tx
+    .select({ id: reputationRequests.id, publicOk: reputationRequests.publicOk, rating: reputationRequests.rating })
+    .from(reputationRequests)
+    .where(and(eq(reputationRequests.id, requestId), eq(reputationRequests.subAccountId, subAccountId)));
+  if (!r) throw new UserFacingError("That review doesn't exist.");
+  if (shown && (!r.publicOk || r.rating === null)) throw new UserFacingError("Only reviews the customer allowed can be shown.");
+  try {
+    const rows = await tx
+      .update(reputationRequests)
+      .set({ shownAt: shown ? sql`coalesce(${reputationRequests.shownAt}, now())` : null })
+      .where(eq(reputationRequests.id, requestId))
+      .returning({ id: reputationRequests.id });
+    if (!rows.length) throw new UserFacingError("You can't change which reviews are shown.");
+  } catch (e) {
+    if (isPermissionDenied(e)) throw new UserFacingError("You can't change which reviews are shown.");
+    throw e;
+  }
+}
+
+export type PublicReview = { name: string; rating: number; text: string | null; date: string };
+
+/** The reviews an account shows (signed out: withAnon); null for an unknown account or when Reputation is off. */
+export async function publicReviews(tx: UserTx, subAccountId: string, limit = 12): Promise<{ business: string; reviews: PublicReview[] } | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subAccountId)) return null;
+  const [row] = await tx.execute<{ r: { business: string; reviews: PublicReview[] } | null }>(sql`select app.public_reviews(${subAccountId}::uuid, ${Math.trunc(limit)}::int) as r`);
+  return row?.r ?? null;
+}
+
+/** The embeddable reviews page and its iframe snippet. */
+export const reviewsWidgetPath = (subAccountId: string) => `/reviews/${subAccountId}`;
+export function reviewsEmbedCode(origin: string, subAccountId: string) {
+  return `<iframe src="${origin}${reviewsWidgetPath(subAccountId)}" title="Reviews" style="width:100%;height:520px;border:0" loading="lazy"></iframe>`;
 }
