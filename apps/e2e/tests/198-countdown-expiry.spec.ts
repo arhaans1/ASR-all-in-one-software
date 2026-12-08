@@ -25,7 +25,7 @@ test("pages: a countdown whose time is up hides itself or sends visitors to anot
   await expect(section.getByText("The offer has ended.")).toBeVisible();
   await section.getByRole("button", { name: /settings|Links, images & items/ }).first().click();
   const sheet = page.getByRole("dialog", { name: "Countdown settings" });
-  await sheet.getByLabel("When time is up").selectOption("hide");
+  await sheet.getByLabel("When time is up", { exact: true }).selectOption("hide");
   await expect(section.getByText("On the live page this section disappears now.")).toBeVisible();
   await page.keyboard.press("Escape");
   await eventually(async () => {
@@ -44,7 +44,7 @@ test("pages: a countdown whose time is up hides itself or sends visitors to anot
 
   // Go to another page: visitors land on it.
   await section.getByRole("button", { name: /settings|Links, images & items/ }).first().click();
-  await sheet.getByLabel("When time is up").selectOption("redirect");
+  await sheet.getByLabel("When time is up", { exact: true }).selectOption("redirect");
   await sheet.getByLabel("Page to go to").fill("/p/" + subAccountId + "/launch-offer-closed");
   await expect(section.getByText(`On the live page visitors go to /p/${subAccountId}/launch-offer-closed now.`)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -52,7 +52,7 @@ test("pages: a countdown whose time is up hides itself or sends visitors to anot
     const [row] = await db`select content from pages where id = ${pageId}`;
     return (row!.content.sections as { id: string; expireHref?: string }[]).find((s) => s.id === "c1")?.expireHref?.endsWith("launch-offer-closed");
   }, "the saved link");
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await page.getByRole("button", { name: "Update live page", exact: true }).click();
   await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
   await visitor.goto(`/p/${subAccountId}/launch-offer`);
   await visitor.waitForURL(/launch-offer-closed/);
