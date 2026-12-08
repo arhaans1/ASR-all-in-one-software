@@ -167,9 +167,11 @@ export function Thread({
   /** Puts text in at the cursor (replacing a selection) and leaves the cursor after it. */
   const insertText = (text: string) => {
     const el = bodyBox.current;
-    const at = el ? el.selectionStart : body.length;
-    const end = el ? el.selectionEnd : body.length;
-    setBody(body.slice(0, at) + text + body.slice(end));
+    // The text and cursor both from the box itself: state can be a keystroke behind it (e.g. Enter, then a link).
+    const value = el ? el.value : body;
+    const at = el ? el.selectionStart : value.length;
+    const end = el ? el.selectionEnd : value.length;
+    setBody(value.slice(0, at) + text + value.slice(end));
     requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(at + text.length, at + text.length);
@@ -178,7 +180,7 @@ export function Thread({
   /** A link on its own, with a space before it when it would run into the text. */
   const insertLink = (url: string) => {
     const el = bodyBox.current;
-    const before = body.slice(0, el ? el.selectionStart : body.length);
+    const before = el ? el.value.slice(0, el.selectionStart) : body;
     insertText((before && !/\s$/.test(before) ? " " : "") + url);
   };
   const canAttach = !templateMode && channel !== "chat" && !social;
@@ -563,7 +565,7 @@ export function Thread({
               onChange={(e) => {
                 const who = team.find((m) => m.userId === e.target.value);
                 if (!who) return;
-                const before = body.slice(0, bodyBox.current?.selectionStart ?? body.length);
+                const before = bodyBox.current ? bodyBox.current.value.slice(0, bodyBox.current.selectionStart) : body;
                 insertText((before && !/\s$/.test(before) ? " " : "") + `@${who.name} `);
               }}
               aria-label="Mention a teammate"
