@@ -247,9 +247,11 @@ export const userCalendarConnections = pgTable(
 );
 
 /**
- * A person's own video-meeting account (Zoom), connected through Composio's managed Zoom app.
- * `externalAccountId` is Composio's connected account; `externalUserId` the id we gave Composio
- * for this person. No tokens are stored here (Composio keeps them).
+ * A person's own account connected through Composio's managed apps: Zoom (video meetings), or
+ * Google Calendar (`google_calendar`: busy times, booking events and Meet links while ASR's own
+ * Google OAuth app waits for verification; a direct `user_calendar_connections` row wins when both
+ * exist). `externalAccountId` is Composio's connected account; `externalUserId` the id we gave
+ * Composio for this person. No tokens are stored here (Composio keeps them).
  */
 export const userMeetingConnections = pgTable(
   "user_meeting_connections",
@@ -262,12 +264,14 @@ export const userMeetingConnections = pgTable(
     externalAccountId: text("external_account_id").notNull(),
     externalUserId: text("external_user_id").notNull(),
     status: text("status").notNull().default("pending"),
+    /** The connected account's address, when known (Google Calendar: its primary calendar). */
+    accountEmail: text("account_email"),
     lastError: text("last_error"),
     ...timestamps,
   },
   (t) => [
     unique("user_meeting_connections_user_provider_key").on(t.userId, t.provider),
-    check("user_meeting_connections_provider_check", sql`${t.provider} in ('zoom')`),
+    check("user_meeting_connections_provider_check", sql`${t.provider} in ('zoom', 'google_calendar')`),
     check("user_meeting_connections_status_check", sql`${t.status} in ('pending', 'active')`),
   ],
 );
