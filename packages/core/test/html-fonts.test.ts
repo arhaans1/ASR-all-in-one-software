@@ -59,11 +59,16 @@ describe("selfHostedFonts", () => {
     expect(out!.preload).toBe(`/api/font?u=${encodeURIComponent("/l/font?kit=d1&skey=1&v=v15")}`);
   });
 
-  it("gives up (and retries next time) when Google fails or points elsewhere", async () => {
+  it("gives up (and retries a minute later) when Google fails or points elsewhere", async () => {
+    vi.useFakeTimers();
     const failing = googleFetcher(() => null);
     expect(await selfHostedFonts(["https://fonts.googleapis.com/css2?family=Fail"], "a", failing)).toBeNull();
     expect(await selfHostedFonts(["https://fonts.googleapis.com/css2?family=Fail"], "a", failing)).toBeNull();
+    expect(failing).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await selfHostedFonts(["https://fonts.googleapis.com/css2?family=Fail"], "a", failing)).toBeNull();
     expect(failing).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
     const odd = googleFetcher(() => "@font-face{font-family:x;src:url(https://evil.com/a.woff2)}");
     expect(await selfHostedFonts(["https://fonts.googleapis.com/css2?family=Odd"], "a", odd)).toBeNull();
   });

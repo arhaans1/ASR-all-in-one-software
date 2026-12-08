@@ -1008,6 +1008,7 @@ export function PageRenderer({
   vsl = null,
   checkouts = {},
   reviews = null,
+  fontLinks = true,
 }: {
   content: PageContent;
   businessName: string;
@@ -1018,6 +1019,8 @@ export function PageRenderer({
   /** "Order form" sections' checkouts by product id, rendered on the server. */
   checkouts?: Record<string, ReactNode>;
   reviews?: PageReviews;
+  /** Google's stylesheets for the page fonts (off: the light page puts its own, from this site, in <head>). */
+  fontLinks?: boolean;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -1066,7 +1069,7 @@ export function PageRenderer({
         tokens?.heading && "page-heading-color",
       )}
     >
-      <PageFontLinks hrefs={fonts.hrefs} />
+      {fontLinks ? <PageFontLinks hrefs={fonts.hrefs} /> : null}
       {content.sections.map((s, i) => {
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
         // and "#contact" goes to the last section (the usual call to action).

@@ -30,7 +30,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
     const html = !!page.content.html;
     // A paid video's watch page checks each buyer's link; a running split test picks each visitor's version.
     const personal = !html && (page.content.sections ?? []).some((s) => s.type === "vsl_watch");
-    return { subAccountId: site.subAccountId, slug, kind: html ? "html" : "sections", dynamic: personal || (await pageAbRunning(tx, page.id)) };
+    const light = !html && process.env.PAGE_LITE !== "off" && !(page.content.sections ?? []).some((s) => s.type === "checkout");
+    return { subAccountId: site.subAccountId, slug, kind: html ? "html" : "sections", dynamic: personal || (await pageAbRunning(tx, page.id)), ...(light ? { light } : {}) };
   });
   await tagPublicRender([domainCacheTag(host), ...(route.subAccountId ? [siteCacheTag(route.subAccountId)] : [])], route.kind ? PUBLIC_PAGE_REVALIDATE : 300);
   return Response.json(route);

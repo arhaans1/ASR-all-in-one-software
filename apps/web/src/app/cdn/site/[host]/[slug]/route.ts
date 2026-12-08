@@ -17,6 +17,7 @@ import { pageSlugRedirect } from "@asr/core/domains";
 import { domainRedirect, domainSettings } from "@asr/core/site-redirects";
 import { getDatabase, withAnon } from "@asr/db";
 import { fetchCdn } from "@/lib/cdn-internal";
+import { isLightPage, litePageDocument } from "@/lib/page-lite-document";
 import { abScript, movedDocument } from "@/lib/edge-docs";
 import { tagPublicRender } from "@/lib/public-cache";
 import { siteHeaders } from "@/lib/site-html";
@@ -103,7 +104,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
     const nf = found.notFound;
     if (!nf) return plain(404, "This page isn't available.", timing);
     if (nf.page.content.html) return html(404, await siteHtmlDocument({ page: nf.page, tracking: nf.tracking, clientDomain: true, notFound: true, fields: {} }), timing(siteDocHeaders()));
-    const built = await builtPage(host, nf.slug);
+    const built = await builtPage(host, found.subAccountId, nf.slug, nf.page);
     return html(404, addToHead(built.body, '<meta name="robots" content="noindex">'), timing(built.headers));
   }
 
@@ -117,19 +118,28 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
     const doc = await siteHtmlDocument({ page, tracking: found.tracking, clientDomain: true, fields: {} });
     return html(200, ab ? addToHead(doc, ab) : doc, timing(siteDocHeaders()));
   }
-  const built = await builtPage(host, found.slug);
+  const built = await builtPage(host, found.subAccountId, found.slug, page);
   if (built.status !== 200) throw new Error(`cached page ${found.slug} answered ${built.status}`);
   return html(200, ab ? addToHead(built.body, ab) : built.body, timing(built.headers));
 }
 
-/** A built (sections) page's HTML from its own cached copy (React, rendered once by /cdn/page). */
-async function builtPage(host: string, slug: string) {
+/**
+ * A built (sections) page's HTML: light (rendered here with Preact, docs/FUNNELS.md "Speed"), or for a page with an
+ * Order form section from its own cached copy (React, rendered once by /cdn/page).
+ */
+async function builtPage(host: string, subAccountId: string, slug: string, page: PublishedPage) {
+  if (isLightPage(page.content)) {
+    const body = await litePageDocument({ subAccountId, page, clientDomain: true, cached: true });
+    return { status: 200, body, headers: LIGHT_HEADERS };
+  }
   const res = await fetchCdn(`/cdn/page/${encodeURIComponent(host)}/${slug}`);
   const headers: Record<string, string> = { "content-type": res.headers.get("content-type") ?? "text/html; charset=utf-8" };
   const link = res.headers.get("link");
   if (link) headers.link = link;
   return { status: res.status, body: await res.text(), headers };
 }
+
+const LIGHT_HEADERS: Record<string, string> = { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" };
 
 /** A website page's security headers (its own origin, with its tracking code), without "no-store": the edge keeps it. */
 function siteDocHeaders(): Record<string, string> {

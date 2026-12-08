@@ -19,6 +19,7 @@ export const FONT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleW
 /** Above this many distinct characters (a page in a script with thousands of glyphs) Google's usual split files are kept. */
 const MAX_TEXT_CHARS = 1500;
 const FETCH_TIMEOUT_MS = 2500;
+const FAILURE_MS = 60_000;
 
 const attrValue = (tag: string, name: string) => {
   const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
@@ -110,9 +111,9 @@ export function selfHostedFonts(hrefs: string[], text: string, fetcher: Fetcher 
   const job = loadFonts(hrefs, subset, fetcher).catch(() => null);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, job);
-  // A failure isn't remembered: the next render tries again.
+  // A failure is remembered for a minute only (a page rendered meanwhile keeps Google's stylesheet), then tried again.
   void job.then((r) => {
-    if (!r) cache.delete(key);
+    if (!r) setTimeout(() => cache.get(key) === job && cache.delete(key), FAILURE_MS).unref?.();
   });
   return job;
 }

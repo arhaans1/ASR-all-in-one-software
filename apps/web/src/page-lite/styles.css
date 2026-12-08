@@ -1,0 +1,109 @@
+/*
+ * The light section pages' stylesheet (scripts/build-form-lite.mjs builds it with Tailwind from the page components'
+ * own files only; lib/page-lite-document.ts inlines it). The design tokens and the global rules pages rely on are copied
+ * from app/globals.css (light only: visitor pages never follow the app's dark mode). The app's font, Geist, comes from
+ * this site cut to the page's characters (lib/page-lite-document.ts).
+ */
+@import "tailwindcss";
+
+:root {
+  --brand: #4f46e5;
+  --canvas: #f7f7f8;
+  --surface: #ffffff;
+  --surface-muted: #f4f4f5;
+  --ink: #18181b;
+  --muted: #71717a;
+  --subtle: #a1a1aa;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --danger: #dc2626;
+  --success: #16a34a;
+  --warning: #d97706;
+  --shadow-color: 24 24 27;
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: Geist, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --color-brand: var(--brand);
+  --color-brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
+  --color-brand-strong: color-mix(in srgb, var(--brand) 85%, black);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --shadow-xs: 0 1px 2px rgb(var(--shadow-color) / 0.05);
+  --shadow-sm: 0 1px 3px rgb(var(--shadow-color) / 0.08), 0 1px 2px rgb(var(--shadow-color) / 0.04);
+  --shadow-lg: 0 12px 32px -8px rgb(var(--shadow-color) / 0.18), 0 4px 8px -4px rgb(var(--shadow-color) / 0.08);
+  --animate-in: fade-in 150ms ease-out;
+  --animate-slide-in: slide-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+@keyframes slide-up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.animate-slide-up { animation: slide-up 0.35s ease-out; }
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: color-mix(in srgb, var(--brand) 25%, transparent);
+}
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+@layer components {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overflow-x-auto,
+  .overflow-auto {
+    position: relative;
+  }
+  select {
+    max-width: 100%;
+  }
+}
+@media (max-width: 639px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  select:is(.h-7, .h-8, .h-9, .h-10) {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+.page-heading-font :is(h1, h2, h3, h4) {
+  font-family: var(--page-heading-font);
+}
+.page-heading-color :is(h1, h2, h3, h4) {
+  color: var(--page-heading);
+}
+.page-heading-color [data-tone] :is(h1, h2, h3, h4) {
+  color: inherit;
+}
+.page-card {
+  background: var(--page-surface, color-mix(in srgb, currentColor 3%, transparent));
+  border-radius: var(--card-r, 1.5rem);
+}

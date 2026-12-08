@@ -1,4 +1,4 @@
-import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
+import { pageSlugRedirect, publishedPageKind, publishedPageLight, resolveDomain } from "@asr/core/domains";
 import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parseSiteRoute, type SiteRoute } from "@asr/core/public-cache";
 import { PAGE_VISIT_COOKIE, PAGE_VISIT_MAX_AGE, TRACKING_HEADER } from "@asr/core/tracking";
 import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
@@ -101,6 +101,17 @@ async function pageKind(subAccountId: string, slug: string) {
   kindCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
+// Whether a page built from sections renders light (lib/page-lite-document.ts), for its /p/<account>/<slug> address.
+const lightCache = new Map<string, { value: boolean; expires: number }>();
+async function pageLight(subAccountId: string, slug: string) {
+  const key = `${subAccountId}/${slug}`;
+  const hit = lightCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => publishedPageLight(tx, subAccountId, slug)).catch(() => false);
+  if (lightCache.size > 5000) lightCache.clear();
+  lightCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
 // Old web addresses of pages (renamed in the funnel editor or the page settings) answer with a 308
 // to the page's current address. Looked up only when nothing is live at the address.
 const movedCache = new Map<string, { value: string | null; expires: number }>();
@@ -163,14 +174,15 @@ export async function proxy(request: NextRequest) {
         const visit = pageVisit(request, host);
         const read = request.method === "GET" || request.method === "HEAD";
         if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams)) {
-          const res = cachedRewrite(request, `/cdn/${route.kind === "html" ? "html" : "page"}/${host}/${route.slug}`, visit);
+          // A light section page is rendered by the cached site route itself (lib/page-lite-document.ts).
+          const res = cachedRewrite(request, route.kind === "html" ? `/cdn/html/${host}/${route.slug}` : route.light ? `/cdn/site/${host}/${route.slug}` : `/cdn/page/${host}/${route.slug}`, visit);
           // The page's split test ended: its visitors go back to the edge-cached copy without the proxy.
           if (request.cookies.has(AB_COOKIE)) res.cookies.set(AB_COOKIE, "", { path, maxAge: 0 });
           return res;
         }
         // Rendered for this visitor: a split test, a thank-you page after paying, a paid video's watch link.
         const url = request.nextUrl.clone();
-        url.pathname = route.kind === "html" ? `/site/${route.subAccountId}/${route.slug}` : `/p/${route.subAccountId}/${route.slug}`;
+        url.pathname = route.kind === "html" || route.light ? `/site/${route.subAccountId}/${route.slug}` : `/p/${route.subAccountId}/${route.slug}`;
         markClientDomain(visit.headers, route.subAccountId);
         return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
       }
@@ -221,6 +233,14 @@ export async function proxy(request: NextRequest) {
   if (pagePath) {
     const kind = await pageKind(pagePath[1]!, pagePath[2]!);
     if (kind === "html") {
+      const url = request.nextUrl.clone();
+      url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
+      const visit = pageVisit(request, host);
+      return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+    }
+    // A light section page (plain page loads only: the app's own navigations and server actions stay with /p).
+    const plainLoad = (request.method === "GET" || request.method === "HEAD") && !request.headers.has("rsc") && !request.headers.has("next-action");
+    if (kind === "sections" && plainLoad && process.env.PAGE_LITE !== "off" && (await pageLight(pagePath[1]!, pagePath[2]!))) {
       const url = request.nextUrl.clone();
       url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
       const visit = pageVisit(request, host);
