@@ -3,12 +3,15 @@ import { supabaseEnv } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
 
-const KEEP = "public, max-age=86400, s-maxage=2592000, stale-while-revalidate=86400";
+// Image addresses are content-hashed (a changed image gets a new file name), so browsers and the CDN keep each copy for
+// a year (Vercel's CDN only stores a function's answer with s-maxage).
+const KEEP = "public, max-age=31536000, s-maxage=31536000, immutable";
 
 /**
- * A small WebP preview of a public image in the project's own storage (`?src=<public file URL>&w=160|320|640`), for the
- * Library grid and the media picker. The CDN keeps each one, so an image is resized once per width. The files are public
- * already; anything that isn't one of them, or can't be resized (SVG, too big), is sent to the original instead.
+ * A small WebP preview of a public image in the project's own storage (`?src=<public file URL>&w=160|320|640|960|1280|1920`),
+ * for the Library grid, the media picker and published pages' resized images (srcset). The CDN keeps each one, so an
+ * image is resized once per width. The files are public already; anything that isn't one of them, or can't be resized
+ * (SVG, too big), is sent to the original instead.
  */
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams;

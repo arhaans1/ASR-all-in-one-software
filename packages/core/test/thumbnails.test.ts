@@ -19,7 +19,7 @@ describe("thumbnails", () => {
   });
 
   it("allows only the fixed widths", () => {
-    expect([160, 320, 640].every(isThumbWidth)).toBe(true);
+    expect([160, 320, 640, 960, 1280, 1920].every(isThumbWidth)).toBe(true);
     expect(isThumbWidth(1000)).toBe(false);
   });
 

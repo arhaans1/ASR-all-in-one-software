@@ -20,6 +20,7 @@ const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 const OPEN_PATHS = new Set([
   // Jobs (CRON_SECRET / the worker's secret).
   "/api/jobs/tick",
+  "/api/jobs/warm",
   "/api/ai/jobs/run",
   "/api/jobs/test-email",
   // Amazon SES (SNS-signed) and Supabase's send-email hook (signed).
@@ -292,7 +293,7 @@ export async function proxy(request: NextRequest) {
 // rewrites, so every visit is handled by exactly one of the two.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|api/track/)(?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)[^/]+/.*)",
+    "/((?!_next/static|_next/image|_asr/|api/track/|api/thumb$)(?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)[^/]+/.*)",
     "/((?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)(?:account|admin|agency|api|auth|billing-details|book|cdn|certificate|chat|credit-note|data-deletion|doc|f|fe|invite|invoice|l|learn|login|oauth|p|pay|preview|privacy|prospect|rate|review|reviews|s|site|site-files|site-icon|support|templates|terms|u|w|workspaces|[^/]*[^a-z0-9/-][^/]*|[a-z0-9-]{65,}))",
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "_asr_ab" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "asr_ty" }] },

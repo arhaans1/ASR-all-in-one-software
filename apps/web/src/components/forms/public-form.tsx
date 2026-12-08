@@ -3,7 +3,9 @@
 import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
 import type { FormField, FormLayout } from "@asr/core/form-schema";
 import type { PopupHeader } from "@asr/core/popup-header";
-import { formButtonStyle, formThemeCss, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme, type FormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme";
+import { googleFontFamily, googleFontHref } from "@asr/core/fonts";
+import type { FormTheme } from "@asr/core/form-theme";
+import { formButtonStyle, formThemeCss, hasFormTheme, resolveFormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme-look";
 import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";

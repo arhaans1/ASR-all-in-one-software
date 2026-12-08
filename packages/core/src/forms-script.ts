@@ -327,8 +327,15 @@ function preload(){
     var o=shell(t,a,{});hide(o);d.body.appendChild(o.wrap);pre[t]=o;n++;
   });
 }
-function later(){var go=function(){setTimeout(function(){try{if(w.requestIdleCallback)w.requestIdleCallback(preload,{timeout:1500});else preload()}catch(e){}},200)};
-  if(d.readyState==='complete')go();else w.addEventListener('load',go)}
+// Loaded at the visitor's first sign of life (scroll, touch, key, mouse; hovering or focusing a pop-up button at once),
+// else a few seconds after the page has loaded, when the browser is idle: never while the page itself is loading.
+function later(){var done=0,ev=['scroll','pointerdown','touchstart','keydown','mousemove'];
+  var go=function(){if(done)return;done=1;ev.forEach(function(n){w.removeEventListener(n,go,true)});try{preload()}catch(e){}};
+  ev.forEach(function(n){w.addEventListener(n,go,{capture:true,passive:true,once:true})});
+  d.addEventListener('pointerover',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
+  d.addEventListener('focusin',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
+  var idle=function(){setTimeout(function(){try{if(w.requestIdleCallback)w.requestIdleCallback(go,{timeout:2000});else go()}catch(e){go()}},3000)};
+  if(d.readyState==='complete')idle();else w.addEventListener('load',idle)}
 function popup(target,from,opt){
   opt=opt||{};
   if(F&&U.test(target)){var ha=hattrs(from,{});up({type:'asr:open-popup',formId:target,heading:ha.title,width:from&&from.getAttribute('data-asr-popup-width'),image:ha.image,kicker:ha.kicker,price:ha.price,offer:ha.offer});return}

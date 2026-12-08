@@ -152,3 +152,16 @@ export async function publicWarmUrls(tx: UserTx, subAccountIds: string[], limit 
   );
   return [...new Set(rows.map((r) => `https://${r.hostname}/${r.home ? "" : r.slug}`))];
 }
+
+/** For the tick (withService): true once per new deployment, for whichever instance claims it first (migration 0847). */
+export async function claimDeployWarm(tx: UserTx, deployment: string): Promise<boolean> {
+  if (!deployment) return false;
+  const rows = await tx.execute<{ r: boolean }>(sql`select app.deploy_warm_claim(${deployment}) as r`);
+  return rows[0]?.r === true;
+}
+
+/** For warming after a deploy (withService): every client account's live addresses, newest first (migration 0847). */
+export async function publicWarmAllUrls(tx: UserTx, limit = 500): Promise<string[]> {
+  const rows = await tx.execute<{ hostname: string; slug: string; home: boolean }>(sql`select * from app.public_warm_all(${limit})`);
+  return [...new Set(rows.map((r) => `https://${r.hostname}/${r.home ? "" : r.slug}`))];
+}

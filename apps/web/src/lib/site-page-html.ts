@@ -1,5 +1,8 @@
 import { buildTrackingParts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
 
+// Images in the project's public storage get resized copies through /api/thumb (docs/FUNNELS.md "Speed").
+const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/` : undefined;
+
 /**
  * A published website page (a whole HTML document) as visitors get it: the site's, funnel's and page's tracking (Meta
  * Pixel, head / body code), the native tracker first in <head> (it fills every form's tracking inputs) and, for custom
@@ -18,7 +21,7 @@ export function siteHtmlDocument(input: {
 }): string {
   const { page, tracking } = input;
   const html = page.content.html ?? "";
-  let withCode = injectTrackingIntoHtml(speedUpHtml(renderSiteHtml(html, page.id)), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
+  let withCode = injectTrackingIntoHtml(speedUpHtml(renderSiteHtml(html, page.id), { storage: STORAGE }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.
