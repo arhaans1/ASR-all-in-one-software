@@ -540,7 +540,7 @@ Buttons still open it any time. The choice is stored on the page's `popup` (`aut
 
 ## Page fonts
 
-Section pages use the **Modern** (sans) or **Classic** (serif) font by default. **More fonts** in the page editor's
+Section pages use the **Modern** (sans) or **Classic** (serif) font by default. **Google fonts** in the page editor's
 toolbar sets any Google font for **headings** (h1 to h4) and for **text** (everything else: paragraphs, buttons, and
 forms with "Match page" on), as GHL's typography settings do. The boxes suggest 20 popular fonts; any family on
 fonts.google.com works, and a system font such as Georgia is used without loading anything. Leave a box empty to go

@@ -339,7 +339,7 @@ export function PageEditor({
         <Dialog
           trigger={
             <Button type="button" size="sm" variant="secondary" className="h-8 text-xs">
-              {content.theme.headingFont || content.theme.bodyFont ? [content.theme.headingFont, content.theme.bodyFont].filter(Boolean).join(" / ") : "More fonts"}
+              {content.theme.headingFont || content.theme.bodyFont ? [content.theme.headingFont, content.theme.bodyFont].filter(Boolean).join(" / ") : "Google fonts"}
             </Button>
           }
           title="Page fonts"
