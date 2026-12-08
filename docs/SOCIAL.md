@@ -337,6 +337,8 @@ Like GoHighLevel's "Facebook lead form submitted". Off until `SOCIAL_META_LEADS=
   by the form id from Meta's Instant Forms library). The run keeps `context.lead` (form, ad, campaign, lead id).
 - **Who sees leads**: people with Contacts who can see the contact (RLS); only the server writes them. Merging
   contacts moves the leads to the kept contact.
+- **MCP**: `list_facebook_lead_forms` (forms that sent leads, and whether the flag is on) and `list_facebook_leads`
+  (filter by `form_id` or `contact_id`; answers, ad, campaign, Page, time). Both need Contacts and only read.
 
 To test before App Review, use Meta's Lead Ads Testing Tool with a Page you admin while the app is in development mode.
 

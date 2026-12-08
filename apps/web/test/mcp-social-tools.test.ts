@@ -47,6 +47,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     setSocialFeedActive: async (_tx: unknown, _sub: string, id: string, active: boolean) => void calls.push(["feedActive", id, active]),
     checkSocialFeedNow: async (_tx: unknown, _sub: string, id: string) => void calls.push(["feedCheck", id]),
     deleteSocialFeed: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteFeed", id]),
+    socialLeadsEnabled: () => true,
+    listLeadForms: async () => [{ id: "123456", name: "Free guide", accountId: FB }],
+    listSocialLeads: async (_tx: unknown, _sub: string, opts: unknown) => (
+      calls.push(["leads", opts]),
+      [{ id: "l1", contactId: POST, formId: "123456", formName: "Free guide", adName: "Ad 1", campaignName: "Leads", page: "Smile Dental", fields: { email: "a@b.test" }, submittedAt: new Date("2026-12-01T00:00:00.000Z") }]
+    ),
   };
 });
 
@@ -125,5 +131,14 @@ describe("MCP social planner tools", () => {
     await expect(setup()("set_social_feed_status")({ feed_id: FEED })).rejects.toThrow(/Pass active/);
     await setup()("delete_social_feed")({ feed_id: FEED });
     expect(calls).toEqual([["feedActive", FEED, false], ["feedCheck", FEED], ["deleteFeed", FEED]]);
+  });
+
+  it("lists Facebook lead forms and leads, and needs Contacts", async () => {
+    expect(await setup(["contacts"])("list_facebook_lead_forms")({})).toEqual({ enabled: true, forms: [{ id: "123456", name: "Free guide", accountId: FB }] });
+    const out = (await setup(["contacts"])("list_facebook_leads")({ form_id: "123456", limit: 10 })) as { leads: unknown[]; url: string };
+    expect(out.leads[0]).toMatchObject({ contactId: POST, formName: "Free guide", answers: { email: "a@b.test" }, submittedAt: "2026-12-01T00:00:00.000Z" });
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/contacts`);
+    expect(calls[0]).toEqual(["leads", { formId: "123456", contactId: null, limit: 10 }]);
+    await expect(setup(["social"])("list_facebook_leads")({ limit: 10 })).rejects.toThrow();
   });
 });
