@@ -14,6 +14,10 @@ test("AI writing help: Suggest a reply and Write with AI need the account's AI k
   await suggest.click();
   await expect(page.getByText("Add your AI key first")).toBeVisible();
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("");
+  // Summarise asks for the key too.
+  await page.getByRole("button", { name: "Summarise" }).click();
+  await expect(page.getByText("Add your AI key first").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Conversation summary" })).toHaveCount(0);
 
   await page.goto(`/s/${subAccountId}/social/new`);
   const write = page.getByRole("button", { name: "Write with AI" });

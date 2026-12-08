@@ -1,8 +1,9 @@
 import "server-only";
-import { bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
+import type { PageReviews } from "@/components/page/page-renderer";
 
 /** Loads the forms a page shows, keeping only forms that belong to the page's client account. */
 export async function loadPageForms(subAccountId: string, content: PageContent, extraIds: string[] = []): Promise<Record<string, PublicFormData>> {
@@ -59,4 +60,15 @@ export async function loadPageCalendars(subAccountId: string, content: PageConte
   const ids = new Set([...extraIds, ...content.sections.flatMap((s) => (s.type === "booking" && s.calendarId ? [s.calendarId] : []))]);
   const loaded = await Promise.all([...ids].map((id) => loadBookingCalendar(id)));
   return Object.fromEntries(loaded.filter((c) => c !== null && c.subAccountId === subAccountId).map((c) => [c!.id, c!]));
+}
+
+/**
+ * The reviews a page's Reviews sections show (docs/REPUTATION.md "Reviews widget"), signed out through
+ * app.public_reviews. `always` loads them even without such a section yet (the page editor can add one).
+ */
+export async function loadPageReviews(subAccountId: string, content: PageContent, always = false): Promise<PageReviews> {
+  const limits = content.sections.flatMap((s) => (s.type === "reviews" ? [s.limit] : []));
+  if (!limits.length && !always) return null;
+  const r = await withAnon(getDatabase(), (tx) => publicReviews(tx, subAccountId, Math.max(24, ...limits))).catch(() => null);
+  return r ? { reviews: r.reviews } : null;
 }
