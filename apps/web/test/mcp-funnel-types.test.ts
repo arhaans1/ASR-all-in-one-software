@@ -20,6 +20,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     archiveAgencyFunnelType: async (_tx: unknown, agencyId: string, key: string, archived: boolean) => void calls.push(["archive", agencyId, key, archived]),
     reorderAgencyFunnelTypes: async (_tx: unknown, agencyId: string, keys: string[]) => void calls.push(["reorder", agencyId, keys]),
     getAgencyOnboardingSteps: async () => ({ customised: false, steps: real.BUILTIN_ONBOARDING_STEPS }),
+    getAgencyIntakeForm: async () => ({ customised: false, sections: real.toStoredIntakeForm(real.INTAKE_SECTIONS) }),
+    saveIntakeForm: async (_tx: unknown, agencyId: string, form: unknown) => (calls.push(["form", agencyId, form]), form === null ? { customised: false, sections: real.toStoredIntakeForm(real.INTAKE_SECTIONS) } : { customised: true, sections: real.cleanIntakeForm(form) }),
     saveOnboardingSteps: async (_tx: unknown, agencyId: string, steps: unknown) => (calls.push(["steps", agencyId, steps]), steps === null ? { customised: false, steps: real.BUILTIN_ONBOARDING_STEPS } : { customised: true, steps: real.cleanOnboardingSteps(steps) }),
   };
 });
@@ -39,7 +41,7 @@ describe("MCP funnel type tools", () => {
 
   it("are agency scope only", () => {
     expect(setup("11111111-2222-4333-8444-555555555555").names).toEqual([]);
-    expect(setup().names.sort()).toEqual(["archive_agency_funnel_type", "create_agency_funnel_type", "get_agency_funnel_type", "get_onboarding_steps", "list_agency_funnel_types", "reorder_agency_funnel_types", "update_agency_funnel_type", "update_onboarding_steps"]);
+    expect(setup().names.sort()).toEqual(["archive_agency_funnel_type", "create_agency_funnel_type", "get_agency_funnel_type", "get_intake_form", "get_onboarding_steps", "list_agency_funnel_types", "reorder_agency_funnel_types", "update_agency_funnel_type", "update_intake_form", "update_onboarding_steps"]);
   });
 
   it("lists and reads types with their template (snake_case for MCP)", async () => {
@@ -114,5 +116,29 @@ describe("MCP funnel type tools", () => {
     expect(calls.filter((c) => c[0] === "steps").map((c) => c[2] === null)).toEqual([false, true]);
     await expect(t.run("update_onboarding_steps", { agency_id: AGENCY, reset: false })).rejects.toThrow("Pass steps, or reset true.");
     await expect(t.run("get_onboarding_steps", { agency_id: OTHER })).rejects.toThrow("You aren't in that agency.");
+  });
+
+  it("reads and replaces the onboarding form, or resets it", async () => {
+    const t = setup();
+    type Out = { customised: boolean; sections: { key: string; builtIn: boolean; questions: { key: string; kind: string; required: boolean; builtIn: boolean; locked: boolean; choices?: unknown }[] }[] };
+    const got = (await t.run("get_intake_form", { agency_id: AGENCY })) as Out;
+    expect(got.customised).toBe(false);
+    expect(got.sections.map((s) => s.key)).toEqual(["contact", "business", "domain", "payment", "meta", "audience", "method", "positioning", "offer", "starting"]);
+    expect(got.sections[2]!.questions.find((q) => q.key === "loginId")).toMatchObject({ kind: "secret", builtIn: true, locked: true });
+    const saved = (await t.run("update_intake_form", {
+      agency_id: AGENCY,
+      reset: false,
+      sections: [
+        { key: "contact", title: "About you", questions: [{ key: "firstName", label: "First name", required: true }] },
+        { title: "Goals", description: "What you want", questions: [{ label: "Where you sell", kind: "multiselect", required: false, choices: ["Instagram", { value: "yt", label: "YouTube" }] }] },
+      ],
+    })) as Out;
+    expect(saved.customised).toBe(true);
+    expect(saved.sections[0]!.questions).toEqual([{ key: "firstName", label: "First name", kind: "text", required: true, help: null, example: null, builtIn: true, locked: false }]);
+    expect(saved.sections[1]).toMatchObject({ key: "sec_goals", builtIn: false, description: "What you want", questions: [{ key: "f_where_you_sell", kind: "multiselect", builtIn: false, choices: [{ value: "instagram", label: "Instagram" }, { value: "yt", label: "YouTube" }] }] });
+    expect(await t.run("update_intake_form", { agency_id: AGENCY, reset: true })).toMatchObject({ customised: false });
+    expect(calls.filter((c) => c[0] === "form").map((c) => c[2] === null)).toEqual([false, true]);
+    await expect(t.run("update_intake_form", { agency_id: AGENCY, reset: false })).rejects.toThrow("Pass sections, or reset true.");
+    await expect(t.run("get_intake_form", { agency_id: OTHER })).rejects.toThrow("You aren't in that agency.");
   });
 });
