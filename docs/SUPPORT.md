@@ -25,15 +25,23 @@ Everything is also available through the MCP (see "MCP tools").
 
 ## Who is who
 
-- **Support staff** are `platform_admins` rows with role `owner`, `admin` or `support`. The `support` role is already
-  in the catalog (`platform_support` → `platform.support`).
-  - New SQL helper: `app.is_support_staff()`.
-  - A CHECK constraint is added on `platform_admins.role`.
-  - The owner adds and removes support staff on a new super admin page, **Support → Staff**. Today that is done only in the database.
-- **Customers** are the signed-in people of an agency or client account.
-  - Any member can open the help center, chat, and raise a ticket for the account they're in.
-  - A ticket is visible to the person who raised it, to the agency's owners and admins (`app.can_agency(agency, 'team.manage')`), and, for a client account's ticket, to that account's owners and admins (`app.can(sub, 'team.manage')`).
-- **White-label.** Agencies can hide ASR support from their client accounts with an agency setting, **Settings → Client support**: `agencies.client_support` (`asr`, the default, or `off`). With `off`, client accounts still get the help center, but without "Contact support" or the chat. The agency's own team always has support.
+- **Support staff** are `platform_admins` rows with role `owner`, `admin` or `support` (`app.is_support_staff()`; the role
+  CHECK constraint is added in `0807_kb_fns`).
+  - The platform owner adds people (by the email they signed in with, role support or admin) and removes them on
+    **Support inbox → Support team** (`/admin/support/staff`), or with the MCP tool `set_support_staff`
+    (`app.platform_set_staff`, `app.platform_remove_staff`). Owners are never changed there.
+  - Every platform role still counts as a platform admin (`app.is_platform_admin()`), so support staff can also open
+    the super admin panel. Narrowing that is a separate change: `is_platform_admin()` also means "on the platform team"
+    for support grants (`app.platform_access`), so it can't simply exclude the support role.
+- **Customers** are the signed-in people of an agency or client account (`app.support_can_open`):
+  - anyone on the agency team raises tickets for the agency or any of its client accounts;
+  - a client account's own people raise tickets for that account, unless the agency turned client support off.
+- **Who reads a ticket** (`app.support_customer_sees`): the person who raised it while they still work there, the
+  agency's managers (`app.can_agency(agency, 'team.manage')`) for every thread of the agency and its client accounts,
+  and a client account's admins (`app.is_sub_account_admin`) for that account's threads.
+- **White-label.** `agency_support_settings.client_support` (`asr`, the default, or `off`), changed on the agency's
+  **Help → Support tickets** page by people with `white_label.manage`. With `off`, client accounts keep the help
+  articles but can't contact ASR support; the agency's team still can, for them.
 
 ### Why staff can read these rows
 
@@ -63,55 +71,61 @@ This is narrow, and limited to `support_*` and `kb_*` tables. A ticket gives sta
   - `syncKbArticles` (super admin "Update built-in articles" button and MCP `sync_help_articles`) inserts new ones.
   - It updates an existing one only while its `seed_hash` still matches its current content, i.e. staff haven't edited it. Edited articles are left alone and listed as "edited; built-in version changed".
 
-### Tickets and chats: `support_threads` and `support_messages`
+### Tickets and chats: `support_threads` and `support_messages` (`0808_support`, `0809_support_fns`)
 
 - **`support_threads`:**
-  - Owner: `agency_id` (FK `agencies`), `sub_account_id` (nullable; composite FK to `sub_accounts(id, agency_id)` when set), `requester_id`.
-  - Kind and state: `kind` (`chat` | `ticket`), `status` (`bot` | `open` | `pending` | `solved`; `bot` means only the AI has answered and it's hidden from the inbox), `priority` (`normal` | `high`).
-  - Content: `subject`, `channel` (`app` | `chat` | `email` | `mcp`).
-  - Handling: `assigned_to` (support staff), `reply_token`.
-  - Read state: `last_customer_at`, `last_staff_at`, `customer_read_at`, `staff_read_at`.
-  - Also `solved_at`, `created_at`, `updated_at`.
-- **`support_messages`:** `thread_id`, `author_kind` (`customer` | `staff` | `ai` | `system`), `author_id`, `body` (plain text, shown with line breaks), `internal` (staff notes, never shown to customers or emailed), `via` (`app` | `email` | `mcp`), `email_message_id`, `article_ids` (the articles the AI cited), `created_at`.
-- **RLS:**
-  - The customer side, as in "Who is who", sees non-internal messages only.
-  - Staff see everything.
-  - Customers can't change status (except to re-open by replying) or assignment.
-  - Audit trigger, plus tests in `packages/db/test/rls.test.ts`.
-- **Status rules** (a trigger):
-  - A customer message re-opens a pending or solved thread.
-  - A staff reply moves `open` → `pending`, unless staff choose a status.
-  - Pending tickets with no customer reply for 7 days are solved by the tick, with a system message.
-- **Rate limits** (SECURITY DEFINER functions): 20 new tickets per account per day, 200 chat messages per person per day.
+  - `number` (identity from 1001: "Ticket #1042"), `agency_id` (FK `agencies`), `sub_account_id` (nullable; composite FK
+    to `sub_accounts(id, agency_id)`), `requester_id`.
+  - `kind` (`chat` | `ticket`), `status` (`bot` | `open` | `pending` | `solved`; `bot` is a chat only the assistant has
+    answered, for the chat PR), `priority` (`normal` | `high`), `subject`, `channel` (`app` | `chat` | `email` | `mcp`).
+  - `assigned_to`, `last_customer_at`, `last_staff_at`, `customer_read_at`, `staff_read_at`, `solved_at`, timestamps.
+- **`support_messages`:** `thread_id`, `author_kind` (`customer` | `staff` | `ai` | `system`), `author_id`, `body`
+  (plain text, up to 20,000 characters), `internal` (staff notes: never shown to customers or emailed), `via`
+  (`app` | `email` | `mcp` | `chat`), `email_message_id` (unique: threads mail and stops duplicates), `article_slugs`,
+  `emailed_at` (null = still to email the customer).
+- **Row-level security:** select only. The customer side (above) sees non-internal messages; staff see everything.
+  Every write goes through SECURITY DEFINER functions that do the checks:
+  - customers: `support_open_ticket` (at most 10 new tickets per person per hour), `support_customer_reply` (re-opens
+    the thread), `support_customer_solve`;
+  - staff: `support_staff_reply` (a reply moves the thread to `pending` unless another status is given, and takes an
+    unassigned thread; a note changes nothing), `support_update_thread` (status, priority, assignment to support staff
+    only);
+  - both: `support_mark_read`, `support_thread_people` (names for threads the caller can see), `support_staff_list`.
+- Audit trigger on threads and `agency_support_settings` (not on messages, to keep bodies out of the audit log); RLS
+  tests in `packages/db/test/rls.test.ts` ("support tickets").
 
 ### Staff notifications: `support_notifications`
 
 - Columns: `staff_id`, `thread_id`, `kind` (`new_ticket` | `handoff` | `customer_reply` | `assigned`), `read_at`, `emailed_at`.
-- Rows are created by triggers on threads and messages:
-  - for the assignee;
-  - or, while a thread is unassigned, for every support staff member;
-  - `handoff` notifications are emailed at once.
-- The tick emails unread ones after 2 minutes, batched per staff member.
-- The super admin shell shows the unread count on the **Support** item.
+- Made by the functions above (`app.support_notify`): a new ticket tells every staff member; a customer reply tells
+  the assignee (or everyone while unassigned); assigning tells the new assignee. Never the person acting, and only one
+  unread notice per staff member and thread.
+- Shown at the top of the support inbox ("Mark all read"); opening a thread reads its notices. The tick emails notices
+  still unread after 2 minutes (`support_staff_email_claim`).
 
 ## Email (Resend)
 
-- **Outbound** goes through `sendPlatformEmail`, with these additions:
-  - The `Reply-To` is a signed address, `t<thread hex>.<sig>@<SUPPORT_EMAIL_DOMAIN>`, signed the same way as SES replies (HMAC keyed from `APP_ENCRYPTION_KEY`, purpose `support-reply`).
-  - `headers` carries `Message-ID`, `In-Reply-To` and `References`, so mail apps thread the conversation.
-  - Customers get: ticket received (with the ticket number), each staff reply, and solved.
-  - Staff get: new ticket, customer reply, handoff, and assigned to you.
-- **Inbound:** Resend receiving on `SUPPORT_EMAIL_DOMAIN` (its MX records point at Resend).
-  - The `email.received` webhook posts to `/api/support/inbound`, signed in the Standard Webhooks / Svix format; the check reuses the `verifyAuthHook` code, keyed by `RESEND_INBOUND_SECRET`.
-  - The handler:
-    1. fetches the message from Resend's API by its id;
-    2. checks the signed address;
-    3. matches the sender: the requester or one of the account's people → customer message; a support staff member's email → staff reply; anyone else → dropped and logged;
-    4. strips quoted history and signatures (`On … wrote:`, `>` lines, and the separator line our emails include);
-    5. records the message through a service function, `support_record_email` (`withService`).
-  - **To verify against Resend's docs at build time:** the exact payload and fetch-API shape. resend.com wasn't reachable from the build session when this was written.
-  - Without `SUPPORT_EMAIL_DOMAIN`, emails still go out, but replies point people back to the app.
-- **New tickets by email** (sending to `support@…` with no thread) are out of scope for v1. They need sender-to-account matching.
+- **Outbound** (the jobs tick, `runSupportEmails`, via `sendPlatformEmail`, which now passes `headers`):
+  - customers get a copy of their new ticket ("We've got your request", with the number) and each staff reply;
+  - staff get new ticket, customer reply and assigned-to-you notices with a link to the inbox;
+  - `Reply-To` is a signed address, `t<thread hex>.<sig>@<SUPPORT_EMAIL_DOMAIN>` (HMAC keyed from
+    `APP_ENCRYPTION_KEY`, purpose `support-reply`); `Message-ID` is ours (`<support.<message id>@domain>`, recorded with
+    `support_email_sent`), with `In-Reply-To` / `References` from the thread's earlier Message-IDs;
+  - messages are claimed (marked emailed) before sending, so two ticks never send one twice; a failed send is logged,
+    not retried.
+- **Inbound:** Resend receiving on `SUPPORT_EMAIL_DOMAIN` (its MX records point at Resend), webhook `email.received` →
+  `/api/support/inbound` (open path in `proxy.ts`), checked with `verifyAuthHook` and `RESEND_INBOUND_SECRET`.
+  `handleResendInbound`:
+  1. ignores events for addresses that aren't our signed reply addresses;
+  2. fetches the email (`GET https://api.resend.com/emails/receiving/<email_id>`; the event carries no body; shapes
+     from the `resend` SDK's `GetReceivingEmailResponseSuccess` / `EmailReceivedEvent` types);
+  3. drops auto-replies (`Auto-Submitted`, `X-Autoreply`, `Precedence: bulk/junk/list`);
+  4. cuts quoted history (`stripQuotedReply`, or the HTML part without `<blockquote>`);
+  5. records it with `support_record_email` (`withService`): from the requester (still on the account) → a customer
+     reply; from a support staff member → a staff reply, emailed on to the customer; anyone else → ignored.
+- Without `SUPPORT_EMAIL_DOMAIN` emails still go out, but with no Reply-To (people answer in the app).
+- Emails link to `/support/<thread id>`, which opens the ticket where the person reads it (inbox, client account or agency).
+- **New tickets by email** (to `support@…` with no thread) are out of scope for v1: they need sender-to-account matching.
 
 ## AI answers
 
@@ -128,28 +142,27 @@ This is narrow, and limited to `support_*` and `kb_*` tables. A ticket gives sta
 
 ## Screens
 
-- **Customer:**
-  - The **Help** item in each shell's sidebar opens `/help` (search, articles by area), `/help/<slug>`, and **My tickets** (`/help/tickets`, `/help/tickets/<id>`: the thread, reply box and status). Pages work under `/agency/<id>/help` and `/s/<id>/help`, so the right account is known.
-  - The **chat widget** is mounted once in `AppShell` for agency and client-account levels.
-    - It shows a list of messages, an input, suggested articles, "Talk to a person" and "Raise a ticket".
-    - It polls every 4 seconds while open and a human is on the chat.
-    - It keeps the open chat across pages.
-- **Super admin:**
-  - **Support** inbox: a list with filters, then the thread view, with reply / internal note, status, assign and the customer's account (link to start an owner visit or support grant).
-  - **Help articles:** list, edit (Markdown with live preview), publish / unpublish, "Update built-in articles".
-  - **Staff**: owner only.
+- **Customer:** **Help** (`/s/<id>/help`, `/agency/<id>/help`) has **Your tickets** / **Support tickets** and
+  **Contact support**. `…/help/tickets` lists tickets (the agency's list also shows its client accounts' tickets and the
+  client-support setting), `…/help/tickets/new` raises one (the agency form picks the agency or a client account), and
+  `…/help/tickets/<id>` shows the conversation, a reply box and **Mark as solved**.
+- **Chat widget** (chat PR): mounted once in `AppShell` for agency and client-account levels.
+- **Super admin:** **Support inbox** (`/admin/support`): notifications, status tabs (Open, Waiting on customer, Solved,
+  All), assigned filter, search by subject or number; the thread view (`/admin/support/<id>`) with reply or staff note,
+  the status after the reply, and status / priority / assignment; **Support team** (`/admin/support/staff`, owner adds and
+  removes); **Help articles**.
 
 ## MCP tools
 
-| Customer (any member) | Staff only (`app.is_support_staff()`) |
+| Customers (and staff) | Support staff only |
 |---|---|
-| `search_help_articles` `{query, audience?}` | `list_support_inbox` `{status?, assigned?, agency_id?}` |
-| `get_help_article` `{slug}` | `assign_support_thread` `{thread_id, staff_id?}` |
-| `ask_support` `{question, thread_id?}`: AI answer, starts or continues a chat | `set_support_status` `{thread_id, status}` |
-| `create_support_ticket` `{subject, message, sub_account_id?}` | `add_support_note` `{thread_id, body}` |
-| `list_support_tickets` / `get_support_ticket` | `create_help_article` / `update_help_article` / `delete_help_article` |
-| `reply_support_ticket` `{thread_id, message}` (staff: replies as staff) | `sync_help_articles` |
-| `request_human_support` `{thread_id}`: handoff | `list_support_staff` |
+| `search_help_articles`, `get_help_article` | `list_support_inbox` `{status?, assigned?, query?}` |
+| `create_support_ticket` `{sub_account_id? \| agency_id?, subject, message, urgent?}` | `add_support_note` `{ticket, note}` |
+| `list_support_tickets` `{sub_account_id?, agency_id?, status?}` | `set_support_status` `{ticket, status?, priority?}` |
+| `get_support_ticket` `{ticket}` (number or id) | `assign_support_ticket` `{ticket, to: me \| none \| user id}` |
+| `reply_support_ticket` `{ticket, message, status?}` (staff reply as staff) | `list_support_staff`; `set_support_staff` (platform owner) |
+| `solve_support_ticket` `{ticket}` | `create_help_article`, `update_help_article`, `delete_help_article`, `sync_help_articles` |
+| `ask_support`, `request_human_support` (chat PR) | |
 
 ## PRs
 

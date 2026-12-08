@@ -372,6 +372,26 @@ and agency articles; ASR support staff also see drafts and super admin articles,
 | `delete_help_article` | Staff: deletes it for everyone (a built-in one returns at the next sync). |
 | `sync_help_articles` | Staff: brings in the built-in articles: `added`, `updated` (nobody had edited them), `unchanged`, `edited` (changed by staff, left alone). |
 
+## Support tickets
+
+Tickets to ASR's support team (docs/SUPPORT.md). Customers (an agency's team, a client account's people) raise and
+answer their tickets; ASR support staff work the inbox. `ticket` is the number (`1042` or `#1042`) or id. Every check is
+in the database, as in the app.
+
+| Tool | What it does |
+|---|---|
+| `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
+| `list_support_tickets` | Tickets you can see (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
+| `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
+| `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
+| `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |
+| `list_support_inbox` | Staff: tickets and chats from every agency (`status`, default `open`; `assigned`: `me`, `none` or a user id; `query`), with counts. |
+| `add_support_note` | Staff: a note only staff see, never emailed. |
+| `set_support_status` | Staff: `status` and / or `priority`. |
+| `assign_support_ticket` | Staff: `to` = `me`, `none` or a support staff member's user id. |
+| `list_support_staff` | Staff: the support team. |
+| `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
+
 ## Goals
 
 Reading needs Reporting; changes are admin-only (the same as the Goals card on the Reporting page, docs/GOALS.md).
