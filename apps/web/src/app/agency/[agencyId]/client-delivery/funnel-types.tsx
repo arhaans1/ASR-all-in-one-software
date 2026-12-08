@@ -1,20 +1,21 @@
 "use client";
 
-import type { FunnelTypeChoice } from "@asr/core/project-templates";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ListChecks } from "lucide-react";
+import { missingBuiltinFunnelTypes, type FunnelTypeChoice } from "@asr/core/project-templates";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ListChecks, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button } from "@/components/ui";
-import { archiveFunnelTypeAction, reorderFunnelTypesAction } from "./actions";
+import { addBuiltinFunnelTypeAction, archiveFunnelTypeAction, reorderFunnelTypesAction } from "./actions";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
 
 /**
  * The agency's funnel types (docs/ONBOARDING-REVAMP.md §9): order, archive / restore, and a link to each type's task
- * template. Until the agency changes something it's the built-in list; the first change copies it.
+ * template. Until the agency changes something it's the built-in list; the first change copies it. Built-in types the
+ * agency's own copy doesn't have (added to the built-in list later) can be added back.
  */
 export function FunnelTypesList({ agencyId, types, customised }: { agencyId: string; types: FunnelTypeChoice[]; customised: boolean }) {
   const router = useRouter();
@@ -22,6 +23,7 @@ export function FunnelTypesList({ agencyId, types, customised }: { agencyId: str
   const [list, setList] = useState(types);
   const live = list.filter((t) => !t.archived);
   const archived = list.filter((t) => t.archived);
+  const missing = customised ? missingBuiltinFunnelTypes(list) : [];
 
   const run = (fn: () => Promise<Result<null>>, done: string) =>
     start(async () => {
@@ -82,6 +84,16 @@ export function FunnelTypesList({ agencyId, types, customised }: { agencyId: str
     <div className="space-y-3">
       {!customised ? <Badge>Built-in list: your first change makes it your own copy</Badge> : null}
       <ol className="space-y-2">{live.map(row)}</ol>
+      {missing.length ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted" data-testid="missing-builtin-funnel-types">
+          <span>Built-in types not in your list:</span>
+          {missing.map((t) => (
+            <Button key={t.key} type="button" variant="secondary" size="sm" disabled={pending} onClick={() => run(() => addBuiltinFunnelTypeAction(agencyId, t.key), `${t.name} added.`)}>
+              <Plus /> Add {t.name}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       {archived.length ? (
         <details>
           <summary className="cursor-pointer text-sm text-muted">Archived ({archived.length})</summary>

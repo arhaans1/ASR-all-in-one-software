@@ -9,6 +9,7 @@ import { Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
 import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction } from "../actions";
+import { MediaPicker } from "@/components/media-picker";
 import { EventTimeField } from "../funnel-fields";
 
 type Option = { id: string; name: string };
@@ -111,6 +112,23 @@ export function FunnelSettingsForm({
       ) : null}
       {type === "paid_webinar" ? text("upsellLink", "VIP upgrade link", "https://…", "The one-time offer on the thank-you page.") : null}
       {type === "lead_magnet" ? text("resourceLink", "Guide or video link", "https://…", "What people get after opting in.") : null}
+      {type === "lead_gen" ? (
+        <div>
+          <Label htmlFor="fs-resourceLink">Lead magnet link</Label>
+          <div className="flex gap-2">
+            <Input id="fs-resourceLink" className="flex-1" value={s.resourceLink} onChange={(e) => set("resourceLink", e.target.value)} placeholder="https://… (a PDF, Google Drive or video link)" disabled={!canEdit} />
+            {canEdit ? <MediaPicker onPick={(url) => set("resourceLink", url)} /> : null}
+          </div>
+          <p className="mt-1 text-xs text-muted">The download button on the thank-you page and the delivery email use it. Any https link works, or pick a file from the Library.</p>
+          <label className="mt-3 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={s.sendResourceEmail} onChange={(e) => set("sendResourceEmail", e.target.checked)} disabled={!canEdit || published} />
+            <span>
+              Email the lead magnet to each new lead
+              <span className="block text-xs text-muted">{published ? "Unpublish to change this." : "Changing this rebuilds the “Lead form submitted” automation (your edits to it are replaced)."}</span>
+            </span>
+          </label>
+        </div>
+      ) : null}
       {pick("calendarId", "Booking calendar", calendars, "Any calendar", calls ? "Call reminders and the booking page use this calendar." : "Booking a call on this calendar moves the person's deal to “Call booked”.")}
       <div>
         <Label htmlFor="fs-channel">Reminders on WhatsApp</Label>

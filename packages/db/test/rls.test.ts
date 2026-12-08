@@ -4257,9 +4257,9 @@ describe("editing, archiving, restoring and purging agencies and client accounts
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${y}::uuid, 'Shop Y')`)))).toBe("22023");
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.update_sub_account(${y}::uuid, 'Shop Y', 'Asia/Dubai', 'client')`)))).toBe("22023");
 
-    // After 30 days it can't be restored and the purge deletes it with everything in it.
+    // After 7 days it can't be restored and the purge deletes it with everything in it.
     await as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${x}::uuid, 'Shop X')`));
-    await t.admin.update(subAccounts).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(subAccounts.id, x!));
+    await t.admin.update(subAccounts).set({ deletedAt: new Date(Date.now() - 7 * 86_400_000) }).where(eq(subAccounts.id, x!));
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.restore_sub_account(${x}::uuid)`)))).toBe("22023");
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.purge_archived()`)))).toBe("42501");
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`)))).toBe("42501");
@@ -4308,14 +4308,66 @@ describe("editing, archiving, restoring and purging agencies and client accounts
     expect(await canAgency()).toBe(true);
     expect(await as(owner, (tx) => tx.select({ id: subAccounts.id }).from(subAccounts))).toEqual([{ id: sub!.id }]);
 
-    // Archived over 30 days: the purge deletes the agency and everything under it.
+    // Archived 7 days ago: the purge deletes the agency and everything under it.
     await as(boss, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'Doomed Co')`));
-    await t.admin.update(agencies).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(agencies.id, agency));
+    await t.admin.update(agencies).set({ deletedAt: new Date(Date.now() - 7 * 86_400_000) }).where(eq(agencies.id, agency));
     expect(await pgError(as(boss, (tx) => tx.execute(sql`select app.restore_agency(${agency}::uuid)`)))).toBe("22023");
     await withService(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`));
     expect(await t.admin.select().from(agencies).where(eq(agencies.id, agency))).toEqual([]);
     expect(await t.admin.select().from(subAccounts).where(eq(subAccounts.agencyId, agency))).toEqual([]);
     expect(await t.admin.select().from(memberships).where(eq(memberships.agencyId, agency))).toEqual([]);
+  });
+
+  it("only the service role can list Storage files of deleted places", async () => {
+    const rows = await t.admin.execute<{ role: string; ok: boolean }>(sql`select r as role, has_function_privilege(r, 'app.orphan_storage_files(integer)', 'execute') as ok from unnest(array['app_service', 'authenticated', 'anon']) r`);
+    expect(Object.fromEntries(rows.map((r) => [r.role, r.ok]))).toEqual({ app_service: true, authenticated: false, anon: false });
+  });
+
+  it("YouTube data goes straight away: on disconnect, when the account or agency is archived, and the purge still works", async () => {
+    const { youtubeConnections, webinars } = await import("../src/schema");
+    const boss = await t.createUser("yt-boss@example.com");
+    const { platformAdmins } = await import("../src/schema");
+    await t.admin.insert(platformAdmins).values({ userId: boss, role: "admin" });
+    const owner = await t.createUser("yt-owner@example.com");
+    const agency = await as(owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('YT Agency', 'yt-agency') as id`))[0]!.id);
+    const newSub = async (name: string) => (await as(owner, (tx) => tx.insert(subAccounts).values({ agencyId: agency, name }).returning({ id: subAccounts.id })))[0]!.id;
+    const live = { broadcastId: "b1", streamId: "s1", watchUrl: "https://www.youtube.com/watch?v=b1", ingestionAddress: "rtmp://x", rtmpsAddress: null, encryptedStreamKey: "v1.k", createdAt: "2026-12-01" };
+    const seed = async (sub: string) => {
+      await t.admin.insert(youtubeConnections).values({ agencyId: agency, subAccountId: sub, channelId: "UC1", channelTitle: "Chan", encryptedRefreshToken: "v1.r" });
+      const [own] = await t.admin.insert(webinars).values({ agencyId: agency, subAccountId: sub, title: "Live", youtube: live, videoUrl: live.watchUrl }).returning({ id: webinars.id });
+      const [pasted] = await t.admin.insert(webinars).values({ agencyId: agency, subAccountId: sub, title: "Other", youtube: live, videoUrl: "https://vimeo.com/1" }).returning({ id: webinars.id });
+      return [own!.id, pasted!.id] as const;
+    };
+    const state = async (sub: string, ids: readonly string[]) => ({
+      connections: (await t.admin.select().from(youtubeConnections).where(eq(youtubeConnections.subAccountId, sub))).length,
+      webinars: (await t.admin.select({ id: webinars.id, youtube: webinars.youtube, videoUrl: webinars.videoUrl }).from(webinars).where(eq(webinars.subAccountId, sub)))
+        .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)).map((w) => ({ youtube: w.youtube, videoUrl: w.videoUrl })),
+    });
+    const cleared = { connections: 0, webinars: [{ youtube: null, videoUrl: null }, { youtube: null, videoUrl: "https://vimeo.com/1" }] };
+
+    // Disconnect (the connection row deleted as the admin): every webinar's broadcast goes, a pasted link stays.
+    const a = await newSub("YT A");
+    const aIds = await seed(a);
+    await as(owner, (tx) => tx.delete(youtubeConnections).where(eq(youtubeConnections.subAccountId, a)));
+    expect(await state(a, aIds)).toEqual(cleared);
+
+    // Archiving a client account deletes its YouTube data at once, not after the restore window.
+    const b = await newSub("YT B");
+    const bIds = await seed(b);
+    await as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${b}::uuid, 'YT B')`));
+    expect(await state(b, bIds)).toEqual(cleared);
+
+    // Archiving the agency does the same for all its client accounts; the purge then removes everything.
+    const c = await newSub("YT C");
+    const cIds = await seed(c);
+    await as(boss, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'YT Agency')`));
+    expect(await state(c, cIds)).toEqual(cleared);
+    await seed(c); // even if something is left behind, the purge (cascade) still goes through
+    await t.admin.update(agencies).set({ deletedAt: new Date(Date.now() - 7 * 86_400_000) }).where(eq(agencies.id, agency));
+    await withService(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`));
+    expect(await t.admin.select().from(agencies).where(eq(agencies.id, agency))).toEqual([]);
+    expect(await t.admin.select().from(youtubeConnections).where(eq(youtubeConnections.agencyId, agency))).toEqual([]);
+    expect(await t.admin.select().from(webinars).where(eq(webinars.agencyId, agency))).toEqual([]);
   });
 });
 
@@ -4789,6 +4841,82 @@ describe("onboarding steps per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
     // Back to the built-in steps; audited.
     expect(await set(O.owner, null)).toHaveLength(1);
     const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'agency_delivery' and agency_id = ${O.agency} and actor_user_id = ${O.owner}`);
+    expect(audit[0]!.n).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("onboarding form per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
+  const F = {} as Record<"owner" | "staff" | "client" | "agency" | "sub", string>;
+
+  beforeAll(async () => {
+    const { agencyMembers } = await import("../src/schema");
+    F.owner = await t.createUser("form-owner@example.com");
+    F.staff = await t.createUser("form-staff@example.com");
+    F.client = await t.createUser("form-client@example.com");
+    F.agency = await as(F.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Form Agency', 'form-agency') as id`))[0]!.id);
+    await t.admin.insert(agencyMembers).values({ agencyId: F.agency, userId: F.staff, role: "staff" });
+    await t.admin.execute(sql`update memberships set role_id = (select id from roles where key = 'agency_staff' and agency_id is null) where user_id = ${F.staff} and agency_id = ${F.agency}`);
+    [F.sub] = await as(F.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: F.agency, name: "Form Client" }).returning({ id: subAccounts.id })).map((r) => r.id) as [string]);
+    await as(F.owner, (tx) => tx.insert(subAccountMembers).values({ agencyId: F.agency, subAccountId: F.sub, userId: F.client, role: "user", modules: ["onboarding"] }));
+  });
+
+  const form = [
+    { key: "contact", title: "About you", fields: [{ key: "firstName", label: "Your first name", kind: "text", counted: true }] },
+    { key: "domain", title: "Domain", fields: [{ key: "loginId", label: "Login", kind: "secret", counted: true }] },
+    {
+      key: "sec_goals",
+      title: "Your goals",
+      description: "What you want from us.",
+      fields: [
+        { key: "f_goal", label: "Main goal", kind: "textarea", counted: true, placeholder: "e.g. 50 calls a month" },
+        { key: "f_channels", label: "Where you sell", kind: "multiselect", counted: false, options: [{ value: "instagram", label: "Instagram" }, { value: "youtube", label: "YouTube" }] },
+        { key: "f_team", label: "Your team", kind: "table", counted: false, columns: [{ key: "name", label: "Name" }], maxRows: 5 },
+      ],
+    },
+  ];
+  const read = (who: string) => as(who, async (tx) => (await tx.execute<{ f: unknown }>(sql`select app.account_intake_form(${F.sub}) as f`))[0]!.f);
+
+  it("only people with Client delivery setup change the form; every section and question is checked; the account's people read it", async () => {
+    const { agencyDelivery } = await import("../src/schema");
+    await as(F.owner, (tx) => tx.insert(agencyDelivery).values({ agencyId: F.agency }));
+    expect(await read(F.client)).toBeNull(); // the built-in form
+    const set = (who: string, value: unknown) => as(who, (tx) => tx.update(agencyDelivery).set({ intakeForm: value as never }).where(eq(agencyDelivery.agencyId, F.agency)).returning());
+    expect(await set(F.staff, form)).toEqual([]);
+    expect(await set(F.client, form)).toEqual([]);
+    expect(await set(ids.ownerB, form)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.update(agencyDelivery).set({ intakeForm: form as never })))).toBe("42501");
+
+    const goals = form[2]!;
+    const q = (field: Record<string, unknown>) => [{ ...goals, fields: [field] }];
+    const bad = (value: unknown) => pgError(set(F.owner, value));
+    expect(await bad({ not: "a list" })).toBe("22023");
+    expect(await bad([{ ...goals, key: "goals" }])).toBe("22023"); // own sections are sec_<slug>
+    expect(await bad([goals, goals])).toBe("22023");
+    expect(await bad([{ ...goals, title: " " }])).toBe("22023");
+    expect(await bad([{ ...goals, extra: 1 }])).toBe("22023");
+    expect(await bad(q({ key: "goal", label: "Goal", kind: "text", counted: true }))).toBe("22023"); // own questions are f_<slug>
+    expect(await bad(q({ key: "f_x", label: "X", kind: "upload", counted: true }))).toBe("22023");
+    expect(await bad(q({ key: "f_x", label: "X", kind: "text", counted: "yes" }))).toBe("22023");
+    expect(await bad(q({ key: "f_x", label: "X", kind: "text", counted: true, help: "x".repeat(501) }))).toBe("22023");
+    // Logins only in the built-in domain and payment sections.
+    expect(await bad(q({ key: "f_pw", label: "Password", kind: "secret", counted: true }))).toBe("22023");
+    expect(await bad([{ key: "contact", title: "About you", fields: [{ key: "password", label: "Password", kind: "secret", counted: true }] }])).toBe("22023");
+    // Choices and tables.
+    expect(await bad(q({ key: "f_c", label: "C", kind: "select", counted: false }))).toBe("22023");
+    expect(await bad(q({ key: "f_c", label: "C", kind: "select", counted: false, options: [{ value: "a", label: "A" }, { value: "a", label: "B" }] }))).toBe("22023");
+    expect(await bad(q({ key: "f_c", label: "C", kind: "text", counted: false, options: [{ value: "a", label: "A" }] }))).toBe("22023");
+    expect(await bad(q({ key: "f_t", label: "T", kind: "table", counted: false, columns: [{ key: "a", label: "A" }], maxRows: 51 }))).toBe("22023");
+    expect(await bad(q({ key: "f_t", label: "T", kind: "table", counted: false }))).toBe("22023");
+    expect(await bad(Array.from({ length: 31 }, (_, i) => ({ key: `sec_s${i}`, title: `S${i}`, fields: [] })))).toBe("22023");
+
+    expect(await set(F.owner, form)).toHaveLength(1);
+    expect(await read(F.client)).toEqual(form);
+    expect(await read(F.staff)).toEqual(form);
+    expect(await read(ids.ownerB)).toBeNull(); // another agency gets nothing
+    expect(await withAnon(t.admin, (tx) => tx.execute(sql`select app.account_intake_form(${F.sub})`)).catch((e: { cause?: { code?: string } }) => e.cause?.code)).toBe("42501");
+    // Back to the built-in form; audited.
+    expect(await set(F.owner, null)).toHaveLength(1);
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'agency_delivery' and agency_id = ${F.agency} and actor_user_id = ${F.owner}`);
     expect(audit[0]!.n).toBeGreaterThanOrEqual(3);
   });
 });

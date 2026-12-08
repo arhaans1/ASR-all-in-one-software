@@ -177,13 +177,13 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
         <Card className="border-danger/30">
           <CardHeader
             title="Delete this account"
-            description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it from the agency's client accounts for 30 days; after that it's deleted for good with all its data."
+            description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it from the agency's client accounts for 7 days; after that it's deleted for good with all its data."
             actions={
               <ConfirmDialog
                 trigger="Delete account"
                 triggerVariant="danger"
                 title={`Delete ${ctx.subAccount.name}?`}
-                description="You can restore it for 30 days from the agency's client accounts."
+                description="You can restore it for 7 days from the agency's client accounts."
                 action={archiveSubAccountAction.bind(null, ctx.agency.id, subAccountId, "agency")}
                 confirmLabel="Delete account"
                 typeToConfirm={ctx.subAccount.name}

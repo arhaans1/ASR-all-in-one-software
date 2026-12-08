@@ -3,9 +3,9 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { FUNNEL_PAGE_TYPE_KEYS, funnelMergeFields, funnelStepPageType, parseFunnelSettings, type FunnelPageType } from "./funnel-settings";
 import { syncFunnelFormRedirects } from "./funnels";
-import { blankSection } from "./page-schema";
+import { blankSection, type PageContent, type Section } from "./page-schema";
 import { createPage, pageSlugSchema, publishPage, withIds } from "./pages";
 import { slugify } from "./tenancy";
 import { appOrigin } from "./trigger-links";
@@ -49,7 +49,7 @@ export const funnelStepUrlSchema = z
   }, "Use a full https:// link, or a funnel field such as {{funnel.offer_link}}");
 
 async function loadSteps(tx: UserTx, subAccountId: string, funnelId: string) {
-  const [f] = await tx.select({ id: funnels.id, name: funnels.name, status: funnels.status, assets: funnels.assets }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  const [f] = await tx.select({ id: funnels.id, name: funnels.name, type: funnels.type, status: funnels.status, assets: funnels.assets }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
   if (!f) throw new UserFacingError("That funnel no longer exists.");
   const steps = await tx
     .select({ id: funnelSteps.id, key: funnelSteps.key, name: funnelSteps.name, kind: funnelSteps.kind, position: funnelSteps.position, pageId: funnelSteps.pageId, url: funnelSteps.url, slug: pages.slug, publishedAt: pages.publishedAt })
@@ -155,18 +155,95 @@ export async function moveFunnelStep(tx: UserTx, subAccountId: string, funnelId:
   }
 }
 
+const stepKey = (type: FunnelPageType) => `${type}_${randomUUID().slice(0, 8)}`;
+
+type NoId<T> = T extends unknown ? Omit<T, "id"> : never;
+const hero = (heading: string, subheading: string, ctaLabel: string, ctaHref: string, eyebrow: string | null = null): NoId<Section> =>
+  ({ type: "hero", eyebrow, heading, subheading, ctaLabel, ctaHref, secondaryCtaLabel: null, secondaryCtaHref: null, imageUrl: null, align: "center" }) as NoId<Section>;
+const bullets = (heading: string, items: string[]): NoId<Section> =>
+  ({ type: "features", heading, subheading: null, items: items.map((t) => ({ icon: "check", title: t, description: "[One sentence.]" })) }) as NoId<Section>;
+const cta = (heading: string, ctaLabel: string, ctaHref: string): NoId<Section> => ({ type: "cta", heading, subheading: null, ctaLabel, ctaHref }) as NoId<Section>;
+const text = (heading: string | null, body: string): NoId<Section> => ({ type: "text", heading, body }) as NoId<Section>;
+
+/** A starter layout for each page type: real sections with [placeholders] to replace. Forms and calendars are picked in the editor. */
+export function funnelPageStarter(type: FunnelPageType, name: string): NoId<Section>[] {
+  switch (type) {
+    case "optin":
+      return [hero("[The result your free offer gives]", "[Who it's for, in one sentence.]", "Get it free", "#form", "Free [guide / video / checklist]"), bullets("What you'll get", ["[Point 1]", "[Point 2]", "[Point 3]"]), { type: "form", heading: "Get instant access", subheading: null, formId: null } as NoId<Section>];
+    case "sales":
+      return [
+        hero("[The big promise of your offer]", "[Who it's for and the result they get.]", "Get started", "#pricing"),
+        bullets("What's inside", ["[Benefit 1]", "[Benefit 2]", "[Benefit 3]"]),
+        { ...blankSection("testimonials") } as NoId<Section>,
+        { ...blankSection("pricing") } as NoId<Section>,
+        { ...blankSection("faq") } as NoId<Section>,
+        cta("[Ready to start?]", "Get started", "{{funnel.offer_link}}"),
+      ];
+    case "order":
+      return [hero(`[${name}]`, "[What they get, in one line.] Only {{funnel.price}}.", "Pay now", "{{funnel.offer_link}}", "Complete your order"), bullets("Your order includes", ["[Item 1]", "[Item 2]", "[Bonus]"]), text(null, "[Guarantee or refund promise. Secure payment.]")];
+    case "upsell":
+      return [hero("Wait! [One-time offer]", "[Why this makes their purchase even better.] Only {{funnel.upsell_price}}, today only.", "Yes, add it", "{{funnel.upsell_link}}", "Your order is almost complete"), bullets("You'll also get", ["[Benefit 1]", "[Benefit 2]"]), text(null, "[No thanks, I'll skip this offer: link to the next step]")];
+    case "thank_you":
+      return [hero("Thank you!", "[Confirm what happened and what they get.]", "[Next step]", "{{funnel.offer_link}}", "You're in"), text("What happens next", "[1. Check your email. 2. … 3. …]")];
+    case "booking":
+      return [hero("[Book your free call]", "[What the call covers and how long it takes.]", "Pick a time", "#booking"), { type: "booking", heading: "Pick a time that suits you", subheading: null, calendarId: null } as NoId<Section>];
+    case "webinar_registration":
+      return [
+        hero("[Free live training: the result]", "{{funnel.event_start}}", "Save my seat", "#form", "Free webinar"),
+        { ...blankSection("countdown") } as NoId<Section>,
+        bullets("On the training you'll learn", ["[Secret 1]", "[Secret 2]", "[Secret 3]"]),
+        { type: "form", heading: "Save your seat", subheading: null, formId: null } as NoId<Section>,
+      ];
+    case "watch":
+      return [{ ...blankSection("video") } as NoId<Section>, cta("[What to do after watching]", "[Next step]", "{{funnel.offer_link}}")];
+    case "custom":
+      return [hero(name, "[Say what this page is for.]", "Continue", "#"), { ...blankSection("text") } as NoId<Section>];
+  }
+}
+
 export const addFunnelStepInput = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("page"), name: funnelStepNameSchema, afterStepId: z.string().uuid().nullish() }),
+  z.object({
+    kind: z.literal("page"),
+    name: funnelStepNameSchema,
+    /** What the page is for (default: custom). */
+    pageType: z.enum(FUNNEL_PAGE_TYPE_KEYS).default("custom"),
+    /** "blank": a heading only; "layout": the page type's starter layout; "copy": a copy of `copyPageId` (one of the account's pages, its draft). */
+    start: z.enum(["blank", "layout", "copy"]).default("blank"),
+    copyPageId: z.string().uuid().nullish(),
+    afterStepId: z.string().uuid().nullish(),
+  }),
   z.object({ kind: z.literal("link"), name: funnelStepNameSchema, url: funnelStepUrlSchema, afterStepId: z.string().uuid().nullish() }),
   /** An existing page of the account (built or HTML website page); the step name defaults to the page's title. */
-  z.object({ kind: z.literal("existing_page"), pageId: z.string().uuid(), name: funnelStepNameSchema.optional(), afterStepId: z.string().uuid().nullish() }),
+  z.object({ kind: z.literal("existing_page"), pageId: z.string().uuid(), name: funnelStepNameSchema.optional(), pageType: z.enum(FUNNEL_PAGE_TYPE_KEYS).default("custom"), afterStepId: z.string().uuid().nullish() }),
 ]);
 
+/** A free web address for a new step page, based on the funnel's (the first page step's address, else its name). */
+async function newStepSlug(tx: UserTx, subAccountId: string, funnelName: string, steps: { kind: string; slug: string | null }[], name: string) {
+  const first = steps.find((s) => s.kind === "page" && s.slug)?.slug;
+  const base = (first ?? slugify(funnelName)).slice(0, 40).replace(/-+$/, "") || "funnel";
+  const part = slugify(name).slice(0, 20).replace(/-+$/, "") || "page";
+  const used = new Set((await tx.select({ slug: pages.slug }).from(pages).where(eq(pages.subAccountId, subAccountId))).map((r) => r.slug));
+  // The first page of a funnel started from scratch gets the funnel's own address.
+  if (!first && !used.has(base)) return base;
+  let slug = `${base}-${part}`;
+  for (let i = 2; used.has(slug); i++) slug = `${base}-${part}-${i}`;
+  return slug;
+}
+
+const DEFAULT_THEME: PageContent["theme"] = { primaryColor: "#4f46e5", style: "light", font: "sans" };
+
+/** A page's draft content for a copy: the same sections (new ids), theme, popup and HTML, and its own SEO title. */
+function copiedContent(content: unknown, title: string): PageContent {
+  const c = (content ?? {}) as PageContent;
+  const sections = Array.isArray(c.sections) ? (c.sections as (Section & { id?: string })[]).map(({ id: _id, ...rest }) => rest as Section) : [];
+  return { ...c, theme: c.theme ?? DEFAULT_THEME, seo: { ...(c.seo ?? { description: "" }), title }, sections: withIds(sections) } as PageContent;
+}
+
 /**
- * Adds a step: a blank draft page (its own web address, based on the funnel's), an existing page of
- * the account (it keeps its address; a page can be a step of one funnel only) or an outside link,
- * after the given step (default: at the end). In a live funnel a draft page stays a draft and the
- * forms skip it until it's published.
+ * Adds a step: a new draft page (its own web address, based on the funnel's) of a page type, starting blank, from the
+ * type's starter layout or as a copy of one of the account's pages; an existing page of the account (it keeps its
+ * address; a page can be a step of one funnel only); or an outside link. After the given step (default: at the end).
+ * In a live funnel a draft page stays a draft and the forms skip it until it's published.
  */
 export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, input: z.input<typeof addFunnelStepInput>) {
   const d = addFunnelStepInput.parse(input);
@@ -190,29 +267,71 @@ export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, 
       name = d.name ?? funnelStepNameSchema.parse(page.title.slice(0, 80));
     }
     if (d.kind === "page") {
-      const base = (steps.find((s) => s.kind === "page" && s.slug)?.slug ?? slugify(funnel.name)).slice(0, 40).replace(/-+$/, "") || "funnel";
-      const part = slugify(d.name).slice(0, 20).replace(/-+$/, "") || "page";
-      const used = new Set((await tx.select({ slug: pages.slug }).from(pages).where(eq(pages.subAccountId, scope.subAccountId))).map((r) => r.slug));
-      let slug = `${base}-${part}`;
-      for (let i = 2; used.has(slug); i++) slug = `${base}-${part}-${i}`;
-      const hero = blankSection("hero");
-      const sections = withIds([hero.type === "hero" ? { ...hero, heading: d.name, subheading: "[Say what this page is for.]", ctaLabel: "Continue", ctaHref: "#" } : hero, blankSection("text")]);
-      const created = await createPage(tx, scope, {
-        title: `${funnel.name}: ${d.name}`.slice(0, 120),
-        slug,
-        content: { theme: { primaryColor: "#4f46e5", style: "light", font: "sans" }, seo: { title: d.name, description: "" }, sections },
-      });
+      const slug = await newStepSlug(tx, scope.subAccountId, funnel.name, steps, d.name);
+      let content: PageContent;
+      if (d.start === "copy") {
+        if (!d.copyPageId) throw new UserFacingError("Pick the page to copy.");
+        const [src] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, d.copyPageId)));
+        if (!src) throw new UserFacingError("That page no longer exists in this account.");
+        content = copiedContent(src.content, d.name);
+      } else {
+        const sections =
+          d.start === "layout"
+            ? funnelPageStarter(d.pageType, d.name)
+            : [hero(d.name, "[Say what this page is for.]", "Continue", "#")];
+        content = { theme: DEFAULT_THEME, seo: { title: d.name, description: "" }, sections: withIds(sections) };
+      }
+      const created = await createPage(tx, scope, { title: `${funnel.name}: ${d.name}`.slice(0, 120), slug, content });
       pageId = created.id;
     }
+    const key = d.kind === "link" ? `link_${randomUUID().slice(0, 8)}` : stepKey(d.pageType);
     const [row] = await tx
       .insert(funnelSteps)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId, position: at, key: `custom_${randomUUID().slice(0, 8)}`, name, kind: d.kind === "link" ? "link" : "page", pageId, url: d.kind === "link" ? d.url : null })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId, position: at, key, name, kind: d.kind === "link" ? "link" : "page", pageId, url: d.kind === "link" ? d.url : null })
       .returning({ id: funnelSteps.id, position: funnelSteps.position });
     const ordered: { id: string; position: number }[] = [...steps];
     ordered.splice(at, 0, row!);
     await writeOrder(tx, ordered);
     await syncFunnelFormRedirects(tx, scope.subAccountId, funnelId);
     return { id: row!.id, pageId };
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/**
+ * Duplicates a step right after it: a page step gets a copy of its page (a new draft with its own web address, same
+ * sections and form / calendar choices), a link or checkout step the same link. The copy is named "<name> (copy)".
+ * Webinar, form and calendar steps belong to what the template made and aren't copied.
+ */
+export async function duplicateFunnelStep(tx: UserTx, scope: Scope, funnelId: string, stepId: string) {
+  try {
+    const { funnel, steps } = await loadSteps(tx, scope.subAccountId, funnelId);
+    const step = findStep(steps, stepId);
+    const at = steps.indexOf(step) + 1;
+    const name = funnelStepNameSchema.parse(`${step.name.slice(0, 73)} (copy)`);
+    let pageId: string | null = null;
+    if (step.kind === "page") {
+      if (!step.pageId) throw new UserFacingError("This step has no page to copy.");
+      const [src] = await tx.select({ content: pages.content }).from(pages).where(eq(pages.id, step.pageId));
+      if (!src) throw new UserFacingError("That page no longer exists in this account.");
+      const slug = await newStepSlug(tx, scope.subAccountId, funnel.name, steps, name);
+      const created = await createPage(tx, scope, { title: `${funnel.name}: ${name}`.slice(0, 120), slug, content: copiedContent(src.content, name) });
+      pageId = created.id;
+    } else if (step.kind !== "link" && step.kind !== "checkout") {
+      throw new UserFacingError("Only page, link and checkout steps can be duplicated.");
+    }
+    const key = step.kind === "page" ? stepKey(funnelStepPageType(step.key)) : `${step.kind}_${randomUUID().slice(0, 8)}`;
+    const [row] = await tx
+      .insert(funnelSteps)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId, position: at, key, name, kind: step.kind, pageId, url: step.kind === "page" ? null : step.url })
+      .returning({ id: funnelSteps.id, position: funnelSteps.position });
+    if (!row) throw new UserFacingError(ADMIN_ONLY);
+    const ordered: { id: string; position: number }[] = [...steps];
+    ordered.splice(at, 0, row);
+    await writeOrder(tx, ordered);
+    await syncFunnelFormRedirects(tx, scope.subAccountId, funnelId);
+    return { id: row.id, pageId };
   } catch (error) {
     rethrow(error);
   }
@@ -289,9 +408,10 @@ export async function funnelStepReferences(tx: UserTx, subAccountId: string, fun
  */
 export async function removeFunnelStep(tx: UserTx, subAccountId: string, funnelId: string, stepId: string, opts: { force?: boolean } = {}) {
   try {
-    const { steps } = await loadSteps(tx, subAccountId, funnelId);
+    const { funnel, steps } = await loadSteps(tx, subAccountId, funnelId);
     const step = findStep(steps, stepId);
-    if (steps.length <= 1) throw new UserFacingError("A funnel needs at least one step.");
+    // Template funnels keep at least one step; a funnel started from scratch can be emptied and built again.
+    if (steps.length <= 1 && funnel.type !== "blank") throw new UserFacingError("A funnel needs at least one step.");
     const refs = await funnelStepReferences(tx, subAccountId, funnelId, stepId);
     if (refs.length && !opts.force) {
       throw new UserFacingError(`Still in use: ${refs.map((r) => `${r.kind === "automation" ? "automation" : "form"} "${r.name}"`).join(", ")}. Confirm to remove the step anyway (the page itself stays).`);

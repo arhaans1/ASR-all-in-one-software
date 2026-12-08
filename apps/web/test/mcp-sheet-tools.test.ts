@@ -116,6 +116,51 @@ describe("MCP sheet tools", () => {
     expect(await run("delete_sheet")({ sheet_id: id, forever: true })).toEqual({ deleted: true, id });
   });
 
+  it("imports CSV text, base64 Excel and links, and exports Excel and CSV", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
+    const fromCsv = (await run("import_sheet")({ csv: "Item,Price\nTea,120\nCoffee,80\nTotal,=SUM(B2:B3)\n", title: "Cafe prices" })) as {
+      id: string;
+      format: string;
+      source: string;
+      title: string;
+      tabs: { name: string; usedRange: string }[];
+    };
+    expect(fromCsv).toMatchObject({ format: "csv", source: "csv", title: "Cafe prices" });
+    expect(fromCsv.tabs[0]!.usedRange).toBe("A1:B4");
+    expect(((await run("read_range")({ sheet_id: fromCsv.id, range: "B4" })) as Read).values).toEqual([[200]]);
+    const versions = (await run("list_sheet_versions")({ sheet_id: fromCsv.id })) as { versions: { label: string | null }[] };
+    expect(versions.versions.map((v) => v.label)).toContain("Imported");
+
+    const xlsx = (await run("export_sheet")({ sheet_id: fromCsv.id, format: "xlsx" })) as { base64: string; fileName: string; mimeType: string; downloadUrl: string };
+    expect(xlsx.fileName).toBe("Cafe prices.xlsx");
+    expect(xlsx.downloadUrl).toBe(`https://crm.example.test/s/${subAccountId}/sheets/${fromCsv.id}/export?format=xlsx`);
+    const back = (await run("import_sheet")({ base64: xlsx.base64, file_name: "Cafe copy.xlsx", library_folder: "general" })) as { id: string; format: string; title: string };
+    expect(back).toMatchObject({ format: "xlsx", title: "Cafe copy" });
+    const read = (await run("read_range")({ sheet_id: back.id })) as Read;
+    expect(read.values).toEqual([["Item", "Price"], ["Tea", 120], ["Coffee", 80], ["Total", 200]]);
+    expect(read.formulas[3]![1]).toBe("=SUM(B2:B3)");
+
+    const csv = (await run("export_sheet")({ sheet_id: back.id, format: "csv" })) as { csv: string; fileName: string };
+    expect(csv.csv).toBe("Item,Price\r\nTea,120\r\nCoffee,80\r\nTotal,200\r\n");
+    expect(csv.fileName).toBe("Cafe copy.csv");
+
+    // Links go through the checked downloader; a Google Sheets link becomes its Excel export.
+    const asked: string[] = [];
+    const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+    const tool = ((name: string, _d: string, _i: unknown, fn: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, fn)) as never;
+    const ctx = {
+      userId: owner,
+      origin: "https://crm.example.test",
+      as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn),
+      account: async () => ({ level: "admin", modules: ["docs"], permissions: ["docs.view", "docs.edit"], features: {}, scope: { agencyId, subAccountId, userId: owner } }),
+    };
+    sheetTools(tool, ctx as never, { download: async (u: string) => (asked.push(u), { data: Buffer.from(xlsx.base64, "base64"), name: "export" }) });
+    const linked = (await tools.get("import_sheet")!({ url: "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit" })) as { title: string; format: string };
+    expect(asked).toEqual(["https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/export?format=xlsx"]);
+    expect(linked).toMatchObject({ format: "xlsx", title: "export" });
+    await expect(run("import_sheet")({ csv: "a", base64: "YQ==" })).rejects.toThrow(/one of url, base64 or csv/);
+  });
+
   it("view only: reads but can't change; the database refuses even when the app would allow it", async () => {
     const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
     const { id } = (await run("create_sheet")({ title: "Prices", values: [["Plan", "Price"]] })) as { id: string };

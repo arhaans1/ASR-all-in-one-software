@@ -82,7 +82,7 @@ The **Your SaaS income** link at the top opens [SaaS income](/help/saas-income) 
   Sales taken outside the app don't appear.
 - **Numbers differ from the client's own dashboard.** Check both use the same date range. Appointments here count bookings
   made in the period (not the meeting date) and leave out cancelled ones.
-- **A client is missing from the table.** Deleted accounts aren't shown. Restore it on **Client accounts** within 30 days
+- **A client is missing from the table.** Deleted accounts aren't shown. Restore it on **Client accounts** within 7 days
   if it was deleted by mistake.
 - **Totals look low.** The report follows your own access. If your records setting in an account is "Only records assigned
   to them", you only see your own records there.

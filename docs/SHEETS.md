@@ -21,7 +21,7 @@ licence and are not used. Handsontable and other commercially licensed grids are
   real values. About 100 ms per change.
 - **Excel (.xlsx) and CSV** import and export are ours (`@asr/core` `sheet-xlsx.ts`, ExcelJS, MIT): values, formulas
   (with their last results), number formats, fonts, fills, borders, alignment, wrap, merges, frozen panes, column widths
-  and row heights, tab names and colours.
+  and row heights, tab names and colours. See "Import and export".
 
 Pinned to a Univer version older than 7 days (the workspace's `minimumReleaseAge`); all `@univerjs/*` packages on the
 same version.
@@ -64,12 +64,44 @@ gates both. People with view only get the grid read-only (selecting, copying, fi
   runs again once on the newer sheet.
 - Real-time co-editing (seeing others type) is not in v1: Univer's collaboration server is a paid product.
 
+## Import and export
+
+`@asr/core` `sheet-xlsx.ts`. Files up to 10 MB (`SHEET_FILE_MAX_BYTES`; in the app, Vercel's 4.5 MB request limit
+applies first).
+
+- **Excel in** (`xlsxToWorkbook`): the zip is checked first (it must have `xl/workbook.xml` and unpack to under 150 MB:
+  zip bombs), then read with ExcelJS (data validation, conditional formatting and `extLst` are skipped). Kept: values,
+  formulas (shared formulas translated per cell) with their stored results, dates (as Excel serial numbers with their
+  format, `dd/mm/yyyy` if none), errors as text, rich text as plain text, links (only https, http and mailto; as the
+  editor's own rich-text link), number formats, bold / italic / underline / strike, font size and family (Calibri 11 is
+  the default and left out), font and fill colours (explicit ARGB; theme colours aren't resolved), borders, horizontal
+  and vertical alignment, wrap, rotation, merges, column widths (characters × 7 + 5 px), row heights (pt × 4/3 px),
+  hidden rows and columns, frozen panes, tab colours and hidden tabs. Images and charts aren't (a warning says so). Old
+  `.xls` files are refused with a hint to save as `.xlsx`. Formulas without a stored result are calculated on import.
+- **CSV in** (`csvToWorkbook`): our RFC 4180 parser (quotes, CRLF / LF, BOM; comma, semicolon or tab, guessed from the
+  first line). Numbers become numbers, except ones with leading zeros (PIN codes) and over 15 digits (ids); `TRUE` /
+  `FALSE` become booleans; `=…` becomes a formula (calculated on import); everything else is text. One tab, named after
+  the file.
+- **Google Sheets:** a link shared as "Anyone with the link" is fetched as its Excel export
+  (`/spreadsheets/d/<id>/export?format=xlsx`) through the checked downloader (`downloadPublicFile`: public https only,
+  redirects checked); with Google Drive set up, the Import dialog's Drive picker sends a Google Sheet as its Excel
+  export (or a CSV file as is) with the person's own Google sign-in.
+- **Excel out** (`workbookToXlsx`): every tab, the same things back out; tab names follow Excel's rules (31 characters,
+  none of `[]:*?/\`, unique).
+- **CSV out** (`workbookToCsv`): one tab (`?tab=`, else the first visible tab) as the cells show (number formats
+  applied), CRLF, with a BOM for Excel. Text cells starting with `=`, `+`, `-`, `@`, tab or CR get a leading `'` (CSV
+  injection).
+- Imports are new sheets (`source` `xlsx` or `csv`) with an "Imported" version. The editor's **Download** saves any
+  unsaved changes first, then fetches `/s/<id>/sheets/<sheetId>/export?format=xlsx|csv[&tab=<id>]` (anyone who can open
+  the sheet).
+
 ## Pages
 
 Docs and Sheets share the Docs module and its menu item: a "Docs | Sheets" switch sits at the top of both lists.
 
-- `/s/<id>/sheets`: list, search, bin, "New sheet" ("Import" CSV or Excel in the import PR).
-- `/s/<id>/sheets/<sheetId>`: the editor (title, save status, "Make a copy", history; "Download" in the import PR).
+- `/s/<id>/sheets`: list, search, bin, "New sheet", "Import" (Excel or CSV file, Google Sheets link, or Drive).
+- `/s/<id>/sheets/<sheetId>`: the editor (title, save status, "Download" as Excel or CSV, "Make a copy", history).
+- `/s/<id>/sheets/<sheetId>/export?format=xlsx|csv`: the download.
 - `/s/<id>/sheets/<sheetId>/history`: versions (a values preview of each tab, name, restore).
 - Library: "New file" next to "New folder" → **Document** or **Sheet** creates it in that folder and opens it; docs and
   sheets list in their folder with the folder's files (rename, move, delete, share and open like any item).
@@ -97,7 +129,8 @@ notation, optionally with a tab (`Sheet1!A1:D20`, `'My tab'!B2`).
 | `copy_sheet` | "Copy of …" in the same folder. |
 | `delete_sheet`, `restore_sheet` | Bin (`forever` for good), restore. |
 | `list_sheet_versions`, `save_sheet_version`, `restore_sheet_version` | History. |
-| `import_sheet`, `export_sheet` | CSV or Excel in, `xlsx` / `csv` out (import PR). |
+| `import_sheet` | A new sheet from an Excel or CSV file: `url` (Google Sheets link, Drive / Dropbox share link, public https), `base64`, or `csv` text; `file_name`, `title`, `folder_id`, `library_folder`. Returns `warnings` for what didn't come in. |
+| `export_sheet` | `format` `xlsx` (every tab) or `csv` (one `tab`): base64, file name, type and an app download link; CSV also as text (up to 200,000 characters). Files over 8 MB: the download link only. |
 | `list_sheet_comments`, `add_sheet_comment`, … | Comments (comments PR). |
 
 Each change returns the new `revision` and what it touched (`range`, `tab`, `cells`).

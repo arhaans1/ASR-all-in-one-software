@@ -28,6 +28,8 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 | `long_form_call` | Long-form call booking | Long-form Call Booking Funnel |
 | `cam` | CAM | CAM Funnel |
 | `lead_magnet` | Lead magnet | Lead Magnet Funnel |
+| `lead_gen` | Lead generation | Lead Generation Funnel |
+| `blank` | Start from scratch | Custom Funnel |
 
 - `packages/core/src/project-templates.ts` holds the list and one task template per type. Every template starts with
   the same **Client Onboarding** phase, now only the seven things the intake collects: worksheet, logo, photos,
@@ -291,6 +293,10 @@ Built (PR 6, migrations 0506, 0507): funnel types and task templates.
   because every project gets the shared Client Onboarding phase first). Audited.
 - No rows means the built-in list (`BUILTIN_FUNNEL_TYPES` in `@asr/core/project-templates`), so existing agencies see no
   change. The first change (add, edit, archive, reorder) copies the built-in list into the agency's rows.
+- Built-in types added later (Lead generation and Start from scratch, migration 0636) reach agencies on the built-in list
+  at once. An agency with its own copy sees "Add Lead generation" / "Add Start from scratch" under its list
+  (`addBuiltinFunnelType`, MCP `add_builtin_agency_funnel_type`; `list_agency_funnel_types` returns `missingBuiltin`),
+  which adds the type at the end with its built-in key and template, or brings back an archived copy.
 - `app.set_funnel_type` accepts only the agency's live types (`app.funnel_type_ok`); an account keeps its current type
   if the agency later archives it. `app.funnel_type_name(sub)` gives the client's screens the type's name. The
   `funnel_type` checks on `sub_accounts` and `projects` are now a key pattern instead of a fixed list.
@@ -301,7 +307,7 @@ Built (PR 6, migrations 0506, 0507): funnel types and task templates.
   funnel type picker (new client account, Project overview, the agency's account cards and projects) lists the agency's
   live types.
 - MCP: `list_agency_funnel_types`, `get_agency_funnel_type`, `create_agency_funnel_type`, `update_agency_funnel_type`,
-  `archive_agency_funnel_type`, `reorder_agency_funnel_types`; `create_client_account`, `set_funnel_type` and
+  `archive_agency_funnel_type`, `reorder_agency_funnel_types`, `add_builtin_agency_funnel_type`; `create_client_account`, `set_funnel_type` and
   `launch_project` take any of the agency's keys.
 - Not yet (follow-up): per-task start offset and duration, default assignee role and "depends on". Phases carry the due
   offset for now.
@@ -326,8 +332,35 @@ Built (PR 7, migrations 0508, 0509): onboarding steps and Meta access.
   remove, add a form-covered step back or a link or custom step, "Use the built-in steps".
 - MCP: `get_onboarding_steps`, `update_onboarding_steps` (the whole list, or `reset`); `update_agency_settings` and
   `get_agency_settings` gain `meta_instructions` / `meta_video_url`.
-- Not yet: removing a step doesn't hide its part of the onboarding form (the form's sections are PR 8, the intake form
-  builder).
+- Removing a step removes its part of the onboarding form (PR 8): the domain, payment and Meta sections and each upload
+  show only while their step is in the list.
+
+Built (PR 8, migrations 0510, 0511): the onboarding form (intake form builder).
+- `agency_delivery.intake_form` (null = the built-in form, `INTAKE_SECTIONS` in `@asr/core/client-intake-form`): an
+  ordered list of sections, each with a `title`, optional `description` and its questions (`key`, `label`, `kind`,
+  `counted` (required), optional `help` and `placeholder` (the example), `options` for choices, `columns` / `maxRows`
+  for tables). Up to 30 sections of 60 questions.
+- Built-in sections and questions keep their keys, and what they do always comes from the code (`resolveIntakeForm`
+  in `@asr/core/intake-form-builder`): logins stay sealed, the payment section still connects Razorpay, the access
+  sections and the form still tick their steps, conditions (Section E, the registrar login) and the pillar examples stay.
+  The agency changes their wording, help, example and whether they're required, reorders or removes them. The questions
+  the logic needs (`LOCKED_INTAKE_FIELDS`: the domain's and payment's choices and logins, Meta's partner tick, "Do you
+  already sell a paid programme?") stay while their section is in the form.
+- The agency's own sections get `sec_<slug>` keys and questions `f_<slug>` keys, of kind short or long answer, email,
+  phone, link, one choice, several choices (`multiselect`, new), tick box or rows (a table). Keys never change, so
+  answers stay attached; answers to removed questions stay saved (not shown), and come back with the question.
+- `app.intake_form_check` checks every section and question (keys, kinds, lengths, choices, columns; logins only in the
+  built-in domain and payment sections); only `client_delivery.manage` updates the column; audited with the row.
+  Clients read their account's form through `app.account_intake_form(sub)` (as `account_onboarding_steps`).
+- The account's form (`accountIntakeForm`): the agency's form without the access sections and uploads whose step was
+  removed. Completion, "Fill in the form" (every section that isn't domain, payment or Meta), the steps the form ticks,
+  answer checks ("<question>: <problem>") and the team's Responses view all use it.
+- In the app: an "Onboarding form" card in Client delivery (once it's set up): sections (rename, describe, reorder,
+  remove, put a built-in one back, add your own) and their questions (label, answer type for your own, required, help,
+  example, choices one per line, table columns and rows, reorder, remove, put a built-in one back), "Use the built-in form".
+- MCP: `get_intake_form`, `update_intake_form` (the whole form, or `reset`); `get_client_intake` shows the account's form.
+- Not yet: file-upload questions of the agency's own (the Files step has the logo, photos and testimonials), conditions
+  on the agency's own questions, editing the built-in questions' choices.
 
 ## Data kept
 
@@ -367,6 +400,6 @@ Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) 
 | 4 | Library + Client delivery foundation | 0502, 0503 | merged (#428) |
 | 5 | Account types | 0504, 0505 | merged (#502) |
 | 6 | Funnel types and task templates per agency | 0506, 0507 | merged (#504) |
-| 7 | Onboarding steps and Meta access per agency | 0508, 0509 | in review |
-| 8 | Intake form builder | | planned |
+| 7 | Onboarding steps and Meta access per agency | 0508, 0509 | merged (#510) |
+| 8 | Intake form builder | 0510, 0511 | in review |
 | 9 | Import from Google Drive | | planned |
