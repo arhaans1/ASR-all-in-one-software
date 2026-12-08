@@ -14,6 +14,7 @@ import {
   createSubAccount,
   createWorkflow,
   getBoard,
+  listLostReasons,
   listPipelinesWithStages,
   saveWorkflow,
   setWorkflowStatus,
@@ -139,5 +140,19 @@ describe("deals: bulk owner and contact tags (list view)", () => {
     expect(await as(owner, (tx) => bulkEnrollDealContacts(tx, subAccountId, [deals.A!, deals.R!], wf))).toEqual({ added: 1, contacts: 1 });
     expect(await as(owner, (tx) => bulkEnrollDealContacts(tx, subAccountId, [deals.A!], wf))).toEqual({ added: 0, contacts: 1 });
     expect(await as(outsider, (tx) => bulkEnrollDealContacts(tx, subAccountId, [deals.A!], wf))).toEqual({ added: 0, contacts: 0 });
+  });
+});
+
+describe("deals: lost reasons", () => {
+  it("suggest the account's lost reasons, most used first, each once in any case", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Lost" }).returning({ id: contacts.id });
+    const ids: string[] = [];
+    for (const title of ["L1", "L2", "L3", "L4"]) ids.push((await as(owner, (tx) => createOpportunity(tx, scope, { contactId: c!.id, pipelineId: sales.id, stageId: sales.stages[0]!.id, title }))).id);
+    await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[0]!, ids[1]!], { status: "lost", lostReason: "Budget" }));
+    await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[2]!], { status: "lost", lostReason: " budget " }));
+    await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[3]!], { status: "lost", lostReason: "Timing" }));
+    expect(await as(owner, (tx) => listLostReasons(tx, subAccountId))).toEqual(["Budget", "Timing"]);
+    expect(await as(outsider, (tx) => listLostReasons(tx, subAccountId))).toEqual([]);
   });
 });

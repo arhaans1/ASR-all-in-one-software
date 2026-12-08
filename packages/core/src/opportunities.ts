@@ -241,25 +241,6 @@ export async function setOpportunityStatus(
   return rows.length > 0;
 }
 
-/**
- * The account's most used lost reasons (the same reason typed differently counted once, as in the Deals closed report),
- * offered as one-click choices when a deal is marked lost, so reasons stay consistent (GoHighLevel's lost reason list).
- * Counted as the person (RLS).
- */
-export async function commonLostReasons(tx: UserTx, subAccountId: string, limit = 8): Promise<string[]> {
-  // Each group shows its most used spelling, preferring one that isn't all capitals and starts with a capital.
-  const rows = await tx.execute<{ reason: string }>(sql`
-    with spellings as (
-      select btrim(lost_reason) as s, count(*) as n from opportunities
-      where sub_account_id = ${subAccountId} and status = 'lost' and nullif(btrim(coalesce(lost_reason, '')), '') is not null
-        and length(btrim(lost_reason)) <= 80
-      group by 1
-    )
-    select (array_agg(s order by n desc, (s = upper(s) and s <> lower(s)), (left(s, 1) <> upper(left(s, 1))), s))[1] as reason
-    from spellings group by lower(s) order by sum(n) desc, 1 limit ${limit}`);
-  return rows.map((r) => r.reason);
-}
-
 export async function listContactOpportunities(tx: UserTx, subAccountId: string, contactId: string) {
   return tx
     .select({
@@ -333,4 +314,19 @@ export async function bulkDeleteOpportunities(tx: UserTx, subAccountId: string, 
     .returning({ id: opportunities.id });
   if (rows.length === 0) throw new UserFacingError("Those deals no longer exist, or you can't delete them.");
   return rows.length;
+}
+
+/**
+ * Reasons deals in the account were lost, most used first (the same reason typed in another case or with spaces counts
+ * once, shown as its most used spelling), for the suggestions when marking a deal lost. Only deals the person can see count (RLS).
+ */
+export async function listLostReasons(tx: UserTx, subAccountId: string, limit = 20): Promise<string[]> {
+  const rows = await tx.execute<{ reason: string }>(sql`
+    select mode() within group (order by btrim(lost_reason)) as reason
+      from opportunities
+     where sub_account_id = ${subAccountId} and status = 'lost' and nullif(btrim(lost_reason), '') is not null
+     group by lower(btrim(lost_reason))
+     order by count(*) desc, 1
+     limit ${Math.min(Math.max(limit, 1), 50)}`);
+  return rows.map((r) => r.reason);
 }

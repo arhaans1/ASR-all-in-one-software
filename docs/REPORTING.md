@@ -82,9 +82,7 @@ Below the table:
   (`updated_at`). Editing an old lost deal brings it into the current range.
 - **Why deals were lost**: the reasons typed when deals were marked lost, the top 10 by count. Reasons typed
   differently in case or spacing ("Too expensive", "too expensive ") count as one; deals with no reason show as
-  "(no reason given)". To keep reasons consistent, marking a deal lost on the board offers the account's 8 most used
-  reasons under "Why was it lost?" ("Used before:"; one click fills it in; `commonLostReasons` in
-  `packages/core/src/opportunities.ts`, each shown in its most used spelling).
+  "(no reason given)".
 
 Code: `attributionReport` and `attributionTable` in `packages/core/src/attribution.ts`. MCP:
 `get_attribution_report` (docs/MCP-TOOLS.md "Attribution").

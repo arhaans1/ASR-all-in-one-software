@@ -21,7 +21,7 @@ import { useEffect, useMemo, useState, useTransition, type ReactNode } from "rea
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CustomFieldsSection } from "@/components/custom-field-input";
-import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea } from "@/components/ui";
+import { Avatar, Badge, Button, cn, Field, formatMoney, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -31,6 +31,7 @@ import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOppo
 import { CardIcon } from "./card-icons";
 import { DealFilters } from "./deal-filters";
 import { DealTable } from "./deal-table";
+import { LostReasonList } from "./lost-reasons";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
@@ -351,11 +352,10 @@ function DealFields({
   deal?: BoardDeal;
   defaultStageId?: string;
   dealFields: CustomFieldDef[];
-  /** The account's most used lost reasons, offered as one-click choices. */
+  /** The account's past lost reasons, suggested when marking the deal lost. */
   lostReasons?: string[];
 }) {
   const [status, setStatus] = useState<DealStatus>(deal?.status ?? "open");
-  const [lostReason, setLostReason] = useState(deal?.lostReason ?? "");
   return (
     <>
       <Field label="Deal name" name="title" defaultValue={deal?.title} required placeholder="Website + ads package" autoFocus={!deal} />
@@ -396,23 +396,8 @@ function DealFields({
           {status === "lost" ? (
             <div>
               <Label htmlFor="deal-lost">Why was it lost?</Label>
-              <Textarea id="deal-lost" name="lostReason" value={lostReason} onChange={(e) => setLostReason(e.target.value)} rows={2} maxLength={500} placeholder="Budget, timing, chose a competitor…" />
-              {lostReasons.length ? (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Reasons used before">
-                  <span className="text-xs text-muted">Used before:</span>
-                  {lostReasons.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setLostReason(r)}
-                      aria-pressed={lostReason.trim().toLowerCase() === r.toLowerCase()}
-                      className="rounded-full border border-line px-2 py-0.5 text-xs text-ink hover:bg-surface-muted aria-pressed:border-brand aria-pressed:bg-brand/10"
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              <Input id="deal-lost" name="lostReason" list="deal-lost-reasons" defaultValue={deal.lostReason ?? ""} maxLength={500} placeholder="Budget, timing, chose a competitor…" />
+              <LostReasonList id="deal-lost-reasons" reasons={lostReasons} />
             </div>
           ) : null}
         </>
@@ -438,10 +423,8 @@ export function Board({
   people,
   knownTags,
   workflows,
-  lostReasons = [],
+  lostReasons,
 }: {
-  /** The account's most used lost reasons, offered when a deal is marked lost. */
-  lostReasons?: string[];
   /** A deal to open on arrival (`?deal=`). */
   openDealId?: string;
   subAccountId: string;
@@ -464,6 +447,8 @@ export function Board({
   people?: { value: string; label: string }[];
   knownTags?: string[];
   workflows?: { value: string; label: string }[];
+  /** The account's past lost reasons, suggested when marking deals lost. */
+  lostReasons?: string[];
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -633,7 +618,7 @@ export function Board({
         </div>
       ) : null}
       {view === "list" ? (
-        <DealTable subAccountId={subAccountId} stages={shown} status={status} onOpen={setSelected} timeZone={timeZone} people={people} knownTags={knownTags} workflows={workflows} filtered={filterCount > 0} />
+        <DealTable subAccountId={subAccountId} stages={shown} status={status} onOpen={setSelected} timeZone={timeZone} people={people} knownTags={knownTags} workflows={workflows} lostReasons={lostReasons} filtered={filterCount > 0} />
       ) : (
       <DndContext accessibility={accessibility} sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
         {/* data-wide lets the page use the full width (app-shell), so every stage fits on wide screens. */}

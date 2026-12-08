@@ -1,4 +1,4 @@
-import { canExportDeals, canManage, commonLostReasons, contactDisplayName, dealLocation, contactPickList, getPreferences, listAccountPeople, listCustomFields, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactDisplayName, dealLocation, contactPickList, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
@@ -40,7 +40,7 @@ export default async function OpportunitiesPage({
         () => listCustomFields(tx, subAccountId, "opportunity"),
         () => getPreferences(tx, user.sub),
         () => canExportDeals(tx, subAccountId),
-        () => commonLostReasons(tx, subAccountId),
+        () => listLostReasons(tx, subAccountId),
       ),
     ),
   );
@@ -144,13 +144,13 @@ export default async function OpportunitiesPage({
         contacts={contactOptions}
         dealFields={dealFields}
         cardFields={cardFields}
-        lostReasons={lostReasons}
         timeZone={ctx.subAccount.timezone}
         view={view}
         status={status}
         people={bulk?.[0].map((p) => ({ value: p.userId, label: p.name }))}
         knownTags={bulk?.[1].map((t) => t.tag)}
         workflows={bulk?.[2].map((w) => ({ value: w.id, label: w.name }))}
+        lostReasons={lostReasons}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>
