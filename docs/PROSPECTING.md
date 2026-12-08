@@ -37,3 +37,6 @@ audit is deleted by the person who ran it or by someone with `team.manage` (row-
 `apps/web/src/app/agency/[agencyId]/prospecting` and `apps/web/src/app/prospect/[auditId]`. Tests:
 `packages/core/test/prospecting.test.ts`, e2e `186-prospecting.spec.ts` (the mock server plays the prospect's site at
 93.184.216.34).
+
+The AI connector runs and reads audits too: `run_website_audit`, `list_website_audits`, `get_website_audit`
+(docs/MCP-TOOLS.md "Website audits").

@@ -338,9 +338,10 @@ Changing rules needs an admin with Automations, the same as the rules page.
 | `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
 | `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
 
-## Smart lists, trigger links and the chat widget
+## Smart lists, tags, trigger links and the chat widget
 
-Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS);
+Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS),
+renaming and deleting tags is admin-only;
 trigger links need Automations (creating and deleting are admin-only); the chat widget needs Conversations (changing
 it is admin-only).
 
@@ -349,6 +350,9 @@ it is admin-only).
 | `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
 | `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. |
 | `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
+| `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
+| `delete_tag` | Takes it off every contact (admins); other uses stay. |
 | `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
 | `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
 | `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
@@ -370,6 +374,16 @@ from the planner's publisher at their time. There's no "post now".
 | `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
 | `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
 | `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+
+## Website audits (agency Prospecting)
+
+For agency members (docs/PROSPECTING.md). Audits are saved for the agency team.
+
+| Tool | What it does |
+|---|---|
+| `run_website_audit` | `agency_id`, `business_name`, `url`: reads the public home page, robots.txt and sitemap.xml and scores 25 checks in four areas. Returns `score`, `scores` per area, `failed` checks with `fix`, `passed` and the shareable `reportUrl`. |
+| `list_website_audits` | The agency's audits, newest first. |
+| `get_website_audit` | One audit in full. |
 
 ## Attribution
 

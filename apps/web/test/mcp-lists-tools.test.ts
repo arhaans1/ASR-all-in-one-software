@@ -23,6 +23,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     createTriggerLink: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["createLink", input]), { id: LINK, slug: "offer" }),
     deleteTriggerLink: async (_tx: unknown, sub: string, id: string) => void calls.push(["deleteLink", sub, id]),
     getChatWidget: async () => widget,
+    tagUses: async () => [{ kind: "automation", id: "w", name: "Welcome" }],
+    renameTag: async (_tx: unknown, sub: string, from: string, to: string) => (calls.push(["renameTag", sub, from, to]), { contacts: 3, uses: 1 }),
+    deleteTag: async (_tx: unknown, sub: string, tag: string) => (calls.push(["deleteTag", sub, tag]), 3),
     saveChatWidget: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["saveChat", real.chatWidgetInput.parse(input)]), CHAT),
   };
 });
@@ -129,5 +132,18 @@ describe("MCP chat widget tools", () => {
   it("needs an admin with Conversations to change it", async () => {
     await expect(setup("user")("update_chat_widget")({ title: "x" })).rejects.toThrow(/Only admins/);
     await expect(setup("admin", ["contacts"])("get_chat_widget")({})).rejects.toThrow(/Conversations isn't turned on/);
+  });
+});
+
+describe("MCP tag tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("shows what uses a tag, renames and deletes it for admins only", async () => {
+    expect(await setup()("get_tag_uses")({ tag: "vip" })).toEqual({ uses: [{ kind: "automation", id: "w", name: "Welcome" }] });
+    expect(await setup()("rename_tag")({ from: "vip", to: "VIP" })).toEqual({ contacts: 3, uses: 1 });
+    expect(await setup()("delete_tag")({ tag: "old" })).toEqual({ contacts: 3 });
+    expect(calls).toEqual([["renameTag", SUB, "vip", "VIP"], ["deleteTag", SUB, "old"]]);
+    await expect(setup("user")("rename_tag")({ from: "a", to: "b" })).rejects.toThrow(/Only admins/);
+    await expect(setup("user")("delete_tag")({ tag: "a" })).rejects.toThrow(/Only admins/);
   });
 });
