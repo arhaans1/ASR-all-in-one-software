@@ -848,7 +848,7 @@ function SectionBody({ s }: { s: StoredSection }) {
               <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
               <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
             </div>
-            <div className="page-card rounded-3xl p-6 ring-1 ring-current/10 sm:p-8">
+            <div className="page-card min-w-0 rounded-3xl p-6 ring-1 ring-current/10 sm:p-8">
               <BookingBlock calendarId={s.calendarId} />
             </div>
           </div>

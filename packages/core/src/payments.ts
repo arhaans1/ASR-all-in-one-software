@@ -1,4 +1,4 @@
-import { communities, coupons, courses, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
+import { communities, coupons, courses, funnels, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
 import { saveConversionTracking } from "./conversion-tracking";
 import type { TrackingValues } from "./tracking";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -186,10 +186,36 @@ export async function connectPaymentAccount(
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can connect payment accounts.");
     throw error;
   }
+  await alignFunnelProductGateways(tx, scope.subAccountId);
 }
 
 export async function disconnectPaymentAccount(tx: UserTx, subAccountId: string, provider: ProviderKey) {
   await tx.delete(paymentAccounts).where(and(eq(paymentAccounts.subAccountId, subAccountId), eq(paymentAccounts.provider, provider)));
+  await alignFunnelProductGateways(tx, subAccountId);
+}
+
+/**
+ * Funnels' own products (e.g. the Paid VSL's ₹99 video access) follow the account's gateways: one that sells through a
+ * gateway that isn't connected moves to the connected one (DEFAULT_GATEWAY_ORDER), so its checkout works as soon as
+ * any gateway is connected and names the right one. Products with a connected gateway keep it (a choice made in the
+ * funnel settings stays). Returns the products moved.
+ */
+export async function alignFunnelProductGateways(tx: UserTx, subAccountId: string): Promise<{ productId: string; from: ProviderKey; to: ProviderKey }[]> {
+  const connected = new Set((await listPaymentAccounts(tx, subAccountId).catch(() => [])).map((a) => a.provider as ProviderKey));
+  const to = DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p));
+  if (!to) return [];
+  const rows = await tx
+    .select({ id: products.id, provider: products.provider })
+    .from(products)
+    .innerJoin(funnels, and(eq(funnels.subAccountId, products.subAccountId), sql`(${funnels.assets}->>'productId' = ${products.id}::text or ${funnels.settings}->>'offerProductId' = ${products.id}::text)`))
+    .where(eq(products.subAccountId, subAccountId));
+  const moved: { productId: string; from: ProviderKey; to: ProviderKey }[] = [];
+  for (const r of rows) {
+    if (connected.has(r.provider as ProviderKey) || moved.some((m) => m.productId === r.id)) continue;
+    await tx.update(products).set({ provider: to }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, r.id)));
+    moved.push({ productId: r.id, from: r.provider as ProviderKey, to });
+  }
+  return moved;
 }
 
 // ── Products ────────────────────────────────────────────────────────────────────────
@@ -684,6 +710,9 @@ export type PublicProduct = {
   businessName: string;
   branding: { primaryColor?: string; logoUrl?: string };
   ready: boolean;
+  /** Why it can't be bought now (null when ready): no gateway connected for the product's provider, the product is
+   *  turned off, or a recurring product's gateway has no webhook secret / can't charge automatically. */
+  unavailable: null | "no_gateway" | "inactive" | "no_webhook";
   /** The order bump offered on this checkout, if any. */
   bump: { productId: string; name: string; amount: number; headline: string | null; description: string | null } | null;
   /** Show the coupon box (the account has an active coupon that can apply here). */
@@ -767,6 +796,9 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
   const b = await billingRowOf(tx, productId);
   const recurring = !!b && b.billing !== "one_time";
   const stock = await productStock(tx, productId);
+  // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved (and Razorpay or Stripe).
+  const unavailable: PublicProduct["unavailable"] =
+    r.status !== "active" ? "inactive" : !r.encrypted_secret ? "no_gateway" : recurring && !(b.has_webhook_secret && isRecurringProvider(r.provider)) ? "no_webhook" : null;
   return {
     stock,
     // Recurring products are one product per charge, at its own price.
@@ -786,9 +818,19 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
     businessName: r.business_name,
     branding: r.branding ?? {},
     phoneRequired: PHONE_REQUIRED_GATEWAYS.includes(r.provider),
-    // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved (and Razorpay or Stripe).
-    ready: r.status === "active" && !!r.encrypted_secret && (!recurring || (b.has_webhook_secret && isRecurringProvider(r.provider))),
+    ready: unavailable === null,
+    unavailable,
   };
+}
+
+/**
+ * The look of the funnel a product is sold in (docs/FUNNELS.md "Checkout on your domain"): the theme of the funnel's
+ * first section page, so its checkout matches the pages before it. Null outside a funnel (withService).
+ */
+export async function productFunnelLook(tx: UserTx, productId: string): Promise<Record<string, unknown> | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(productId)) return null;
+  const [r] = await tx.execute<{ look: Record<string, unknown> | null }>(sql`select app.product_funnel_look(${productId}::uuid) as look`);
+  return r?.look && typeof r.look === "object" && !Array.isArray(r.look) ? r.look : null;
 }
 
 type StockRow = { stock_limit: number; sold: number; left_count: number; show_left: boolean };

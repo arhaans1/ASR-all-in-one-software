@@ -1,9 +1,9 @@
-import { countryFromHeader } from "@asr/core/phone";
+import { countryFromHeader, isCountryCode, type CountryCode } from "@asr/core/phone";
 import { headers } from "next/headers";
-import { getPublicForm } from "@asr/core";
+import { accountPhoneCountry, getPublicForm } from "@asr/core";
 import { decodePageLook, fontStack, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
 import { decodeFields } from "@asr/core/tracking";
-import { getDatabase, withAnon } from "@asr/db";
+import { getDatabase, withAnon, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -81,7 +81,12 @@ export default async function HostedForm({ params, searchParams }: { params: Pro
         <PublicForm
           form={toClientForm(form)}
           color={form.branding.primaryColor}
-          defaultCountry={countryFromHeader((await headers()).get("x-vercel-ip-country"))}
+          // The form's own country, else the client account's (its time zone), else the visitor's (docs/FORMS.md "Phone country").
+          defaultCountry={
+            (isCountryCode(form.settings.phoneCountry) ? (form.settings.phoneCountry as CountryCode) : null) ??
+            (await accountPhoneCountry((fn) => withService(getDatabase(), fn), form.subAccountId)) ??
+            countryFromHeader((await headers()).get("x-vercel-ip-country"))
+          }
           parent={parent}
           // The hosted page draws the card itself.
           theme={look ? (embed ? look : { ...look, card: "transparent" }) : null}

@@ -22,7 +22,7 @@ import {
 import type { PageContent } from "./page-schema";
 import { createPage, deletePage, publishPage, unpublishPage, withIds } from "./pages";
 import type { ProviderKey } from "./payment-provider-base";
-import { createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
+import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -604,7 +604,9 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
   } catch (error) {
     rethrow(error);
   }
-  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId) };
+  // A gateway connected since the funnel was made: its product moves to it.
+  await alignFunnelProductGateways(tx, subAccountId);
+  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId || f.settings.offerProductId) };
 }
 
 /** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */

@@ -473,7 +473,7 @@ function SectionFields({
             step="any"
             onChange={(e) => set("unlockMinutes", e.target.value === "" ? null : Math.round(Math.max(0, Math.min(600, Number(e.target.value) || 0)) * 60) / 60)}
           />
-          <p className="mt-1 text-xs text-muted">0.5 is 30 seconds. Empty uses the funnel&apos;s &ldquo;Book your call&rdquo; setting. Counts time actually watched, and remembers where they got to.</p>
+          <p className="mt-1 text-xs text-muted">0.5 is 30 seconds. On a funnel&apos;s watch page the funnel&apos;s &ldquo;Book your call&rdquo; setting always applies (Funnel → Settings); this value is only used on pages outside a funnel. Counts time actually watched, and remembers where they got to.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>

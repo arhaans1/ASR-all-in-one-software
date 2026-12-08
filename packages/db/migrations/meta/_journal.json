@@ -3375,6 +3375,13 @@
       "when": 1796715917183,
       "tag": "0466_email_domain_auto_use",
       "breakpoints": true
+    },
+    {
+      "idx": 482,
+      "version": "7",
+      "when": 1796734621005,
+      "tag": "0645_funnel_checkout_look",
+      "breakpoints": true
     }
   ]
 }

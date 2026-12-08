@@ -1,4 +1,5 @@
 import { formMailboxChecker, HeadlessValidationError, submitHeadlessForm, UserFacingError } from "@asr/core";
+import { linkForRequest } from "@/lib/hosts";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { siteHeaders } from "@/lib/site-html";
 import { requestTracking } from "@/lib/tracker";
@@ -91,6 +92,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
     // The visitor's cookies (same-site only), gaps from what the page sent, IP and browser from the headers.
     const t = requestTracking(request, tracking);
     const result = await withAnon(getDatabase(), (tx) => submitHeadlessForm(tx, formId, fields, meta, { mailbox }, t));
+    if (result.redirectUrl) result.redirectUrl = await linkForRequest(result.redirectUrl, request.headers);
     return reply(200, { ok: true, ...result, eventId: t.event_id });
   } catch (error) {
     if (error instanceof HeadlessValidationError) return reply(422, { error: error.message, errors: error.fieldErrors });

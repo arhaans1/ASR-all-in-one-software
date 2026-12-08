@@ -11,7 +11,7 @@ import { isHtmlPage, type PageContent } from "./page-schema";
 import { pageFormIds } from "./funnel-steps";
 import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
 import { getForm, saveForm } from "./forms";
-import { getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
+import { funnelGatewayWarning, getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
 import { getPage, publishPage, savePageContent } from "./pages";
 import { listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import type { ProviderKey } from "./payment-providers";
@@ -106,6 +106,8 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
       // The gateway the checkout uses (the product's), and whether it's connected.
       gateway: { provider, name: PAYMENT_PROVIDERS[provider] ?? provider, ...(gw ? { connected: true, mode: gw.testMode ? "test" : "live", keyHint: gw.keyHint, webhook: gw.hasWebhookSecret } : { connected: false }) },
       razorpay: rzp ? { connected: true, mode: rzp.testMode ? "test" : "live", keyHint: rzp.keyHint, webhook: rzp.hasWebhookSecret } : { connected: false },
+      // Set when the checkout can't take payments yet (no gateway connected, or the product's isn't): say so before going live.
+      warning: product && !gw ? await funnelGatewayWarning(tx, subAccountId, productId) : null,
     },
     landing: landing
       ? landingPage && isHtmlPage(landingPage.content)
@@ -123,8 +125,11 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
                 heading: player.heading ?? null,
                 subheading: player.subheading ?? null,
                 videoUrl: player.videoUrl ?? null,
+                // The funnel's "Book your call" setting is the one that applies (settings.bookAfterMinutes); a value left on
+                // the section from before is ignored on a funnel's watch page.
                 unlockMinutes: player.unlockMinutes ?? null,
-                effectiveUnlockMinutes: typeof player.unlockMinutes === "number" ? player.unlockMinutes : s.bookAfterMinutes,
+                effectiveUnlockMinutes: s.bookAfterMinutes,
+                unlockSource: "funnel setting (settings.bookAfterMinutes)",
                 ctaLabel: player.ctaLabel ?? null,
                 ctaHref: player.ctaHref ?? null,
                 unlockTag: player.unlockTag ?? null,
@@ -199,6 +204,8 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
   const changed: string[] = [];
 
   const settings: Record<string, unknown> = {};
+  // The player's unlock minutes are the funnel's "Book your call" setting (one source of truth).
+  if (input.player?.unlockMinutes != null && input.bookAfterMinutes === undefined) settings.bookAfterMinutes = input.player.unlockMinutes;
   if (input.price !== undefined) settings.price = input.price;
   if (input.videoUrl !== undefined) settings.videoUrl = input.videoUrl;
   if (input.bookAfterMinutes !== undefined) settings.bookAfterMinutes = input.bookAfterMinutes;
@@ -259,14 +266,15 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
   if (input.player && Object.keys(input.player).length) {
     const pageId = stepPage(f, "watch")?.pageId;
     if (!pageId) throw new UserFacingError("The funnel's watch page no longer exists.");
-    const p = input.player;
+    // unlockMinutes went into the funnel settings above; the section's own value is cleared so nothing disagrees.
+    const { unlockMinutes: _unlock, ...p } = input.player;
     await editSections(tx, sub, pageId, live, (c) => {
       let done = false;
       const sections = sectionsOf(c).map((s) => {
         if (done || s.type !== "vsl_watch") return s;
         done = true;
         // null video link: back to the funnel's setting.
-        return patch(s, { ...p, videoUrl: p.videoUrl === null ? "{{funnel.video_url}}" : p.videoUrl });
+        return patch(s, { ...p, unlockMinutes: null, ...(p.videoUrl !== undefined ? { videoUrl: p.videoUrl === null ? "{{funnel.video_url}}" : p.videoUrl } : {}) });
       });
       if (!done) throw new UserFacingError("The watch page has no locked video section; add one with update_page.");
       return { ...c, sections };
@@ -511,14 +519,24 @@ export async function paidVslWatchProgress(tx: UserTx, subAccountId: string, fun
  * "Book your call" can be tried without paying. Nothing is saved: the player counts locally. Null: no watch section.
  */
 export async function vslWatchPreview(tx: UserTx, subAccountId: string, pageId: string, content: PageContent): Promise<{ content: PageContent; unlockSeconds: number } | null> {
+  if (!content.sections.some((s) => s.type === "vsl_watch")) return null;
+  const step = await pageFunnelStep(tx, subAccountId, pageId);
+  const [f] = step ? await tx.select({ name: funnels.name, settings: funnels.settings }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, step.funnelId))) : [];
+  return vslPreviewOf(content, f ?? null);
+}
+
+/**
+ * The watch page preview from the page and the funnel it's a step of (null: not in a funnel): used by the signed-in
+ * preview and by signed preview links (docs/FUNNELS.md "Preview links").
+ */
+export function vslPreviewOf(content: PageContent, f: { name: string; settings: unknown } | null): { content: PageContent; unlockSeconds: number } | null {
   const at = content.sections.findIndex((s) => s.type === "vsl_watch");
   const section = content.sections[at];
   if (!section || section.type !== "vsl_watch") return null;
-  const step = await pageFunnelStep(tx, subAccountId, pageId);
-  const [f] = step ? await tx.select({ name: funnels.name, settings: funnels.settings }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, step.funnelId))) : [];
-  const settings = parseFunnelSettings(f?.settings ?? {});
+  const settings = parseFunnelSettings((f?.settings ?? {}) as Record<string, unknown>);
   const videoUrl = section.videoUrl.includes("{{") ? renderTemplate(section.videoUrl, { funnel: f ? funnelMergeFields(f.name, settings) : {} }) : section.videoUrl;
-  const minutes = typeof section.unlockMinutes === "number" ? section.unlockMinutes : settings.bookAfterMinutes;
+  // On a funnel's watch page the funnel's setting applies; the section's own value only outside a funnel.
+  const minutes = f ? settings.bookAfterMinutes : typeof section.unlockMinutes === "number" ? section.unlockMinutes : settings.bookAfterMinutes;
   return {
     content: { ...content, sections: content.sections.map((s, i) => (i === at ? { ...section, videoUrl } : s)) },
     unlockSeconds: Math.min(36000, Math.max(0, Math.round(minutes * 60))),
