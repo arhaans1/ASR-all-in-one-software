@@ -5,7 +5,7 @@ the model is built for many agencies.
 
 | Level | What it is |
 |---|---|
-| Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). |
+| Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). The only owner is Arhaan; the retired test account `superadmin@example.com` is blocked from signing up or being added (migration 0436). |
 | Agency | A tenant: its staff, client accounts, templates, client plans, white-label, AI settings. |
 | Sub-account | `kind = 'client'` (a client business: CRM, funnels, automations, Project Studio) or `kind = 'internal'` (the agency's own workspace). `status`: active or suspended. |
 | End customers | Contacts, students and community members. `profiles.kind = 'customer'`, portal access only, **never a staff membership**, so every staff policy fails closed for them. |
@@ -82,6 +82,24 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 
 Custom roles (phase 2) are `roles` rows with an `agency_id`, cloned from a system role and edited.
 Edits apply to everyone who holds the role. Client accounts can keep their own roles too (see "Client account roles").
+
+## Where people land
+Three separate levels, like GoHighLevel. `/` sends each person to their own place (`landingPath` in
+`packages/core/src/tenancy.ts`, from the same one-query workspace list the app frame uses):
+
+| Level | Who | `/` goes to |
+| --- | --- | --- |
+| Super admin | a `platform_admins` row | `/admin` (the super admin area) |
+| Agency | an agency-wide membership (owner or staff) | `/agency/<id>`, or the chooser `/workspaces` with several agencies |
+| Client account | only client-account memberships | `/s/<id>`, or `/workspaces` with several accounts |
+| Nobody yet | none of the above | the welcome page: set up an agency, or wait for an invitation |
+
+People at the client-account level never see agency wording: no "All workspaces", "Agencies" or "Client accounts" in
+the switcher, user menu or sidebar, and no agency name under their account. With one account they have no chooser at
+all (`/workspaces` sends them back into it). With several, `/workspaces` is a plain "Your accounts" list
+("All accounts" in the menus). Agency people and the super admin keep "All workspaces" (`/workspaces`), with agencies
+and client accounts grouped by agency. The wording comes from `homeLevel` / `homeLink`, worked out once in `AppShell`
+(`sections="home"` for pages outside a workspace).
 
 ## Memberships
 
@@ -417,11 +435,32 @@ existed have no copies on record; load the template into them once to start.
 
 `snapshot_copies` is read by people who manage the agency's templates (RLS); only the template functions write it.
 
+### Share links
+
+GoHighLevel's snapshot share links: one agency hands a template to another agency.
+
+- **Share** on a template (people with `snapshots.manage`, `app.share_snapshot`) turns on a link,
+  `/templates/shared/<token>` (a random 64-character token stored as `snapshots.share_token`; agency members can read
+  it, as they can the template itself). **New link** makes another and the old one stops working; **Stop sharing**
+  turns it off. Deleting the template stops the link too.
+- Opening the link (signed in; signed-out visitors sign in first) shows the template's name, description, what's in
+  it and the sharing agency's name (`app.snapshot_share_info`, granted to `authenticated` only, nothing else of the
+  template). **Import template** copies it into one of the person's agencies where they have `snapshots.manage`
+  (`app.import_shared_snapshot`); Templates → **Import from a link** does the same with a pasted link.
+- The copy is the template as it is when imported; later refreshes of the original don't reach it. It's listed as
+  "Imported from <template> · <agency>" (`imported_from`), has no source account (so no Refresh), and loads, starts
+  accounts and pushes like any template. A name the agency already uses gets " (shared)", then a number.
+- Left out of the copy (`app.snapshot_scrub_secrets`): webhook steps' signing secrets, custom webhook header values and
+  custom values' values (keys and names stay, values empty for the importer to fill in). The original accounts' and
+  agency's ids are replaced with the nil id; ids of things the template didn't copy (calendars, products, people)
+  stay and point at nothing in the importer's accounts, so re-pick them before switching automations on.
+
 **v1 gaps:**
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
   WhatsApp message templates and assigned users.
-- There's no per-account brand kit yet: the agency's branding applies to all its accounts.
+- Each account has its own brand kit (docs/BRAND-KIT.md), but templates don't copy it yet; public booking, webinar,
+  checkout and portal pages still use the agency's colour.
 - Invite links use the agency's own app domain once it's live (see "White-label app domain" in ARCHITECTURE.md), otherwise `APP_URL`. Invites sent after a checkout still use `APP_URL`.
 
 ## Phase 5: support grants, log in as, audit
@@ -567,6 +606,9 @@ removes them, up to 20 per agency. RLS: the agency's team reads them all; a clie
 all accounts and the ones listing an account they can open, never another client's. A trigger keeps a link with its
 agency and only accepts that agency's own client accounts. The sub-account access query
 (`getSubAccountAccess`) returns the account's links with everything else, so the menu costs no extra round trip.
+
+The AI connector manages them too: `list_menu_links`, `save_menu_link`, `move_menu_link`, `delete_menu_link`
+(docs/MCP-TOOLS.md "Email signature and agency menu links").
 
 ## Deleting an agency or client account
 

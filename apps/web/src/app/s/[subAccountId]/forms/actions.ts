@@ -1,6 +1,6 @@
 "use server";
 
-import { canManage, createForm, deleteForm, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { buildFormWithAi, canManage, createForm, getAccountBrandKit, deleteForm, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -12,7 +12,12 @@ export async function createFormAction(subAccountId: string, _: ActionState, for
   let id = "";
   const state = await runAction(async () => {
     const ctx = await requireModule(subAccountId, "funnels");
-    id = await asUser((tx) => createForm(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name")));
+    id = await asUser(async (tx) => {
+      // New forms take the brand kit's main colour (docs/BRAND-KIT.md); without a kit they follow the agency's, as before.
+      const kit = await getAccountBrandKit(tx, subAccountId);
+      const settings = kit.colors[0] ? { primaryColor: kit.colors[0] } : undefined;
+      return createForm(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), { settings });
+    });
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
@@ -71,4 +76,14 @@ export async function duplicateFormAction(subAccountId: string, formId: string, 
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
+}
+
+/** "Build with AI": a form from a description, with the account's own AI key (docs/FORMS.md "Build with AI"). */
+export async function buildFormWithAiAction(subAccountId: string, input: { description: string }): Promise<DataResult<{ id: string; name: string; summary: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    const out = await buildFormWithAi(asUser, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input);
+    revalidatePath(base(subAccountId));
+    return out;
+  });
 }

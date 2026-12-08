@@ -61,3 +61,36 @@ export function autoEventName(defaultName: string): string {
     return defaultName;
   }
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let formVisitor: string | null = null;
+
+/**
+ * The visitor id form analytics counts by (docs/FORMS.md "Analytics"): the page tracker's visitor id on the account's
+ * pages, else one kept in this browser's storage for forms (hosted forms, embeds), else one for this page load.
+ */
+export function formVisitorId(): string {
+  if (formVisitor) return formVisitor;
+  const fromPage = tracker()?.get?.()?.visitor_id;
+  if (typeof fromPage === "string" && UUID_RE.test(fromPage)) return (formVisitor = fromPage);
+  try {
+    const kept = window.localStorage.getItem("asr_form_vid");
+    if (kept && UUID_RE.test(kept)) return (formVisitor = kept);
+    const id = crypto.randomUUID();
+    window.localStorage.setItem("asr_form_vid", id);
+    return (formVisitor = id);
+  } catch {
+    return (formVisitor = crypto.randomUUID());
+  }
+}
+
+/** Tells form analytics the form was shown, started, moved to step `step` or sent. Best effort; never throws. */
+export function sendFormEvent(formId: string, event: "view" | "start" | "step" | "submit", step?: number) {
+  try {
+    const body = JSON.stringify({ v: formVisitorId(), e: event, ...(step ? { s: step } : {}) });
+    // text/plain keeps it a simple cross-origin request (no preflight) from embeds and sandboxed pages.
+    void fetch(`/api/forms/${formId}/track`, { method: "POST", body, keepalive: true, headers: { "content-type": "text/plain" } }).catch(() => {});
+  } catch {
+    // Analytics never gets in the way of the form.
+  }
+}

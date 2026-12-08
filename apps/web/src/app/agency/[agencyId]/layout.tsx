@@ -7,9 +7,10 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
 import { asUser, preloadShellData, requireAgency } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 const ROLE_LABEL = { owner: "Agency owner", staff: "Agency admin", platform_admin: "Super admin" };
 
@@ -34,10 +35,12 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         { href: `${base}/roles`, label: "Roles", icon: "values" },
         { href: `${base}/features`, label: "Plans & features", icon: "payments" },
         { href: `${base}/templates`, label: "Templates", icon: "snapshots" },
+        ...(ctx.permissions.includes("client_delivery.manage") ? [{ href: `${base}/client-delivery`, label: "Client delivery", icon: "onboarding" as const }] : []),
         { href: `${base}/support`, label: "Support access", icon: "admin" },
         { href: `${base}/ai`, label: "AI settings", icon: "project_studio", exact: true },
         { href: `${base}/ai/spend`, label: "AI spend", icon: "usage" },
         { href: `${base}/reports`, label: "Reports", icon: "reporting" },
+        { href: `${base}/prospecting`, label: "Prospecting", icon: "link" },
         { href: `${base}/revenue`, label: "SaaS income", icon: "payments" },
         { href: `${base}/meta-ads`, label: "Meta Ads", icon: "meta_ads" },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },

@@ -135,6 +135,35 @@ export async function getBoard(
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** One deal's editable details (null when the person can't see it), for changing some fields and keeping the rest. */
+export async function getOpportunity(tx: UserTx, subAccountId: string, dealId: string) {
+  if (!UUID.test(dealId)) return null;
+  const [row] = await tx
+    .select({
+      id: opportunities.id,
+      title: opportunities.title,
+      value: opportunities.value,
+      contactId: opportunities.contactId,
+      status: opportunities.status,
+      lostReason: opportunities.lostReason,
+      pipelineId: opportunities.pipelineId,
+      stageId: opportunities.stageId,
+    })
+    .from(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, dealId)));
+  return row ?? null;
+}
+
+/** Where a deal is (its pipeline and status), to open it from a link (`?deal=`); null when the person can't see it. */
+export async function dealLocation(tx: UserTx, subAccountId: string, dealId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(dealId)) return null;
+  const [row] = await tx
+    .select({ pipelineId: opportunities.pipelineId, status: opportunities.status })
+    .from(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, dealId)));
+  return row ?? null;
+}
+
 /**
  * The board of the given pipeline, or of the account's first pipeline when none (or not an id) is given, plus its
  * open deals when another status is shown (the stage editor counts those). Null when the account has no pipeline.

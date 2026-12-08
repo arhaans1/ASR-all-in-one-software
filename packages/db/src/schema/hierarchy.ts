@@ -309,11 +309,16 @@ export const snapshots = pgTable(
     /** Goes up by one each time the template is refreshed from its source account (app.refresh_snapshot). */
     version: integer("version").notNull().default(1),
     refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
+    /** Share link (docs/HIERARCHY.md "Share links"): another agency with the link imports a copy. Null = not shared. */
+    shareToken: text("share_token"),
+    sharedAt: timestamp("shared_at", { withTimezone: true }),
+    /** Imported from another agency's share link: that template's name and agency, for the list. */
+    importedFrom: text("imported_from"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("snapshots_name_key").on(t.agencyId, t.name), index("snapshots_agency_idx").on(t.agencyId)],
+  (t) => [unique("snapshots_name_key").on(t.agencyId, t.name), index("snapshots_agency_idx").on(t.agencyId), unique("snapshots_share_token_key").on(t.shareToken)],
 );
 
 /**

@@ -1,11 +1,12 @@
 "use client";
 
 import { addDays, ymdInZone } from "@asr/core/availability";
-import { countdownLabel, SOCIAL_NETWORKS, emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
+import { applyEmailDraft, countdownLabel, SOCIAL_NETWORKS, emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
 import { renderMarketingFooterHtml } from "@asr/core/email-footer";
-import { ArrowDown, ArrowUp, Code, Columns2, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Share2, ShoppingBag, Ticket, Timer, Trash2, Type, Upload, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, Code, Sparkles, Columns2, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Share2, ShoppingBag, Ticket, Timer, Trash2, Type, Upload, Video } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { writeEmailAction } from "@/app/email-template-actions";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { EmailImageField } from "./email-image-field";
@@ -77,6 +78,8 @@ type DesignerProps<D> = {
   subject?: string;
   /** Shows "Start from a template" / "Save as template" (the account's email template library). */
   templates?: { subAccountId: string; onSubject?: (subject: string) => void; /** The saved email template it was started from (null: a starter design). */ onTemplate?: (templateId: string | null) => void };
+  /** Shows "Write with AI" (block emails): a draft from the account's own AI key; `onSubject` takes the AI's subject line. */
+  ai?: { subAccountId: string; onSubject?: (subject: string) => void };
 };
 
 /** True when there's nothing to save yet (no blocks, or no HTML). */
@@ -168,7 +171,7 @@ function HtmlDesigner({ value: d, onChange, subject, templates }: DesignerProps<
   );
 }
 
-function BlockDesigner({ value, onChange: change, subject, templates }: DesignerProps<BlockEmailDesign>) {
+function BlockDesigner({ value, onChange: change, subject, templates, ai }: DesignerProps<BlockEmailDesign>) {
   const d = value;
   const onChange = change as (d: BlockEmailDesign) => void;
   const [open, setOpen] = useState<string | null>(d.blocks[0]?.id ?? null);
@@ -209,6 +212,7 @@ function BlockDesigner({ value, onChange: change, subject, templates }: Designer
             }}
           />
         ) : null}
+        {ai ? <EmailAiWriter ai={ai} design={d} subject={subject} onDraft={(next) => { onChange(next); setOpen(null); }} /> : null}
         <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-end gap-3">
           <div>
             <Label htmlFor="ed-brand">Button colour</Label>
@@ -445,4 +449,65 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
     default:
       return <p className="text-sm text-muted">A thin line between sections.</p>;
   }
+}
+
+const PLACEHOLDER_WORDS = new Set(["", "A heading", "Write your message here.", "Hi {{contact.first_name | there}}"]);
+
+/** The words already in a block email (heading, text, buttons), for "Improve with AI". */
+function designWords(d: BlockEmailDesign) {
+  return d.blocks
+    .map((b) => (b.type === "heading" ? `# ${b.text}` : b.type === "text" ? b.text : b.type === "button" ? `[Button: ${b.label}]` : b.type === "imagetext" ? [b.heading, b.text].filter(Boolean).join("\n") : ""))
+    .filter((t) => t.trim())
+    .join("\n\n")
+    .slice(0, 8000);
+}
+
+/**
+ * "Write with AI": describe the email (or leave the description empty to improve what's there); the AI's subject,
+ * preview text, heading, paragraphs and button replace the email's words. Pictures and other blocks stay.
+ */
+function EmailAiWriter({ ai, design, subject, onDraft }: { ai: NonNullable<DesignerProps<BlockEmailDesign>["ai"]>; design: BlockEmailDesign; subject?: string; onDraft: (d: BlockEmailDesign) => void }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const words = designWords(design);
+  // A new email (the blank design's or a new block's placeholder words) is written from scratch, not "improved".
+  const isDraft = design.blocks.every((b) => (b.type === "heading" || b.type === "text" ? PLACEHOLDER_WORDS.has(b.text.trim()) : b.type !== "imagetext" || !(b.heading + b.text).trim() || b.heading === "A heading"));
+  const improving = !!words && !isDraft;
+  const run = async () => {
+    if (busy || (!note.trim() && !improving)) return;
+    if (improving && !window.confirm("Replace the subject, preview text and the email's words with the AI's version? Pictures and other blocks stay.")) return;
+    setBusy(true);
+    try {
+      const res = await writeEmailAction(ai.subAccountId, { instruction: note.trim(), subject: subject ?? "", current: improving ? words : "" });
+      if (!res.ok) return void toast.error(res.error);
+      onDraft(applyEmailDraft(design, res.data, newId));
+      if (res.data.subject) ai.onSubject?.(res.data.subject);
+      setNote("");
+      toast.success("Drafted. Read it through, add any links and details in [brackets], then save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line bg-surface p-2" data-testid="email-ai">
+      <Sparkles className="ml-1 size-4 shrink-0 text-brand" aria-hidden />
+      <Input
+        aria-label="Write with AI"
+        className="min-w-0 flex-1"
+        value={note}
+        maxLength={1000}
+        onChange={(e) => setNote(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void run();
+          }
+        }}
+        placeholder={improving ? "How to change it (optional), e.g. shorter, more urgent" : "What's the email about? e.g. Invite past students to the March batch, 20% off till Friday"}
+      />
+      <Button type="button" size="sm" variant="secondary" disabled={busy || (!note.trim() && !improving)} onClick={() => void run()}>
+        {busy ? "Writing…" : improving ? "Improve with AI" : "Write with AI"}
+      </Button>
+    </div>
+  );
 }

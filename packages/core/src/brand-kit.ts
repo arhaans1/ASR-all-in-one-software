@@ -1,0 +1,86 @@
+import { agencies, brandKits, subAccounts, taxProfiles, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { isPermissionDenied, UserFacingError } from "./errors";
+
+/**
+ * A client account's brand kit (docs/BRAND-KIT.md): colours (the first is the main one), the page font, a tagline and
+ * the tone of voice for the AI writers. The logo is the one in Settings. Without a kit (or without colours), the
+ * agency's colour is the main colour, as before.
+ */
+export type BrandKit = {
+  colors: string[];
+  font: "sans" | "serif";
+  tagline: string | null;
+  voice: string | null;
+  logoUrl: string | null;
+  /** The main colour: the kit's first, else the agency's, else null. */
+  primaryColor: string | null;
+  /** True once someone has saved the kit. */
+  saved: boolean;
+};
+
+const HEX = /^#[0-9a-f]{6}$/;
+const optionalText = (max: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${label} can be up to ${max} characters.`)
+    .transform((v) => v || null)
+    .nullish()
+    .transform((v) => v ?? null);
+
+export const brandKitInput = z.object({
+  colors: z
+    .array(z.string().trim().toLowerCase().regex(HEX, "Colours are written like #1f6feb."))
+    .max(8, "Up to 8 colours.")
+    .transform((list) => [...new Set(list)]),
+  font: z.enum(["sans", "serif"]),
+  tagline: optionalText(200, "The tagline"),
+  voice: optionalText(1000, "The tone of voice"),
+});
+export type BrandKitInput = z.input<typeof brandKitInput>;
+
+export async function getAccountBrandKit(tx: UserTx, subAccountId: string): Promise<BrandKit> {
+  const [row] = await tx
+    .select({ kit: brandKits, branding: agencies.branding, logoUrl: taxProfiles.logoUrl })
+    .from(subAccounts)
+    .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
+    .leftJoin(brandKits, eq(brandKits.subAccountId, subAccounts.id))
+    .leftJoin(taxProfiles, eq(taxProfiles.subAccountId, subAccounts.id))
+    .where(eq(subAccounts.id, subAccountId));
+  const colors = (row?.kit?.colors ?? []).filter((c) => HEX.test(c));
+  const agencyColor = (row?.branding?.primaryColor ?? "").toLowerCase();
+  return {
+    colors,
+    font: row?.kit?.font === "serif" ? "serif" : "sans",
+    tagline: row?.kit?.tagline ?? null,
+    voice: row?.kit?.voice ?? null,
+    logoUrl: row?.logoUrl ?? null,
+    primaryColor: colors[0] ?? (HEX.test(agencyColor) ? agencyColor : null),
+    saved: !!row?.kit,
+  };
+}
+
+/** Saves the whole kit (settings.edit, by row-level security). */
+export async function saveBrandKit(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: BrandKitInput): Promise<void> {
+  const v = brandKitInput.parse(input);
+  try {
+    await tx
+      .insert(brandKits)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...v })
+      .onConflictDoUpdate({ target: brandKits.subAccountId, set: { colors: v.colors, font: v.font, tagline: v.tagline, voice: v.voice } });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who can change this account's settings can change its brand kit.");
+    throw error;
+  }
+}
+
+/** The colours typed in one box: "#1F6FEB, #f97316 #111827" → ["#1f6feb", "#f97316", "#111827"]. */
+export function parseColorList(text: string): string[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean)
+    .map((c) => (c.startsWith("#") ? c : `#${c}`));
+}

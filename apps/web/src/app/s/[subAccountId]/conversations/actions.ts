@@ -2,9 +2,18 @@
 
 import {
   bulkUpdateConversations,
+  createAiClient,
+  loadReplyContext,
+  prepareAiRequest,
+  recordAiUsage,
+  suggestReply,
+  summarizeConversation,
   parseConversationBulkAction,
   saveChatWidget,
   saveConversationAi,
+  knowledgeFromPage,
+  knowledgeFromUrl,
+  type KnowledgeImport,
   setConversationAi,
   type AiReplyChannel,
   listChannels,
@@ -40,6 +49,7 @@ import {
   markConversationUnread,
   setConversationStarred,
   type ChannelKind,
+  type Weekday,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
@@ -380,6 +390,14 @@ export async function saveChatWidgetAction(subAccountId: string, _: ActionState,
         greeting: formText(form, "greeting"),
         color: formText(form, "color") || undefined,
         askPhone: form.get("askPhone") === "on",
+        hours: {
+          on: form.get("hoursOn") === "on",
+          days: form.getAll("hoursDays").map(String) as Weekday[],
+          from: formText(form, "hoursFrom") || undefined,
+          to: formText(form, "hoursTo") || undefined,
+        },
+        awayMessage: formText(form, "awayMessage"),
+        position: formText(form, "position") === "left" ? "left" : "right",
       }),
     );
     revalidatePath(`${path(subAccountId)}/channels`);
@@ -407,6 +425,17 @@ export async function saveConversationAiAction(subAccountId: string, _: ActionSt
   }, "saveConversationAi");
 }
 
+/** "Add from a page" in the AI replies dialog: the text of one of the account's pages or of a public web page (admins). */
+export async function aiKnowledgeImportAction(subAccountId: string, source: { pageId: string } | { url: string }): Promise<DataResult<KnowledgeImport>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can change AI replies.");
+    if ("pageId" in source) return asUser((tx) => knowledgeFromPage(tx, subAccountId, source.pageId));
+    if (!source.url.trim()) throw new UserFacingError("Paste the page's address first.");
+    return knowledgeFromUrl(source.url);
+  }, "aiKnowledgeImport");
+}
+
 /** "Stop AI" / "Let AI reply" on one conversation. */
 export async function setConversationAiAction(subAccountId: string, conversationId: string, on: boolean): Promise<DataResult<null>> {
   return runDataAction(async () => {
@@ -415,6 +444,38 @@ export async function setConversationAiAction(subAccountId: string, conversation
     revalidatePath(path(subAccountId));
     return null;
   }, "setConversationAi");
+}
+
+/**
+ * "Suggest a reply" (docs/CONVERSATIONS.md): the account's AI drafts a reply from the conversation; nothing is sent.
+ * The slow model call runs outside any database transaction, like the page builder's AI.
+ */
+export async function suggestReplyAction(subAccountId: string, conversationId: string, channel: string | null, instruction: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { context, credential, brand } = await asUser(async (tx) => {
+      const context = await loadReplyContext(tx, subAccountId, conversationId, channel && !channel.startsWith("dm:") && channel !== "note" ? channel : undefined);
+      return { context, ...(await prepareAiRequest(tx, scope)) };
+    });
+    const ai = createAiClient(credential);
+    const result = await suggestReply(ai, brand, context, instruction.slice(0, 500));
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "suggest_reply", ...result.usage }));
+    return result.text;
+  }, "suggestReply");
+}
+
+/** "Summarise" (docs/CONVERSATIONS.md): the account's AI sums up the conversation; nothing is saved unless the person adds it as a note. */
+export async function summarizeConversationAction(subAccountId: string, conversationId: string): Promise<DataResult<{ summary: string; nextStep: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { context, credential, brand } = await asUser(async (tx) => ({ context: await loadReplyContext(tx, subAccountId, conversationId), ...(await prepareAiRequest(tx, scope)) }));
+    const ai = createAiClient(credential);
+    const { summary, nextStep, usage } = await summarizeConversation(ai, brand, context);
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "conversation_summary", ...usage }));
+    return { summary, nextStep };
+  }, "summarizeConversation");
 }
 
 /** Bulk actions on the ticked conversations (docs/CONVERSATIONS.md "Bulk actions"). */

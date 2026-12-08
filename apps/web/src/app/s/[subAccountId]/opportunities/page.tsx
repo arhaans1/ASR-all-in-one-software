@@ -1,4 +1,4 @@
-import { canExportDeals, canManage, contactDisplayName, contactPickList, getPreferences, listCustomFields, listPipelineSummaries, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactDisplayName, dealLocation, contactPickList, getPreferences, listAccountPeople, listCustomFields, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
@@ -21,12 +21,15 @@ export default async function OpportunitiesPage({
   searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
-  searchParams: Promise<{ pipeline?: string; status?: string; view?: string }>;
+  searchParams: Promise<{ pipeline?: string; status?: string; view?: string; deal?: string }>;
 }) {
   const { subAccountId } = await params;
-  const { pipeline: pipelineParam, status: statusParam, view: viewParam } = await searchParams;
+  const { pipeline: askedPipeline, status: statusParam, view: viewParam, deal: dealParam } = await searchParams;
   const view = viewParam === "list" ? "list" : "board";
-  const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
+  // A link to one deal (`?deal=`, e.g. from a custom object record) opens its pipeline and status with the deal open.
+  const dealAt = dealParam ? await asUser((tx) => dealLocation(tx, subAccountId, dealParam)).catch(() => null) : null;
+  const pipelineParam = askedPipeline ?? dealAt?.pipelineId;
+  const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? dealAt?.status ?? "open") as DealStatus;
   // The board loads while the access check runs (RLS applies). The pipeline list and the board load side by side in
   // two transactions: the board guesses the pipeline (the one asked for, else the first) and loads again in the rare
   // case the list picks another (an id that isn't one of the account's pipelines).
@@ -61,7 +64,21 @@ export default async function OpportunitiesPage({
   const canReadContacts = visible.some((m) => m.key === "contacts");
   const canConverse = visible.some((m) => m.key === "conversations");
 
-  const [loaded, picked] = await Promise.all([boardData(), pickLoad()]);
+  // The list view's bulk bar: the team for "Assign owner", the contact tags for "Tag contacts" and the active
+  // automations for "Add to automation" (people who can edit automations).
+  const canEnroll =
+    (ctx.level === "platform_admin" || ctx.permissions.includes("automations.edit")) && visible.some((m) => m.key === "automations");
+  const bulkLoad =
+    view === "list"
+      ? asUser((tx) =>
+          oneByOne(
+            () => listAccountPeople(tx, ctx.agency.id, subAccountId),
+            () => (canReadContacts ? listTags(tx, subAccountId) : Promise.resolve([])),
+            async () => (canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : []),
+          ),
+        ).catch(() => null)
+      : Promise.resolve(null);
+  const [loaded, picked, bulk] = await Promise.all([boardData(), pickLoad(), bulkLoad]);
   const pickList = canReadContacts ? picked : [];
   const data = loaded ? { ...loaded, contacts: pickList } : null;
 
@@ -119,6 +136,7 @@ export default async function OpportunitiesPage({
       />
 
       <Board
+        openDealId={dealAt ? dealParam : undefined}
         subAccountId={subAccountId}
         pipelineId={pipeline.id}
         stages={board}
@@ -128,6 +146,9 @@ export default async function OpportunitiesPage({
         timeZone={ctx.subAccount.timezone}
         view={view}
         status={status}
+        people={bulk?.[0].map((p) => ({ value: p.userId, label: p.name }))}
+        knownTags={bulk?.[1].map((t) => t.tag)}
+        workflows={bulk?.[2].map((w) => ({ value: w.id, label: w.name }))}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>

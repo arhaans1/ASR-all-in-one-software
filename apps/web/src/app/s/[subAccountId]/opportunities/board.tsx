@@ -15,7 +15,8 @@ import {
 } from "@dnd-kit/core";
 import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/core";
 import { DEAL_CARD_FIELDS } from "@asr/core/deal-card";
-import { ArrowDown, ArrowUp, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { dealFilterCount, dealFilterOptions, filterStages, type DealFilter } from "@asr/core/deal-filter";
+import { ArrowDown, ArrowUp, Filter, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -24,9 +25,11 @@ import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea 
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DealRecords } from "./deal-records";
 import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
+import { DealFilters } from "./deal-filters";
 import { DealTable } from "./deal-table";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
@@ -158,6 +161,7 @@ function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { 
   return (
     <div
       ref={setNodeRef}
+      data-deal-card={deal.title}
       aria-busy={saving || undefined}
       className={cn("rounded-lg border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm", isDragging && "opacity-30", saving && "pointer-events-none opacity-60")}
     >
@@ -399,6 +403,7 @@ function DealFields({
 }
 
 export function Board({
+  openDealId,
   subAccountId,
   pipelineId,
   stages,
@@ -410,7 +415,12 @@ export function Board({
   timeZone,
   view = "board",
   status = "open",
+  people,
+  knownTags,
+  workflows,
 }: {
+  /** A deal to open on arrival (`?deal=`). */
+  openDealId?: string;
   subAccountId: string;
   pipelineId: string;
   stages: BoardStage[];
@@ -427,10 +437,14 @@ export function Board({
   view?: "board" | "list";
   /** The status on screen (the list view's bulk bar offers the others). */
   status?: DealStatus;
+  /** The list view's "Assign owner", "Tag contacts" and "Add to automation" options. */
+  people?: { value: string; label: string }[];
+  knownTags?: string[];
+  workflows?: { value: string; label: string }[];
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<BoardDeal | null>(null);
+  const [selected, setSelected] = useState<BoardDeal | null>(() => (openDealId ? stages.flatMap((st) => st.opportunities).find((d) => d.id === openDealId) ?? null : null));
   const [addTo, setAddTo] = useState<string | null>(null);
   const [notesFor, setNotesFor] = useState<BoardDeal | null>(null);
   const [fields, setFields] = useState(cardFields);
@@ -438,10 +452,16 @@ export function Board({
   const [savingFields, startSaving] = useTransition();
   const [, startTransition] = useTransition();
   useEffect(() => setColumns(stages), [stages]);
+  // Filters narrow the deals on screen; the stage totals and the count in the header follow them.
+  const [filter, setFilter] = useState<DealFilter>({});
+  const [showFilters, setShowFilters] = useState(false);
+  const filterCount = dealFilterCount(filter);
+  const shown = useMemo(() => filterStages(columns, filter), [columns, filter]);
+  const filterOptions = useMemo(() => dealFilterOptions(columns), [columns]);
   const setTotals = useSetBoardTotals();
   useEffect(() => {
-    setTotals?.({ count: columns.reduce((n, c) => n + c.opportunities.length, 0), total: columns.reduce((sum, c) => sum + c.total, 0) });
-  }, [columns, setTotals]);
+    setTotals?.({ count: shown.reduce((n, c) => n + c.opportunities.length, 0), total: shown.reduce((sum, c) => sum + c.total, 0) });
+  }, [shown, setTotals]);
   useEffect(() => setFields(cardFields), [cardFields]);
   const card: CardCtx = { fields, dealFields, timeZone };
   const saveFields = (next: string[]) =>
@@ -569,6 +589,9 @@ export function Board({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">{toolbar}</div>
         <div className="flex gap-2">
+          <Button variant={filterCount ? "primary" : "secondary"} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters || filterCount > 0}>
+            <Filter /> {filterCount ? `Filters (${filterCount})` : "Filters"}
+          </Button>
           {view === "board" ? (
             <Button variant="secondary" onClick={() => setEditFields(true)}>
               <SlidersHorizontal /> Card fields
@@ -581,13 +604,18 @@ export function Board({
           ) : null}
         </div>
       </div>
+      {showFilters || filterCount > 0 ? (
+        <div className="mb-4">
+          <DealFilters value={filter} onChange={setFilter} options={filterOptions} />
+        </div>
+      ) : null}
       {view === "list" ? (
-        <DealTable subAccountId={subAccountId} stages={columns} status={status} onOpen={setSelected} timeZone={timeZone} />
+        <DealTable subAccountId={subAccountId} stages={shown} status={status} onOpen={setSelected} timeZone={timeZone} people={people} knownTags={knownTags} workflows={workflows} filtered={filterCount > 0} />
       ) : (
       <DndContext accessibility={accessibility} sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
         {/* data-wide lets the page use the full width (app-shell), so every stage fits on wide screens. */}
         <div data-wide className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-          {columns.map((stage) => (
+          {shown.map((stage) => (
             <Column key={stage.id} stage={stage} onOpen={setSelected} onNotes={setNotesFor} onAdd={() => setAddTo(stage.id)} canAdd={canAdd} card={card} access={access} subAccountId={subAccountId} />
           ))}
         </div>
@@ -618,6 +646,7 @@ export function Board({
               <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} />
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
+            {access.contacts ? <DealRecords key={`records-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} /> : null}
             <div className="border-t border-line pt-4">
               <ConfirmDialog
                 trigger={

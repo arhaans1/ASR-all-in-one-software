@@ -1,17 +1,18 @@
 "use client";
 
+import type { DocumentField } from "@asr/db";
 import { computeLines, DEFAULT_MAX_QTY, hasChoices, type LineChoice, type LineInput } from "@asr/core/document-math";
 import { useActionState, useState } from "react";
 import { SignaturePad } from "@/components/forms/signature-pad";
-import { respondAction, type RespondState } from "./actions";
+import { respondAction, signerRespondAction, type RespondState } from "./actions";
 
 const input = "mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none";
 
 export type RespondPricing = { lines: LineInput[]; gstMode: "gst" | "non_gst"; sellerState: string | null; placeOfSupply: string | null; currency: string };
 
 /** Accept (with a typed name and drawn signature when it needs signing, and the client's ticks and quantities) or decline. */
-export function RespondForm({ token, kind, requiresSignature, defaultName, pricing }: { token: string; kind: string; requiresSignature: boolean; defaultName: string; pricing?: RespondPricing }) {
-  const [state, action, pending] = useActionState<RespondState, FormData>(respondAction.bind(null, token), null);
+export function RespondForm({ token, kind, requiresSignature, defaultName, pricing, signer, fields = [] }: { token: string; kind: string; requiresSignature: boolean; defaultName: string; pricing?: RespondPricing; signer?: boolean; fields?: DocumentField[] }) {
+  const [state, action, pending] = useActionState<RespondState, FormData>((signer ? signerRespondAction : respondAction).bind(null, token), null);
   const [signature, setSignature] = useState("");
   const [declining, setDeclining] = useState(false);
   const lines = pricing?.lines ?? [];
@@ -32,8 +33,14 @@ export function RespondForm({ token, kind, requiresSignature, defaultName, prici
   if (state?.status) {
     return (
       <div role="status">
-        <h2 className="text-lg font-semibold">{state.status === "declined" ? "Thanks for letting us know." : state.status === "signed" ? "Signed. Thank you!" : "Accepted. Thank you!"}</h2>
-        <p className="mt-1 text-sm text-neutral-600">{state.status === "declined" ? "We've passed your answer to the team." : "The team has been told. Reload the page to see your copy."}</p>
+        <h2 className="text-lg font-semibold">{state.status === "declined" ? "Thanks for letting us know." : state.status === "signed" || state.status === "waiting" ? "Signed. Thank you!" : "Accepted. Thank you!"}</h2>
+        <p className="mt-1 text-sm text-neutral-600">
+          {state.status === "declined"
+            ? "We've passed your answer to the team."
+            : state.status === "waiting"
+              ? "It's complete once everyone else has signed too. Reload the page to see who has."
+              : "The team has been told. Reload the page to see your copy."}
+        </p>
       </div>
     );
   }
@@ -101,6 +108,14 @@ export function RespondForm({ token, kind, requiresSignature, defaultName, prici
           {nothing ? <p className="text-sm text-red-600">Pick at least one item.</p> : null}
         </fieldset>
       ) : null}
+      {fields.length ? (
+        <fieldset className="space-y-3 rounded-xl border border-neutral-200 p-4" data-client-fields="">
+          <legend className="px-1 text-sm font-medium">Your details</legend>
+          {fields.map((f) => (
+            <ClientField key={f.id} field={f} />
+          ))}
+        </fieldset>
+      ) : null}
       <div>
         <label htmlFor="s-name" className="text-sm font-medium">Your full name</label>
         <input id="s-name" name="name" required={requiresSignature} maxLength={120} defaultValue={defaultName} autoComplete="name" className={input} />
@@ -124,5 +139,42 @@ export function RespondForm({ token, kind, requiresSignature, defaultName, prici
         <button type="button" onClick={() => setDeclining(true)} className="rounded-lg border border-neutral-300 px-4 py-2.5 text-sm font-medium">Decline</button>
       </div>
     </form>
+  );
+}
+
+/** One of the document's fields for the client, sent as `field.<id>` (a ticked box sends "true"). */
+function ClientField({ field: f }: { field: DocumentField }) {
+  const id = `cf-${f.id}`;
+  const name = `field.${f.id}`;
+  const optional = f.required ? null : <span className="font-normal text-neutral-500"> (optional)</span>;
+  if (f.type === "checkbox") {
+    return (
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name={name} value="true" required={f.required} className="mt-0.5 size-4" />
+        <span>{f.label}{optional}</span>
+      </label>
+    );
+  }
+  return (
+    <div>
+      <label htmlFor={id} className="text-sm font-medium">{f.label}{optional}</label>
+      {f.type === "long_text" ? (
+        <textarea id={id} name={name} rows={3} maxLength={5000} required={f.required} className={input} />
+      ) : (
+        <input
+          id={id}
+          name={name}
+          required={f.required}
+          className={input}
+          {...(f.type === "date"
+            ? { type: "date" }
+            : f.type === "number"
+              ? { inputMode: "decimal" as const, pattern: "-?[0-9]+([.][0-9]+)?", maxLength: 22 }
+              : f.type === "initials"
+                ? { maxLength: 10, autoComplete: "off", className: `${input} uppercase` }
+                : { maxLength: 500 })}
+        />
+      )}
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 "use server";
 
-import { applyBoardOp, createProject, isFunnelType, listSubAccounts, setProjectStatus, UserFacingError, type BoardOp } from "@asr/core";
+import { applyBoardOp, createProject, listSubAccounts, setProjectStatus, UserFacingError, type BoardOp } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -13,7 +13,7 @@ export async function setProjectStatusAction(agencyId: string, subAccountId: str
     await requireAgency(agencyId);
     await asUser((tx) => setProjectStatus(tx, subAccountId, projectId, status));
     revalidatePath(`/agency/${agencyId}/projects`);
-    revalidatePath(`/s/${subAccountId}/projects/${projectId}`);
+    revalidatePath(`/s/${subAccountId}/dashboard`, "layout");
     return null;
   });
 }
@@ -29,10 +29,10 @@ export async function createAgencyProjectAction(agencyId: string, _: ActionState
     const id = await asUser(async (tx) => {
       if (!(await listSubAccounts(tx, agencyId)).some((s) => s.id === subAccountId)) throw new UserFacingError("That client account isn't in this agency.");
       // RLS: needs the Projects module and projects.edit in that account.
-      return createProject(tx, { agencyId, subAccountId, userId: ctx.userId }, { ...projectDetails(form), funnelType: isFunnelType(template) ? template : null });
+      return createProject(tx, { agencyId, subAccountId, userId: ctx.userId }, { ...projectDetails(form), funnelType: template || null });
     });
     revalidatePath(`/agency/${agencyId}/projects`);
-    target = `/s/${subAccountId}/projects/${id}`;
+    target = `/s/${subAccountId}/dashboard/project?project=${id}`;
   });
   if (state?.error) return state;
   redirect(target);
@@ -44,7 +44,7 @@ export async function agencyBoardAction(agencyId: string, subAccountId: string, 
     const ctx = await requireModule(subAccountId, "projects");
     const id = await asUser((tx) => applyBoardOp(tx, { agencyId: ctx.agency.id, subAccountId }, projectId, op));
     revalidatePath(`/agency/${agencyId}/projects`);
-    revalidatePath(`/s/${subAccountId}/projects/${projectId}`);
+    revalidatePath(`/s/${subAccountId}/dashboard`, "layout");
     return id;
   });
 }

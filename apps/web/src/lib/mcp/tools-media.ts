@@ -4,6 +4,7 @@ import {
   checkMediaFile,
   decodeBase64File,
   downloadPublicFile,
+  ensureLibraryPath,
   findMediaByPath,
   MEDIA_FOLDERS,
   MEDIA_IMPORT_MAX_FILES,
@@ -20,7 +21,7 @@ const fileShape = z.strictObject({
   url: z.string().max(2000).optional().describe("Public https link: a direct file link, or a Google Drive / Dropbox share link (shared as \"Anyone with the link\")"),
   base64: z.string().max(70_000_000).optional().describe("The file as base64 (a data: prefix is fine)"),
   name: z.string().max(200).optional().describe("Name in the library (default: the file's own name)"),
-  folder: z.enum(MEDIA_FOLDERS).optional().describe("Library folder (default: the call's folder, else other)"),
+  folder: z.enum(MEDIA_FOLDERS).optional().describe("Category (default: the call's category, else other)"),
 });
 
 type Deps = { store?: () => MediaImportStore; download?: typeof downloadPublicFile };
@@ -38,24 +39,26 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "upload_media",
-    `Add images (PNG, JPEG, WebP, GIF, up to 15 MB) or videos (MP4, MOV, up to 50 MB) to a client account's media library from public links (Google Drive and Dropbox share links work) or base64. One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. Returns each file's library id and public URL, to use in pages, emails, lessons, course covers and products. The same file added twice returns the same item (existing: true).`,
+    `Add images (PNG, JPEG, WebP, GIF, up to 15 MB) or videos (MP4, MOV, up to 50 MB) to a client account's Library from public links (Google Drive and Dropbox share links work) or base64. One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. Returns each file's library id and public URL, to use in pages, emails, lessons, course covers and products. The same file added twice returns the same item (existing: true).`,
     {
       ...subArg,
       url: fileShape.shape.url,
       base64: fileShape.shape.base64,
       name: fileShape.shape.name,
-      folder: z.enum(MEDIA_FOLDERS).optional().describe("Library folder for these files (brand, product_boxes, lms_banners, image_ads, testimonials, emails, social, other)"),
+      folder: z.enum(MEDIA_FOLDERS).optional().describe("Category for these files, which pickers and generators use (brand, coach_images, testimonials, case_studies, product_boxes, lms_banners, image_ads, emails, social, other)"),
+      folder_path: z.string().max(1000).optional().describe('Library folder by path, e.g. "01 Ads/Image Ads" (made if missing). Left out, files are filed by the agency\'s folder template'),
       funnel_id: z.uuid().optional().describe("Tag the files with a funnel"),
       files: z.array(fileShape).max(MEDIA_IMPORT_MAX_FILES).optional(),
     },
-    async ({ sub_account_id, url, base64, name, folder, funnel_id, files }) => {
+    async ({ sub_account_id, url, base64, name, folder, folder_path, funnel_id, files }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const list = [...(url || base64 ? [{ url, base64, name, folder }] : []), ...(files ?? [])];
       if (!list.length) throw new UserFacingError("Pass url or base64, or a list of files.");
       if (list.length > MEDIA_IMPORT_MAX_FILES) throw new UserFacingError(`Up to ${MEDIA_IMPORT_MAX_FILES} files per call.`);
       // The same check Storage makes for a signed-in upload (media bucket insert policy), before anything is stored.
-      if (!(await ctx.as((tx) => canAddMedia(tx, sub)))) throw new UserFacingError("You can't add files to this client account's media library.");
+      if (!(await ctx.as((tx) => canAddMedia(tx, sub)))) throw new UserFacingError("You can't add files to this client account's Library.");
+      const libraryFolder = folder_path?.trim() ? await ctx.as((tx) => ensureLibraryPath(tx, a.scope, folder_path)) : null;
       const s = store();
       const results = [];
       for (const item of list) {
@@ -76,7 +79,7 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
           let id: string;
           try {
             id = await ctx.as((tx) =>
-              registerMediaUpload(tx, a.scope, { path, name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: fileFolder, funnelId: funnel_id ?? null }),
+              registerMediaUpload(tx, a.scope, { path, name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: fileFolder, folderId: libraryFolder?.id ?? null, funnelId: funnel_id ?? null }),
             );
           } catch (error) {
             // Refused by RLS (or anything else): the file must not stay in Storage without its library row.

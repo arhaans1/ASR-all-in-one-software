@@ -1,5 +1,5 @@
-import { calendarChoices, canManage, formChoices, getPage, siteFormPath, visibleModules } from "@asr/core";
-import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, siteFormPath, visibleModules, type BrandKit, type GlobalSection } from "@asr/core";
+import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -29,8 +29,13 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   // person may see them; row-level security applies to both.
   const choicesLoad = startLoading(
     validId
-      ? asUser(async (tx) => ({ formList: await formChoices(tx, subAccountId), calendarList: await calendarChoices(tx, subAccountId) }))
-      : Promise.resolve({ formList: [], calendarList: [] }),
+      ? asUser(async (tx) => ({
+          formList: await formChoices(tx, subAccountId),
+          calendarList: await calendarChoices(tx, subAccountId),
+          kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null,
+          globals: await listGlobalSections(tx, subAccountId),
+        }))
+      : Promise.resolve({ formList: [], calendarList: [], kit: null as BrandKit | null, globals: [] as GlobalSection[] }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -70,9 +75,10 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   const choices = await choicesLoad();
   const formList = choices.formList;
   const calendarList = canCalendars ? choices.calendarList : [];
-  const [forms, calendars] = await Promise.all([
+  const [forms, calendars, reviews] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
     loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
+    loadPageReviews(subAccountId, page.content, true),
   ]);
 
   return (
@@ -91,7 +97,10 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         forms={forms}
         formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
         calendars={calendars}
+        reviews={reviews}
         calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
+        brandColors={choices.kit?.colors ?? []}
+        globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
       />
     </>
   );

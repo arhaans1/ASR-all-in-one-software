@@ -36,6 +36,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   set_dnd: { type: "set_dnd", channels: ["whatsapp"], on: true },
   add_note: { type: "add_note", body: "Came in from the {{contact.source}} form" },
   create_task: { type: "create_task", title: "Call {{contact.first_name}}", body: "", dueAmount: 1, dueUnit: "days", assignTo: "owner" },
+  manual_action: { type: "manual_action", kind: "call", title: "Call {{contact.first_name}} about the masterclass", instructions: "Ask if they have questions; offer the 1:1 call.", assignTo: "owner" },
   notify_team: { type: "notify_team", to: "admins", subject: "New lead: {{contact.name}}", body: "{{contact.phone}}" },
   grant_course: { type: "grant_course", courseId: "<course id>" },
   grant_community: { type: "grant_community", communityId: "<community id>" },
@@ -47,9 +48,11 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   start_workflow: { type: "start_workflow", workflowId: "<workflow id>" },
   end_workflow: { type: "end_workflow", workflowId: "<workflow id>" },
   update_custom_value: { type: "update_custom_value", key: "next_webinar_date", value: "{{webhook.date}}" },
+  save_object_record: { type: "save_object_record", objectId: "3f2a8c1e-9b7d-4e6f-a1b2-c3d4e5f60718", mode: "update", name: "{{webhook.policy_number}}", values: [{ key: "premium", value: "{{webhook.premium}}" }] },
   ai_prompt: { type: "ai_prompt", prompt: "Summarise this enquiry in one line: {{webhook.message}}", saveTo: "field", target: "enquiry_summary" },
   drip: { type: "drip", batchSize: 50, every: 1, unit: "hours" },
   go_to: { type: "go_to", stepId: "<id of a main step>", times: 3 },
+  goal: { type: "goal", goal: "appointment_booked", tag: "", ifNotMet: "continue" },
   if_else: { type: "if_else", condition: "has_tag", tag: "vip", yes: [{ type: "add_tag", tag: "priority" }], no: [{ type: "wait", amount: 1, unit: "days" }] },
   webhook: { type: "webhook", url: "https://hooks.example.com/lead", secret: "" },
   custom_webhook: {
@@ -80,11 +83,13 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "channel qr: free text through a linked WhatsApp (QR) number, any time (body); qrFrom: auto (the conversation's number, then the contact owner's, then the default) | owner (the contact owner's number) | a number's id (list_whatsapp_numbers). channel api: the official Cloud API, either an approved template (template = its name, language, params for {{1}}, {{2}}…, header for a header variable, urlButtons [{ index, param }] for link buttons ending in {{1}}) or free text in body (only within 24 hours of the contact's last message).",
   send_whatsapp_template: "Older form of send_whatsapp with channel api + template; params fill {{1}}, {{2}}… in order. list_whatsapp_templates shows each approved template's variables.",
   if_else:
-    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open | won | lost | abandoned: they have a deal with that status), opened_email | clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key.",
+    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open | won | lost | abandoned: they have a deal with that status), opened_email | clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). branches (optional, up to 8): else-if branches [{ id, condition, tag, field, value, steps }] with the same condition fields, checked in order when the main condition is false; the first that matches runs its steps, no runs when none does (e.g. lead_score at least 80 → yes, else if at least 40 → nurture, no → cold). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key.",
   adjust_score: "mode: add | subtract | set; amount: a whole number 0-100000. The lead score can go below 0. Use the lead_score_reached trigger or an if_else with field lead_score to act on it.",
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   start_workflow: "Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row.",
   end_workflow: "Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one).",
+  save_object_record:
+    "Saves a custom object record for the contact (list_custom_objects for the object id and field keys). mode update: changes the contact's latest linked record of that object, or adds one when they have none; create: always adds one. name (merge fields) is the record's name: needed to add one, kept on an update when it comes out empty. values: [{ key, value }] by field key with merge fields (an empty result leaves the field alone; each value must fit the field: numbers, dates YYYY-MM-DD, one of a dropdown's choices…). The record is linked to the contact, which starts object_record (added) workflows; changes start object_record (changed) ones. Skipped with the reason when a value doesn't fit or there's no name for a new record.",
   update_custom_value:
     "Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first).",
   ai_prompt:
@@ -95,6 +100,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "Formats input (merge fields allowed) with action: upper | lower | title (capitalise each word) | trim (remove extra spaces) | first_word | replace (option = text to find, option2 = replace with) | truncate (option = characters to keep) | number_format (option = decimals 0-6; Indian commas 1,23,456) | currency (option = currency code, default INR: ₹1,999.00) | round (option = decimals) | date_format (option: 'd MMM yyyy' (4 Dec 2026) | 'd MMMM yyyy' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd' | 'EEEE' (Friday) | 'EEEE, d MMMM') | date_add (option = whole number, negative takes away; option2 = days | weeks | months; gives yyyy-MM-dd). Dates may be 2026-12-04, 04/12/2026 (day first), 4 Dec 2026 or a date-time. The result is {{formatter.result}} in later steps of the run; field (a contact field key) also saves it there. Skipped when the input isn't a number / date.",
   drip:
     "Lets contacts through in batches (GHL's Drip mode): at most batchSize (1-100000) contacts every `every` (1-720) unit (minutes | hours | days). The first batch goes straight on; later contacts wait for the next free batch, then carry on. Batches are counted per step, across all runs of this workflow.",
+  goal:
+    "Goal event (main steps only, not inside an If / else): when the contact reaches the goal (appointment_booked, order_paid, replied, form_submitted, or tag_added with tag) while on an earlier step, waits included, they jump here and go on from the next step. Reached the normal way without the goal, ifNotMet decides: continue (go on), wait (wait here until they reach it), end (end the run). E.g. send_email → wait 2 days → send_email → goal appointment_booked → send_whatsapp \"see you soon\".",
   go_to:
     "Jumps to a main (top-level) step of this workflow, back to repeat steps or ahead; give that step an id (e.g. \"id\":\"follow_up\") and use it as stepId. times 1-100: how often per run, then it carries on with the next step. Put a wait in the loop, e.g. wait 1 day → send_email → go_to (times 3) for three daily reminders.",
   notify_team: "to: admins | emails (emails: comma-separated addresses).",
@@ -102,6 +109,7 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   set_opportunity_status: "status: open | won | lost | abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline.",
   update_field:
     "field: first_name, last_name, company_name, source or a contact custom field key (list_custom_fields). value: text with merge fields, turned into the field's type (numbers, yes / no, 30/11/2026, choices by name, several choices comma-separated); empty clears it. {{right_now.date}} is today in the client account's time zone.",
+  manual_action: "kind: call | whatsapp | email | other. Adds it to Contacts → Manual actions and waits there until someone marks it done or skips it (no time limit; a test run skips it). assignTo: owner | user (userId from list_team) | none (anyone on the team).",
   create_task: "dueAmount 0 = no due time; dueUnit: minutes | hours | days (after the step runs); assignTo: owner (the contact's owner) | user (userId from list_team) | none.",
   assign_owner: "userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone.",
   request_review: "channel: email | whatsapp_qr | whatsapp.",
@@ -155,6 +163,8 @@ export const TRIGGER_EXAMPLES = [
   { type: "webinar_registered", webinarIds: [] },
   { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },
   { type: "trigger_link_clicked", linkId: "<link id>" },
+  { type: "page_visited", pageId: "<page id>" },
+  { type: "object_record", objectId: null, event: "changed", field: "premium" },
   { type: "inbound_webhook" },
   { type: "lead_score_reached", score: 50 },
   { type: "website_form_submitted" },
@@ -201,10 +211,14 @@ export function checkWorkflowSteps(steps: unknown[]): WorkflowStep[] {
         problems.push(`${where}: an If / else can't go inside another one.`);
         return null;
       }
-      const s = raw as { yes?: unknown; no?: unknown };
+      const s = raw as { yes?: unknown; no?: unknown; branches?: unknown };
       const yes = (Array.isArray(s.yes) ? s.yes : []).map((x, i) => check(x, `${where} yes ${i + 1}`, true));
       const no = (Array.isArray(s.no) ? s.no : []).map((x, i) => check(x, `${where} no ${i + 1}`, true));
-      const r = stepSchema.safeParse({ ...(raw as object), yes, no });
+      const branches = (Array.isArray(s.branches) ? s.branches : []).map((b, k) => {
+        const br = b && typeof b === "object" ? (b as { steps?: unknown }) : {};
+        return { ...br, steps: (Array.isArray(br.steps) ? br.steps : []).map((x, i) => check(x, `${where} else if ${k + 1} step ${i + 1}`, true)) };
+      });
+      const r = stepSchema.safeParse({ ...(raw as object), yes, no, branches });
       if (!r.success) problems.push(`${where} (if_else) ${issueText(r.error.issues)}`);
       return r.success ? r.data : null;
     }
@@ -224,9 +238,9 @@ export function checkWorkflowSteps(steps: unknown[]): WorkflowStep[] {
 export function checkTrigger(raw: unknown): WorkflowTrigger {
   const type = label(raw);
   if (!(type in TRIGGER_TYPES)) throw new UserFacingError(`Unknown trigger type "${type}". Types: ${Object.keys(TRIGGER_TYPES).join(", ")}.`);
-  // The single-id key (formId, calendarId, productId, webinarId, courseId, linkId) may be left out: null = any.
+  // The single-id key (formId, calendarId, productId, webinarId, courseId, linkId, pageId) may be left out: null = any.
   const filled: Record<string, unknown> = { ...(raw as object) };
-  for (const k of ["formId", "calendarId", "productId", "webinarId", "courseId", "communityId", "linkId", "moduleNumber"]) if (!(k in filled)) filled[k] = null;
+  for (const k of ["formId", "calendarId", "productId", "webinarId", "courseId", "communityId", "linkId", "pageId", "moduleNumber"]) if (!(k in filled)) filled[k] = null;
   const r = triggerSchema.safeParse(filled);
   if (!r.success) throw new UserFacingError(`Trigger (${type}) ${issueText(r.error.issues)}`);
   return r.data;

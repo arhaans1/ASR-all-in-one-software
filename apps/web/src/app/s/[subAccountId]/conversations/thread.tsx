@@ -2,7 +2,7 @@
 
 import type { getConversation, MessageAttachment, ShareLinkKind, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Star, X } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Sparkles, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, summarizeConversationAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -47,6 +47,7 @@ const LINK_GROUPS: [ShareLinkKind, string][] = [
   ["form", "Forms"],
   ["page", "Pages"],
   ["webinar", "Webinars"],
+  ["trigger_link", "Trigger links (tracked)"],
 ];
 
 export function Thread({
@@ -73,7 +74,7 @@ export function Thread({
   team?: { userId: string; name: string }[];
   /** Saved replies (docs/CONVERSATIONS.md "Snippets"). */
   snippets?: { id: string; name: string }[];
-  /** The account's public links (docs/CONVERSATIONS.md "Insert a link"): checkout, booking, form, page and webinar addresses. */
+  /** The account's public links (docs/CONVERSATIONS.md "Insert a link"): checkout, booking, form, page and webinar addresses, and trigger links signed for this contact. */
   links?: { kind: ShareLinkKind; name: string; url: string }[];
   /** The person's own email signature (docs/CONVERSATIONS.md "Email signature"), or null. */
   signature?: string | null;
@@ -143,6 +144,17 @@ export function Thread({
   const fileInput = useRef<HTMLInputElement>(null);
   const bodyBox = useRef<HTMLTextAreaElement>(null);
   const [filling, setFilling] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  /** "Suggest a reply" (docs/CONVERSATIONS.md): the AI's draft goes into the box; nothing is sent. */
+  const suggest = async () => {
+    if (body.trim() && !window.confirm("Replace what you've written with a suggested reply?")) return;
+    setSuggesting(true);
+    const res = await suggestReplyAction(subAccountId, c.id, channel, "");
+    setSuggesting(false);
+    if (!res.ok) return void toast.error(res.error);
+    setBody(res.data);
+    bodyBox.current?.focus();
+  };
   /** Drops a snippet (merge fields filled for this contact) in at the cursor; its subject fills an empty email subject. */
   const insertSnippet = async (id: string) => {
     setFilling(true);
@@ -155,9 +167,11 @@ export function Thread({
   /** Puts text in at the cursor (replacing a selection) and leaves the cursor after it. */
   const insertText = (text: string) => {
     const el = bodyBox.current;
-    const at = el ? el.selectionStart : body.length;
-    const end = el ? el.selectionEnd : body.length;
-    setBody(body.slice(0, at) + text + body.slice(end));
+    // The text and cursor both from the box itself: state can be a keystroke behind it (e.g. Enter, then a link).
+    const value = el ? el.value : body;
+    const at = el ? el.selectionStart : value.length;
+    const end = el ? el.selectionEnd : value.length;
+    setBody(value.slice(0, at) + text + value.slice(end));
     requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(at + text.length, at + text.length);
@@ -166,7 +180,7 @@ export function Thread({
   /** A link on its own, with a space before it when it would run into the text. */
   const insertLink = (url: string) => {
     const el = bodyBox.current;
-    const before = body.slice(0, el ? el.selectionStart : body.length);
+    const before = el ? el.value.slice(0, el.selectionStart) : body;
     insertText((before && !/\s$/.test(before) ? " " : "") + url);
   };
   const canAttach = !templateMode && channel !== "chat" && !social;
@@ -288,6 +302,7 @@ export function Thread({
         >
           <Mail className="size-4" />
         </button>
+        <SummaryButton subAccountId={subAccountId} conversationId={c.id} />
         <Select
           aria-label="Assigned to"
           className="h-8 w-auto max-w-44 text-xs"
@@ -517,6 +532,11 @@ export function Thread({
               <option value="manage">{snippets.length ? "Manage snippets…" : "Add snippets…"}</option>
             </Select>
           ) : null}
+          {!templateMode && channel !== "note" ? (
+            <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" disabled={suggesting} onClick={() => void suggest()} title="Draft a reply with your AI; check it before sending">
+              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} {suggesting ? "Writing…" : "Suggest a reply"}
+            </Button>
+          ) : null}
           {!templateMode && links.length ? (
             <Select
               value=""
@@ -545,7 +565,7 @@ export function Thread({
               onChange={(e) => {
                 const who = team.find((m) => m.userId === e.target.value);
                 if (!who) return;
-                const before = body.slice(0, bodyBox.current?.selectionStart ?? body.length);
+                const before = bodyBox.current ? bodyBox.current.value.slice(0, bodyBox.current.selectionStart) : body;
                 insertText((before && !/\s$/.test(before) ? " " : "") + `@${who.name} `);
               }}
               aria-label="Mention a teammate"
@@ -684,5 +704,61 @@ function AiBanner({ subAccountId, c }: { subAccountId: string; c: Conv }) {
         {on ? "Stop AI" : "Let AI reply"}
       </button>
     </div>
+  );
+}
+
+/** "Summarise" (docs/CONVERSATIONS.md): the AI's summary in a panel; "Add as note" keeps it in the conversation. */
+function SummaryButton({ subAccountId, conversationId }: { subAccountId: string; conversationId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ summary: string; nextStep: string } | null>(null);
+  const [saving, startSave] = useTransition();
+  const run = async () => {
+    setBusy(true);
+    const r = await summarizeConversationAction(subAccountId, conversationId);
+    setBusy(false);
+    if (!r.ok) return void toast.error(r.error);
+    setResult(r.data);
+  };
+  const noteText = result ? `Summary (AI):\n${result.summary}${result.nextStep ? `\n\nNext step: ${result.nextStep}` : ""}` : "";
+  return (
+    <>
+      <Button size="sm" variant="secondary" className="h-8 text-xs" disabled={busy} onClick={() => void run()} title="Sum up this conversation with your AI">
+        {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy ? "Reading…" : "Summarise"}
+      </Button>
+      {result ? (
+        <section role="region" aria-label="Conversation summary" className="basis-full rounded-lg border border-line bg-surface-muted p-3 text-sm">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-medium text-ink">Summary</h3>
+            <button type="button" aria-label="Close summary" className="rounded p-0.5 text-muted hover:text-ink" onClick={() => setResult(null)}>
+              <X className="size-4" />
+            </button>
+          </div>
+          <p className="mt-1 whitespace-pre-line text-ink">{result.summary}</p>
+          {result.nextStep ? (
+            <p className="mt-2 text-ink">
+              <span className="font-medium">Next step:</span> {result.nextStep}
+            </p>
+          ) : null}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mt-2"
+            disabled={saving}
+            onClick={() =>
+              startSave(async () => {
+                const r = await sendMessageAction(subAccountId, conversationId, { channel: "note", body: noteText });
+                if (!r.ok) return void toast.error(r.error);
+                toast.success("Added as a note.");
+                setResult(null);
+                router.refresh();
+              })
+            }
+          >
+            Add as note
+          </Button>
+        </section>
+      ) : null}
+    </>
   );
 }

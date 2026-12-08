@@ -9,7 +9,8 @@ import { isTrackingKey } from "./tracking-fields";
 import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
 import { createForm } from "./forms";
-import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { syncGlobalSections } from "./global-sections";
+import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { appOrigin } from "./trigger-links";
@@ -19,9 +20,9 @@ import { descNullsLast } from "./sql-order";
 
 export const withIds = (sections: Section[]): StoredSection[] => sections.map((s) => ({ ...s, id: randomUUID().slice(0, 8) }));
 
-export function emptyPage(primaryColor = "#4f46e5"): PageContent {
+export function emptyPage(primaryColor = "#4f46e5", font: "sans" | "serif" = "sans"): PageContent {
   return {
-    theme: { primaryColor, style: "light", font: "sans" },
+    theme: { primaryColor, style: "light", font },
     seo: { title: "", description: "" },
     sections: withIds([blankSection("hero"), blankSection("features"), blankSection("cta")]),
   };
@@ -98,8 +99,15 @@ export async function createPage(
   }
 }
 
-export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown) {
+/**
+ * Saves a page's draft. Global sections on it are kept in step (docs/FUNNELS.md "Global sections"; `editedGlobals`:
+ * see syncGlobalSections). Returns the sections when copies of global sections were brought up to date, so the editor
+ * can show them.
+ */
+export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown, opts: { editedGlobals?: string[] } = {}): Promise<{ sections: StoredSection[] | null }> {
   const parsed = parsePageContent(content);
+  const synced = await syncGlobalSections(tx, subAccountId, pageId, parsed.sections, { edited: opts.editedGlobals });
+  parsed.sections = synced.sections;
   // The page's own tracking code is edited separately (savePageTrackingCode); editors that don't send it keep it.
   const keepCode = parsed.headCode === undefined && parsed.bodyCode === undefined;
   const rows = await tx
@@ -108,6 +116,34 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  return { sections: synced.changed ? synced.sections : null };
+}
+
+/**
+ * Copies one section of a page into another page of the same account (docs/FUNNELS.md "Copying a section to another
+ * page", GHL's copy and paste between pages). The copy gets a new id and goes into the target's draft, at the end or at
+ * `position` (0 = top); the target goes live when it's published. Both pages must be section pages, not HTML ones.
+ * The copy is taken from the source's saved draft. Returns the new section's id.
+ */
+export async function copySectionToPage(
+  tx: UserTx,
+  subAccountId: string,
+  input: { fromPageId: string; sectionId: string; toPageId: string; position?: number },
+): Promise<{ sectionId: string; type: string }> {
+  const from = await getPage(tx, subAccountId, input.fromPageId);
+  if (!from) throw new UserFacingError("That page no longer exists.");
+  const section = from.content.sections.find((s) => s.id === input.sectionId);
+  if (!section) throw new UserFacingError("That section is no longer on the page. Save the page and try again.");
+  const to = input.toPageId === input.fromPageId ? from : await getPage(tx, subAccountId, input.toPageId);
+  if (!to) throw new UserFacingError("The page to copy to no longer exists.");
+  if (isHtmlPage(to.content)) throw new UserFacingError("That's a website (HTML) page: sections can only be copied to section pages.");
+  if (to.content.sections.length >= MAX_PAGE_SECTIONS) throw new UserFacingError(`That page already has ${MAX_PAGE_SECTIONS} sections, the most a page can have.`);
+  const copy = { ...structuredClone(section), id: randomUUID().replace(/-/g, "").slice(0, 8) };
+  const sections = [...to.content.sections];
+  const at = input.position === undefined ? sections.length : Math.max(0, Math.min(sections.length, Math.trunc(input.position)));
+  sections.splice(at, 0, copy);
+  await savePageContent(tx, subAccountId, to.id, { ...to.content, headCode: undefined, bodyCode: undefined, sections });
+  return { sectionId: copy.id, type: copy.type };
 }
 
 /**
@@ -181,8 +217,11 @@ export async function updatePageDetails(tx: UserTx, subAccountId: string, pageId
   }
 }
 
-/** Makes the current draft live. */
+/** Makes the current draft live, and its global sections live on the other published pages using them. */
 export async function publishPage(tx: UserTx, subAccountId: string, pageId: string) {
+  const [row] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  const sections = (row?.content as { sections?: StoredSection[] } | undefined)?.sections;
+  if (sections?.some((s) => s.globalId)) await syncGlobalSections(tx, subAccountId, pageId, sections, { edited: [], publish: true });
   await tx
     .update(pages)
     .set({ publishedContent: sql`${pages.content}`, publishedAt: new Date() })

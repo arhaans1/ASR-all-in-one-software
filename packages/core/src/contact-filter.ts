@@ -62,6 +62,19 @@ export const dealConditionSchema = z.object({
 });
 export type DealCondition = z.infer<typeof dealConditionSchema>;
 
+/**
+ * Custom object records (docs/CONTACTS.md "Custom objects"): contacts with a linked record of the object (or, with
+ * `none`, without one); `key` / `value` = only records whose field (by key, "$name" = the record's name) is that value
+ * (any case; one of a multi-choice field's choices counts).
+ */
+export const recordConditionSchema = z.object({
+  objectId: z.uuid(),
+  none: z.boolean().optional(),
+  key: z.string().regex(/^(\$name|[a-z0-9_]{1,40})$/).optional(),
+  value: z.string().trim().max(200).optional(),
+});
+export type RecordCondition = z.infer<typeof recordConditionSchema>;
+
 const tag = z.string().trim().min(1).max(50);
 const tags = z.array(tag).max(20).optional();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-12-31").optional();
@@ -98,6 +111,7 @@ export const contactFilterSchema = z.object({
   owner: z.preprocess(blankToUndef, z.union([z.literal("none"), z.uuid()]).optional()),
   fields: z.array(fieldConditionSchema).max(10).optional(),
   deal: dealConditionSchema.optional(),
+  record: recordConditionSchema.optional(),
 });
 export type ContactFilter = z.infer<typeof contactFilterSchema>;
 
@@ -149,7 +163,15 @@ export function decodeFilter(raw: string | null | undefined): ContactFilter {
 /** Short descriptions of a filter's parts, for chips ("Tag: vip", "Added in the last 7 days"). */
 export function describeFilter(
   f: ContactFilter,
-  labels: { field?: (key: string) => string; person?: (id: string) => string; pipeline?: (id: string) => string; stage?: (id: string) => string } = {},
+  labels: {
+    field?: (key: string) => string;
+    person?: (id: string) => string;
+    pipeline?: (id: string) => string;
+    stage?: (id: string) => string;
+    /** The object's singular name, and a field's label (key "$name" = the record's name label). */
+    object?: (id: string) => string;
+    objectField?: (objectId: string, key: string) => string;
+  } = {},
 ): string[] {
   const out: string[] = [];
   const field = (k: string) => (STANDARD_FILTER_FIELDS as Record<string, string>)[k] ?? labels.field?.(k) ?? k;
@@ -171,6 +193,12 @@ export function describeFilter(
     const where = [d.pipelineId ? ` in ${labels.pipeline?.(d.pipelineId) ?? "a pipeline"}` : "", d.stageId ? ` › ${labels.stage?.(d.stageId) ?? "a stage"}` : ""].join("");
     const status = d.status ? DEAL_STATUS_LABELS[d.status] : "";
     out.push(`${d.none ? "No" : /^[aeiou]/.test(status) ? "Has an" : "Has a"}${status ? ` ${status}` : ""} deal${where}`);
+  }
+  if (f.record) {
+    const r = f.record;
+    const name = labels.object?.(r.objectId) ?? "custom object";
+    const where = r.key && r.value ? ` with ${labels.objectField?.(r.objectId, r.key) ?? r.key} "${r.value}"` : "";
+    out.push(`${r.none ? "No" : /^[aeiou]/i.test(name) ? "Has an" : "Has a"} ${name} record${where}`);
   }
   for (const c of f.fields ?? []) out.push(`${field(c.key)} ${FIELD_OP_LABELS[c.op]}${VALUELESS_OPS.includes(c.op) ? "" : ` "${c.value}"`}`);
   return out;

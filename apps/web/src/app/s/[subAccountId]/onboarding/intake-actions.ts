@@ -33,8 +33,7 @@ async function scopeFor(sub: string) {
 
 function refreshSteps(sub: string, ticked: string[]) {
   if (!ticked.length) return;
-  revalidatePath(`/s/${sub}/onboarding`);
-  revalidatePath(`/s/${sub}/projects`, "layout");
+  revalidatePath(`/s/${sub}/dashboard`, "layout");
 }
 
 /** Autosave of one section (the form calls it a moment after the client stops typing). */
@@ -91,15 +90,15 @@ export async function submitIntakeAction(sub: string): Promise<DataResult<Intake
       const { status, completion } = await submitIntake(tx, scope);
       const ticked = await syncIntakeSteps(tx, sub);
       refreshSteps(sub, ticked);
-      revalidatePath(`/s/${sub}/onboarding`);
+      revalidatePath(`/s/${sub}/dashboard`, "layout");
       return { status, completion, ticked };
     });
   });
 }
 
 /**
- * Logo, photos and testimonial images: stored with the person's own Supabase session (Storage RLS lets people with the
- * Client onboarding form add files to the brand and testimonials folders only), then recorded in the media library.
+ * Logo, photos and testimonial images: stored with the person's own Supabase session (Storage RLS: Library access, which
+ * the Client onboarding form gives), then recorded in the Library (filed by the agency's folder template).
  */
 export async function uploadIntakeFileAction(sub: string, form: FormData): Promise<DataResult<{ upload: IntakeUpload; ticked: string[] }>> {
   return runDataAction(async () => {

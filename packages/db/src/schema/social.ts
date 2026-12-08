@@ -306,3 +306,74 @@ export const socialLeads = pgTable(
     index("social_leads_form_idx").on(t.subAccountId, t.formId),
   ],
 );
+
+/**
+ * An RSS or Atom feed (docs/SOCIAL.md "RSS feeds"): the jobs tick reads it about once an hour and turns each new item
+ * into a post for the chosen accounts: a draft, a post sent for approval, or a scheduled post (as soon as it's found,
+ * or at the feed's time of day, one a day). Items already in the feed when it's added are only remembered.
+ */
+export const socialFeeds = pgTable(
+  "social_feeds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    accountIds: uuid("account_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    /** "draft", "approval" (sent for approval) or "schedule". */
+    action: text("action").notNull().default("draft"),
+    /** For "approval" and "schedule": null = as soon as it's found; "HH:MM" = that time each day (account time zone), one post a day. */
+    postAt: text("post_at"),
+    /** The post's text: {{title}}, {{link}}, {{summary}}. */
+    template: text("template").notNull().default("{{title}}\n\n{{link}}"),
+    active: boolean("active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull().defaultNow(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    /** Posts made from it so far. */
+    postsMade: integer("posts_made").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "social_feeds_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("social_feeds_id_sub_account_key").on(t.id, t.subAccountId),
+    unique("social_feeds_url_key").on(t.subAccountId, t.url),
+    check("social_feeds_name_check", sql`char_length(${t.name}) between 1 and 100`),
+    check("social_feeds_url_check", sql`${t.url} ~ '^https://' and length(${t.url}) <= 1000`),
+    check("social_feeds_accounts_check", sql`cardinality(${t.accountIds}) <= 30`),
+    check("social_feeds_action_check", sql`${t.action} in ('draft', 'approval', 'schedule')`),
+    check("social_feeds_post_at_check", sql`${t.postAt} is null or ${t.postAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+    check("social_feeds_template_check", sql`char_length(${t.template}) between 1 and 2000`),
+    check("social_feeds_error_check", sql`${t.lastError} is null or char_length(${t.lastError}) <= 500`),
+    index("social_feeds_due_idx").on(t.nextCheckAt).where(sql`${t.active}`),
+  ],
+);
+
+/** An item seen in a feed (by its guid or link), so it becomes a post only once. `status`: seen (there when the feed was added), posted or skipped. */
+export const socialFeedItems = pgTable(
+  "social_feed_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    feedId: uuid("feed_id").notNull(),
+    guid: text("guid").notNull(),
+    title: text("title").notNull().default(""),
+    link: text("link"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    status: text("status").notNull(),
+    postId: uuid("post_id").references(() => socialPosts.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "social_feed_items_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "social_feed_items_feed_fk", columns: [t.feedId, t.subAccountId], foreignColumns: [socialFeeds.id, socialFeeds.subAccountId] }).onDelete("cascade"),
+    unique("social_feed_items_feed_guid_key").on(t.feedId, t.guid),
+    check("social_feed_items_status_check", sql`${t.status} in ('seen', 'posted', 'skipped')`),
+    check("social_feed_items_text_check", sql`char_length(${t.guid}) between 1 and 500 and char_length(${t.title}) <= 500 and (${t.link} is null or (${t.link} ~ '^https?://' and length(${t.link}) <= 2000)) and (${t.note} is null or char_length(${t.note}) <= 300)`),
+    index("social_feed_items_feed_idx").on(t.feedId, t.createdAt.desc()),
+    index("social_feed_items_post_idx").on(t.postId).where(sql`${t.postId} is not null`),
+  ],
+);

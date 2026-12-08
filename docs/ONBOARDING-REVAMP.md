@@ -1,0 +1,311 @@
+# Client onboarding and projects revamp
+
+Plan and record for folding **Client onboarding** and **Projects** into the client account's **Dashboard**
+(Arhaan's brief, 7 Dec 2026). Builds on docs/PROJECTS.md (intake, projects) and the media library
+(docs/AI-GENERATORS.md). Migrations for this work use numbers **0500–0529**.
+
+## Goals
+
+1. **Funnel type first.** A new client account gets a funnel type, not a project. The agency launches the project
+   when it's ready; the project is named after the type and uses that type's template.
+2. **One place.** The Dashboard page gets tabs: **Dashboard | Onboarding | Project overview | Library | Docs**. The
+   separate "Client onboarding" and "Projects" menu items go away (their old addresses redirect).
+3. **The intake is the onboarding.** The Onboarding tab is the intake form as a horizontal stepper wizard. The old
+   "Your onboarding steps" list, the welcome / guide video steps and the Drive / assets / worksheet / Start here links
+   are gone: everything is built in.
+4. **Project overview is gated.** Visible but locked for the client until onboarding is complete.
+5. **Library** is a Drive-like file area, and it *is* the media library (one system, one table).
+6. **Docs** lists the account's native docs (they live in Library folders) and opens the editor.
+
+## 1. Funnel types
+
+| Value (DB) | Name | Project name |
+|---|---|---|
+| `free_webinar` | Free webinar | Free Webinar Funnel |
+| `paid_webinar` | Paid webinar | Paid Webinar Funnel |
+| `vsl_call` | VSL call booking | VSL Call Booking Funnel |
+| `paid_vsl_call` | Paid VSL call booking | Paid VSL Call Booking Funnel |
+| `long_form_call` | Long-form call booking | Long-form Call Booking Funnel |
+| `cam` | CAM | CAM Funnel |
+| `lead_magnet` | Lead magnet | Lead Magnet Funnel |
+
+- `packages/core/src/project-templates.ts` holds the list and one task template per type. Every template starts with
+  the same **Client Onboarding** phase, now only the seven things the intake collects: worksheet, logo, photos,
+  testimonials, Meta access, payment gateway, domain. The paid variants add checkout / payment work; long-form adds the
+  sales letter and application form; lead magnet adds the lead magnet, opt-in and delivery.
+- Old values migrate: `VSL` → `vsl_call`, `Webinar` → `free_webinar`, `CAM` → `cam` (projects and the new account
+  column). `isFunnelType` still accepts the old spellings from MCP callers and maps them.
+- **Where it's stored:** `sub_accounts.funnel_type` (nullable, checked against the list). Set with
+  `app.set_funnel_type(sub, type)` (SECURITY DEFINER, needs `app.can(sub, 'projects.edit')`), so it doesn't widen who
+  can update `sub_accounts`.
+- **New client account** dialog: "Start a project" becomes **Funnel type** (required for client accounts, "Decide
+  later" allowed). No project is created. `createStarterProject` is removed; the MCP tool `create_client_account`
+  takes `funnel_type` (and still accepts `project_template`, mapped to a funnel type) and no longer returns a project.
+- **Launch project** (Project overview, people with `projects.edit`): creates "<Type> Funnel" in **Onboarding** with
+  the template, managed by whoever launched it. The type can be changed any time; with a project, changing it offers
+  to rebuild the board from the new template, keeping the Client Onboarding phase and its ticks.
+- New project status **Ready to launch** (between Pending approval and Launched): on the agency board and tables.
+
+## 2. Dashboard tabs
+
+Routes (one layout with the tab bar, each tab its own page and loading state):
+
+| Tab | Route | Who sees it |
+|---|---|---|
+| Dashboard | `/s/<id>/dashboard` | everyone with a module (widgets follow modules, as before). Clients also get a project card: progress, what's waiting on them, updates |
+| Onboarding | `/s/<id>/dashboard/onboarding` | Client onboarding or Projects module |
+| Project overview | `/s/<id>/dashboard/project` | Client onboarding or Projects module |
+| Library | `/s/<id>/dashboard/library` | Library access (§4) |
+| Docs | `/s/<id>/dashboard/docs` | Library access (§4); the Library's native docs (§5) |
+
+- Sidebar: "Client onboarding" and "Projects" are no longer listed (the modules and permissions stay: they decide
+  who sees the tabs, and RLS still uses `onboarding` / `projects`). The sidebar item is now "Library".
+- Redirects: `/onboarding` and `/onboarding/intake` → Onboarding tab; `/projects` → Project overview;
+  `/projects/<id>` → Project overview for that project (`?tab=intake` → the team's intake view);
+  `/dashboard/space` → Library. MCP links and emails point at the new addresses.
+
+### Project overview
+
+- No project yet: the funnel type (pick / change) and **Launch project** for the team; the client sees "Your project
+  starts once onboarding is done".
+- **Locked for the client** until onboarding is complete, meaning every task in the Client Onboarding phase is done
+  (`summarizeProject().onboardingComplete`). The intake ticks those tasks itself (`syncIntakeSteps`); the team can
+  tick one by hand (e.g. access given on a call). Locked view: a clear message, the checklist of what's missing with a
+  link to the right Onboarding step, and a blurred preview. The team always sees the project, with a banner saying
+  it's locked for the client and what's missing.
+- Views: **List** (phases and tasks, the existing board component: tick, assign, edit), **Board** (columns To do /
+  In progress / Waiting on client / Done), **Timeline** (phases as bars against due dates, with the road to launch).
+  Status menu (Onboarding … Ready to launch … Launched) for the team; "Where it stands", team notes, delete.
+- Removed: "Add a template", the client links card. The four link columns stay in the table (nothing is dropped);
+  migration 0501 copies any set links into the project's team notes ("Important links") so they're still visible.
+- More than one project: a switcher (newest active first).
+
+## 3. Intake wizard (Onboarding tab)
+
+- Horizontal stepper, one section at a time, Next / Back, step chips clickable, progress bar. Order: Your details,
+  Your business, Your domain, Payment gateway, Meta access, A. Who you help, B. How you get them there, C. What makes
+  you different, D. Offer and proof, (E. only without a paid programme), Files, Review & submit.
+- Autosave as today (per section, 0.9 s after typing; flushed on Next / Back / leaving). The step reached is kept in
+  `answers._wizard.step` so the client comes back to where they were.
+- Example placeholders from Section A on (who you help, 2–3 client stories, Point A / B, method, pillars, offer).
+- Pillars: four rows open by default, each with placeholders; more can be added (up to 12).
+- Meta step: **Open Meta Business settings** (outbound link to business.facebook.com/settings/partners) and
+  **Show me the process**: a dialog with the worksheet's steps, each with an illustration of the screen.
+- Files step: the Library upload widgets for Logo, Coach images, Testimonials and Case studies.
+
+## 4. Library (one drive per client account)
+
+"Library" is the only name in the UI: the sidebar item, the Dashboard tab, the page title, the client's view, MCP
+tools and these docs. It replaces both the old "Media library" page and the "Space" tab; `/dashboard/space` and any
+other Space address redirect to it. `/s/<id>/media` stays the page's address (pickers link there); the Dashboard tab
+`/s/<id>/dashboard/library` shows the same Library inside the Dashboard frame.
+
+### Layout
+
+Google Drive style. **Top tabs** are the top-level folders. Clicking a tab shows its inner folders as a **tree in a
+left sidebar** (any depth). On the right: the current folder's sub-folders, files and docs, with a **grid / list
+toggle**, breadcrumbs, multi-file drag-and-drop upload, "New folder", "New doc", and per item: preview, download,
+rename, move, delete (archive; an Archived view brings things back). The Dashboard frame and the full page render the
+same `LibraryBrowser` component.
+
+### Fixed structure (managed accounts)
+
+Comes from the agency's **Library folder template** (Client delivery, §9), applied when a managed account is created.
+Nothing is hard-coded: the built-in starter "Coaching funnels agency" (ASR Media Pro's Google Drive "Master Folder")
+is what existing agencies get, so their behaviour doesn't change:
+
+| Tab | Inner folders |
+|---|---|
+| 01 Ads | Image Ads, Video Ads, Ad Copy |
+| 02 Client Assets | Logos, Coach Images, Testimonials, Case Studies |
+| 03 Funnel | one folder per funnel (made when the funnel is made) |
+| 04 Community Assets | LMS Banners, Product Boxes |
+| 05 Strategy and Copy | |
+| 06 Low Ticket Course | Modules, Bonuses |
+| 07 High Ticket Sales Training | |
+| 08 Nurture | |
+| 09 Onboarding | (plus a read-only "Onboarding responses" item: the intake answers page, not a stored file) |
+
+Fixed folders carry a `system_key` from the template (`ads`, `ads/image_ads`, ...). The template has two levels
+(tabs and their inner folders); deeper folders are made per account. They can't be deleted or moved. Only agency people
+(agency members, or platform staff on a support grant) can rename or hide them; a hidden folder is still there and its
+files keep their place, it just doesn't show as a tab for the client. Everyone else sees them as fixed.
+
+### Custom folders
+
+Anyone with Library access can add top-level tabs and sub-folders at any depth, rename them, move them and delete
+them (delete only when empty, so nothing is lost by accident). Sibling names are unique (case-insensitive), so a
+path like `05 Strategy and Copy/Landing page copy` always means one folder (MCP addresses folders this way).
+
+### Who has Library access
+
+`app.library_can(sub)`: everyone the media library opened before (`app.media_can`: Project Studio, Pages & websites,
+Conversations, Automations, Social, Meta Ads), people with the Media permission (`media.view`: account owners and
+admins, agency owner / admin / manager / staff), and the client's people with Client onboarding. Inside it, everyone
+can view, upload, make docs and manage folders; fixed folders keep the rules above. RLS on `media_folders`,
+`media_assets` and `library_docs` uses the same function. This replaces the narrow onboarding-only policies of 0284.
+
+### Files
+
+- Images (PNG, JPEG, WebP, GIF, 15 MB) and videos (MP4, MOV, 50 MB) stay in the public `media` bucket, because pages,
+  emails and posts link them.
+- Documents go to a new **private** `library` bucket (50 MB): PDF, DOCX, PPTX, PPT, XLSX. They're read through
+  short-lived signed links made with the person's session (Storage RLS: `app.library_can`). Macro-enabled types
+  (DOCM, PPTM, XLSM) are refused. After the browser uploads one, the server reads its first bytes as the person and
+  checks them (PDF `%PDF-`; DOCX / PPTX / XLSX: a ZIP holding `[Content_Types].xml` with the right main part and no
+  `vbaProject.bin`; PPT: the OLE header). A file that fails the check is removed again.
+- `media_assets.folder_id` places a file in a folder (null = Unfiled). `media_assets.folder` stays as the file's
+  category, because the generators, pickers and MCP use it. Storage paths never change when files move.
+
+### Auto-filing
+
+Each template folder can list the file categories it collects (`files`), and one tab can be the funnels' home
+(`funnels`: a folder per funnel inside it). A trigger files new library rows that have no folder into the account's
+folder for their category. In the starter: `brand` → Client Assets/Logos, `coach_images` → Coach Images,
+`testimonials` → Testimonials, `case_studies` → Case Studies, `product_boxes` → Community Assets/Product Boxes,
+`lms_banners` → LMS Banners, `image_ads` → Ads/Image Ads, `emails` → Nurture; anything else with a funnel → 03
+Funnel/<funnel>. The intake's photos now use the new `coach_images` category (so they land in Coach Images), the logo
+`brand` (Logos). The migration files all existing assets the same way (earlier intake photos move from `brand` to
+`coach_images`). Anything that maps nowhere shows under an **Unfiled** tab, which appears only while it has files.
+Nothing is lost: every existing file stays and is listed.
+
+## 5. Native docs (session S4)
+
+Native docs, the editor and DOCX / Google Doc import are built by the S4 session (08xx migrations). The Library
+shows them in folders once they exist; until then DOCX files are stored and downloadable. The outline below is the
+agreed shape for the hand-off.
+
+- New tenant table `library_docs`: `folder_id`, `title`, `html` (sanitised on the server with sanitize-html: headings,
+  paragraphs, bold / italic / underline / strike, lists, quotes, code, tables, links, images from our own media
+  bucket, horizontal rules), `source` (`editor`, `docx`, `google`, `mcp`, `drive`), `source_asset_id` (the original
+  DOCX, kept for download), `drive_file_id` (re-import de-dupe), `created_by`, `updated_by` (set by a trigger),
+  `deleted_at`. RLS with `app.library_can`, audit and updated_at triggers.
+- Docs show up in folders next to files. The editor is TipTap: clean, minimalist typography (a narrow reading column,
+  serif-free, generous line height), title field, toolbar, autosave (debounced), "Last edited by <name>, <time>".
+  Rich paste keeps headings, bold, lists, tables and links (TipTap's paste plus the same sanitiser on save).
+- The Dashboard "Docs" tab lists the account's docs (all folders, newest first, search) and opens the same editor.
+  The earlier studio-based Docs tab draft is dropped.
+- **DOCX in**: uploading a DOCX keeps the original file and makes a native doc from it (mammoth → HTML → sanitiser),
+  linked by `source_asset_id`. **Export**: DOCX (html-to-docx, on the server) and PDF (a print view; the browser's
+  "Save as PDF").
+- **Google Docs in**: by link (a Doc shared "Anyone with the link" is exported as DOCX from Google and converted), or
+  by picking it in Google's Picker (drive.file; the browser exports it with the person's short-lived token).
+
+## 6. Account types
+
+- `sub_accounts.management`: `managed` (Managed by agency, the default, so every existing account, including Yash Get
+  Paid Clients, is managed) or `self` (Self-managed by client). Chosen when the account is created; the agency
+  (people who can create client accounts) can change it later in the account's settings.
+- Managed: funnel type, onboarding wizard, project tracker and its lock, and the fixed Library structure.
+- Self-managed: no Onboarding / Project overview tabs or menu items and no fixed structure: just the Library with their
+  own folders and docs, and a Dashboard without those tabs. Switching to self-managed turns the fixed folders into
+  ordinary folders (nothing is deleted); switching back re-adds the fixed structure (adopting same-named folders).
+- MCP: `create_client_account` and `update_client_account` take `management`.
+
+## 7. Import from Google Drive
+
+Scopes: no restricted scope. `drive.readonly` would need Google's yearly CASA assessment, so the import uses only
+the Picker with `drive.file` (non-sensitive) and public share links.
+
+- Research result: picking a **folder** in the Picker with `drive.file` grants access to that folder only, not its
+  contents (listing its children comes back empty). So the import offers two ways:
+  1. **Pick files** (Picker, `drive.file`, multi-select with folder navigation, Shift-click / select-all in a folder).
+     Picked files import into the current Library folder. Picked folders are tried too: if Google returns their
+     contents they're imported with their tree, otherwise they're flagged with a hint to open the folder and select
+     its files, or use 2. The person's token never leaves the browser; the browser runs the import.
+  2. **Paste a folder link** shared "Anyone with the link can view": the server lists it recursively with an API key
+     (no sign-in, no scopes), keeping the sub-folder tree, and imports in the background (the jobs tick), resumable.
+     The MCP tool `import_drive_folder` uses this route.
+- Both create a `library_imports` job with `library_import_items` (one per Drive file: status pending / done /
+  skipped / failed, the reason), so the panel shows progress, a re-run resumes, and items already imported (same
+  `drive_file_id` in the account) are skipped.
+- Conversions: Google Docs → DOCX export → native doc; DOCX → native doc (original kept); Sheets → XLSX; Slides →
+  PPTX (Google's export limit is 10 MB; bigger ones are flagged); images, videos, PDFs as files. Unsupported types
+  and files over the limits (images 15 MB, videos and documents 50 MB) are skipped and listed with the reason.
+- Background writes have no user session, so the jobs tick uses `SUPABASE_SECRET_KEY` for Storage and
+  SECURITY DEFINER functions (`withService`) for rows, both scoped to the job's account and target folder.
+- Google Cloud console (existing OAuth client): enable the Google Picker API and Google Drive API; keep the Picker API
+  key (HTTP referrer restricted to the app's domains, API restriction Picker + Drive); add the `drive.file` scope on
+  the OAuth consent screen; set `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY`, `NEXT_PUBLIC_GOOGLE_PICKER_CLIENT_ID`,
+  `NEXT_PUBLIC_GOOGLE_PICKER_APP_ID` (the project number). For links, a second key `GOOGLE_DRIVE_API_KEY` with no
+  referrer restriction, API restriction Drive API only.
+
+## 8. MCP tools (by path)
+
+Paths are `/`-joined folder names from the top tab, e.g. `05 Strategy and Copy/Landing page copy`.
+
+- `list_library` (folders as a tree, or one folder's folders, files and docs), `create_library_folder` (makes missing
+  parents too), `create_library_doc` (Markdown or HTML), `get_library_doc`, `update_library_doc`,
+  `upload_library_file` (DOCX is converted to a doc and kept; PDF / PPTX / XLSX / images / videos stored; public
+  https link or base64), `move_library_item`, and `upload_media` gains `folder_path`.
+- Same checks as the app: the access key's person must pass `app.library_can`; rows are written as them (RLS); files
+  go through the same byte checks; storage uses the secret key only after the check, as `upload_media` does.
+
+## 9. Client delivery (per agency)
+
+Everything "managed by agency" is the agency's own process, so it's configured per agency under **Agency settings →
+Client delivery** (people with the new `client_delivery.manage` permission: agency owner and admin). Self-managed
+accounts ignore all of it.
+
+| Part | What the agency sets | Used by |
+|---|---|---|
+| Library folders | top tabs and inner folders, order, which file categories each collects, the funnels tab; "Apply to existing accounts" adds missing folders (never removes or renames) | new managed accounts, auto-filing |
+| Funnel types | its own list (create, rename, archive, reorder) | account creation, Launch project |
+| Task templates | per funnel type: phases, tasks, order, start offset and duration (days), default assignee role, depends on (another task of the template) | the project's tasks and timeline |
+| Onboarding steps | checklist: form / upload to a Library folder / Meta access / payment keys / DNS / link / custom; required or optional | the Onboarding tab; required steps unlock Project overview |
+| Intake form | sections, fields (text, long text, select, multi-select, upload, repeatable rows), placeholders / examples, help, required | the Onboarding wizard |
+| Meta access | its own Business Manager ID, optional instructions and video link | the client's Meta step and partner guide |
+
+- Storage: `agency_delivery` (one row per agency: `library_folders`, `onboarding_steps`, `intake_form` as validated
+  JSON, Meta fields) and `agency_funnel_types` (one row per type, with its task template). Agency members read them;
+  clients read only what their screens need through SECURITY DEFINER functions; `client_delivery.manage` writes.
+- Templates: the built-in starter **"Coaching funnels agency"** is today's ASR Media Pro setup (funnel types, task
+  lists, onboarding steps, intake wizard, folders, BM ID). A new agency picks "Copy the starter" or "Start blank".
+  Every existing agency is migrated to the starter's values, so nothing changes for ASR Media Pro.
+- MCP: read and update funnel types, task templates, the intake form, the folder template and the BM ID.
+- Funnel type keys (agreed with S1, PR #442): types an agency creates get `agency_<slug>` keys (`isAgencyFunnelKey`
+  from `@asr/core/funnel-settings`) and name a funnel-builder type (`builderType`, one of `FUNNEL_KINDS`) for "Create
+  funnel". Types copied from the starter keep the built-in keys, because existing projects and accounts hold them. Built-in
+  keys (`RESERVED_FUNNEL_KEYS`) can't be used for new types, and renaming a type only changes its label.
+
+## Data kept
+
+- Intake answers, logins, uploads, projects, phases, tasks, notes and update reads are untouched (only renamed
+  funnel types and the moved onboarding photos).
+- The watch-video steps on existing projects stay as tasks but stop gating onboarding (`is_onboarding = false`).
+- Project link columns stay; their values are copied into team notes.
+
+## PRs
+
+This is session S3 (migrations 05xx). Every PR ships its MCP tools too (create, read, update, delete and every action
+a person can take), tested, and is smoke-tested on prod after merge.
+
+1. Plan + funnel types, no auto project, Launch project, Ready to launch. Migrations 0500, 0501.
+2. Dashboard tabs, sidebar, redirects, Project overview (locked, list / board / timeline).
+3. Intake wizard.
+4. Library + Client delivery foundation: `agency_delivery` with the Library folder template (starter for existing
+   agencies), Client delivery settings page (Library folders section), folders tree, fixed / custom folders, private
+   documents bucket, auto-filing, MCP Library tools by path and the folder template tools. Replaces the flat Space
+   (#428). Migrations 0502, 0503.
+5. Account types (managed / self-managed), chosen at creation, MCP.
+6. Funnel types and task templates per agency (replaces the built-in list and project templates), MCP.
+7. Onboarding steps and Meta access per agency, MCP.
+8. Intake form builder (the current wizard becomes the starter's form), MCP.
+9. Import from Google Drive, MCP `import_drive_folder`. (Google Docs become native docs once S4's docs land; until
+   then they're imported as DOCX files.)
+
+Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) belong to session S4.
+
+## Status
+
+| PR | What | Migrations | State |
+|---|---|---|---|
+| 1 | Funnel types, Launch project | 0500, 0501 | merged (#417) |
+| 2 | Dashboard tabs, Project overview, redirects | none | merged (#419) |
+| 3 | Onboarding wizard | none | merged (#425) |
+| 4 | Library + Client delivery foundation | 0502, 0503 | in review (#428) |
+| 5 | Account types | | planned |
+| 6 | Funnel types and task templates per agency | | planned |
+| 7 | Onboarding steps and Meta access per agency | | planned |
+| 8 | Intake form builder | | planned |
+| 9 | Import from Google Drive | | planned |

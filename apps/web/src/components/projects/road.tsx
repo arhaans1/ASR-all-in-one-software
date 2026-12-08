@@ -28,9 +28,9 @@ function Dot({ m }: { m: Milestone }) {
 
 /**
  * The road to launch: a line of milestones that fills in as they are done. "You're here" marks
- * the current one. Horizontal on wide screens, a vertical list on phones.
+ * the current one. Horizontal on wide screens, a vertical list on phones (always vertical in a narrow column).
  */
-export function RoadToLaunch({ journey, audience }: { journey: Journey; audience: "team" | "client" }) {
+export function RoadToLaunch({ journey, audience, vertical = false }: { journey: Journey; audience: "team" | "client"; vertical?: boolean }) {
   const done = journey.milestones.filter((m) => m.status === "done").length;
   const fill = journey.milestones.length > 1 ? (Math.max(0, done - (journey.current ? 0 : 1)) / (journey.milestones.length - 1)) * 100 : 0;
   const waitLabel = audience === "client" ? "Waiting on you" : "Waiting on client";
@@ -39,7 +39,7 @@ export function RoadToLaunch({ journey, audience }: { journey: Journey; audience
   return (
     <div>
       {/* Wide screens */}
-      <ol className="relative hidden grid-flow-col md:grid" style={{ gridTemplateColumns: `repeat(${journey.milestones.length}, minmax(0, 1fr))` }}>
+      <ol className={cn("relative hidden grid-flow-col", !vertical && "md:grid")} style={{ gridTemplateColumns: `repeat(${journey.milestones.length}, minmax(0, 1fr))` }}>
         <span aria-hidden className="absolute top-3.5 right-[calc(50%/var(--n))] left-[calc(50%/var(--n))] h-0.5 bg-line" style={{ ["--n" as string]: journey.milestones.length }} />
         <span aria-hidden className="absolute top-3.5 left-[calc(50%/var(--n))] h-0.5 bg-brand transition-all" style={{ ["--n" as string]: journey.milestones.length, width: `calc((100% - 100%/var(--n)) * ${fill / 100})` }} />
         {journey.milestones.map((m) => (
@@ -56,7 +56,7 @@ export function RoadToLaunch({ journey, audience }: { journey: Journey; audience
       </ol>
 
       {/* Phones */}
-      <ol className="space-y-0 md:hidden">
+      <ol className={cn("space-y-0", !vertical && "md:hidden")}>
         {journey.milestones.map((m, i) => (
           <li key={m.id} className="relative flex gap-3 pb-4 last:pb-0">
             {i < journey.milestones.length - 1 ? <span aria-hidden className={cn("absolute top-7 bottom-0 left-3.5 w-0.5 -translate-x-1/2", m.status === "done" ? "bg-brand" : "bg-line")} /> : null}

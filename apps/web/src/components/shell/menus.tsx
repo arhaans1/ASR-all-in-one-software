@@ -2,14 +2,20 @@
 
 import { Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, PenLine, ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { Avatar } from "../ui/display";
 import type { ThemeChoice } from "@/lib/theme";
 import { DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "../ui/overlay";
+import { InstallAppDialog, InstallAppMenuItem } from "./install-app";
 import { ThemeMenuItems } from "./theme-menu";
 
 export type SwitcherData = {
   current: { name: string; subtitle: string; logoUrl?: string | null };
   currentHref?: string;
+  /** The "All workspaces" / "All accounts" link for their level; none for someone with a single client account. */
+  home: { href: string; label: string } | null;
+  /** They only work in client accounts: one flat list of their accounts, no agency names or wording. */
+  accountOnly: boolean;
   agencies: { id: string; name: string; role?: "owner" | "staff" | "support"; visitEndsAt?: Date }[];
   subAccounts: { id: string; name: string; agencyId?: string; agencyName: string }[];
 };
@@ -55,14 +61,16 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
         </button>
       }
     >
-      <DropdownItem asChild>
-        <Link href="/">
-          <LayoutGrid /> All workspaces
-        </Link>
-      </DropdownItem>
+      {data.home ? (
+        <DropdownItem asChild>
+          <Link href={data.home.href}>
+            <LayoutGrid /> {data.home.label}
+          </Link>
+        </DropdownItem>
+      ) : null}
       {data.agencies.length ? (
         <>
-          <DropdownSeparator />
+          {data.home ? <DropdownSeparator /> : null}
           <DropdownLabel>Agencies</DropdownLabel>
           {data.agencies.map((a) => (
             <DropdownItem key={a.id} asChild>
@@ -78,10 +86,10 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
           ))}
         </>
       ) : null}
-      {groupByAgency(data.subAccounts, data.currentHref).map((g, i, all) => (
+      {(data.accountOnly ? [{ key: "mine", name: "", subs: data.subAccounts }] : groupByAgency(data.subAccounts, data.currentHref)).map((g, i, all) => (
         <div key={g.key}>
-          <DropdownSeparator />
-          <DropdownLabel>{all.length > 1 ? g.name : "Client accounts"}</DropdownLabel>
+          {data.home || data.agencies.length || i > 0 ? <DropdownSeparator /> : null}
+          <DropdownLabel>{data.accountOnly ? (data.subAccounts.length > 1 ? "Your accounts" : "Your account") : all.length > 1 ? g.name : "Client accounts"}</DropdownLabel>
           {g.subs.map((s) => (
             <DropdownItem key={s.id} asChild>
               <Link href={`/s/${s.id}`}>
@@ -102,7 +110,20 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
 /** The signed-in user at the bottom of the sidebar, with sign out. */
 const SIGN_OUT_FORM = "sign-out-form";
 
-export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: string; email: string; superAdmin: boolean; theme?: ThemeChoice }) {
+export function UserMenu({
+  name,
+  email,
+  superAdmin,
+  home,
+  theme = "system",
+}: {
+  name: string;
+  email: string;
+  superAdmin: boolean;
+  home: { href: string; label: string } | null;
+  theme?: ThemeChoice;
+}) {
+  const [installHelp, setInstallHelp] = useState(false);
   return (
     <>
     <DropdownMenu
@@ -123,11 +144,13 @@ export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: 
         <span className="block truncate">{email}</span>
       </DropdownLabel>
       <DropdownSeparator />
-      <DropdownItem asChild>
-        <Link href="/">
-          <LayoutGrid /> All workspaces
-        </Link>
-      </DropdownItem>
+      {home ? (
+        <DropdownItem asChild>
+          <Link href={home.href}>
+            <LayoutGrid /> {home.label}
+          </Link>
+        </DropdownItem>
+      ) : null}
       {superAdmin ? (
         <DropdownItem asChild>
           <Link href="/admin">
@@ -155,6 +178,7 @@ export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: 
           <KeyRound /> Two-step sign-in
         </Link>
       </DropdownItem>
+      <InstallAppMenuItem onHelp={() => setInstallHelp(true)} />
       <DropdownSeparator />
       <ThemeMenuItems saved={theme} />
       <DropdownSeparator />
@@ -165,6 +189,7 @@ export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: 
       </DropdownItem>
     </DropdownMenu>
     <form id={SIGN_OUT_FORM} action="/auth/signout" method="post" hidden />
+    <InstallAppDialog open={installHelp} onOpenChange={setInstallHelp} />
     </>
   );
 }

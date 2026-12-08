@@ -2,13 +2,20 @@
 
 import type { Assignment, Quiz } from "@asr/core";
 import {
+  createAiClient,
+  prepareAiRequest,
+  recordAiUsage,
+  writeQuizQuestions,
+  type QuizQuestion,
   addLesson,
   addModule,
+  buildCourseWithAi,
   createCourse,
   deleteCourse,
   deleteLesson,
   deleteLessonComment,
   deleteModule,
+  duplicateCourse,
   enrollByEmail,
   moveItem,
   replyToLessonComment,
@@ -30,11 +37,35 @@ async function scope(sub: string) {
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
 }
 
+/** "Write questions with AI" (docs/COURSES.md "Quizzes"): questions from the lesson's title and notes; nothing is saved here. */
+export async function writeQuizQuestionsAction(sub: string, input: { title: string; notes: string; existing: string[] }): Promise<DataResult<QuizQuestion[]>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const { credential } = await asUser((tx) => prepareAiRequest(tx, s));
+    const ai = createAiClient(credential);
+    const r = await writeQuizQuestions(ai, { title: String(input.title).slice(0, 300), notes: String(input.notes).slice(0, 20_000), count: 5, existing: input.existing.map(String).slice(0, 30) });
+    await asUser((tx) => recordAiUsage(tx, s, { provider: ai.provider, model: ai.model, feature: "quiz_questions", ...r.usage }));
+    return r.questions;
+  }, "writeQuizQuestions");
+}
+
 export async function createCourseAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
   let id = "";
   const state = await runAction(async () => {
     const s = await scope(sub);
     id = await asUser((tx) => createCourse(tx, s, formText(form, "title")));
+  });
+  if (state?.error) return state;
+  redirect(path(sub, id));
+}
+
+/** "Duplicate" (docs/DUPLICATE.md): a draft copy of the course, opened straight away. */
+export async function duplicateCourseAction(sub: string, courseId: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const s = await scope(sub);
+    id = await asUser((tx) => duplicateCourse(tx, s, courseId));
+    revalidatePath(path(sub));
   });
   if (state?.error) return state;
   redirect(path(sub, id));
@@ -53,6 +84,7 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         certificateSigner: formText(form, "certificateSigner"),
         commentsEnabled: form.get("commentsEnabled") === "on",
         lessonsInOrder: form.get("lessonsInOrder") === "on",
+        videoCompletion: (["manual", "auto", "required"] as const).find((v) => v === formText(form, "videoCompletion")) ?? "manual",
         unlockLevel: formText(form, "unlockLevel") ? Number(formText(form, "unlockLevel")) : null,
       }),
     );
@@ -165,5 +197,15 @@ export async function reviewAssignmentAction(sub: string, courseId: string, subm
     const status = formText(form, "status") === "approved" ? "approved" : "changes";
     await asUser((tx) => reviewAssignment(tx, sub, submissionId, { status, feedback: formText(form, "feedback") }));
     revalidatePath(path(sub, courseId));
+  });
+}
+
+/** "Build with AI": a draft course outline from a description, with the account's own AI key (docs/COURSES.md "Build with AI"). */
+export async function buildCourseWithAiAction(sub: string, input: { description: string }): Promise<DataResult<{ id: string; title: string; summary: string; modules: number; lessons: number }>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const out = await buildCourseWithAi(asUser, s, input);
+    revalidatePath(path(sub));
+    return out;
   });
 }

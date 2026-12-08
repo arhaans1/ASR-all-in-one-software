@@ -1,0 +1,424 @@
+import "server-only";
+import {
+  accountTimeZone,
+  addMemberByEmail,
+  addTeamComment,
+  approveJoinRequest,
+  approvePendingPost,
+  createTeamPost,
+  declineJoinRequest,
+  declinePendingPost,
+  deleteComment,
+  deleteCommunity,
+  deleteCommunityEvent,
+  deleteScheduledPost,
+  eventInputValue,
+  getCommunity,
+  getPost,
+  listComments,
+  listCommunityEvents,
+  listJoinRequests,
+  listMembers,
+  listPendingPosts,
+  listPosts,
+  listScheduledPosts,
+  saveCommunityEvent,
+  setJoinSettings,
+  setMemberChat,
+  setPollClosed,
+  setPostApproval,
+  scheduleTeamPost,
+  sendReplyNotice,
+  setMemberStatus,
+  setPostPinned,
+  UserFacingError,
+} from "@asr/core";
+import type { UserTx } from "@asr/db";
+import { z } from "zod";
+import { requireModuleAccess } from "./access";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+/**
+ * Community team posts and events (docs/COMMUNITY.md), as the connected person: RLS decides (Community module; events
+ * need "Moderate the community", pinning is admin-only). Emailing a post to members stays in the app (Email members).
+ */
+
+const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Use YYYY-MM-DDTHH:MM");
+
+export function communityTools(tool: ToolFn, ctx: McpCtx) {
+  const account = async (sub?: string) => {
+    const a = await ctx.account(sub);
+    requireModuleAccess(a, "community");
+    return a;
+  };
+  /** The community in this account, with its channels. */
+  const community = async (tx: UserTx, sub: string, id: string) => {
+    const c = await getCommunity(tx, sub, id);
+    if (!c) throw new UserFacingError("No community with that id (list_communities shows them).");
+    return c;
+  };
+  const adminUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/community/${id}`;
+
+  tool(
+    "list_community_posts",
+    "A community's newest posts (pinned first, up to 100), optionally in one channel: title, text, image, author, likes, comments and poll results; plus the scheduled team posts waiting to go out (times in the account's time zone) and the channels.",
+    { ...subArg, community_id: z.uuid(), channel_id: z.uuid().optional() },
+    async ({ sub_account_id, community_id, channel_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const c = await community(tx, sub, community_id);
+        const [posts, scheduled, tz] = await Promise.all([listPosts(tx, community_id, channel_id), listScheduledPosts(tx, sub, community_id), accountTimeZone(tx, sub)]);
+        return {
+          channels: c.channels.map((ch) => ({ id: ch.id, name: ch.name, teamOnly: ch.teamOnly })),
+          posts: posts.map((p) => ({
+            id: p.id,
+            channelId: p.channelId,
+            title: p.title,
+            body: p.body,
+            imageUrl: p.imageUrl,
+            pinned: p.pinned,
+            likes: p.likeCount,
+            comments: p.commentCount,
+            author: p.authorName,
+            byTeam: p.authorIsTeam,
+            poll: p.pollOptions ? { answers: p.pollOptions, votes: p.pollCounts, closed: !!p.pollClosedAt } : null,
+            createdAt: p.createdAt,
+          })),
+          scheduled: scheduled.map((s) => ({ id: s.id, channelId: s.channelId, title: s.title, body: s.body, publishAt: eventInputValue(s.publishAt, tz), author: s.authorName })),
+          timeZone: tz,
+          url: adminUrl(sub, community_id),
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_community_post",
+    "Post in a community as the team (anyone with the Community module): channel (id or name), title, text, optional image (https, e.g. from upload_media) and poll (2-6 answers). With publish_at (YYYY-MM-DDTHH:MM on the account's clock) it waits and goes live then. Members aren't emailed; the team can use Email members on the post in the app.",
+    {
+      ...subArg,
+      community_id: z.uuid(),
+      channel: z.string().min(1).max(80).describe("The channel's id or name (list_community_posts shows them)"),
+      title: z.string().max(200).optional(),
+      body: z.string().min(1).max(10_000),
+      image_url: z.string().max(1000).optional(),
+      poll_answers: z.array(z.string().min(1).max(80)).max(6).optional(),
+      publish_at: localTime.optional(),
+    },
+    async ({ sub_account_id, community_id, channel, title, body, image_url, poll_answers, publish_at }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const c = await community(tx, sub, community_id);
+        const ch = c.channels.find((x) => x.id === channel) ?? c.channels.find((x) => x.name.toLowerCase() === channel.trim().toLowerCase());
+        if (!ch) throw new UserFacingError(`No channel "${channel}" in this community. Channels: ${c.channels.map((x) => x.name).join(", ")}.`);
+        const input = { channelId: ch.id, title: title ?? "", body, imageUrl: image_url ?? null, pollOptions: poll_answers?.join("\n") ?? null };
+        if (publish_at) {
+          const s = await scheduleTeamPost(tx, a.scope, community_id, { ...input, publishAt: publish_at });
+          return { scheduledId: s.id, publishAt: s.publishAt.toISOString(), url: adminUrl(sub, community_id) };
+        }
+        const id = await createTeamPost(tx, a.scope, community_id, input);
+        return { id, url: adminUrl(sub, community_id) };
+      });
+    },
+  );
+
+  tool(
+    "delete_scheduled_community_post",
+    "Delete a scheduled community post before it goes out (its author or a moderator).",
+    { ...subArg, scheduled_id: z.uuid() },
+    async ({ sub_account_id, scheduled_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => deleteScheduledPost(tx, a.scope.subAccountId, scheduled_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "pin_community_post",
+    "Pin a post to the top of its community, or unpin it (admins).",
+    { ...subArg, post_id: z.uuid(), pinned: z.boolean() },
+    async ({ sub_account_id, post_id, pinned }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => setPostPinned(tx, a.scope.subAccountId, post_id, pinned));
+      return { ok: true, pinned };
+    },
+  );
+
+  tool(
+    "list_community_events",
+    "A community's events (live calls, meet-ups) on the portal's Calendar tab: upcoming (default) or past, with start times on the account's clock.",
+    { ...subArg, community_id: z.uuid(), when: z.enum(["upcoming", "past"]).default("upcoming") },
+    async ({ sub_account_id, community_id, when }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        const [events, tz] = await Promise.all([listCommunityEvents(tx, community_id, when), accountTimeZone(tx, sub)]);
+        return {
+          timeZone: tz,
+          events: events.map((e) => ({ id: e.id, title: e.title, description: e.description, startsAt: eventInputValue(e.startsAt, tz), durationMinutes: e.durationMinutes, location: e.location, reminders: e.reminders })),
+          url: adminUrl(sub, community_id),
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "save_community_event",
+    'Add an event to a community, or change one (event_id; send every field again). Needs "Moderate the community". starts_at is on the account\'s clock (YYYY-MM-DDTHH:MM); location is a place or a link (e.g. a Zoom or Meet link); reminders "1d" / "1h" email members a day / an hour before.',
+    {
+      ...subArg,
+      community_id: z.uuid(),
+      event_id: z.uuid().optional(),
+      title: z.string().min(1).max(200),
+      description: z.string().max(5000).optional(),
+      starts_at: localTime,
+      duration_minutes: z.number().int().min(5).max(1440),
+      location: z.string().max(500).optional(),
+      reminders: z.array(z.enum(["1d", "1h"])).max(2).optional(),
+    },
+    async ({ sub_account_id, community_id, event_id, title, description, starts_at, duration_minutes, location, reminders }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const id = await ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        return saveCommunityEvent(tx, a.scope, community_id, {
+          id: event_id,
+          title,
+          description: description ?? "",
+          startsAt: starts_at,
+          durationMinutes: duration_minutes,
+          location: location ?? "",
+          reminders,
+          origin: new URL(ctx.origin).origin,
+        });
+      });
+      return { id, url: adminUrl(sub, community_id) };
+    },
+  );
+
+  tool(
+    "delete_community_event",
+    'Delete a community event (needs "Moderate the community"). Ask the user first.',
+    { ...subArg, event_id: z.uuid() },
+    async ({ sub_account_id, event_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => deleteCommunityEvent(tx, a.scope.subAccountId, event_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  // ── Waiting posts and join requests (docs/COMMUNITY.md "Post approval", "Joining groups") ──
+  tool(
+    "list_community_waiting",
+    "What's waiting for a moderator in a community: members' posts held for approval (oldest first) and requests to join (with their answers to the group's questions).",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const c = await community(tx, sub, community_id);
+        const [posts, requests] = await Promise.all([listPendingPosts(tx, sub, community_id), listJoinRequests(tx, sub, community_id)]);
+        const channel = new Map(c.channels.map((ch) => [ch.id, ch.name]));
+        return {
+          posts: posts.map((p) => ({ id: p.id, channel: channel.get(p.channelId) ?? null, title: p.title, body: p.body, imageUrl: p.imageUrl, author: p.authorName, createdAt: p.createdAt })),
+          joinRequests: requests.map((r) => ({ id: r.id, name: r.name, email: r.email, answers: r.questions.map((q, i) => ({ question: q, answer: r.answers[i] ?? "" })), createdAt: r.createdAt })),
+          url: adminUrl(sub, community_id),
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "decide_community_post",
+    "Approve a member's waiting post (it goes up in the feed as theirs) or decline it (it's deleted). Admins and moderators. A declined post with a picture is declined in the app instead, so its picture is removed too.",
+    { ...subArg, community_id: z.uuid(), pending_id: z.uuid(), decision: z.enum(["approve", "decline"]) },
+    async ({ sub_account_id, community_id, pending_id, decision }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (decision === "approve") return { postId: await approvePendingPost(tx, sub, pending_id) };
+        const waiting = (await listPendingPosts(tx, sub, community_id)).find((p) => p.id === pending_id);
+        if (!waiting) throw new UserFacingError("That post isn't waiting any more (list_community_waiting shows what is).");
+        if (waiting.imageUrl) throw new UserFacingError(`This post has a picture: decline it in the app (${adminUrl(sub, community_id)}) so the picture is removed too.`);
+        await declinePendingPost(tx, sub, pending_id);
+        return { ok: true };
+      });
+    },
+  );
+
+  tool(
+    "decide_join_request",
+    "Approve a request to join a group (they become a member) or decline it. Admins and moderators.",
+    { ...subArg, request_id: z.uuid(), decision: z.enum(["approve", "decline"]) },
+    async ({ sub_account_id, request_id, decision }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        if (decision === "approve") await approveJoinRequest(tx, sub, request_id);
+        else await declineJoinRequest(tx, sub, request_id);
+      });
+      return { ok: true, decision };
+    },
+  );
+
+  // ── Members and comments (docs/COMMUNITY.md "Members", "Comments") ──
+  tool(
+    "list_community_members",
+    "A community's members (newest first, up to 1,000): name, email, active or removed, how they joined, when, and how many posts they wrote. Optionally only active or removed ones, or a name / email search.",
+    { ...subArg, community_id: z.uuid(), status: z.enum(["active", "removed"]).optional(), query: z.string().max(100).optional() },
+    async ({ sub_account_id, community_id, status, query }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        const q = query?.trim().toLowerCase();
+        const members = (await listMembers(tx, community_id)).filter((m) => (!status || m.status === status) && (!q || m.name.toLowerCase().includes(q) || (m.email ?? "").toLowerCase().includes(q)));
+        return { members, url: `${adminUrl(sub, community_id)}?tab=members` };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "add_community_member",
+    "Add someone to a community by email (a contact is made if there's none; a removed member comes back). No email is sent: they sign in at the student portal. Admins and moderators.",
+    { ...subArg, community_id: z.uuid(), email: z.string().max(254), name: z.string().max(120).optional() },
+    async ({ sub_account_id, community_id, email, name }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const contactId = await ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        return addMemberByEmail(tx, a.scope, community_id, { email, name });
+      });
+      return { contactId, url: `${adminUrl(sub, community_id)}?tab=members` };
+    },
+  );
+
+  tool(
+    "set_community_member_status",
+    "Remove a member from a community (they lose access; their posts stay) or bring a removed member back. Admins and moderators. Ask the user before removing someone.",
+    { ...subArg, member_id: z.uuid(), status: z.enum(["active", "removed"]) },
+    async ({ sub_account_id, member_id, status }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => setMemberStatus(tx, a.scope.subAccountId, member_id, status));
+      return { ok: true, status };
+    },
+  );
+
+  tool(
+    "get_community_post",
+    "One community post with its comments (oldest first: author, team or member, text, time).",
+    { ...subArg, post_id: z.uuid() },
+    async ({ sub_account_id, post_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const post = await getPost(tx, sub, post_id);
+        if (!post) throw new UserFacingError("No post with that id (list_community_posts shows them).");
+        const comments = await listComments(tx, post_id);
+        return {
+          post: { id: post.id, communityId: post.communityId, channelId: post.channelId, title: post.title, body: post.body, imageUrl: post.imageUrl, pinned: post.pinned, createdAt: post.createdAt },
+          comments,
+          url: `${adminUrl(sub, post.communityId)}/p/${post.id}`,
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "comment_on_community_post",
+    "Comment on a community post as the connected person (the team). The member who wrote the post gets the usual reply email if they want it. Show the user the comment before posting.",
+    { ...subArg, post_id: z.uuid(), text: z.string().min(1).max(5000) },
+    async ({ sub_account_id, post_id, text }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const id = await ctx.as(async (tx) => {
+        if (!(await getPost(tx, sub, post_id))) throw new UserFacingError("No post with that id (list_community_posts shows them).");
+        return addTeamComment(tx, a.scope, post_id, text);
+      });
+      // Same as the app: a failed reply email never fails the comment.
+      try {
+        await ctx.service((tx) => sendReplyNotice(tx, id, new URL(ctx.origin).origin));
+      } catch (error) {
+        console.error("reply email failed", error);
+      }
+      return { id };
+    },
+  );
+
+  tool(
+    "delete_community_comment",
+    "Delete a comment on a community post (moderators, or your own). Ask the user first.",
+    { ...subArg, comment_id: z.uuid() },
+    async ({ sub_account_id, comment_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => deleteComment(tx, a.scope.subAccountId, comment_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "set_community_settings",
+    "Change a community's member settings (admins); pass only what changes. post_approval: members' new posts wait for an admin or moderator (list_community_waiting, decide_community_post). join_mode (groups without a course only): closed (added by the team or a product), open (join with one click in the portal) or request (they answer up to 3 join_questions; approve with decide_join_request). member_chat (main community only): members can message each other one to one.",
+    {
+      ...subArg,
+      community_id: z.uuid(),
+      post_approval: z.boolean().optional(),
+      join_mode: z.enum(["closed", "open", "request"]).optional(),
+      join_questions: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+      member_chat: z.boolean().optional(),
+    },
+    async ({ sub_account_id, community_id, post_approval, join_mode, join_questions, member_chat }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const c = await ctx.as((tx) => getCommunity(tx, sub, community_id));
+      if (!c) throw new UserFacingError("No community with that id in this client account.");
+      if (member_chat !== undefined && c.kind !== "general") throw new UserFacingError("Member chat is a setting of the main community.");
+      await ctx.as(async (tx) => {
+        if (post_approval !== undefined) await setPostApproval(tx, sub, community_id, post_approval);
+        if (join_mode !== undefined || join_questions !== undefined) {
+          await setJoinSettings(tx, sub, community_id, { mode: join_mode ?? c.joinMode, questions: (join_questions ?? c.joinQuestions).join("\n") });
+        }
+        if (member_chat !== undefined) await setMemberChat(tx, sub, member_chat);
+      });
+      const now = (await ctx.as((tx) => getCommunity(tx, sub, community_id)))!;
+      return { id: now.id, postApproval: now.postApproval, joinMode: now.joinMode, joinQuestions: now.joinQuestions, memberChat: now.kind === "general" ? now.memberChat : undefined };
+    },
+  );
+
+  tool(
+    "close_community_poll",
+    "Close a post's poll (members can no longer vote; results stay), or open it again with closed false. Admins and moderators.",
+    { ...subArg, post_id: z.uuid(), closed: z.boolean().default(true) },
+    async ({ sub_account_id, post_id, closed }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => setPollClosed(tx, a.scope.subAccountId, post_id, closed));
+      return { ok: true, closed };
+    },
+  );
+
+  tool(
+    "delete_community",
+    "Delete a group with its channels, posts and members' place in it (admins). The main community can't be deleted (set it to draft with update_community). Ask the user first.",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (!(await ctx.as((tx) => getCommunity(tx, sub, community_id)))) throw new UserFacingError("No community with that id in this client account.");
+      await ctx.as((tx) => deleteCommunity(tx, sub, community_id));
+      if (await ctx.as((tx) => getCommunity(tx, sub, community_id))) throw new UserFacingError("Only admins can delete a group.");
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+}

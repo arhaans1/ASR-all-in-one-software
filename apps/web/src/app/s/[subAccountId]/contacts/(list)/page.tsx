@@ -1,28 +1,40 @@
 import {
+  BULK_BUILTIN_FIELDS,
   canManage,
   cleanFilter,
+  contactCells,
+  contactColumnOptions,
+  contactColumnsCookie,
+  contactSortCookie,
   contactDisplayName,
   decodeFilter,
   describeFilter,
   encodeFilter,
+  formatCustomValue,
   listAccountPeople,
   listContacts,
+  parseContactSort,
   listCustomFields,
+  listCustomObjects,
   listPipelinesWithStages,
   listSmartLists,
   listTags,
   listWorkflows,
+  manualActionCounts,
   oneByOne,
+  parseContactColumns,
   visibleModules,
   type ContactFilter,
 } from "@asr/core";
-import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
+import { cookies } from "next/headers";
+import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, PhoneCall, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createContactAction } from "../actions";
 import { AddAnyway } from "../add-anyway";
 import { ContactFields } from "../contact-fields";
+import { ColumnsPicker } from "./columns-picker";
 import { ContactsTable } from "./contacts-table";
 import { FilterBuilder } from "./filter-builder";
 import { LiveSearch } from "./live-search";
@@ -57,7 +69,9 @@ export default async function ContactsPage({
       const saveFilter = cleanFilter(tag ? { ...filter, tagsAll: [...(filter.tagsAll ?? []), tag] } : filter);
       const dirty = Boolean(active && encodeFilter(saveFilter) !== encodeFilter(active.filter));
       const query = { ...filter, ...(tag ? { tag } : {}) };
-      return { lists, active, filter, saveFilter, dirty, query, result: await listContacts(tx, subAccountId, { ...query, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }) };
+      // A header click's sort, kept in a cookie like the columns (docs/CONTACTS.md "Sort").
+      const sort = parseContactSort((await cookies()).get(contactSortCookie(subAccountId))?.value);
+      return { lists, active, filter, saveFilter, dirty, query, sort, result: await listContacts(tx, subAccountId, { ...query, sort, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }) };
     }),
   );
   const tagsLoad = startLoading(asUser((tx) => listTags(tx, subAccountId)));
@@ -68,22 +82,30 @@ export default async function ContactsPage({
   const canMerge = canEdit && can("contacts.delete");
   const canAskReview = can("reputation.send") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
   const canDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
+  const canBroadcast = manager && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations");
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
 
-  const [{ lists, active, filter, saveFilter, dirty, query, result }, tags, { fields, people, workflows, pipelines }] = await Promise.all([
+  const [{ lists, active, filter, saveFilter, dirty, query, sort, result }, tags, { fields, people, workflows, pipelines, manual, objects }] = await Promise.all([
     listLoad(),
     tagsLoad(),
     asUser(async (tx) => {
-      const [fields, people, workflows, pipelines] = await oneByOne(
+      const [fields, people, workflows, pipelines, manual, objects] = await oneByOne(
         () => listCustomFields(tx, subAccountId),
         () => listAccountPeople(tx, ctx.agency.id, subAccountId),
         async () => (canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : null),
         () => (canDeals ? listPipelinesWithStages(tx, subAccountId) : Promise.resolve([])),
+        () => manualActionCounts(tx, subAccountId, ctx.userId),
+        () => listCustomObjects(tx, subAccountId).catch(() => []),
       );
-      return { fields, people, workflows, pipelines };
+      return { fields, people, workflows, pipelines, manual, objects };
     }),
   ]);
   const q = filter.q ?? "";
+  // "Columns": this person's choice for this account, kept in a cookie (docs/CONTACTS.md "Choose columns").
+  const columnOptions = contactColumnOptions(fields);
+  const columnKeys = parseContactColumns((await cookies()).get(contactColumnsCookie(subAccountId))?.value, columnOptions);
+  const columnLabel = new Map(columnOptions.map((o) => [o.key, o.label]));
+  const fieldDef = new Map(fields.map((f) => [f.key, f]));
 
   const base = `/s/${subAccountId}/contacts`;
   const here = contactsHref(base, { list: active?.id, filter, listFilter: active?.filter, tag });
@@ -98,7 +120,14 @@ export default async function ContactsPage({
   const stageName = new Map(pipelines.flatMap((p) => p.stages.map((s) => [s.id, s.name] as const)));
   const chips = describeFilter(
     { ...filter, q: undefined },
-    { field: (k) => fieldLabel.get(k) ?? k, person: (id) => personName.get(id) ?? "someone", pipeline: (id) => pipelineName.get(id) ?? "a pipeline", stage: (id) => stageName.get(id) ?? "a stage" },
+    { field: (k) => fieldLabel.get(k) ?? k, person: (id) => personName.get(id) ?? "someone", pipeline: (id) => pipelineName.get(id) ?? "a pipeline",
+      stage: (id) => stageName.get(id) ?? "a stage",
+      object: (id) => objects.find((o) => o.id === id)?.name ?? "custom object",
+      objectField: (id, key) => {
+        const o = objects.find((x) => x.id === id);
+        return (key === "$name" ? o?.primaryLabel : o?.fields.find((fd) => fd.key === key)?.label) ?? key;
+      },
+    },
   );
   const exportParams = new URLSearchParams({ ...(encodeFilter(filter) ? { f: encodeFilter(filter) } : {}), ...(tag ? { tag } : {}) });
   // On an edited smart list, "Clear filters" goes back to the list's own filters; otherwise to all contacts.
@@ -128,6 +157,11 @@ export default async function ContactsPage({
             <ButtonLink href={`${base}/tasks`} variant="ghost" size="md">
               <ListTodo /> Tasks
             </ButtonLink>
+            {manual.all > 0 ? (
+              <ButtonLink href={`${base}/manual-actions`} variant="ghost" size="md">
+                <PhoneCall /> Manual actions <Badge>{manual.all}</Badge>
+              </ButtonLink>
+            ) : null}
             <ButtonLink href={`${base}/companies`} variant="ghost" size="md">
               <Building2 /> Companies
             </ButtonLink>
@@ -190,7 +224,10 @@ export default async function ContactsPage({
           fields={fields.map((f) => ({ value: f.key, label: f.label, type: f.type }))}
           people={people.map((p) => ({ value: p.userId, label: p.name }))}
           pipelines={pipelines}
+          objects={objects.map((o) => ({ id: o.id, name: o.name, primaryLabel: o.primaryLabel, fields: o.fields.map((fd) => ({ key: fd.key, label: fd.label })) }))}
+          subAccountId={subAccountId}
         />
+        <ColumnsPicker subAccountId={subAccountId} options={columnOptions} current={columnKeys} />
         <TagFilter tags={tags} current={tag} href={contactsHref(base, { list: active?.id, filter, listFilter: active?.filter })} />
         {filtered ? (
           <ButtonLink href={clearHref} variant="ghost" size="sm">
@@ -232,7 +269,7 @@ export default async function ContactsPage({
       ) : (
         <>
           <ContactsTable
-            key={`${here}|${pageNum}`}
+            key={`${here}|${pageNum}|${sort.key}|${sort.desc}`}
             subAccountId={subAccountId}
             canDelete={manager}
             canEdit={canEdit}
@@ -243,7 +280,15 @@ export default async function ContactsPage({
             workflows={workflows ? workflows.map((w) => ({ value: w.id, label: w.name })) : null}
             stages={canDeals && can("opportunities.create") ? pipelines.flatMap((p) => p.stages.map((st) => ({ value: st.id, label: `${p.name} · ${st.name}` }))) : null}
             canAskReview={canAskReview}
+            exportHref={`${base}/export?${exportParams}`}
+            sort={sort}
+            canBroadcast={canBroadcast}
+            fields={[
+              ...BULK_BUILTIN_FIELDS.map((f) => ({ key: f.key, label: f.label, type: "text", options: [] })),
+              ...fields.filter((f) => !f.readOnly).map((f) => ({ key: `cf:${f.key}`, label: f.label, type: f.type, options: f.options })),
+            ]}
             knownTags={tags.map((t) => t.tag)}
+            columns={columnKeys.map((key) => ({ key, label: columnLabel.get(key) ?? key }))}
             rows={result.rows.map((c) => ({
               id: c.id,
               name: contactDisplayName(c),
@@ -252,6 +297,14 @@ export default async function ContactsPage({
               phone: c.phone,
               tags: c.tags,
               added: formatDate(c.createdAt),
+              cells: contactCells(c, columnKeys, {
+                date: (d) => formatDate(d),
+                owner: (id) => personName.get(id) ?? "",
+                custom: (key, value) => {
+                  const def = fieldDef.get(key);
+                  return def ? formatCustomValue(def, value) : "";
+                },
+              }),
             }))}
           />
           <div className="mt-4 flex items-center justify-between text-sm text-muted">

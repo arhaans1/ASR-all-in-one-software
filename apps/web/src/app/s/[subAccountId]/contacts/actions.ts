@@ -8,8 +8,10 @@ import {
   bulkAddToPipeline,
   bulkDeleteContacts,
   bulkEnroll,
+  createBroadcastForContacts,
   bulkRemoveTag,
   bulkSetDnd,
+  bulkSetField,
   bulkSetOwner,
   canManage,
   cleanFilter,
@@ -219,6 +221,20 @@ export async function bulkDndAction(subAccountId: string, target: BulkTarget, ch
   });
 }
 
+/** "Update field": sets one field (Company, Source or a custom field) to a value on the contacts, or clears it with null. */
+export async function bulkFieldAction(subAccountId: string, target: BulkTarget, field: string, value: string | null): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const { n, total } = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return { n: ids.length ? await bulkSetField(tx, subAccountId, ids, field, value) : 0, total: ids.length };
+    });
+    revalidatePath(listPath(subAccountId));
+    const same = total - n;
+    return { message: `${value === null ? "Cleared the field on" : "Updated"} ${people(n)}.${same > 0 ? ` ${people(same)} already ${same === 1 ? "was" : "were"} like that.` : ""}` };
+  });
+}
+
 /** A new open deal in a stage for each contact; contacts with an open deal in that pipeline are skipped. */
 export async function bulkPipelineAction(subAccountId: string, target: BulkTarget, stageId: string): Promise<ActionState> {
   return runAction(async () => {
@@ -231,6 +247,20 @@ export async function bulkPipelineAction(subAccountId: string, target: BulkTarge
     const skipped = total - n;
     return { message: `Added ${n.toLocaleString("en-IN")} ${n === 1 ? "deal" : "deals"}.${skipped > 0 ? ` ${people(skipped)} with an open deal in that pipeline were skipped.` : ""}` };
   });
+}
+
+/**
+ * GHL's bulk "Send email / WhatsApp": a draft broadcast to exactly these contacts (up to 5,000), then the broadcast
+ * editor to write the message and send or schedule it (docs/CONTACTS.md "Bulk actions").
+ */
+export async function bulkBroadcastAction(subAccountId: string, target: BulkTarget): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    id = await asUser(async (tx) => createBroadcastForContacts(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, await targetIds(tx, subAccountId, target)));
+  });
+  if (state?.error) return state;
+  redirect(`/s/${subAccountId}/broadcasts/${id}`);
 }
 
 /** Starts an active automation for the contacts. Contacts already in it are skipped. */

@@ -3,9 +3,10 @@ import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 
-export { buttonEventOf, cleanButtonEvents, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
+export { buttonEventOf, cleanButtonEvents, EVERGREEN_MAX_MINUTES, evergreenMinutes, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
 export { SOCIAL_NETWORKS, SOCIAL_NETWORK_KEYS, type SocialNetwork } from "./social-networks";
+export { mapLinks } from "./page-links";
 
 /**
  * Pages are a list of typed sections that our components render (no drag-and-drop canvas).
@@ -98,6 +99,18 @@ export const imageSection = z.object({
   caption: z.string().nullable(),
 });
 
+/** A picture beside a heading, text, a ticked list and an optional button (GHL's image feature), on either side. */
+export const splitSection = z.object({
+  type: z.literal("split"),
+  heading: z.string().nullable(),
+  body: z.string().describe("A short paragraph; separate paragraphs with a blank line"),
+  bullets: z.array(z.object({ text: z.string() })).max(8).describe("0 to 6 short benefit lines, shown with ticks"),
+  imageUrl,
+  imageSide: z.enum(["left", "right"]),
+  ctaLabel: z.string().nullable(),
+  ctaHref: href,
+});
+
 export const ctaSection = z.object({
   type: z.literal("cta"),
   heading: z.string(),
@@ -133,7 +146,7 @@ export const videoSection = z.object({
 export const countdownSection = z.object({
   type: z.literal("countdown"),
   heading: z.string().nullable(),
-  endsAt: z.string().describe('When it ends: an ISO date-time like "2026-03-14T19:00:00+05:30", or "" if unknown'),
+  endsAt: z.string().describe('When it ends: an ISO date-time like "2026-03-14T19:00:00+05:30", "evergreen:<minutes>" for a timer that starts at each visitor\'s first visit (e.g. "evergreen:1440" for 24 hours), or "" if unknown'),
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
@@ -188,16 +201,6 @@ export const mapSection = z.object({
   zoom: z.number().int().min(3).max(20).describe("15 shows the area, 17 the street, 12 the city"),
 });
 
-/** Google's public map embed and a directions link for an address (no key needed). Null without an address. */
-export function mapLinks(address: string, zoom: number): { embed: string; directions: string } | null {
-  const q = address.trim();
-  if (!q) return null;
-  const z = Math.min(20, Math.max(3, Math.round(zoom) || 15));
-  return {
-    embed: `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`,
-    directions: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`,
-  };
-}
 
 const menuLinks = (max: number) => z.array(z.object({ label: z.string(), href })).max(max);
 
@@ -207,6 +210,59 @@ export const headerSection = z.object({
   brandName: z.string().describe("Shown when there is no logo"),
   imageUrl: imageUrl.describe("Logo: https:// image URL, or null to show the name"),
   links: menuLinks(8).describe("Up to 6 menu links"),
+  ctaLabel: z.string().nullable(),
+  ctaHref: href,
+  sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
+});
+
+/** A progress bar for multi-step funnels ("Almost there: step 2 of 2"), filled to a percentage. */
+export const progressSection = z.object({
+  type: z.literal("progress"),
+  label: z.string(),
+  percent: z.number().int().min(0).max(100),
+});
+
+/** An audio player for an https .mp3 / .m4a / .ogg / .wav link (a podcast episode, a guided audio). */
+export const audioSection = z.object({
+  type: z.literal("audio"),
+  heading: z.string().nullable(),
+  audioUrl: z.string().describe('https link to an audio file, or "" if none was given (never invent links)'),
+});
+
+/** Tabs: a heading and 2 to 6 tabs (a label and a paragraph each), e.g. "Who it's for", "What you get", "How it works". */
+export const tabsSection = z.object({
+  type: z.literal("tabs"),
+  heading: z.string().nullable(),
+  items: z.array(z.object({ label: z.string().describe("A short tab name (1 to 3 words)"), body: z.string() })).max(6).describe("2 to 4 tabs"),
+});
+
+/** An image slider (carousel): pictures one at a time with arrows and dots, optionally moving on by itself. */
+export const sliderSection = z.object({
+  type: z.literal("slider"),
+  heading: z.string().nullable(),
+  slides: z.array(z.object({ imageUrl, alt: z.string(), caption: z.string().nullable() })).max(12),
+  autoplay: z.boolean().describe("Moves to the next picture every 5 seconds"),
+});
+
+/** The account's real reviews (docs/REPUTATION.md "Reviews widget"): the ones the team shows, each allowed by the customer. */
+export const reviewsSection = z.object({
+  type: z.literal("reviews"),
+  heading: z.string().nullable(),
+  limit: z.number().int().min(1).max(24).describe("How many reviews to show, newest first"),
+});
+
+/** A divider: a line, dots or just space between sections. */
+export const dividerSection = z.object({
+  type: z.literal("divider"),
+  style: z.enum(["line", "dots", "space"]),
+  size: z.enum(["sm", "md", "lg"]).describe("How much space around it"),
+});
+
+/** A thin announcement bar (an offer, an event, a deadline): a short line, an optional countdown and button; can stay at the top. */
+export const barSection = z.object({
+  type: z.literal("bar"),
+  text: z.string().describe("One short line"),
+  endsAt: z.string().describe('Optional countdown to an ISO date-time, "evergreen:<minutes>" from each visitor\'s first visit, or "" for none; the timer is hidden once it has passed'),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
   sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
@@ -239,12 +295,16 @@ export const SECTION_SCHEMAS = [
   faqSection,
   textSection,
   imageSection,
+  splitSection,
   ctaSection,
   formSection,
   bookingSection,
   videoSection,
   countdownSection,
   gallerySection,
+  sliderSection,
+  tabsSection,
+  reviewsSection,
   logosSection,
   stepsSection,
   teamSection,
@@ -252,16 +312,21 @@ export const SECTION_SCHEMAS = [
   mapSection,
   headerSection,
   footerSection,
+  barSection,
+  progressSection,
+  audioSection,
+  dividerSection,
   codeSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
  * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
- * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar
- * and footer (shared across a site's pages), and the map (a real address).
+ * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
+ * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
+ * files), the map (a real address), the image slider (real pictures), dividers (layout only) and reviews (real customers' words).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, mapSection];
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -278,12 +343,16 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   faq: "FAQ",
   text: "Text",
   image: "Image",
+  split: "Image and text",
   cta: "Call to action",
   form: "Form",
   booking: "Booking calendar",
   video: "Video",
   countdown: "Countdown",
   gallery: "Gallery",
+  slider: "Image slider",
+  tabs: "Tabs",
+  reviews: "Reviews",
   logos: "Logos",
   steps: "Steps",
   team: "Team",
@@ -291,6 +360,10 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   map: "Map",
   header: "Header menu",
   footer: "Footer",
+  bar: "Announcement bar",
+  progress: "Progress bar",
+  audio: "Audio",
+  divider: "Divider / space",
   code: "Custom code",
 };
 
@@ -330,7 +403,14 @@ export const aiSectionSchema = z.object({ section: aiSectionUnion });
 export const buttonEventsSchema = z.unknown().transform(cleanButtonEvents);
 
 /** A stored section: the same fields plus a stable id for editing (and its buttons' Meta events, if any). */
-export type StoredSection = Section & { id: string; events?: ButtonEvents };
+/** A section's own background (docs/FUNNELS.md "Section backgrounds"); none = the page's. */
+export const SECTION_TONES = ["soft", "brand", "dark", "light"] as const;
+export type SectionTone = (typeof SECTION_TONES)[number];
+
+/** `globalId`: the global section this is a copy of (docs/FUNNELS.md "Global sections"). */
+/** `hideOn`: left out of the live page on phones or on computers (docs/FUNNELS.md "Show on phones or computers"). */
+/** `tone`: the section's own background. */
+export type StoredSection = Section & { id: string; events?: ButtonEvents; globalId?: string; hideOn?: "mobile" | "desktop"; tone?: SectionTone };
 
 /** A page's popup form: buttons linking to "#popup" open it (a dialog on desktop, a bottom sheet on phones). */
 export const popupSchema = z.object({
@@ -348,6 +428,16 @@ export const popupSchema = z.object({
   kicker: z.string().max(120).nullable().optional(),
   price: z.string().max(40).nullable().optional(),
   offer: z.string().max(160).nullable().optional(),
+  /**
+   * Opening by itself (docs/FUNNELS.md "Pop-up triggers"; GHL's pop-up timing): after some seconds, after scrolling
+   * part of the page, or when the mouse leaves towards the browser's tabs (exit intent, computers only). Buttons and
+   * "#popup" links open it as before. `autoRepeat`: once per visit (the tab), once a week, or on every page view.
+   * Never again on that browser once the form was sent from the pop-up.
+   */
+  autoOpen: z.enum(["off", "delay", "scroll", "exit"]).optional(),
+  autoDelay: z.number().int().min(1).max(300).optional(),
+  autoScroll: z.number().int().min(10).max(100).optional(),
+  autoRepeat: z.enum(["visit", "week", "always"]).optional(),
 });
 export type PagePopup = z.infer<typeof popupSchema>;
 
@@ -372,10 +462,20 @@ export const MAX_PAGE_HTML = 400_000;
 export const pageHtmlSchema = z.string().trim().min(1, "Add the page's HTML").max(MAX_PAGE_HTML, "The page is too large (400 KB at most)");
 export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeof content.html === "string";
 
+/** The most sections one page can have. */
+export const MAX_PAGE_SECTIONS = 40;
+
 export const pageContentSchema = z.object({
   theme: themeSchema,
   seo: storedSeoSchema,
-  sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional() }))).max(40),
+  sections: z
+    .array(
+      z.intersection(
+        sectionSchema,
+        z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), tone: z.enum(SECTION_TONES).optional() }),
+      ),
+    )
+    .max(MAX_PAGE_SECTIONS),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),
@@ -439,6 +539,26 @@ export function blankSection(type: SectionType): Section {
       return { type, brandName: "Your business", imageUrl: null, links: [{ label: "Services", href: "#features" }, { label: "Pricing", href: "#pricing" }, { label: "FAQ", href: "#faq" }], ctaLabel: "Contact us", ctaHref: "#contact", sticky: true };
     case "footer":
       return { type, heading: "Your business", body: "Your address\nPhone or email", links: [{ label: "Privacy policy", href: "" }, { label: "Terms", href: "" }] };
+    case "split":
+      return { type, heading: "Why it works", body: "Say in a sentence or two what makes this different.", bullets: [{ text: "First benefit" }, { text: "Second benefit" }, { text: "Third benefit" }], imageUrl: null, imageSide: "left", ctaLabel: null, ctaHref: "#contact" };
+    case "bar":
+      return { type, text: "Limited offer: 20% off this week only", endsAt: "", ctaLabel: "Claim offer", ctaHref: POPUP_HREF, sticky: true };
+    case "progress":
+      return { type, label: "Almost there: step 2 of 2", percent: 50 };
+    case "audio":
+      return { type, heading: "Listen", audioUrl: "" };
+    case "tabs":
+      return { type, heading: "Everything you need to know", items: [
+        { label: "Who it's for", body: "Say who this is for and the problem they have." },
+        { label: "What you get", body: "List what's included." },
+        { label: "How it works", body: "Explain the steps from signing up to getting results." },
+      ] };
+    case "slider":
+      return { type, heading: null, slides: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })), autoplay: true };
+    case "divider":
+      return { type, style: "line", size: "md" };
+    case "reviews":
+      return { type, heading: "What our customers say", limit: 6 };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

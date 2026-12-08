@@ -46,6 +46,9 @@ export function directDownloadUrl(raw: string): string {
   }
   const host = url.hostname.toLowerCase();
   if (host === "drive.google.com" || host === "docs.google.com") {
+    // A Google Docs document: its Word export (docs import; for media it's then refused as not an image).
+    const doc = host === "docs.google.com" ? /^\/document\/(?:u\/\d+\/)?d\/([\w-]{20,})/.exec(url.pathname)?.[1] : undefined;
+    if (doc) return `https://docs.google.com/document/d/${doc}/export?format=docx`;
     const id = /\/file\/d\/([\w-]{10,})/.exec(url.pathname)?.[1] ?? url.searchParams.get("id");
     if (!id || !/^[\w-]{10,}$/.test(id)) throw new UserFacingError("Use a Google Drive file link (Share → Copy link), not a folder.");
     return `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
@@ -128,9 +131,9 @@ export function mediaImportPath(subAccountId: string, folder: string, data: Buff
   return `${subAccountId}/${safe}/${createHash("sha256").update(data).digest("hex").slice(0, 40)}.${ext}`;
 }
 
-/** The person may add files to this account's library (the media bucket's insert policy); runs as them. */
+/** The person may add files to this account's Library (the media and library buckets' insert policies); runs as them. */
 export async function canAddMedia(tx: UserTx, subAccountId: string): Promise<boolean> {
-  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.media_can(${subAccountId}::uuid) as ok`);
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.library_can(${subAccountId}::uuid) as ok`);
   return row?.ok === true;
 }
 
@@ -139,10 +142,19 @@ export async function findMediaByPath(tx: UserTx, subAccountId: string, path: st
   return row ?? null;
 }
 
-export type MediaImportStore = { put(path: string, data: Buffer, mime: string): Promise<void>; remove(path: string): Promise<void>; publicUrl(path: string): string };
+export type MediaImportStore = {
+  put(path: string, data: Buffer, mime: string): Promise<void>;
+  remove(path: string): Promise<void>;
+  publicUrl(path: string): string;
+  /** A short-lived link (private "library" bucket); made only after the person's own read of the row passed RLS. */
+  signedUrl(path: string, seconds: number, download?: string): Promise<string>;
+};
 
-/** Storage with the server key, used only for MCP media imports after canAddMedia (see the top of this file). */
-export function mediaImportStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): MediaImportStore {
+/**
+ * Storage with the server key, used only for MCP imports after canAddMedia (see the top of this file). `bucket`:
+ * "media" (public images and videos) or "library" (private documents).
+ */
+export function mediaImportStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch, bucket: string = MEDIA_BUCKET): MediaImportStore {
   const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
   const key = env.SUPABASE_SECRET_KEY ?? "";
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
@@ -152,7 +164,7 @@ export function mediaImportStore(env: Record<string, string | undefined> = proce
   };
   return {
     async put(path, data, mime) {
-      const res = await f(`${base}/storage/v1/object/${MEDIA_BUCKET}/${enc(path)}`, {
+      const res = await f(`${base}/storage/v1/object/${bucket}/${enc(path)}`, {
         method: "POST",
         // Same path = same bytes (named by content), so writing it again is harmless.
         headers: { ...headers(), "content-type": mime, "cache-control": "max-age=31536000", "x-upsert": "true" },
@@ -162,8 +174,19 @@ export function mediaImportStore(env: Record<string, string | undefined> = proce
       if (!res.ok) throw new Error(`Storage upload failed (${res.status})`);
     },
     async remove(path) {
-      await f(`${base}/storage/v1/object/${MEDIA_BUCKET}`, { method: "DELETE", headers: { ...headers(), "content-type": "application/json" }, body: JSON.stringify({ prefixes: [path] }), signal: AbortSignal.timeout(30_000) });
+      await f(`${base}/storage/v1/object/${bucket}`, { method: "DELETE", headers: { ...headers(), "content-type": "application/json" }, body: JSON.stringify({ prefixes: [path] }), signal: AbortSignal.timeout(30_000) });
     },
     publicUrl: (path) => mediaPublicUrl(path, base),
+    async signedUrl(path, seconds, download) {
+      const res = await f(`${base}/storage/v1/object/sign/${bucket}/${enc(path)}`, {
+        method: "POST",
+        headers: { ...headers(), "content-type": "application/json" },
+        body: JSON.stringify({ expiresIn: seconds }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!res.ok) throw new Error(`Storage sign failed (${res.status})`);
+      const { signedURL } = (await res.json()) as { signedURL: string };
+      return `${base}/storage/v1${signedURL}${download ? `&download=${encodeURIComponent(download)}` : ""}`;
+    },
   };
 }
