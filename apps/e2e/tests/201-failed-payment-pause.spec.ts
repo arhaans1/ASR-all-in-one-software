@@ -13,10 +13,10 @@ test("failed recurring payment: access paused, shown on the contact and in Payme
     values (${agencyId}, ${subAccountId}, 'Club membership', 99900, 'subscription', 'month', 1, ${course!.id}) returning id`;
   const providerSub = `sub_e2e${Date.now()}`;
   const [sub] = await db<{ id: string }[]>`
-    insert into subscriptions (agency_id, sub_account_id, product_id, product_name, contact_id, provider, provider_ref, provider_subscription_id,
-      billing, status, amount, currency, interval, interval_count, paid_count, started_at)
-    values (${agencyId}, ${subAccountId}, ${product!.id}, 'Club membership', ${contact!.id}, 'razorpay', ${providerSub}, ${providerSub},
-      'subscription', 'active', 99900, 'INR', 'month', 1, 1, now()) returning id`;
+    insert into subscriptions (id, agency_id, sub_account_id, product_id, product_name, contact_id, provider, provider_ref, provider_subscription_id,
+      billing, status, amount, currency, interval, interval_count, paid_count, started_at, customer)
+    values (gen_random_uuid(), ${agencyId}, ${subAccountId}, ${product!.id}, 'Club membership', ${contact!.id}, 'razorpay', ${providerSub}, ${providerSub},
+      'subscription', 'active', 99900, 'INR', 'month', 1, 1, now(), ${db.json({ name: "Ravi Kumar", email: "ravi.dunning@e2e.test" })}) returning id`;
   await db`insert into course_enrollments ${db({ ...ids, course_id: course!.id, contact_id: contact!.id, source: "payment", status: "active" })}`;
 
   // The renewal fails (what the verified Razorpay webhook calls).
@@ -34,7 +34,7 @@ test("failed recurring payment: access paused, shown on the contact and in Payme
   await expect(failure.getByText("Unpaid")).toBeVisible();
   await expect(failure.getByText(/999/)).toBeVisible();
   const access = page.getByRole("list", { name: "Course and community access" });
-  await expect(access.getByRole("listitem").filter({ hasText: "Strength Club" }).getByText("Removed", { exact: true })).toBeVisible();
+  await expect(access.getByRole("listitem").filter({ hasText: "Strength Club" }).getByText("Removed", { exact: true }).first()).toBeVisible();
 
   await page.goto(`/s/${subAccountId}/payments`);
   await expect(page.getByRole("row").filter({ hasText: "Club membership" }).getByText("Access paused")).toBeVisible();
