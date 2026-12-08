@@ -341,6 +341,21 @@ it is admin-only).
 | `get_chat_widget` | The widget's settings and `embedCode` (paste before `</body>`), or `widget: null` if it isn't set up. |
 | `update_chat_widget` | Sets it up or changes it; only what's passed changes: `enabled`, `title`, `greeting`, `color` (#rrggbb), `ask_phone`, `hours` (`on`, `days`, `from`, `to` in the account's time zone), `away_message`, `position` (left / right). Returns the `embedCode`. |
 
+## Social planner
+
+Needs the Social planner module. Every change runs as the connected person, so the planner's rules apply (RLS and
+`app.social_post_rules`; approval when the account requires it). Accounts are connected in the app, and posts go out
+from the planner's publisher at their time. There's no "post now".
+
+| Tool | What it does |
+|---|---|
+| `list_social_accounts` | Connected Facebook Pages and Instagram accounts (`id`, `platform`, `name`, `followers`, `status`) and `requireApproval`. |
+| `list_social_posts` | Posts between `from` and `to` (default: the last 7 days to 30 days ahead; at most 120 days), plus drafts without a date (`include_undated`, default true), optionally one `status`. Each has its accounts' status, link and insights. |
+| `create_social_post` | `body`, `media_ids` (media library ids from `upload_media`; several images make a carousel), `format` post / reel, `first_comment`, `account_ids`, `account_texts` (account id → its own text), `scheduled_at` (ISO with offset) and `action`: `draft`, `approval` or `schedule`. Checked against Meta's limits first. |
+| `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
+| `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
+| `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+
 ## Attribution
 
 Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md).
