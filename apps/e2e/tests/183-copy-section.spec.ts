@@ -54,7 +54,10 @@ test("page editor: copy a section to another page's draft, at the end or the top
   await section("Our promise").getByRole("button", { name: "Copy to another page" }).click();
   await page.getByRole("dialog", { name: "Copy to another page" }).getByLabel("Page").selectOption({ label: "Thank you (/copy-thanks)" });
   await page.getByRole("dialog", { name: "Copy to another page" }).getByRole("button", { name: "Copy section" }).click();
-  await page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Open it" }).click();
+  // The toasts from the earlier copies are still stacking and animating, so a pointer click can keep missing the button.
+  const openIt = page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Open it" });
+  await expect(openIt).toBeVisible();
+  await openIt.dispatchEvent("click");
   await page.waitForURL(new RegExp(`pages/${target}`));
   await expect(page.getByText("Meet the doctor", { exact: true })).toBeVisible();
   await expect(page.getByText("Our promise", { exact: true })).toHaveCount(2);
