@@ -292,6 +292,10 @@ really watched for the set time → the booking calendar with qualifying questio
 - **The product** is made with the funnel (`<funnel>: video access`, the funnel's price) and goes on sale when the
   funnel is published. After paying, the checkout sends buyers straight to the watch page with a signed thank-you
   reference (`?asr_ty=`).
+- **The gateway** is the account's own: the product takes the first connected of Razorpay, PayU, Cashfree, Instamojo
+  and Stripe when the funnel is made, and **gateway** (`update_paid_vsl_funnel`, or the product's provider in
+  Payments) switches it to another connected one. PayU, Cashfree and Instamojo return through `/pay/return` like the
+  others, so the thank-you reference and the paid automations work the same (docs/PAYMENTS.md).
 - **The watch page** has a "VSL watch" section. It opens only for a paid order for the funnel's product (from that
   reference) or the contact's own signed watch link (`?v=`, sent by W2 and available as `{{funnel.watch_link}}`).
   Anyone else sees the locked message. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
@@ -303,7 +307,7 @@ really watched for the set time → the booking calendar with qualifying questio
   **Book button after**, else 10 min) the button appears, a note is added to the contact and the unlock tag
   (`fn-pvsl-watched`) starts W3 and moves the deal to Watched.
 - **Booking**: the booking page uses the funnel's calendar; its booking questions are the qualifying questions.
-- **MCP**: `create_paid_vsl_funnel`, `get_paid_vsl_funnel`, `update_paid_vsl_funnel` (price, video, unlock minutes,
+- **MCP**: `create_paid_vsl_funnel`, `get_paid_vsl_funnel`, `update_paid_vsl_funnel` (price, gateway, video, unlock minutes,
   calendar, WhatsApp channel, landing hero, pop-up, player, qualifying questions, stage names),
   `set_paid_vsl_followup` (the abandoned-payment follow-up), `list_paid_vsl_leads`, `list_paid_vsl_payments`,
   `get_vsl_watch_progress`; `list_funnels` (type `paid_vsl_call`), `publish_funnel` and `delete_funnel` work as for
