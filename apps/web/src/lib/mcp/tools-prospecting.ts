@@ -1,5 +1,5 @@
 import "server-only";
-import { getAgencyAccess, getProspectAudit, listProspectAudits, runProspectAudit, UserFacingError, type ProspectAudit } from "@asr/core";
+import { deleteProspectAudit, getAgencyAccess, getProspectAudit, listProspectAudits, runProspectAudit, UserFacingError, type ProspectAudit } from "@asr/core";
 import { z } from "zod";
 import type { McpCtx, ToolFn } from "./context";
 
@@ -62,5 +62,19 @@ export function prospectingTools(tool: ToolFn, ctx: McpCtx) {
       return full(a, agency_id);
     },
     { readOnly: true },
+  );
+
+  tool(
+    "delete_website_audit",
+    "Delete a saved website audit (the person who ran it, or an admin who manages the team); its report link stops working. Ask the user first.",
+    { agency_id: z.uuid(), audit_id: z.uuid() },
+    async ({ agency_id, audit_id }) => {
+      await member(agency_id);
+      const a = await ctx.as((tx) => getProspectAudit(tx, audit_id));
+      if (!a || a.agencyId !== agency_id) throw new UserFacingError("No audit with that id in this agency.");
+      await ctx.as((tx) => deleteProspectAudit(tx, agency_id, audit_id));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 }
