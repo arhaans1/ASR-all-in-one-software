@@ -621,7 +621,8 @@ Deleting never removes data straight away. It archives the place, which can be r
   or by the platform owner during an owner visit (`app.can_agency_on`). They do this from the card's "…" menu,
   from the account's Settings, or with the MCP tools `delete_client_account` / `restore_client_account`.
   Name and time zone need `settings.edit` in the account. Changing its kind (client ↔ internal) also needs
-  `sub_accounts.create` (`app.update_sub_account`).
+  `sub_accounts.create` (`app.update_sub_account`), and so does changing who manages it (managed by the agency ↔
+  self-managed by the client, `app.set_sub_account_management`; docs/ONBOARDING-REVAMP.md §6).
 - **Typed-name confirm.** Both archive functions compare the typed text with the exact name. The UI asks for it,
   and so does the database.
 - **Blocks.** An internal workspace that sells client plans (`app.workspace_sells_plans`: an active product with a
@@ -653,6 +654,7 @@ Deleting never removes data straight away. It archives the place, which can be r
 | `agency_superadmin_keys` | Super-admin-only keys the platform owner switched on per agency |
 | `platform_admins.role` | Platform owner / admin / support (existing table, new column; existing rows are owners) |
 | `sub_accounts.kind`, `sub_accounts.status` | client or internal; active or suspended |
+| `sub_accounts.management` | managed (by the agency, the default) or self (self-managed by the client) |
 | `profiles.kind` | staff or customer |
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |

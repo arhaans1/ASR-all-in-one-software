@@ -3179,6 +3179,20 @@
       "when": 1796691119466,
       "tag": "0805_doc_images",
       "breakpoints": true
+    },
+    {
+      "idx": 454,
+      "version": "7",
+      "when": 1796694435827,
+      "tag": "0504_account_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 455,
+      "version": "7",
+      "when": 1796694436827,
+      "tag": "0505_account_types_fns",
+      "breakpoints": true
     }
   ]
 }
