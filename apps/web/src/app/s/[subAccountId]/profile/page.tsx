@@ -1,9 +1,9 @@
-import { getAccountBrandKit, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
+import { canManage, getAccountBrandKit, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
 import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Badge, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
 import { removeBusinessLogoAction, saveBrandKitAction, saveTaxProfileAction, uploadBusinessLogoAction } from "./actions";
@@ -38,6 +38,15 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           </ActionForm>
         </CardBody>
       </Card>
+      {canManage(ctx.level) ? (
+        <Card>
+          <CardHeader
+            title="Email sending"
+            description="The address emails to your contacts come from (automations, funnels, booking messages, broadcasts), your own sending domain with its DNS records, sender name and reply-to."
+            actions={<ButtonLink href={`/s/${subAccountId}/settings/email`} variant="secondary">Open</ButtonLink>}
+          />
+        </Card>
+      ) : null}
       <Card>
         <CardHeader title="Logo" description="Shown on emails this account sends. PNG, JPG or WebP, up to 1 MB. If you don't add one, emails use the business name." />
         <CardBody>

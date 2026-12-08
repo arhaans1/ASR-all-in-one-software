@@ -78,6 +78,7 @@ export * from "./webhook-out";
 export * from "./trigger-links";
 export * from "./inbound-webhook";
 export * from "./conversations";
+export * from "./channels-overview";
 export * from "./note-mentions";
 export * from "./conversation-ai";
 export * from "./ai-knowledge-import";
