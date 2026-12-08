@@ -8,6 +8,10 @@ the choices it left open and the changes agreed since.
 **Guiding rule: spend as little as possible until paying users justify it.** Prefer free tiers,
 open-source tools we can self-host later, and designs where usage costs land on the client.
 
+**Region:** the database (Supabase) is in Singapore (ap-southeast-1), so the app's functions run there too:
+`"regions": ["sin1"]` in `vercel.json` (also set in the Vercel dashboard). A function anywhere else pays a
+Pacific round trip (~200 ms) on every query. Don't set `preferredRegion` on a route to anything else.
+
 ## Who's who
 
 ```
