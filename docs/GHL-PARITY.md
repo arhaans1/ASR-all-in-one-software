@@ -237,16 +237,3 @@ won't be built (their PRs were closed).
 | Prospecting | Audit a prospect's website and send a branded report (SEO, listings, ads, reviews) | Website audit from the agency's Prospecting page: 25 checks across being found on Google, turning visitors into leads, ad tracking and trust, each miss with how to fix it, a score per area, saved for the team, printable or saved as PDF (docs/PROSPECTING.md). No paid listings or ads-spend data |
 | Custom menu links | Links in sub-account menus, per account or all, opened in a new tab or inside the app | Same, with `{{account.id}}` / `{{account.name}}` in the link and up / down ordering (docs/HIERARCHY.md "Custom menu links") |
 | Snapshots | Save an account's setup; load it into a new or existing sub-account | Templates: same, loading into new accounts (or by plan) and into existing ones as drafts, nothing in the account changed (docs/HIERARCHY.md "Templates"). Push updates: refresh a template from its account, then push it to accounts made from it; copies the account changed, switched-on automations and published funnels are left alone (docs/HIERARCHY.md "Pushing updates"). Share links: send a template to another agency, which imports a copy without secrets (docs/HIERARCHY.md "Share links") |
-
-## Payments and store extras (decided 8 Dec 2026)
-
-Arhaan's decision on the GHL extras list (items 105-121): everything stays in scope except the three below.
-
-| # | GoHighLevel | Decision |
-| --- | --- | --- |
-| 114 | Order form (a product's checkout placed on a funnel page) | In scope |
-| 115 | Product catalog / store | **Skipped by Arhaan** (not built; PR #469 closed) |
-| 116 | Digital downloads (files delivered after purchase) | **Skipped by Arhaan** (not built; PR #460 closed) |
-| 117 | Quantity on checkout | In scope |
-| 118 | Shipping address on checkout | **Skipped by Arhaan** (not built; PR #457 closed) |
-| 119 | Pay in full or in instalments on one checkout | In scope |
