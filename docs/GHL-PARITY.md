@@ -160,6 +160,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Process, team and social icons | Steps, team and social icon elements | Steps section ("How it works", numbered), Team section (photo, name, role, bio) and Social links section (up to 8 networks as coloured buttons) (docs/FUNNELS.md "Steps, team and social links sections") |
 | Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
 | Page fonts | Typography: Google fonts for headings and text | **Google fonts** in the page editor: any Google font for headings and for text, buttons and matching forms; Modern / Classic when empty; MCP `set_page_fonts` (docs/FUNNELS.md "Page fonts") |
+| Funnel look | Funnel-wide colours and fonts | **Funnel look** on the funnel Overview: brand colour, light/dark and Google fonts applied to every section page at once; MCP `set_funnel_look` (docs/FUNNELS.md "Funnel look") |
 | Tabs, image slider and divider | Tabs, image carousel/slider and divider elements | Tabs section (up to 6, keyboard friendly; the AI builder can write it), Image slider section (arrows, dots, optional autoplay that pauses on hover) and Divider / space section (line, dots or space; three sizes) (docs/FUNNELS.md "Tabs, image slider and dividers") |
 
 ## Everyday tools

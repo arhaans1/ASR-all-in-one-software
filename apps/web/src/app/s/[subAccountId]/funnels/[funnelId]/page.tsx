@@ -1,10 +1,10 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FUNNEL_KINDS, listFunnelCopyTargets, funnelStats, getFunnel, idleFormAutomations, listCalendars, listDomains, listPages, listMetaDatasets, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, FORM_FONTS, FUNNEL_KINDS, listFunnelCopyTargets, funnelStats, getFunnel, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardBody, CardHeader, formatMoney, PageHeader, table } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, formatMoney, Input, Label, PageHeader, Select, table } from "@/components/ui";
 import { RangeTabs } from "@/components/range-tabs";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
@@ -15,7 +15,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
-import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction } from "../actions";
+import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction, setFunnelLookAction } from "../actions";
 import { CopyToAccountButton } from "./copy-to-account";
 import { DuplicateButton } from "@/components/duplicate-button";
 import { Checklist, FunnelSettingsForm, PublishButton } from "./funnel-panels";
@@ -65,6 +65,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const liveForms = f.forms.filter((x) => x.status === "active").map((x) => x.id);
   const idle = liveForms.length ? await asUser((tx) => idleFormAutomations(tx, subAccountId, liveForms)).catch(() => []) : [];
   const [calendars, products, accountPages] = await lists();
+  // Funnel look: starts from the first section page's theme (only admins can change it).
+  const look = tab === "overview" && admin ? await asUser((tx) => getFunnelLook(tx, subAccountId, f.id)).catch(() => null) : null;
   // Other client accounts of the agency this admin manages (Copy to account).
   const copyTargets = admin ? await asUser((tx) => listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId })).catch(() => []) : [];
   const origin = await requestOrigin();
@@ -189,6 +191,55 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 ) : null}
               </CardBody>
             </Card>
+
+            {look?.theme ? (
+              <Card>
+                <CardHeader
+                  title="Funnel look"
+                  description={`Colour, style and fonts for all ${look.sectionPages} page${look.sectionPages === 1 ? "" : "s"} of this funnel at once${look.htmlPages ? " (website pages keep their own)" : ""}. Changes the drafts; publish the funnel to make it live.`}
+                />
+                <CardBody>
+                  <ActionForm action={setFunnelLookAction.bind(null, subAccountId, f.id)} className="space-y-3" successMessage="Look set.">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <Label htmlFor="look-color">Brand colour</Label>
+                        <Input id="look-color" name="primaryColor" type="color" defaultValue={look.theme.primaryColor} className="h-9 p-1" />
+                      </div>
+                      <div>
+                        <Label htmlFor="look-style">Style</Label>
+                        <Select id="look-style" name="style" defaultValue={look.theme.style}>
+                          <option value="light">Light</option>
+                          <option value="dark">Dark</option>
+                        </Select>
+                      </div>
+                      <div className="col-span-2">
+                        <Label htmlFor="look-font">Font</Label>
+                        <Select id="look-font" name="font" defaultValue={look.theme.font}>
+                          <option value="sans">Modern font</option>
+                          <option value="serif">Classic font</option>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label htmlFor="look-heading" hint="Any Google font">Headings</Label>
+                        <Input id="look-heading" name="headingFont" list="look-fonts" defaultValue={look.theme.headingFont ?? ""} placeholder="Default" maxLength={40} />
+                      </div>
+                      <div>
+                        <Label htmlFor="look-body" hint="Any Google font">Text</Label>
+                        <Input id="look-body" name="bodyFont" list="look-fonts" defaultValue={look.theme.bodyFont ?? ""} placeholder="Default" maxLength={40} />
+                      </div>
+                    </div>
+                    <datalist id="look-fonts">
+                      {FORM_FONTS.map((x) => (
+                        <option key={x} value={x} />
+                      ))}
+                    </datalist>
+                    <div className="flex justify-end">
+                      <SubmitButton>Apply to all pages</SubmitButton>
+                    </div>
+                  </ActionForm>
+                </CardBody>
+              </Card>
+            ) : null}
 
             {admin ? (
               <Dialog
