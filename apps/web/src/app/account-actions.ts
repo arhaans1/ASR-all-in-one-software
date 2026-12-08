@@ -38,7 +38,7 @@ export async function archiveSubAccountAction(agencyId: string, subAccountId: st
     await requireUser();
     await asUser((tx) => archiveSubAccount(tx, subAccountId, formText(form, "confirm")));
     refresh(agencyId, subAccountId);
-    return { message: "Client account deleted. You can restore it for 30 days." };
+    return { message: "Client account deleted. You can restore it for 7 days." };
   });
   if (state?.ok && then === "agency") redirect(`/agency/${agencyId}?deleted=1`);
   return state;

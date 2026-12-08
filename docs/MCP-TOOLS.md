@@ -573,7 +573,7 @@ analytics and watch time are `list_webinar_registrations` and `get_webinar_analy
 | `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
 | `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
 | `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
-| `disconnect_youtube` | Disconnects the account's YouTube channel. |
+| `disconnect_youtube` | Disconnects the account's YouTube channel: deletes and revokes the saved sign-in and clears every webinar's stored broadcast. |
 
 ## Payments: refunds, subscriptions, tax invoices, gateways
 

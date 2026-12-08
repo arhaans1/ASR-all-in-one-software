@@ -4257,9 +4257,9 @@ describe("editing, archiving, restoring and purging agencies and client accounts
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${y}::uuid, 'Shop Y')`)))).toBe("22023");
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.update_sub_account(${y}::uuid, 'Shop Y', 'Asia/Dubai', 'client')`)))).toBe("22023");
 
-    // After 30 days it can't be restored and the purge deletes it with everything in it.
+    // After 7 days it can't be restored and the purge deletes it with everything in it.
     await as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${x}::uuid, 'Shop X')`));
-    await t.admin.update(subAccounts).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(subAccounts.id, x!));
+    await t.admin.update(subAccounts).set({ deletedAt: new Date(Date.now() - 7 * 86_400_000) }).where(eq(subAccounts.id, x!));
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.restore_sub_account(${x}::uuid)`)))).toBe("22023");
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.purge_archived()`)))).toBe("42501");
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`)))).toBe("42501");
@@ -4308,14 +4308,61 @@ describe("editing, archiving, restoring and purging agencies and client accounts
     expect(await canAgency()).toBe(true);
     expect(await as(owner, (tx) => tx.select({ id: subAccounts.id }).from(subAccounts))).toEqual([{ id: sub!.id }]);
 
-    // Archived over 30 days: the purge deletes the agency and everything under it.
+    // Archived 7 days ago: the purge deletes the agency and everything under it.
     await as(boss, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'Doomed Co')`));
-    await t.admin.update(agencies).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(agencies.id, agency));
+    await t.admin.update(agencies).set({ deletedAt: new Date(Date.now() - 7 * 86_400_000) }).where(eq(agencies.id, agency));
     expect(await pgError(as(boss, (tx) => tx.execute(sql`select app.restore_agency(${agency}::uuid)`)))).toBe("22023");
     await withService(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`));
     expect(await t.admin.select().from(agencies).where(eq(agencies.id, agency))).toEqual([]);
     expect(await t.admin.select().from(subAccounts).where(eq(subAccounts.agencyId, agency))).toEqual([]);
     expect(await t.admin.select().from(memberships).where(eq(memberships.agencyId, agency))).toEqual([]);
+  });
+
+  it("YouTube data goes straight away: on disconnect, when the account or agency is archived, and the purge still works", async () => {
+    const { youtubeConnections, webinars } = await import("../src/schema");
+    const boss = await t.createUser("yt-boss@example.com");
+    const { platformAdmins } = await import("../src/schema");
+    await t.admin.insert(platformAdmins).values({ userId: boss, role: "admin" });
+    const owner = await t.createUser("yt-owner@example.com");
+    const agency = await as(owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('YT Agency', 'yt-agency') as id`))[0]!.id);
+    const newSub = async (name: string) => (await as(owner, (tx) => tx.insert(subAccounts).values({ agencyId: agency, name }).returning({ id: subAccounts.id })))[0]!.id;
+    const live = { broadcastId: "b1", streamId: "s1", watchUrl: "https://www.youtube.com/watch?v=b1", ingestionAddress: "rtmp://x", rtmpsAddress: null, encryptedStreamKey: "v1.k", createdAt: "2026-12-01" };
+    const seed = async (sub: string) => {
+      await t.admin.insert(youtubeConnections).values({ agencyId: agency, subAccountId: sub, channelId: "UC1", channelTitle: "Chan", encryptedRefreshToken: "v1.r" });
+      const [own] = await t.admin.insert(webinars).values({ agencyId: agency, subAccountId: sub, title: "Live", youtube: live, videoUrl: live.watchUrl }).returning({ id: webinars.id });
+      const [pasted] = await t.admin.insert(webinars).values({ agencyId: agency, subAccountId: sub, title: "Other", youtube: live, videoUrl: "https://vimeo.com/1" }).returning({ id: webinars.id });
+      return [own!.id, pasted!.id] as const;
+    };
+    const state = async (sub: string, ids: readonly string[]) => ({
+      connections: (await t.admin.select().from(youtubeConnections).where(eq(youtubeConnections.subAccountId, sub))).length,
+      webinars: (await t.admin.select({ id: webinars.id, youtube: webinars.youtube, videoUrl: webinars.videoUrl }).from(webinars).where(eq(webinars.subAccountId, sub)))
+        .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)).map((w) => ({ youtube: w.youtube, videoUrl: w.videoUrl })),
+    });
+    const cleared = { connections: 0, webinars: [{ youtube: null, videoUrl: null }, { youtube: null, videoUrl: "https://vimeo.com/1" }] };
+
+    // Disconnect (the connection row deleted as the admin): every webinar's broadcast goes, a pasted link stays.
+    const a = await newSub("YT A");
+    const aIds = await seed(a);
+    await as(owner, (tx) => tx.delete(youtubeConnections).where(eq(youtubeConnections.subAccountId, a)));
+    expect(await state(a, aIds)).toEqual(cleared);
+
+    // Archiving a client account deletes its YouTube data at once, not after the restore window.
+    const b = await newSub("YT B");
+    const bIds = await seed(b);
+    await as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${b}::uuid, 'YT B')`));
+    expect(await state(b, bIds)).toEqual(cleared);
+
+    // Archiving the agency does the same for all its client accounts; the purge then removes everything.
+    const c = await newSub("YT C");
+    const cIds = await seed(c);
+    await as(boss, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'YT Agency')`));
+    expect(await state(c, cIds)).toEqual(cleared);
+    await seed(c); // even if something is left behind, the purge (cascade) still goes through
+    await t.admin.update(agencies).set({ deletedAt: new Date(Date.now() - 7 * 86_400_000) }).where(eq(agencies.id, agency));
+    await withService(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`));
+    expect(await t.admin.select().from(agencies).where(eq(agencies.id, agency))).toEqual([]);
+    expect(await t.admin.select().from(youtubeConnections).where(eq(youtubeConnections.agencyId, agency))).toEqual([]);
+    expect(await t.admin.select().from(webinars).where(eq(webinars.agencyId, agency))).toEqual([]);
   });
 });
 
