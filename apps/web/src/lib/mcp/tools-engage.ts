@@ -7,6 +7,7 @@ import {
   saveConversationAi,
   setConversationAi,
   cancelScheduledMessage,
+  markConversationRead,
   markConversationUnread,
   setConversationStarred,
   APPOINTMENT_STATUSES,
@@ -193,14 +194,16 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_conversation",
-    "Star or unstar a thread (shared with the team), or mark it unread so it shows bold with a count until someone opens it.",
-    { ...subArg, conversation_id: z.uuid(), starred: z.boolean().optional(), mark_unread: z.boolean().optional() },
-    async ({ sub_account_id, conversation_id, starred, mark_unread }) => {
+    "Star or unstar a thread (shared with the team), mark it unread so it shows bold with a count until someone opens it, or mark it read (its count goes to 0, as opening it does).",
+    { ...subArg, conversation_id: z.uuid(), starred: z.boolean().optional(), mark_unread: z.boolean().optional(), mark_read: z.boolean().optional() },
+    async ({ sub_account_id, conversation_id, starred, mark_unread, mark_read }) => {
       const a = await ctx.account(sub_account_id);
-      if (starred === undefined && !mark_unread) throw new UserFacingError("Pass starred and/or mark_unread.");
+      if (starred === undefined && !mark_unread && !mark_read) throw new UserFacingError("Pass starred, mark_unread or mark_read.");
+      if (mark_unread && mark_read) throw new UserFacingError("Pass mark_unread or mark_read, not both.");
       await ctx.as(async (tx) => {
         if (starred !== undefined) await setConversationStarred(tx, a.scope.subAccountId, conversation_id, starred);
         if (mark_unread) await markConversationUnread(tx, a.scope.subAccountId, conversation_id);
+        if (mark_read) await markConversationRead(tx, a.scope.subAccountId, conversation_id);
       });
       return { ok: true };
     },

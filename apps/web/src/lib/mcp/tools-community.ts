@@ -9,6 +9,7 @@ import {
   declineJoinRequest,
   declinePendingPost,
   deleteComment,
+  deleteCommunity,
   deleteCommunityEvent,
   deleteScheduledPost,
   eventInputValue,
@@ -22,6 +23,10 @@ import {
   listPosts,
   listScheduledPosts,
   saveCommunityEvent,
+  setJoinSettings,
+  setMemberChat,
+  setPollClosed,
+  setPostApproval,
   scheduleTeamPost,
   sendReplyNotice,
   setMemberStatus,
@@ -357,6 +362,61 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, comment_id }) => {
       const a = await account(sub_account_id);
       await ctx.as((tx) => deleteComment(tx, a.scope.subAccountId, comment_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "set_community_settings",
+    "Change a community's member settings (admins); pass only what changes. post_approval: members' new posts wait for an admin or moderator (list_community_waiting, decide_community_post). join_mode (groups without a course only): closed (added by the team or a product), open (join with one click in the portal) or request (they answer up to 3 join_questions; approve with decide_join_request). member_chat (main community only): members can message each other one to one.",
+    {
+      ...subArg,
+      community_id: z.uuid(),
+      post_approval: z.boolean().optional(),
+      join_mode: z.enum(["closed", "open", "request"]).optional(),
+      join_questions: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+      member_chat: z.boolean().optional(),
+    },
+    async ({ sub_account_id, community_id, post_approval, join_mode, join_questions, member_chat }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const c = await ctx.as((tx) => getCommunity(tx, sub, community_id));
+      if (!c) throw new UserFacingError("No community with that id in this client account.");
+      if (member_chat !== undefined && c.kind !== "general") throw new UserFacingError("Member chat is a setting of the main community.");
+      await ctx.as(async (tx) => {
+        if (post_approval !== undefined) await setPostApproval(tx, sub, community_id, post_approval);
+        if (join_mode !== undefined || join_questions !== undefined) {
+          await setJoinSettings(tx, sub, community_id, { mode: join_mode ?? c.joinMode, questions: (join_questions ?? c.joinQuestions).join("\n") });
+        }
+        if (member_chat !== undefined) await setMemberChat(tx, sub, member_chat);
+      });
+      const now = (await ctx.as((tx) => getCommunity(tx, sub, community_id)))!;
+      return { id: now.id, postApproval: now.postApproval, joinMode: now.joinMode, joinQuestions: now.joinQuestions, memberChat: now.kind === "general" ? now.memberChat : undefined };
+    },
+  );
+
+  tool(
+    "close_community_poll",
+    "Close a post's poll (members can no longer vote; results stay), or open it again with closed false. Admins and moderators.",
+    { ...subArg, post_id: z.uuid(), closed: z.boolean().default(true) },
+    async ({ sub_account_id, post_id, closed }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => setPollClosed(tx, a.scope.subAccountId, post_id, closed));
+      return { ok: true, closed };
+    },
+  );
+
+  tool(
+    "delete_community",
+    "Delete a group with its channels, posts and members' place in it (admins). The main community can't be deleted (set it to draft with update_community). Ask the user first.",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (!(await ctx.as((tx) => getCommunity(tx, sub, community_id)))) throw new UserFacingError("No community with that id in this client account.");
+      await ctx.as((tx) => deleteCommunity(tx, sub, community_id));
+      if (await ctx.as((tx) => getCommunity(tx, sub, community_id))) throw new UserFacingError("Only admins can delete a group.");
       return { ok: true };
     },
     { destructive: true },
