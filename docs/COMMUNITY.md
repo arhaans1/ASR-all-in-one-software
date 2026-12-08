@@ -306,6 +306,9 @@ goes to `app.community_audience(community)`: the main community's members (`port
 group's active members and its course's students, who have an email address, haven't unsubscribed and
 haven't turned announcement emails off. `community_posts.broadcast_id` records the broadcast.
 
+The AI connector can read and write team posts (now or scheduled), pin posts and manage events: docs/MCP-TOOLS.md
+"Community posts and events".
+
 ## Database functions (portal, `withService` after the signed session)
 
 `student_space`, `student_communities` (what the member can open), `student_leaderboard`,

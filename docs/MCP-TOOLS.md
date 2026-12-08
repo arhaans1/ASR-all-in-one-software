@@ -114,6 +114,28 @@ course's group (null unlinks). To sell access, link a product with `set_product_
 Replies carry `adminUrl` and `portalUrl` (`/learn/<account>/c/<course>`, `/learn/<account>/community/<id>`), and
 the module and lesson ids.
 
+### Assignment answers
+
+| Tool | What it does |
+|---|---|
+| `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
+| `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
+
+### Community posts and events
+
+With the Community module, as the connected person (RLS decides: events need "Moderate the community", pinning is
+admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
+
+| Tool | What it does |
+|---|---|
+| `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
+| `pin_community_post` | Pins or unpins a post. |
+| `list_community_events` | Upcoming (default) or past events. |
+| `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
+| `delete_community_event` | Deletes it. |
+
 ## Products and checkout links
 
 Admin-only, with the Payments module (the same as the Payments page). One product has one price: a second price
@@ -330,6 +352,68 @@ behind, not_started or ended) and `url` (Reporting).
 
 Goals inside automations (the workflow `goal` step and exit goals) and A/B test goals are separate: they're set
 with `create_workflow` / `update_workflow` and the A/B test tools.
+
+## Lead scoring rules
+
+"When a contact does X, add or take away N points" (docs/CONTACTS.md "Scoring rules"). Each rule is an automation in
+the **Lead scoring** folder; these tools only change rules, never other automations (use `update_workflow` for those).
+Changing rules needs an admin with Automations, the same as the rules page.
+
+| Tool | What it does |
+|---|---|
+| `list_lead_scoring_rules` | The rules (`id`, `name`, `event`, `ref`, `points`, `on`), automations in the folder that were edited into something else (`other`), the `events` and the page `url`. |
+| `save_lead_scoring_rule` | `event`, `points` (-1000 to 1000, not 0), optional `ref` (the form / calendar / product / page / trigger link / webinar / course id, or the tag for `tag_added`; empty = any) and `ref_label` (its name, for the rule's name). With `rule_id` it changes that rule. Turned on straight away. |
+| `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
+| `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
+
+## Smart lists, tags, trigger links and the chat widget
+
+Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS),
+renaming and deleting tags is admin-only;
+trigger links need Automations (creating and deleting are admin-only); the chat widget needs Conversations (changing
+it is admin-only).
+
+| Tool | What it does |
+|---|---|
+| `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
+| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. |
+| `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
+| `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
+| `delete_tag` | Takes it off every contact (admins); other uses stay. |
+| `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
+| `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
+| `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
+| `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
+| `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
+| `delete_trigger_link` | Deletes it; links already sent stop working. |
+| `get_chat_widget` | The widget's settings and `embedCode` (paste before `</body>`), or `widget: null` if it isn't set up. |
+| `update_chat_widget` | Sets it up or changes it; only what's passed changes: `enabled`, `title`, `greeting`, `color` (#rrggbb), `ask_phone`, `hours` (`on`, `days`, `from`, `to` in the account's time zone), `away_message`, `position` (left / right). Returns the `embedCode`. |
+
+## Social planner
+
+Needs the Social planner module. Every change runs as the connected person, so the planner's rules apply (RLS and
+`app.social_post_rules`; approval when the account requires it). Accounts are connected in the app, and posts go out
+from the planner's publisher at their time. There's no "post now".
+
+| Tool | What it does |
+|---|---|
+| `list_social_accounts` | Connected Facebook Pages and Instagram accounts (`id`, `platform`, `name`, `followers`, `status`) and `requireApproval`. |
+| `list_social_posts` | Posts between `from` and `to` (default: the last 7 days to 30 days ahead; at most 120 days), plus drafts without a date (`include_undated`, default true), optionally one `status`. Each has its accounts' status, link and insights. |
+| `create_social_post` | `body`, `media_ids` (media library ids from `upload_media`; several images make a carousel), `format` post / reel, `first_comment`, `account_ids`, `account_texts` (account id → its own text), `scheduled_at` (ISO with offset) and `action`: `draft`, `approval` or `schedule`. Checked against Meta's limits first. |
+| `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
+| `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
+| `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+
+## Website audits (agency Prospecting)
+
+For agency members (docs/PROSPECTING.md). Audits are saved for the agency team.
+
+| Tool | What it does |
+|---|---|
+| `run_website_audit` | `agency_id`, `business_name`, `url`: reads the public home page, robots.txt and sitemap.xml and scores 25 checks in four areas. Returns `score`, `scores` per area, `failed` checks with `fix`, `passed` and the shareable `reportUrl`. |
+| `list_website_audits` | The agency's audits, newest first. |
+| `get_website_audit` | One audit in full. |
 
 ## Attribution
 

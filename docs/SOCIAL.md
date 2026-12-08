@@ -73,6 +73,10 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 - Alerts (bell and email, `team_notifications`): `social_approval_requested` to approvers, `social_approval_decided` to
   the author, `social_post_failed` to the author (then the account's admins) when a post fails fully or partly.
 
+The AI connector can list accounts and posts, create and change drafts, send them for approval, schedule, approve and
+delete them (`list_social_accounts`, `list_social_posts`, `create_social_post`, `update_social_post`,
+`review_social_post`, `delete_social_post`; docs/MCP-TOOLS.md "Social planner").
+
 ## Bulk upload (CSV)
 
 **Social planner → Bulk upload** (needs `social.create`) adds many posts at once, like GoHighLevel's CSV upload:
