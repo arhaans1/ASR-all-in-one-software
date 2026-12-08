@@ -14,6 +14,7 @@ export const FUNNEL_KINDS = {
   vsl_call: { label: "VSL call booking", description: "Short page with a video sales letter, a button that appears after the video, application and booking." },
   cam: { label: "CAM", description: "Course sales page (₹699 by default), checkout, welcome page, buyer onboarding and an assessment call after module 3." },
   lead_magnet: { label: "Lead magnet", description: "Opt-in page for a free guide or video, delivery page and a 7-day nurture." },
+  paid_vsl_call: { label: "Paid VSL call booking", description: "Page with a pop-up form and a small payment (₹99 by default), a locked video that can't be skipped, then a \"Book your call\" button after the minutes you set." },
   lead_gen: { label: "Lead generation", description: "Opt-in page with a name, email and phone form, a download page for your lead magnet, a pipeline stage and an optional delivery email." },
   blank: { label: "Start from scratch", description: "A blank funnel with no fixed steps. Add your own pages (opt-in, sales, order, upsell, thank-you, booking, webinar…), name and reorder them." },
 } as const;
@@ -22,11 +23,11 @@ export const FUNNEL_KIND_KEYS = Object.keys(FUNNEL_KINDS) as FunnelKind[];
 export const isFunnelKind = (v: unknown): v is FunnelKind => typeof v === "string" && v in FUNNEL_KINDS;
 
 /**
- * Keys the funnel builder uses for its own types (including ones on their way, e.g. paid_vsl_call). Agency-defined
+ * Keys the funnel builder uses for its own types. Agency-defined
  * funnel types (projects) must not use them: theirs start with "agency_" (or are referenced by id), so a built-in type
  * added later never clashes with one an agency made.
  */
-export const RESERVED_FUNNEL_KEYS = [...FUNNEL_KIND_KEYS, "paid_vsl_call"] as const;
+export const RESERVED_FUNNEL_KEYS = FUNNEL_KIND_KEYS;
 export const AGENCY_FUNNEL_KEY_PREFIX = "agency_";
 export const isReservedFunnelKey = (key: string) => (RESERVED_FUNNEL_KEYS as readonly string[]).includes(key);
 /** A key an agency-defined funnel type may use: "agency_" and then lowercase letters, numbers or underscores. */
@@ -99,6 +100,10 @@ export const funnelSettingsSchema = z.object({
   upsellLink: link,
   /** Lead magnet / lead generation: the guide, file or video people get. */
   resourceLink: link,
+  /** Paid VSL: the video sales letter (YouTube unlisted, Vimeo or an .mp4 link) on the locked watch page. */
+  videoUrl: link,
+  /** Paid VSL: minutes of the video they must actually watch before "Book your call" appears (0 = straight away). */
+  bookAfterMinutes: z.coerce.number().int("Use whole minutes").min(0, "0 or more minutes").max(600, "At most 600 minutes").default(10),
   /** Lead generation: also email the lead magnet's link right after they opt in (part of the "Lead form submitted" automation). */
   sendResourceEmail: z.boolean().default(true),
   whatsappChannel: z.enum(["qr", "api", "none"]).default("qr"),
@@ -189,6 +194,10 @@ export function funnelMergeFields(name: string, settings: FunnelSettings, roomLi
     upsell_price: settings.upsellPrice,
     upsell_link: settings.upsellLink,
     resource_link: settings.resourceLink,
+    video_url: settings.videoUrl,
+    book_after_minutes: String(settings.bookAfterMinutes),
+    /** Paid VSL: the contact's own link to the watch page (filled in per contact by automations). */
+    watch_link: "",
     calendar_link: valid ? addToCalendarLink(title, valid, settings.durationMinutes, settings.room === "in_app" ? "Your joining link is in your email and WhatsApp." : join) : "",
   };
 }

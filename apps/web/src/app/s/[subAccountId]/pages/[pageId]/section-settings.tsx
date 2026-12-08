@@ -454,6 +454,49 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "vsl_watch") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label>Video link</Label>
+          <Input value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="{{funnel.video_url}} or https://youtu.be/…" />
+          <p className="mt-1 text-xs text-muted">YouTube (unlisted), Vimeo or an .mp4 link. {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
+        </div>
+        <div>
+          <Label>Show the button after (minutes watched)</Label>
+          <Input
+            type="number"
+            min={0}
+            max={600}
+            value={section.unlockMinutes ?? ""}
+            placeholder="Funnel setting"
+            onChange={(e) => set("unlockMinutes", e.target.value === "" ? null : Math.max(0, Math.min(600, Math.floor(Number(e.target.value) || 0))))}
+          />
+          <p className="mt-1 text-xs text-muted">Empty uses the funnel&apos;s &ldquo;Book your call&rdquo; setting. Counts time actually watched, and remembers where they got to.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label>Button text</Label>
+            <Input value={section.ctaLabel} maxLength={80} onChange={(e) => set("ctaLabel", e.target.value)} />
+          </div>
+          <div>
+            <Label>Button link</Label>
+            <Input value={section.ctaHref} onChange={(e) => set("ctaHref", e.target.value)} placeholder="/p/…/book" />
+          </div>
+        </div>
+        <div>
+          <Label>Tag added when the button unlocks</Label>
+          <Input value={section.unlockTag ?? ""} maxLength={50} onChange={(e) => set("unlockTag", e.target.value.trim() ? e.target.value : null)} placeholder="e.g. fn-pvsl-watched" />
+          <p className="mt-1 text-xs text-muted">Starts &ldquo;Tag added&rdquo; automations, e.g. the funnel&apos;s &ldquo;Book your call&rdquo; reminders.</p>
+        </div>
+        <div>
+          <Label>Message for people without access</Label>
+          <Input value={section.lockedText ?? ""} maxLength={300} onChange={(e) => set("lockedText", e.target.value || null)} />
+        </div>
+        {fieldsOf({ heading: section.heading, subheading: section.subheading }, set)}
+      </div>
+    );
+  }
   if (section.type === "map") {
     return (
       <div className="space-y-5">

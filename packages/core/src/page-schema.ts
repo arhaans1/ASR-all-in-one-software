@@ -152,6 +152,25 @@ export const videoSection = z.object({
   ctaDelaySeconds: z.number().int().describe("Show the button only after this many seconds of the video (0 = straight away)"),
 });
 
+/**
+ * The locked video of a paid VSL funnel (docs/FUNNELS.md "Paid VSL call booking"): only people who paid (or open their
+ * own watch link) can play it; no seeking or speed change, it pauses when the tab is hidden, and the button appears once
+ * they've actually watched `unlockMinutes` (null: the funnel's "Book button after" setting). Not for AI pages.
+ */
+export const vslWatchSection = z.object({
+  type: z.literal("vsl_watch"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  videoUrl: z.string().describe("YouTube (unlisted), Vimeo or .mp4 link"),
+  unlockMinutes: z.number().int().min(0).max(600).nullable(),
+  ctaLabel: z.string(),
+  ctaHref: href,
+  /** Added to the contact when the button unlocks (starts "Tag added" automations). */
+  unlockTag: z.string().max(50).nullable(),
+  /** Shown instead of the video to anyone without access. */
+  lockedText: z.string().nullable(),
+});
+
 export const countdownSection = z.object({
   type: z.literal("countdown"),
   heading: z.string().nullable(),
@@ -332,16 +351,17 @@ export const SECTION_SCHEMAS = [
   audioSection,
   dividerSection,
   codeSection,
+  vslWatchSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
- * What AI models fill in: every section but the order form (a real product), custom code (only people add code), the picture-only ones (gallery,
+ * What AI models fill in: every section but the order form (a real product), the locked paid-VSL video (it needs a funnel and payment), custom code (only people add code), the picture-only ones (gallery,
  * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
  * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
  * files), the map (a real address), the image slider (real pictures), dividers (layout only) and reviews (real customers' words).
  */
-const NOT_FOR_AI: readonly unknown[] = [checkoutSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
+const NOT_FOR_AI: readonly unknown[] = [checkoutSection, vslWatchSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -381,6 +401,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   audio: "Audio",
   divider: "Divider / space",
   code: "Custom code",
+  vsl_watch: "Locked video (paid VSL)",
 };
 
 export const themeSchema = z.object({
@@ -605,6 +626,8 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Get instant access", subheading: null, productId: null };
     case "video":
       return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
+    case "vsl_watch":
+      return { type, heading: "Watch this before you book", subheading: null, videoUrl: "", unlockMinutes: 10, ctaLabel: "Book your call", ctaHref: "#", unlockTag: null, lockedText: "This video is for people who registered. Open the link in your email to watch." };
     case "countdown":
       return { type, heading: "Starts in", endsAt: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString(), expiredText: "It's started! Join now.", ctaLabel: "Save my seat", ctaHref: POPUP_HREF };
     case "gallery":
