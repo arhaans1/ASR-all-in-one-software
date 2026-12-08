@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Moving appointments (and the calendar sync after a status change), editing and deleting deals, pending team
-// invitations and removing people, and webinars, with the core functions replaced: what each tool passes on and refuses.
+// invitations and removing people, with the core functions replaced: what each tool passes on and refuses.
 vi.mock("server-only", () => ({}));
 const SUB = "11111111-2222-4333-8444-555555555555";
 const APPT = "22222222-2222-4333-8444-555555555555";
 const DEAL = "33333333-2222-4333-8444-555555555555";
 const INV = "44444444-2222-4333-8444-555555555555";
-const WEB = "55555555-2222-4333-8444-555555555555";
 const calls: { name: string; args: unknown[] }[] = [];
 const rec =
   (name: string, out?: unknown) =>
@@ -17,26 +16,6 @@ const rec =
   };
 let syncFails = false;
 let moved = true;
-const webinar = {
-  id: WEB,
-  title: "Masterclass",
-  description: null,
-  kind: "evergreen",
-  status: "draft",
-  videoUrl: "https://youtu.be/x",
-  joinUrl: null,
-  durationMinutes: 60,
-  timezone: "Asia/Kolkata",
-  startsAt: null,
-  dailyTimes: ["11:00", "19:00"],
-  schedule: { weekdays: [1] },
-  room: { chat: true },
-  interactions: [],
-  offer: { label: "Buy", url: "https://pay.example.test", atMinute: 40 },
-  replayHours: 24,
-  tags: ["webinar"],
-  pitchAtSeconds: null,
-};
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
@@ -61,10 +40,6 @@ vi.mock("@asr/core", async (importOriginal) => {
     revokeInvitation: rec("revokeInvitation"),
     removeSubAccountMember: rec("removeSubAccountMember"),
     sendPlatformEmail: rec("sendPlatformEmail", () => true),
-    getWebinar: rec("getWebinar", (_tx: unknown, _s: string, id: string) => (id === WEB ? webinar : null)),
-    createWebinar: rec("createWebinar", () => WEB),
-    updateWebinar: rec("updateWebinar"),
-    deleteWebinar: rec("deleteWebinar"),
   };
 });
 
@@ -82,7 +57,7 @@ function setup(level = "admin") {
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({ service: true }),
     account: async () => ({
       level,
-      modules: ["calendars", "opportunities", "webinars"],
+      modules: ["calendars", "opportunities"],
       agency: { name: "Agency", branding: {} },
       subAccount: { name: "Client" },
       scope: { agencyId: "a", subAccountId: SUB, userId: "u" },
@@ -161,27 +136,5 @@ describe("MCP team", () => {
   it("removes a member as the signed-in person", async () => {
     await setup()("remove_team_member")({ user_id: "u2" });
     expect(called("removeSubAccountMember")[0]!.args.slice(1)).toEqual([SUB, "u2", "u"]);
-  });
-});
-
-describe("MCP webinars", () => {
-  it("creates a draft and returns its links", async () => {
-    const out = (await setup()("create_webinar")({ title: "Masterclass" })) as { url: string; registrationUrl: string };
-    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/webinars/${WEB}`);
-    expect(out.registrationUrl).toBe(`https://crm.example.test/w/${WEB}`);
-  });
-
-  it("changes only what's passed and keeps the room, schedule and old offer", async () => {
-    await setup()("update_webinar")({ webinar_id: WEB, status: "published", daily_times: ["20:00"], password: "" });
-    const input = called("updateWebinar")[0]!.args[3] as Record<string, unknown>;
-    expect(input).toMatchObject({ title: "Masterclass", status: "published", dailyTimes: ["20:00"], videoUrl: "https://youtu.be/x", description: "", schedule: { weekdays: [1] }, room: { chat: true }, passwordMode: "clear", replayHours: 24 });
-    expect(input.interactions).toEqual([expect.objectContaining({ type: "offer", at: 2400, url: "https://pay.example.test" })]);
-    await setup()("update_webinar")({ webinar_id: WEB, title: "New" });
-    expect((called("updateWebinar")[1]!.args[3] as { passwordMode: string }).passwordMode).toBe("keep");
-  });
-
-  it("refuses a webinar from elsewhere", async () => {
-    await expect(setup()("delete_webinar")({ webinar_id: DEAL })).rejects.toThrow(/No webinar/);
-    expect(called("deleteWebinar")).toHaveLength(0);
   });
 });

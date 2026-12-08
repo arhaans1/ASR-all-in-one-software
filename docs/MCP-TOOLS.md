@@ -558,7 +558,7 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
 
-## Appointments, deals, team invitations, webinars and course structure
+## Appointments, deals, team invitations and course structure
 
 | Tool | What it does |
 |---|---|
@@ -570,9 +570,6 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
 | `revoke_team_invitation` | Cancels a pending invitation of this client account. |
 | `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
-| `create_webinar` | A draft webinar (evergreen, 11:00 and 19:00). Returns `url` (editor) and `registrationUrl` (`/w/<id>`). |
-| `update_webinar` | `title`, `description`, `kind`, `status`, `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live), `daily_times` (evergreen), `replay_hours`, `tags`, `password` (empty removes it). Only what's passed changes; the room, timed moments, schedule extras and reminder texts stay as set in the editor. The same checks as the editor (a live one needs `starts_at`; publishing needs a video or, live, a join link). |
-| `delete_webinar` | Deletes a webinar and its registrations. |
 | `delete_course` | Deletes a course with its content, students' access and progress (admins). |
 | `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
