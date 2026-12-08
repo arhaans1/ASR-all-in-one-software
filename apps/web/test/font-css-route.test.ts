@@ -25,6 +25,14 @@ describe("/api/font/css (the pop-up header's font, forms.js)", () => {
     expect(asked.searchParams.get("display")).toBe("swap");
   });
 
+  it("renames the family with &as=1 (a page that has it only in other styles)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(sheet("Fraunces"), { headers: { "content-type": "text/css" } })));
+    const res = await GET(new Request(`https://crm.example.test/api/font/css?h=${encodeURIComponent("https://fonts.googleapis.com/css2?family=Fraunces:wght@400;500;600;700&display=swap")}&as=1`));
+    const css = await res.text();
+    expect(css).toContain("font-family: 'Fraunces asr'");
+    expect(css).not.toContain("'Fraunces'");
+  });
+
   it("imports Google's stylesheet when Google's subset can't be had", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500 })));
     const href = "https://fonts.googleapis.com/css2?family=Fraunces:wght@400";

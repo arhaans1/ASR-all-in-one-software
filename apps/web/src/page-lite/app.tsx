@@ -1,4 +1,5 @@
 import type { PageContent } from "@asr/core/page-schema";
+import { FormFontLinks } from "@/components/forms/font-links";
 import { PageRenderer } from "@/components/page/page-renderer";
 
 /**
@@ -17,5 +18,10 @@ export type LitePageData = {
 };
 
 export function LitePage({ data }: { data: LitePageData }) {
-  return <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} fontLinks={false} />;
+  // Page and form fonts come with the document, from this site (lib/page-lite-document.ts): no Google <link>s.
+  return (
+    <FormFontLinks.Provider value={false}>
+      <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} fontLinks={false} />
+    </FormFontLinks.Provider>
+  );
 }

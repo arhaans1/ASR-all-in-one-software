@@ -432,10 +432,14 @@ A price of digits is shown as rupees (`1999` → `₹1,999`); anything else is s
 default once there is an image or a price; an empty kicker hides it. The header takes the form's background, text colour
 and font (or the page's, with Match page), so the pop-up box is one colour with no white frame. The image scales down
 (from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. On other sites forms.js draws the header in the
-form's Google font without a connection to Google: if the page already has that font family (our self-hosted pages keep
-every basic Latin letter when they have pop-ups) it uses the page's; otherwise it loads `/api/font/css?h=<Google
-stylesheet>&t=<the header's other characters>`, the font's @font-face rules cut to basic Latin and those characters, with
-the files from `/api/font`. Code: `packages/core/src/popup-header.ts`
+form's Google font without a connection to Google and without pulling more of the page's own font files: if the page
+has that family upright and loaded (our self-hosted pages keep every basic Latin letter when they have pop-ups), the
+header uses it; otherwise it loads one subset, `/api/font/css?h=<Google stylesheet>&t=<the header's other characters>`
+(basic Latin plus those characters, files from `/api/font`). When the page has the family only in other styles (say
+italic), that copy is named `"<family> asr"` (`&as=1`) so the page's own text never switches to it. The header sets its
+own font style, weight, capitals and letter spacing, so a page's `h2` / `p` rules (an italic heading style) don't
+restyle it or pull italic font files. The light form and light section pages add no Google `<link>` for a form's theme
+fonts (`FormFontLinks`, `components/forms/font-links.ts`): those come with the document, from this site. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
 
 ## Phone country
