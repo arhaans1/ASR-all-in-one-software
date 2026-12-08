@@ -194,20 +194,6 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Manual actions | Workflow "Manual action" (call / SMS) steps: a queue the team works through; the workflow waits until each is completed or skipped | Same for calls, WhatsApp messages, emails and anything else: the **Manual action** step (given to the owner, a teammate or anyone) waits in **Contacts → Manual actions** with Call / WhatsApp / Email / Conversation buttons; **Mark done** or **Skip** with a note and the run carries on at once; MCP `list_manual_actions` / `finish_manual_action` (docs/AUTOMATIONS-MCP.md "Manual actions") |
 | Workflow AI builder | Describe an automation; AI builds the workflow | **Build with AI** on the Automations page: the account's own AI writes the trigger, steps and exit goals from a description using the account's forms, calendars, products, courses and pipelines; checked like MCP `create_workflow` and saved as a draft (docs/AUTOMATIONS-MCP.md "Build with AI") |
 
-## Funnel and checkout extras (items 105-121)
-
-Arhaan's decision, 8 Dec 2026: everything in 105-121 stays in scope except three items, which are **skipped by Arhaan** and
-won't be built (their PRs were closed).
-
-| # | GoHighLevel | ASR All-in-One |
-| --- | --- | --- |
-| 114 | Order form: a product's checkout inside a funnel page | In scope: **Order form** page section (PR #461) |
-| 115 | Product catalog / store | **Skipped by Arhaan** (8 Dec 2026) |
-| 116 | Digital downloads delivered after purchase | **Skipped by Arhaan** (8 Dec 2026); course and community access cover digital delivery |
-| 117 | Quantity on the order form | In scope: buyers pick how many of a one-time product (PR #493) |
-| 118 | Shipping address on the order form | **Skipped by Arhaan** (8 Dec 2026) |
-| 119 | Pay in full or in instalments on one checkout | In scope, approved: two prices per product, the buyer picks (PR #455). A failed instalment or renewal pauses access until it's paid, with a pay link by email (docs/PAYMENTS.md) |
-
 ## Reporting
 
 | | GoHighLevel | ASR All-in-One |
@@ -244,9 +230,9 @@ Arhaan's decision on the GHL extras list (items 105-121): everything stays in sc
 
 | # | GoHighLevel | Decision |
 | --- | --- | --- |
-| 114 | Order form (a product's checkout placed on a funnel page) | In scope |
+| 114 | Order form (a product's checkout placed on a funnel page) | In scope (PR #461) |
 | 115 | Product catalog / store | **Skipped by Arhaan** (not built; PR #469 closed) |
 | 116 | Digital downloads (files delivered after purchase) | **Skipped by Arhaan** (not built; PR #460 closed) |
-| 117 | Quantity on checkout | In scope |
+| 117 | Quantity on checkout | In scope (PR #493) |
 | 118 | Shipping address on checkout | **Skipped by Arhaan** (not built; PR #457 closed) |
-| 119 | Pay in full or in instalments on one checkout | In scope |
+| 119 | Pay in full or in instalments on one checkout | In scope, approved (PR #455). A failed instalment or renewal pauses access until it's paid, with a pay link by email |
