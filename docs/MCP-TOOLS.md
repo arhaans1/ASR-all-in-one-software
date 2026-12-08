@@ -638,3 +638,12 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
 | `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
+
+## Project and custom object details
+
+| Tool | What it does |
+|---|---|
+| `update_project` | Changes a project's name, operator or links (Drive, assets, start video, worksheet; `""` clears); only what's passed. |
+| `update_custom_object` | Renames a custom object (by id or key), its description or main field label; key, fields and records stay. |
+
+`update_conversation` also takes `mark_read` (unread count to 0, as opening it does).
