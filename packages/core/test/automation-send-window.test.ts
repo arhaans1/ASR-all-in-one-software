@@ -29,7 +29,7 @@ describe("Workflow time window", () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const steps: WorkflowStep[] = [
       { id: "a", type: "add_tag", tag: "a" },
-      { id: "m", type: "send_whatsapp", body: "Hi {{contact.first_name}}" },
+      { id: "m", type: "send_whatsapp", body: "Hi {{contact.first_name}}" } as WorkflowStep,
       { id: "b", type: "add_tag", tag: "b" },
     ];
     const window = { days: ["mon", "tue", "wed", "thu", "fri"] as ("mon" | "tue" | "wed" | "thu" | "fri")[], from: "09:00", to: "18:00" };
