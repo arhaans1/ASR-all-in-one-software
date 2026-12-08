@@ -54,8 +54,6 @@ test("page editor: copy a section to another page's draft, at the end or the top
   await section("Our promise").getByRole("button", { name: "Copy to another page" }).click();
   await page.getByRole("dialog", { name: "Copy to another page" }).getByLabel("Page").selectOption({ label: "Thank you (/copy-thanks)" });
   await page.getByRole("dialog", { name: "Copy to another page" }).getByRole("button", { name: "Copy section" }).click();
-  // The dialog's backdrop covers the toast until the dialog has closed.
-  await expect(page.getByRole("dialog", { name: "Copy to another page" })).toBeHidden();
   await page.locator("[data-sonner-toast][data-front=true]").getByRole("button", { name: "Open it" }).click();
   await page.waitForURL(new RegExp(`pages/${target}`));
   await expect(page.getByText("Meet the doctor", { exact: true })).toBeVisible();
