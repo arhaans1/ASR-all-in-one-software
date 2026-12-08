@@ -1,10 +1,10 @@
 "use client";
 
-import { Camera, Download, Layers, RefreshCw, Send, Trash2 } from "lucide-react";
+import { Camera, Copy, Download, Layers, Link2, RefreshCw, Send, Share2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { captureSnapshotAction, deleteSnapshotAction, loadSnapshotAction, pushSnapshotAction, refreshSnapshotAction } from "@/app/permission-actions";
+import { captureSnapshotAction, deleteSnapshotAction, importSharedSnapshotAction, loadSnapshotAction, pushSnapshotAction, refreshSnapshotAction, shareSnapshotAction } from "@/app/permission-actions";
 import { Badge, Button, Card, Checkbox, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -21,6 +21,8 @@ type Snapshot = {
   version: number;
   refreshed_at: string | null;
   accounts: number;
+  share_token: string | null;
+  imported_from: string | null;
   /** Client accounts with copies from this template, with the version they last got. */
   copies: { id: string; name: string; version: number }[];
 };
@@ -49,6 +51,18 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
   const [pushing, setPushing] = useState<Snapshot | null>(null);
   const [pushTo, setPushTo] = useState<string[]>([]);
   const [results, setResults] = useState<PushResult[] | null>(null);
+  const [sharing, setSharing] = useState<Snapshot | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [link, setLink] = useState("");
+  const shareUrl = (token: string) => `${typeof window === "undefined" ? "" : window.location.origin}/templates/shared/${token}`;
+  const sharedNow = sharing ? (snapshots.find((x) => x.id === sharing.id) ?? sharing) : null;
+  const toggleShare = (snap: Snapshot, on: boolean) =>
+    start(async () => {
+      const res = await shareSnapshotAction(agencyId, snap.id, on);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success(on ? "Share link ready." : "Sharing stopped: the link no longer works.");
+      router.refresh();
+    });
 
   const create = canManage ? (
     <Button onClick={() => setOpen(true)}>
@@ -58,7 +72,14 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
 
   return (
     <>
-      <div className="mb-4 flex justify-end">{create}</div>
+      <div className="mb-4 flex justify-end gap-2">
+        {canManage ? (
+          <Button variant="secondary" onClick={() => (setImporting(true), setLink(""))}>
+            <Link2 /> Import from a link
+          </Button>
+        ) : null}
+        {create}
+      </div>
       {snapshots.length === 0 ? (
         <EmptyState icon={Layers} title="No templates yet" action={create}>
           Set up one client account the way you like it, then save it as a template to start new clients from the same setup.
@@ -71,13 +92,14 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
                 <div>
                   <p className="font-semibold text-ink">{s.name}</p>
                   <p className="text-xs text-muted">
-                    From {s.source_name ?? "a deleted account"} · {DATE.format(new Date(s.created_at))}
+                    {s.imported_from ? `Imported from ${s.imported_from}` : `From ${s.source_name ?? "a deleted account"}`} · {DATE.format(new Date(s.created_at))}
                     {s.plans ? ` · loaded by ${s.plans} ${s.plans === 1 ? "plan" : "plans"}` : ""}
                   </p>
                   <p className="text-xs text-muted" data-template-version={s.version}>
                     Version {s.version}
                     {s.refreshed_at ? ` · refreshed ${DATE.format(new Date(s.refreshed_at))}` : ""}
                     {s.accounts ? ` · in ${plural(s.accounts, "account")}` : ""}
+                    {s.share_token ? " · shared by link" : ""}
                   </p>
                 </div>
                 {canManage ? (
@@ -127,6 +149,9 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
                       <RefreshCw /> Refresh from {s.source_name}
                     </Button>
                   ) : null}
+                  <Button size="sm" variant="secondary" onClick={() => setSharing(s)} data-template-share={s.share_token ? "on" : "off"}>
+                    <Share2 /> Share
+                  </Button>
                   {s.copies.length ? (
                     <Button size="sm" variant="secondary" onClick={() => (setPushing(s), setPushTo(s.copies.filter((c) => c.version < s.version).map((c) => c.id)), setResults(null))}>
                       <Send /> Push update
@@ -263,6 +288,77 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
             </div>
           </form>
         )}
+      </Dialog>
+      <Dialog
+        open={sharing !== null}
+        onOpenChange={(o) => (o ? null : setSharing(null))}
+        title={`Share “${sharing?.name ?? ""}”`}
+        description="Anyone with the link who manages templates in another agency can import a copy into their agency, as the template is when they import it."
+      >
+        {sharedNow?.share_token ? (
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="share-link">Share link</Label>
+              <div className="flex gap-2">
+                <Input id="share-link" readOnly value={shareUrl(sharedNow.share_token)} onFocus={(e) => e.target.select()} />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-label="Copy the link"
+                  onClick={() => void navigator.clipboard.writeText(shareUrl(sharedNow.share_token!)).then(() => toast.success("Link copied."), () => toast.error("Couldn't copy: select the link and copy it."))}
+                >
+                  <Copy />
+                </Button>
+              </div>
+            </div>
+            <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
+              <li>Secrets aren&apos;t shared: webhook secrets, custom webhook header values and custom values&apos; values are left empty in the copy.</li>
+              <li>Refreshing this template doesn&apos;t change copies already imported; new imports get the template as it is then.</li>
+            </ul>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" disabled={busy} onClick={() => confirm("Make a new link? The current link stops working.") && toggleShare(sharedNow, true)}>
+                New link
+              </Button>
+              <Button variant="danger" disabled={busy} onClick={() => toggleShare(sharedNow, false)}>
+                Stop sharing
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-sm text-muted">Sharing is off. Turn it on to get a link you can send to another agency.</p>
+            <div className="flex justify-end">
+              <Button disabled={busy || !sharedNow} onClick={() => sharedNow && toggleShare(sharedNow, true)}>
+                <Share2 /> Turn on share link
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+      <Dialog open={importing} onOpenChange={setImporting} title="Import a shared template" description="Paste the share link another agency sent you. A copy goes into your Templates.">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start(async () => {
+              const res = await importSharedSnapshotAction(agencyId, link);
+              if (!res.ok) return void toast.error(res.error);
+              toast.success("Template imported.");
+              setImporting(false);
+              router.refresh();
+            });
+          }}
+        >
+          <div>
+            <Label htmlFor="import-link">Share link</Label>
+            <Input id="import-link" value={link} onChange={(e) => setLink(e.target.value)} required placeholder="https://…/templates/shared/…" />
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={busy || !link.trim()}>
+              Import template
+            </Button>
+          </div>
+        </form>
       </Dialog>
       <Dialog open={open} onOpenChange={setOpen} title="New template" description="What to copy from the account, as it is right now. New accounts get drafts: pages unpublished, automations off.">
         <form

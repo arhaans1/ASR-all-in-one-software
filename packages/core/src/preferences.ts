@@ -4,12 +4,17 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { dashboardLayout } from "./dashboard";
 
+/** Pinned custom reports, across every account the person opens. */
+export const DASHBOARD_REPORTS_MAX = 24;
+
 export const preferencesPatch = z
   .object({
     dealCard: z.array(z.string().max(80)).max(20).optional(),
     theme: z.enum(["light", "dark", "system"]).optional(),
     /** The Dashboard's widget order and hidden widgets (docs/REPORTING.md "Dashboard"). */
     dashboard: dashboardLayout.optional(),
+    /** Saved custom reports the person shows on their Dashboard, in order (docs/REPORTING.md "On your dashboard"). */
+    dashboardReports: z.array(z.uuid()).max(DASHBOARD_REPORTS_MAX).optional(),
   })
   .strict();
 export type PreferencesPatch = z.infer<typeof preferencesPatch>;

@@ -8,12 +8,14 @@ import {
   processPlanChange,
   processRefund,
   processSubscriptionCancel,
+  processSubscriptionPause,
   requestCreditNote,
   requestInvoice,
   requestPlanChange,
   setProductAccess,
   requestRefund,
   requestSubscriptionCancel,
+  requestSubscriptionPause,
   setCouponStatus,
   setOrderBump,
   setProductOffers,
@@ -203,6 +205,18 @@ export async function cancelSubscriptionAction(subAccountId: string, subscriptio
     revalidatePath(path(subAccountId));
     return { message: "Subscription cancelled." };
   }, "cancelSubscription");
+}
+
+/** Pauses or resumes a buyer's subscription (docs/PAYMENTS.md "Pausing"): checked in the database, sent with the client's keys. */
+export async function pauseSubscriptionAction(subAccountId: string, subscriptionId: string, pause: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => requestSubscriptionPause(tx, subscriptionId, pause));
+    const result = await processSubscriptionPause(<T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), subscriptionId);
+    revalidatePath(path(subAccountId));
+    if (result.status === "failed") throw new UserFacingError(result.error ?? (pause ? "The pause didn't go through." : "The resume didn't go through."));
+    return { message: pause ? "Subscription paused. No payments until you resume it." : "Subscription resumed." };
+  }, "pauseSubscription");
 }
 
 export async function changePlanAction(subAccountId: string, subscriptionId: string, _: ActionState, form: FormData): Promise<ActionState> {

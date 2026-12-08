@@ -11,11 +11,14 @@ import {
   getReviewSettings,
   listReviewRequests,
   openReviewRequest,
+  publicReviews,
   rateReviewRequest,
   reviewMessage,
   reviewSiteLink,
   reviewStats,
   saveReviewSettings,
+  saveReviewTestimonial,
+  setReviewShown,
   sendReviewRequest,
 } from "../src";
 
@@ -81,7 +84,7 @@ describe("review requests", () => {
     const token = (await t.admin.execute<{ token: string }>(sql`select token from reputation_requests where contact_id = ${priya}`))[0]?.token;
     expect(await anon((tx) => openReviewRequest(tx, "not-a-real-token-at-all-xx"))).toBeNull();
     expect(await anon((tx) => openReviewRequest(tx, "<script>"))).toBeNull();
-    expect(await anon((tx) => openReviewRequest(tx, token!))).toEqual({ business: "Lets Conceive", first_name: "Priya", rating: null, has_feedback: false, has_review_url: true });
+    expect(await anon((tx) => openReviewRequest(tx, token!))).toEqual({ business: "Lets Conceive", first_name: "Priya", rating: null, has_feedback: false, has_review_url: true, has_testimonial: false, public_ok: false });
 
     await expect(anon((tx) => rateReviewRequest(tx, token!, 9))).rejects.toThrow("1 to 5");
     expect(await anon((tx) => rateReviewRequest(tx, token!, 2, "  The wait was long  "))).toEqual({ rating: 2, has_feedback: true });
@@ -95,6 +98,25 @@ describe("review requests", () => {
     expect(row!.openedAt).toBeInstanceOf(Date);
     expect(row!.reviewClickedAt).toBeInstanceOf(Date);
     expect(await as((tx) => reviewStats(tx, subAccountId))).toEqual({ sent: 1, opened: 1, rated: 1, average: 2, clicked: 1, feedback: 1, stars: [0, 1, 0, 0, 0] });
+  });
+
+  it("reviews widget: the customer's words with their permission, shown by the team, read by visitors", async () => {
+    const token = (await t.admin.execute<{ token: string }>(sql`select token from reputation_requests where contact_id = ${priya}`))[0]!.token;
+    const [row] = await as((tx) => listReviewRequests(tx, subAccountId, { contactId: priya }));
+    // Nothing to show until the customer allows it.
+    await expect(as((tx) => setReviewShown(tx, subAccountId, row!.id, true))).rejects.toThrow("customer allowed");
+    await expect(anon((tx) => saveReviewTestimonial(tx, token, "   ", true))).rejects.toThrow("few words");
+    expect(await anon((tx) => saveReviewTestimonial(tx, token, " Kind doctors, long wait. ", true))).toEqual({ has_testimonial: true, public_ok: true });
+    expect(await anon((tx) => publicReviews(tx, subAccountId))).toEqual({ business: "Lets Conceive", reviews: [] });
+    // Only "Change review settings" shows it.
+    await expect(as((tx) => setReviewShown(tx, subAccountId, row!.id, true), viewer)).rejects.toThrow("can't change which reviews");
+    await as((tx) => setReviewShown(tx, subAccountId, row!.id, true));
+    const pub = await anon((tx) => publicReviews(tx, subAccountId));
+    expect(pub!.reviews).toEqual([{ name: "Priya S.", rating: 2, text: "Kind doctors, long wait.", date: expect.stringMatching(/^\d{4}-\d{2}$/) }]);
+    expect((await as((tx) => listReviewRequests(tx, subAccountId, { contactId: priya })))[0]).toMatchObject({ testimonial: "Kind doctors, long wait.", publicOk: true });
+    await as((tx) => setReviewShown(tx, subAccountId, row!.id, false));
+    expect((await anon((tx) => publicReviews(tx, subAccountId)))!.reviews).toEqual([]);
+    expect(await anon((tx) => publicReviews(tx, "not-a-uuid"))).toBeNull();
   });
 
   it("fill in the message", () => {

@@ -10,7 +10,7 @@ import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
 import { createForm } from "./forms";
 import { syncGlobalSections } from "./global-sections";
-import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { appOrigin } from "./trigger-links";
@@ -117,6 +117,33 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
   return { sections: synced.changed ? synced.sections : null };
+}
+
+/**
+ * Copies one section of a page into another page of the same account (docs/FUNNELS.md "Copying a section to another
+ * page", GHL's copy and paste between pages). The copy gets a new id and goes into the target's draft, at the end or at
+ * `position` (0 = top); the target goes live when it's published. Both pages must be section pages, not HTML ones.
+ * The copy is taken from the source's saved draft. Returns the new section's id.
+ */
+export async function copySectionToPage(
+  tx: UserTx,
+  subAccountId: string,
+  input: { fromPageId: string; sectionId: string; toPageId: string; position?: number },
+): Promise<{ sectionId: string; type: string }> {
+  const from = await getPage(tx, subAccountId, input.fromPageId);
+  if (!from) throw new UserFacingError("That page no longer exists.");
+  const section = from.content.sections.find((s) => s.id === input.sectionId);
+  if (!section) throw new UserFacingError("That section is no longer on the page. Save the page and try again.");
+  const to = input.toPageId === input.fromPageId ? from : await getPage(tx, subAccountId, input.toPageId);
+  if (!to) throw new UserFacingError("The page to copy to no longer exists.");
+  if (isHtmlPage(to.content)) throw new UserFacingError("That's a website (HTML) page: sections can only be copied to section pages.");
+  if (to.content.sections.length >= MAX_PAGE_SECTIONS) throw new UserFacingError(`That page already has ${MAX_PAGE_SECTIONS} sections, the most a page can have.`);
+  const copy = { ...structuredClone(section), id: randomUUID().replace(/-/g, "").slice(0, 8) };
+  const sections = [...to.content.sections];
+  const at = input.position === undefined ? sections.length : Math.max(0, Math.min(sections.length, Math.trunc(input.position)));
+  sections.splice(at, 0, copy);
+  await savePageContent(tx, subAccountId, to.id, { ...to.content, headCode: undefined, bodyCode: undefined, sections });
+  return { sectionId: copy.id, type: copy.type };
 }
 
 /**

@@ -33,6 +33,8 @@ export type PlanRow = {
   trialEndsAt: Date | null;
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
+  /** Paused (docs/PAYMENTS.md "Pausing"): no charges until resumed, so not in MRR, renewals or expected revenue. */
+  pausedAt?: Date | null;
   endedAt: Date | null;
   productName: string;
   contactId: string | null;
@@ -62,7 +64,8 @@ export function planForecast(p: PlanRow, now: Date): PlanForecast {
  */
 export function planSummary(plans: PlanRow[], range: Pick<RevenueRange, "from" | "to">, now = new Date()) {
   const recurring = (p: PlanRow) => p.totalCount === null;
-  const live = plans.filter((p) => p.status === "active");
+  const live = plans.filter((p) => p.status === "active" && !p.pausedAt);
+  const paused = plans.filter((p) => p.status === "active" && !!p.pausedAt);
   const trials = live.filter((p) => inTrial(p, now));
   const paying = live.filter((p) => !inTrial(p, now));
   const mrr = Math.round(paying.filter(recurring).reduce((s, p) => s + (p.cancelAtPeriodEnd ? 0 : monthlyValue(p.amount, p.interval, p.intervalCount)), 0));
@@ -98,7 +101,13 @@ export function planSummary(plans: PlanRow[], range: Pick<RevenueRange, "from" |
       lostMrr,
       atRiskMrr: Math.round(failing.filter(recurring).reduce((s, p) => s + monthlyValue(p.amount, p.interval, p.intervalCount), 0)),
       churnRate: atStart ? Math.round((cancelled.filter(recurring).length / atStart) * 1000) / 10 : null,
-      rows: [...cancelled.map((p) => ({ ...p, why: "Cancelled" as const })), ...failing.map((p) => ({ ...p, why: "Payment failing" as const }))].map((p) => ({
+      paused: paused.length,
+      pausedMrr: Math.round(paused.filter(recurring).reduce((s, p) => s + monthlyValue(p.amount, p.interval, p.intervalCount), 0)),
+      rows: [
+        ...cancelled.map((p) => ({ ...p, why: "Cancelled" as const })),
+        ...failing.map((p) => ({ ...p, why: "Payment failing" as const })),
+        ...paused.map((p) => ({ ...p, why: "Paused" as const, endedAt: p.pausedAt ?? null })),
+      ].map((p) => ({
         subscriptionId: p.id,
         contactId: p.contactId,
         buyer: p.buyer,
@@ -237,7 +246,7 @@ export async function revenueReportIn(parts: Parts, scope: RevenueScope, range: 
 
   // Subscriptions and instalment plans.
   const planQuery = sql`
-    select x.id, x.status, x.amount, x.interval, x.interval_count, x.total_count, x.paid_count, x.trial_ends_at, x.current_period_end, x.cancel_at_period_end, x.ended_at,
+    select x.id, x.status, x.amount, x.interval, x.interval_count, x.total_count, x.paid_count, x.trial_ends_at, x.current_period_end, x.cancel_at_period_end, x.paused_at, x.ended_at,
       x.product_name, x.contact_id, ${name} as buyer, coalesce(c.email, x.customer ->> 'email') as email
     from subscriptions x left join contacts c on c.id = x.contact_id
     where ${scope.plans} and x.currency = ${currency}
@@ -288,6 +297,7 @@ export async function revenueReportIn(parts: Parts, scope: RevenueScope, range: 
     trialEndsAt: r.trial_ends_at ? new Date(r.trial_ends_at as string) : null,
     currentPeriodEnd: r.current_period_end ? new Date(r.current_period_end as string) : null,
     cancelAtPeriodEnd: Boolean(r.cancel_at_period_end),
+    pausedAt: r.paused_at ? new Date(r.paused_at as string) : null,
     endedAt: r.ended_at ? new Date(r.ended_at as string) : null,
     productName: String(r.product_name),
     contactId: (r.contact_id as string | null) ?? null,
