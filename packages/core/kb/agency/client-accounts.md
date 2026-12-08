@@ -1,6 +1,6 @@
 ---
 title: Client accounts
-summary: Create a client account for each business you serve, open it, edit it, pause it, and delete or restore it within 30 days.
+summary: Create a client account for each business you serve, open it, edit it, pause it, and delete or restore it within 7 days.
 area: client_accounts
 position: 20
 ---
@@ -94,7 +94,7 @@ payment. Automatic pauses for failed or cancelled subscriptions are explained in
 
 ## Delete an account
 
-Deleting doesn't remove anything straight away. The account is closed and kept for 30 days so you can restore it.
+Deleting doesn't remove anything straight away. The account is closed and kept for 7 days so you can restore it.
 
 1. Click **…** on the card, then **Delete**.
 2. Read the warning. If the account is paid for by a client plan subscription, the dialog reminds you that deleting
@@ -110,7 +110,7 @@ While deleted:
 - Any support access given for it is revoked.
 - People whose only access was this account see "This account was closed" after signing in.
 
-After 30 days it's deleted for good, with all its contacts and data.
+After 7 days it's deleted for good, with all its contacts and data.
 
 You can also delete an account from its own Settings, which takes you back to **Client accounts** afterwards.
 
@@ -140,9 +140,9 @@ plan's client account limit.
 - `create_client_account`: creates a client account (name, time zone, optional funnel type). Plan limits apply. No
   project is started; launch it later with `launch_project`.
 - `update_client_account`: renames an account, changes its time zone or its kind.
-- `delete_client_account`: deletes (archives) an account. Needs the exact name as confirmation. Restorable for 30 days.
+- `delete_client_account`: deletes (archives) an account. Needs the exact name as confirmation. Restorable for 7 days.
 - `list_deleted_client_accounts`: deleted accounts that can still be restored, with the date each is removed for good.
-- `restore_client_account`: restores a deleted account within 30 days.
+- `restore_client_account`: restores a deleted account within 7 days.
 
 ## Troubleshooting
 
@@ -153,7 +153,7 @@ plan's client account limit.
 - **"This workspace sells client plans (… live). Archive its client-plan products in Payments and end the
   subscriptions of the client accounts they pay for first."** Your own workspace still sells client accounts. Archive
   those products and end the subscriptions first.
-- **"It was deleted more than 30 days ago and can no longer be restored."** The account is gone for good.
+- **"It was deleted 7 days ago and can no longer be restored."** The account is gone for good.
 - **"Restore the agency first."** The whole agency is deleted; only the platform team can restore it.
 - **"You don't have permission to delete client accounts."** Ask an agency owner for the "Delete client accounts"
   permission.

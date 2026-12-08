@@ -131,4 +131,4 @@ See [Client accounts](/help/client-accounts) for the tools that create, change, 
 - **I can't open the agency, only some client accounts.** You were assigned to specific client accounts. Ask an agency
   owner or admin to give you access to every client account on the **Team** page if you need the agency pages.
 - **The welcome page says the agency or account was deleted.** Everything you belonged to was deleted. If that's a
-  mistake, ask your agency (or the platform team) to restore it within 30 days.
+  mistake, ask your agency (or the platform team) to restore it within 7 days.

@@ -160,7 +160,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
         <Card className="mt-8">
           <div className="border-b border-line px-5 py-3">
             <p className="text-sm font-semibold text-ink">Deleted client accounts</p>
-            <p className="text-xs text-muted">Hidden and closed to everyone. Restore one within 30 days; after that it&apos;s deleted for good.</p>
+            <p className="text-xs text-muted">Hidden and closed to everyone. Restore one within 7 days; after that it&apos;s deleted for good.</p>
           </div>
           <ul className="divide-y divide-line">
             {archived.map((a) => (
