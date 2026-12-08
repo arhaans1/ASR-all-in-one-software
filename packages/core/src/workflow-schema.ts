@@ -327,6 +327,21 @@ export const exitGoalSchema = z.discriminatedUnion("type", [
 ]);
 export type ExitGoal = z.infer<typeof exitGoalSchema>;
 
+/**
+ * A workflow's "Time window" (docs/AUTOMATIONS-MCP.md): its email and WhatsApp steps only send on these days between
+ * from and to in the client account's time zone; one reached outside it waits until the window opens.
+ */
+export const sendWindowSchema = z
+  .object({
+    days: z.array(z.enum(WEEKDAYS)).min(1, "Pick at least one day for the time window").max(7),
+    from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00").default("09:00"),
+    to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, "Use a time like 18:00").default("18:00"),
+  })
+  .refine((w) => w.from < w.to, { path: ["to"], message: "The time window must end after it starts" });
+export type SendWindow = z.infer<typeof sendWindowSchema>;
+/** The steps a time window holds back. */
+export const WINDOWED_STEPS = new Set(["send_email", "send_whatsapp", "send_whatsapp_template"]);
+
 export const STOP_CONDITIONS = {
   booked: "they've booked an appointment",
   paid: "they've paid",

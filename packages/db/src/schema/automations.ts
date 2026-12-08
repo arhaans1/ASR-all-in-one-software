@@ -34,6 +34,11 @@ export const workflows = pgTable(
     folder: text("folder"),
     /** "Allow re-entry": false = a contact who went through it once (any outcome) isn't started again. */
     allowReentry: boolean("allow_reentry").notNull().default(true),
+    /**
+     * "Time window": its email and WhatsApp steps only send on these days between from and to (HH:MM, to may be 24:00) in
+     * the client account's time zone; a message step reached outside it waits until it opens. Null: any time.
+     */
+    sendWindow: jsonb("send_window").$type<{ days: string[]; from: string; to: string }>(),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
