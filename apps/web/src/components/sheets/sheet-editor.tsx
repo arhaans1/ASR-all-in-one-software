@@ -1,0 +1,283 @@
+"use client";
+
+import { mergeSheetSnapshots } from "@asr/core/sheet-merge";
+import { cleanWorkbook, stableJson, type Workbook } from "@asr/core/sheet-format";
+import { AlertTriangle, Check, Eye, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadSheetAction, saveSheetAction, sheetRevisionAction } from "@/app/s/[subAccountId]/sheets/actions";
+import { Badge } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { gunzipBase64Json, gzipJson } from "@/lib/sheet-transfer";
+import type { UniverHandle } from "./univer-host";
+
+type Status = "saved" | "dirty" | "saving" | "error";
+
+export type SheetEditorSheet = { id: string; title: string; data: Workbook; revision: number; editedAt: string; updatedByName: string | null };
+
+const SAVE_IDLE_MS = 1500;
+const SAVE_MAX_WAIT_MS = 10_000;
+const POLL_MS = 10_000;
+
+function ago(iso: string, now: number) {
+  const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return new Date(iso).toLocaleDateString("en-IN", { dateStyle: "medium" });
+}
+
+/**
+ * A spreadsheet in Univer (docs/SHEETS.md "Conflict-safe editing"). Changes save by themselves a moment after you stop
+ * (Ctrl/Cmd+S saves now). Every save names the revision it was made on; when someone else saved in between, their
+ * sheet is merged into yours cell by cell (yours wins on cells you both changed) and saved again. Other people's saves
+ * show up within 10 seconds while you have nothing unsaved.
+ */
+export function SheetEditor({ subAccountId, sheet, canEdit }: { subAccountId: string; sheet: SheetEditorSheet; canEdit: boolean }) {
+  const host = useRef<HTMLDivElement>(null);
+  const handle = useRef<UniverHandle | null>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [title, setTitle] = useState(sheet.title === "Untitled spreadsheet" ? "" : sheet.title);
+  const [status, setStatus] = useState<Status>("saved");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [lastEdit, setLastEdit] = useState({ at: sheet.editedAt, by: sheet.updatedByName });
+  const [now, setNow] = useState(() => Date.now());
+  const revision = useRef(sheet.revision);
+  /** The workbook as last saved or loaded: the base of a merge, and what "nothing changed" compares with. */
+  const base = useRef<Workbook>(sheet.data);
+  const baseJson = useRef(stableJson(sheet.data));
+  const dirty = useRef(false);
+  const pendingTitle = useRef<string | undefined>(undefined);
+  const inFlight = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const firstDirtyAt = useRef<number | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await loadSheetAction(subAccountId, sheet.id).catch(() => null);
+    if (!res?.ok) return null;
+    return { ...res, data: cleanWorkbook(await gunzipBase64Json<unknown>(res.data)) };
+  }, [subAccountId, sheet.id]);
+
+  const flush = useCallback(async (): Promise<void> => {
+    clearTimeout(timer.current);
+    const h = handle.current;
+    if (inFlight.current || !canEdit || !h) return;
+    if (!dirty.current && pendingTitle.current === undefined) return;
+    let mine: Workbook | undefined;
+    if (dirty.current) {
+      try {
+        mine = cleanWorkbook(h.snapshot());
+      } catch (error) {
+        setStatus("error");
+        setNotice(error instanceof Error ? error.message : "This sheet can't be saved.");
+        return;
+      }
+    }
+    dirty.current = false;
+    firstDirtyAt.current = null;
+    const mineJson = mine ? stableJson(mine) : null;
+    const dataChanged = mine && mineJson !== baseJson.current;
+    const sendTitle = pendingTitle.current;
+    pendingTitle.current = undefined;
+    if (!dataChanged && sendTitle === undefined) return setStatus("saved");
+    inFlight.current = true;
+    setStatus("saving");
+    const form = new FormData();
+    form.set("baseRevision", String(revision.current));
+    if (sendTitle !== undefined) form.set("title", sendTitle);
+    if (dataChanged && mine) form.set("data", await gzipJson(mine));
+    const res = await saveSheetAction(subAccountId, sheet.id, form).catch(() => ({ ok: false as const, error: "Couldn't save. Check your connection; we'll keep trying." }));
+    inFlight.current = false;
+    if (res.ok) {
+      revision.current = res.revision;
+      if (dataChanged && mine) {
+        base.current = mine;
+        baseJson.current = mineJson!;
+      }
+      setLastEdit((e) => (e.at === res.editedAt ? e : { at: res.editedAt, by: "you" }));
+      if (dirty.current || pendingTitle.current !== undefined) return void flush();
+      return setStatus("saved");
+    }
+    if (sendTitle !== undefined && pendingTitle.current === undefined) pendingTitle.current = sendTitle;
+    if (dataChanged) dirty.current = true;
+    if ("conflictRevision" in res && res.conflictRevision) {
+      // Someone else saved: merge their sheet into ours, show the result, and save it.
+      const theirs = await load();
+      if (theirs && handle.current) {
+        const current = dirty.current ? cleanWorkbook(handle.current.snapshot()) : base.current;
+        const { data, conflicts } = mergeSheetSnapshots(base.current, current, theirs.data);
+        handle.current.replace(data);
+        base.current = theirs.data;
+        baseJson.current = stableJson(theirs.data);
+        revision.current = theirs.revision;
+        dirty.current = true;
+        setNotice(
+          `${theirs.updatedByName ?? "Someone"} changed this sheet while you were editing. Their changes are merged in` +
+            (conflicts ? `; on ${conflicts} ${conflicts === 1 ? "cell" : "cells"} you both changed, yours were kept.` : "."),
+        );
+        return void flush();
+      }
+    }
+    setStatus("error");
+    if (res.error && !/connection/.test(res.error)) setNotice(res.error);
+    timer.current = setTimeout(() => void flush(), 5000);
+  }, [subAccountId, sheet.id, canEdit, load]);
+
+  const queue = useCallback(() => {
+    if (!canEdit) return;
+    setStatus((s) => (s === "saving" ? s : "dirty"));
+    firstDirtyAt.current ??= Date.now();
+    clearTimeout(timer.current);
+    const waited = Date.now() - firstDirtyAt.current;
+    timer.current = setTimeout(() => void flush(), waited > SAVE_MAX_WAIT_MS ? 0 : SAVE_IDLE_MS);
+  }, [flush, canEdit]);
+
+  // Univer loads in the browser only, after the page shows.
+  useEffect(() => {
+    let disposed = false;
+    import("./univer-host")
+      .then(({ mountUniver }) => {
+        if (disposed || !host.current) return;
+        handle.current = mountUniver(host.current, sheet.data, {
+          editable: canEdit,
+          onChange: () => {
+            dirty.current = true;
+            queue();
+          },
+        });
+        setReady(true);
+      })
+      .catch((error: unknown) => {
+        console.error(error);
+        setFailed(true);
+      });
+    return () => {
+      disposed = true;
+      handle.current?.dispose();
+      handle.current = null;
+    };
+    // The editor mounts once per sheet (the page keys it by id); later data arrives through replace().
+  }, []);
+
+  // Ctrl/Cmd+S saves now; leaving with unsaved changes asks first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void flush();
+      }
+    };
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (dirty.current || pendingTitle.current !== undefined || inFlight.current) e.preventDefault();
+    };
+    const tick = setInterval(() => setNow(Date.now()), 30_000);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("beforeunload", onLeave);
+      clearInterval(tick);
+      void flush();
+    };
+  }, [flush]);
+
+  // Other people's saves: shown in place when nothing here is waiting to save (otherwise the next save merges them).
+  const refresh = useCallback(async () => {
+    if (document.hidden || inFlight.current || dirty.current || pendingTitle.current !== undefined || !handle.current) return;
+    const res = await sheetRevisionAction(subAccountId, sheet.id).catch(() => null);
+    if (!res?.ok || res.revision === revision.current) return;
+    const theirs = await load();
+    if (!theirs || inFlight.current || dirty.current || !handle.current) return;
+    handle.current.replace(theirs.data);
+    base.current = theirs.data;
+    baseJson.current = stableJson(theirs.data);
+    revision.current = theirs.revision;
+    setTitle(theirs.title === "Untitled spreadsheet" ? "" : theirs.title);
+    setLastEdit({ at: theirs.editedAt, by: theirs.updatedByName });
+  }, [subAccountId, sheet.id, load]);
+
+  useEffect(() => {
+    const every = setInterval(() => void refresh(), POLL_MS);
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(every);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refresh]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        {canEdit ? (
+          <input
+            value={title}
+            maxLength={200}
+            aria-label="Title"
+            placeholder="Untitled spreadsheet"
+            className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-ink outline-none hover:border-line focus:border-brand"
+            onChange={(e) => {
+              setTitle(e.target.value);
+              pendingTitle.current = e.target.value.trim() || "Untitled spreadsheet";
+              queue();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+          />
+        ) : (
+          <h1 className="min-w-0 flex-1 truncate px-2 py-1 text-lg font-semibold text-ink">{title || "Untitled spreadsheet"}</h1>
+        )}
+        <div className="flex items-center gap-2 px-1 text-xs text-muted" aria-live="polite">
+          {!canEdit ? (
+            <Badge>
+              <Eye className="mr-1 inline size-3" />
+              View only
+            </Badge>
+          ) : status === "saving" ? (
+            <span className="inline-flex items-center gap-1">
+              <Loader2 className="size-3 animate-spin" /> Saving…
+            </span>
+          ) : status === "dirty" ? (
+            <span>Unsaved changes</span>
+          ) : status === "error" ? (
+            <span className="inline-flex items-center gap-1 text-warning">
+              <AlertTriangle className="size-3" /> Not saved yet. Retrying…
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1" data-testid="sheet-saved">
+              <Check className="size-3" /> Saved
+            </span>
+          )}
+          <span>
+            {lastEdit.by ? `Edited by ${lastEdit.by}` : "Edited"} {ago(lastEdit.at, now)}
+          </span>
+        </div>
+      </div>
+      {notice ? (
+        <div role="status" className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted px-4 py-2 text-sm text-ink">
+          <span>{notice}</span>
+          <button type="button" className="text-xs text-muted hover:text-ink" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+      <div className="relative min-h-[32rem] flex-1 overflow-hidden rounded-lg border border-line bg-white">
+        <div ref={host} data-testid="sheet-grid" className={cn("absolute inset-0", !ready && "invisible")} />
+        {!ready ? (
+          <div className="absolute inset-0 flex items-center justify-center text-sm text-muted">
+            {failed ? (
+              "The spreadsheet couldn't load. Reload the page to try again."
+            ) : (
+              <span className="inline-flex items-center gap-2">
+                <Loader2 className="size-4 animate-spin" /> Loading spreadsheet…
+              </span>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
