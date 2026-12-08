@@ -52,6 +52,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     updateCommunity: async (_tx: unknown, _s: string, _id: string, input: unknown) => void calls.push(["updateCommunity", input]),
     saveChannel: async (_tx: unknown, _t: unknown, _id: string, input: unknown) => void calls.push(["saveChannel", input]),
     linkGroupToCourse: async (_tx: unknown, _s: string, _id: string, courseId: string | null) => void calls.push(["link", courseId]),
+    courseAssignmentSubmissions: async () => [
+      { id: "s1", lessonId: "l1", lessonTitle: "Step 1", contactId: "k", name: "Asha", email: null, answer: "Done", status: "submitted", feedback: null, submittedAt: new Date(), reviewedAt: null },
+      { id: "s2", lessonId: "l1", lessonTitle: "Step 1", contactId: "k2", name: "Ravi", email: null, answer: "Ok", status: "approved", feedback: null, submittedAt: new Date(), reviewedAt: new Date() },
+    ],
+    reviewAssignment: async (_tx: unknown, sub: string, id: string, input: unknown) => void calls.push(["review", sub, id, input]),
   };
 });
 
@@ -158,5 +163,25 @@ describe("MCP course and community tools", () => {
     await expect(setup("user")("create_community")({ name: "X" })).rejects.toThrow("Only admins can change the community settings.");
     await expect(setup("admin", ["courses"])("create_community")({ name: "X" })).rejects.toThrow("isn't turned on for you");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("MCP assignment review tools", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    course = { id: COURSE, title: "Course", status: "published", description: null, coverImageUrl: null, modules: [], lessons: [], group: null };
+  });
+
+  it("lists answers (optionally waiting ones) with the Assignments tab link", async () => {
+    const out = (await setup("user")("list_assignment_submissions")({ course_id: COURSE, status: "submitted" })) as { submissions: { id: string }[]; url: string };
+    expect(out.submissions.map((s) => s.id)).toEqual(["s1"]);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/courses/${COURSE}?tab=assignments`);
+    await expect(setup("user")("list_assignment_submissions")({ course_id: SUB })).rejects.toThrow(/No course/);
+    await expect(setup("user", ["community"])("list_assignment_submissions")({ course_id: COURSE })).rejects.toThrow(/isn't turned on/);
+  });
+
+  it("approves or asks for changes", async () => {
+    await setup("admin")("review_assignment")({ submission_id: "11111111-1111-4111-8111-111111111111", decision: "changes", feedback: "Add an example" });
+    expect(calls[0]).toEqual(["review", SUB, "11111111-1111-4111-8111-111111111111", { status: "changes", feedback: "Add an example" }]);
   });
 });
