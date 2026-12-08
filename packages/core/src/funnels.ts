@@ -21,7 +21,8 @@ import {
 } from "./funnel-settings";
 import type { PageContent } from "./page-schema";
 import { createPage, deletePage, publishPage, unpublishPage, withIds } from "./pages";
-import { createProduct, defaultOneTimeGateway } from "./payments";
+import type { ProviderKey } from "./payment-provider-base";
+import { createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -544,11 +545,33 @@ export async function funnelPlaceholders(tx: UserTx, subAccountId: string, workf
   return left;
 }
 
+/** The gateway the funnel's own product sells through and the gateways the account has connected (null: no product). */
+export async function funnelGateway(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<{ provider: ProviderKey; connected: ProviderKey[] } | null> {
+  if (!productId) return null;
+  const [p] = await tx.select({ provider: products.provider }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  if (!p) return null;
+  const connected = await listPaymentAccounts(tx, subAccountId).catch(() => []);
+  return { provider: p.provider as ProviderKey, connected: connected.map((a) => a.provider as ProviderKey) };
+}
+
+/**
+ * When the funnel's own product sells through a payment gateway the account hasn't connected: what to tell the owner
+ * (until then the checkout says "This product isn't available for purchase right now"). Null when it's fine.
+ */
+export async function funnelGatewayWarning(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<string | null> {
+  const g = await funnelGateway(tx, subAccountId, productId);
+  if (!g || g.connected.includes(g.provider)) return null;
+  const name = PAYMENT_PROVIDERS[g.provider] ?? g.provider;
+  if (g.connected.length) return `The checkout uses ${name}, which isn't connected. Pick a connected gateway in the funnel settings, or connect ${name} (Payments → Connect), before going live.`;
+  return `Connect a payment gateway (${Object.values(PAYMENT_PROVIDERS).join(", ")}: Payments → Connect) before going live. Until then the checkout says the product isn't available.`;
+}
+
 /**
  * Switches the whole funnel on: publishes its pages, turns on its forms and automations, and opens
- * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`.
+ * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`. Returns a warning when its
+ * checkout's payment gateway isn't connected (it still goes live: the pages and forms work, payments don't yet).
  */
-export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}) {
+export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}): Promise<{ warning: string | null }> {
   const f = await getFunnel(tx, subAccountId, funnelId);
   if (!f) throw new UserFacingError("That funnel no longer exists.");
   try {
@@ -570,6 +593,7 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
   } catch (error) {
     rethrow(error);
   }
+  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId) };
 }
 
 /** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */

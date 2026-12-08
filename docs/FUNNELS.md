@@ -294,8 +294,11 @@ really watched for the set time → the booking calendar with qualifying questio
   reference (`?asr_ty=`).
 - **The gateway** is the account's own: the product takes the first connected of Razorpay, PayU, Cashfree, Instamojo
   and Stripe when the funnel is made, and **gateway** (`update_paid_vsl_funnel`, or the product's provider in
-  Payments) switches it to another connected one. PayU, Cashfree and Instamojo return through `/pay/return` like the
-  others, so the thank-you reference and the paid automations work the same (docs/PAYMENTS.md).
+  Payments, or the funnel's Settings tab → **Payment gateway**) switches it to another connected one. PayU, Cashfree
+  and Instamojo return through `/pay/return` like the others, so the thank-you reference and the paid automations
+  work the same (docs/PAYMENTS.md). While the product's gateway isn't connected, the funnel page shows a warning
+  (`funnelGatewayWarning`), the create dialog says to connect one, and `publishFunnel` still goes live but returns
+  the warning (shown after Publish, and as `warning` from MCP `publish_funnel`), since the checkout can't take payments.
 - **The watch page** has a "VSL watch" section. It opens only for a paid order for the funnel's product (from that
   reference) or the contact's own signed watch link (`?v=`, sent by W2 and available as `{{funnel.watch_link}}`).
   Anyone else sees the locked message. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
@@ -304,8 +307,14 @@ really watched for the set time → the booking calendar with qualifying questio
   `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
   60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels
   module; only the server writes). When it reaches the unlock time (the section's own minutes, else the funnel's
-  **Book button after**, else 10 min) the button appears, a note is added to the contact and the unlock tag
+  **Book button after**, else 10 min; whole seconds: minutes may be decimal, `0.5` is 30 s, and the settings field
+  also takes `m:ss`) the button appears, a note is added to the contact and the unlock tag
   (`fn-pvsl-watched`) starts W3 and moves the deal to Watched.
+- **Owner preview**: admins get **Preview watch page** on the funnel page. It opens the signed-in draft preview
+  (`/preview/<account>/<page>`, the person's own session and RLS), which plays the locked video with the funnel's
+  video link and delay without paying. Watch time is counted in the browser only and nothing is saved.
+- **Placeholder copy**: messages still marked `[EDIT]` are skipped by the automation runner (logged as not sent),
+  however the automation was switched on, so placeholder text never reaches contacts.
 - **Booking**: the booking page uses the funnel's calendar; its booking questions are the qualifying questions.
 - **MCP**: `create_paid_vsl_funnel`, `get_paid_vsl_funnel`, `update_paid_vsl_funnel` (price, gateway, video, unlock minutes,
   calendar, WhatsApp channel, landing hero, pop-up, player, qualifying questions, stage names),

@@ -51,7 +51,7 @@ describe("placeholder copy in automations", () => {
     expect(mails.some((m) => String(m.text).includes("[EDIT]"))).toBe(false);
     const log = (await as((tx) => workflowProgress(tx, wf))).recent.map((r) => `${r.kind} ${r.detail}`);
     expect(log.filter((l) => l.includes("not sent, the message still has placeholder copy marked [EDIT]"))).toHaveLength(2);
-    const [{ tags }] = await t.admin.execute<{ tags: string[] }>(sql`select tags from contacts where id = ${c}`);
-    expect(tags).toContain("ran");
+    const [row] = await t.admin.execute<{ tags: string[] }>(sql`select tags from contacts where id = ${c}`);
+    expect(row!.tags).toContain("ran");
   });
 });

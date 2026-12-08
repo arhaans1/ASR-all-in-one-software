@@ -10,6 +10,8 @@ import {
   deleteFunnelWithParts,
   followupSteps,
   formatWatchDelay,
+  funnelGateway,
+  funnelGatewayWarning,
   getFunnel,
   instantiateFunnelTemplate,
   openVslWatch,
@@ -129,6 +131,26 @@ describe("updatePaidVsl", () => {
     expect(o.form?.submitLabel).toBe("Pay ₹149 and watch");
     expect(o.watch?.player).toMatchObject({ unlockMinutes: 1, effectiveUnlockMinutes: 1, ctaLabel: "Book my call", lockedText: "Buy first" });
     expect(o.pipeline?.stages.find((s) => s.key === "watched")?.name).toBe("Watched VSL");
+  });
+
+  it("warns the owner while the checkout's gateway isn't connected: on the funnel and when publishing", async () => {
+    const f = (await as((tx) => getFunnel(tx, subAccountId, funnelId)))!;
+    expect(await as((tx) => funnelGateway(tx, subAccountId, f.assets.productId))).toEqual({ provider: "razorpay", connected: [] });
+    expect(await as((tx) => funnelGatewayWarning(tx, subAccountId, f.assets.productId))).toBe("Connect a payment gateway (Razorpay, Stripe, PayU, Cashfree, Instamojo: Payments → Connect) before going live. Until then the checkout says the product isn't available.");
+    expect(await as((tx) => funnelGatewayWarning(tx, subAccountId, null))).toBeNull();
+    // Another gateway connected: pick it or connect this one.
+    const sub3 = await as((tx) => createSubAccount(tx, { agencyId, name: "Stripe Co" }));
+    const f3 = (await as((tx) => instantiateFunnelTemplate(tx, { agencyId, subAccountId: sub3, userId: owner }, { type: "paid_vsl_call", name: "VSL", settings: {} })))!;
+    const p3 = (await as((tx) => getFunnel(tx, sub3, f3.id)))!.assets.productId;
+    await t.admin.insert(paymentAccounts).values({ agencyId, subAccountId: sub3, provider: "stripe", publicKey: "pk_test_x", encryptedSecret: "x", keyHint: "…x" });
+    expect(await as((tx) => funnelGatewayWarning(tx, sub3, p3))).toBe("The checkout uses Razorpay, which isn't connected. Pick a connected gateway in the funnel settings, or connect Razorpay (Payments → Connect), before going live.");
+    // Publishing still goes live, with the warning.
+    const published = await as((tx) => publishFunnel(tx, sub3, f3.id, { allowPlaceholders: true }));
+    expect(published.warning).toContain("isn't connected");
+    expect((await as((tx) => getFunnel(tx, sub3, f3.id)))!.status).toBe("published");
+    await as((tx) => updatePaidVsl(tx, { agencyId, subAccountId: sub3, userId: owner }, f3.id, { gateway: "stripe" }));
+    expect(await as((tx) => funnelGatewayWarning(tx, sub3, p3))).toBeNull();
+    await as((tx) => unpublishFunnel(tx, sub3, f3.id));
   });
 
   it("the product uses the connected gateway (PayU when it's the only one); gateway switches it, only to a connected one", async () => {

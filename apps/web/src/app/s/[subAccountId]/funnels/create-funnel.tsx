@@ -123,6 +123,9 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
                 <Label htmlFor="pvsl-video">Video link (YouTube unlisted, Vimeo or .mp4)</Label>
                 <Input id="pvsl-video" type="url" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} maxLength={1000} placeholder="https://youtu.be/…" />
               </div>
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink">
+                Buyers pay into your own payment gateway: connect one (Razorpay, PayU, Cashfree, Instamojo or Stripe) in Payments → Connect before going live. The funnel uses the one connected; you can change it in the funnel&apos;s settings.
+              </p>
               <div>
                 <Label htmlFor="pvsl-channel">Reminders on WhatsApp</Label>
                 <Select id="pvsl-channel" value={channel} onChange={(e) => setChannel(e.target.value as keyof typeof WHATSAPP_CHANNELS)}>

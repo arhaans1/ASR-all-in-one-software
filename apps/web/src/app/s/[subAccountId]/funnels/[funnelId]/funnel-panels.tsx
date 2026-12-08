@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
-import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction } from "../actions";
+import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction, setPaidVslGatewayAction } from "../actions";
 import { MediaPicker } from "@/components/media-picker";
 import { EventTimeField } from "../funnel-fields";
 
@@ -227,6 +227,7 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
       }
       setPlaceholders(null);
       toast.success(on ? "Your funnel is live: pages published, form and automations on." : "Funnel unpublished: pages offline, automations paused.");
+      if (res.data) toast.warning(res.data, { duration: 15_000 });
       router.refresh();
     });
   return (
@@ -252,5 +253,47 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** Paid VSL: which payment gateway the funnel's checkout uses. Only connected ones can be picked. */
+export function GatewayPicker({ subAccountId, funnelId, provider, gateways, canEdit }: { subAccountId: string; funnelId: string; provider: string; gateways: { key: string; name: string; connected: boolean }[]; canEdit: boolean }) {
+  const [value, setValue] = useState(provider);
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  const current = gateways.find((g) => g.key === value);
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const res = await setPaidVslGatewayAction(subAccountId, funnelId, value as Parameters<typeof setPaidVslGatewayAction>[2]);
+          if (!res.ok) return void toast.error(res.error);
+          toast.success("Payment gateway saved.");
+          router.refresh();
+        });
+      }}
+    >
+      <div>
+        <Label htmlFor="fs-gateway">Payment gateway</Label>
+        <Select id="fs-gateway" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit}>
+          {gateways.map((g) => (
+            <option key={g.key} value={g.key} disabled={!g.connected && g.key !== provider}>
+              {g.name}
+              {g.connected ? "" : " (not connected)"}
+            </option>
+          ))}
+        </Select>
+        <p className="mt-1 text-xs text-muted">
+          {current?.connected ? "Buyers pay into your own account on this gateway." : "Not connected yet: the checkout won't take payments until you connect a gateway in Payments → Connect."}
+        </p>
+      </div>
+      {canEdit ? (
+        <Button type="submit" disabled={busy || value === provider}>
+          {busy ? <Loader2 className="animate-spin" /> : null} Save gateway
+        </Button>
+      ) : null}
+    </form>
   );
 }

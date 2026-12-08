@@ -23,8 +23,10 @@ import {
   setFunnelChecklistItem,
   setFunnelLook,
   unpublishFunnel,
+  updatePaidVsl,
   UserFacingError,
   type FunnelSettings,
+  type ProviderKey,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import type { z } from "zod";
@@ -102,12 +104,27 @@ export async function setChecklistItemAction(subAccountId: string, funnelId: str
   });
 }
 
-export async function publishFunnelAction(subAccountId: string, funnelId: string, on: boolean, allowPlaceholders = false): Promise<DataResult<null>> {
+/** Paid VSL: the payment gateway the funnel's checkout uses (it must be connected). */
+export async function setPaidVslGatewayAction(subAccountId: string, funnelId: string, gateway: ProviderKey): Promise<DataResult<null>> {
   return runDataAction(async () => {
-    await adminScope(subAccountId);
-    await asUser((tx) => (on ? publishFunnel(tx, subAccountId, funnelId, { allowPlaceholders }) : unpublishFunnel(tx, subAccountId, funnelId)));
+    const scope = await adminScope(subAccountId);
+    await asUser((tx) => updatePaidVsl(tx, scope, funnelId, { gateway }));
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return null;
+  });
+}
+
+/** Publishes or unpublishes; the data is a warning to show after publishing (the payment gateway isn't connected), or null. */
+export async function publishFunnelAction(subAccountId: string, funnelId: string, on: boolean, allowPlaceholders = false): Promise<DataResult<string | null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    const warning = await asUser(async (tx) => {
+      if (on) return (await publishFunnel(tx, subAccountId, funnelId, { allowPlaceholders })).warning;
+      await unpublishFunnel(tx, subAccountId, funnelId);
+      return null;
+    });
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return warning;
   });
 }
 
