@@ -11,7 +11,10 @@ vi.mock("@asr/core/domains", () => ({
   resolveDomain: async (_tx: unknown, host: string) => (host === "client.example.com" ? { subAccountId: SUB, homeSlug: "home" } : null),
   publishedPageKind: async (_tx: unknown, sub: string, slug: string) => (lookups.kind++, live.get(`${sub}/${slug}`) ?? null),
   pageSlugRedirect: async (_tx: unknown, sub: string, slug: string) => (lookups.moved++, movedFrom.get(`${sub}/${slug}`) ?? null),
+  // Built pages are light unless the test marks one as having an Order form section.
+  publishedPageLight: async (_tx: unknown, sub: string, slug: string) => live.get(`${sub}/${slug}`) === "sections" && !withCheckout.has(`${sub}/${slug}`),
 }));
+const withCheckout = new Set<string>();
 vi.mock("@/lib/supabase/env", () => ({ supabaseEnv: () => ({ url: "https://x.supabase.co", key: "k" }) }));
 
 const { proxy } = await import("../src/proxy");
@@ -54,6 +57,21 @@ describe("proxy: old page addresses (funnel editor)", () => {
     expect(res.headers.get("location")).toBeNull();
     const domain = await get("https://client.example.com/nothing-here");
     expect(domain.headers.get("x-middleware-rewrite")).toContain(`/p/${SUB}/nothing-here`);
+  });
+
+  it("light section pages are drawn by /site; app navigations, server actions and Order form pages stay with /p", async () => {
+    live.set(`${SUB}/light-offer`, "sections");
+    const res = await get(`https://crm.example.test/p/${SUB}/light-offer?v=abc`);
+    expect(res.headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/light-offer?v=abc`);
+    const nav = await proxy(new NextRequest(`https://crm.example.test/p/${SUB}/light-offer`, { headers: { host: "crm.example.test", rsc: "1" } }));
+    expect(nav.headers.get("x-middleware-rewrite")).toBeNull();
+    live.set(`${SUB}/order-offer`, "sections");
+    withCheckout.add(`${SUB}/order-offer`);
+    expect((await get(`https://crm.example.test/p/${SUB}/order-offer`)).headers.get("x-middleware-rewrite")).toBeNull();
+    process.env.PAGE_LITE = "off";
+    live.set(`${SUB}/light-two`, "sections");
+    expect((await get(`https://crm.example.test/p/${SUB}/light-two`)).headers.get("x-middleware-rewrite")).toBeNull();
+    delete process.env.PAGE_LITE;
   });
 
   it("website (HTML) pages are still served raw from /site", async () => {
