@@ -1,0 +1,160 @@
+---
+title: Courses
+summary: Build online courses with modules, video lessons, quizzes, assignments and certificates, sell them or give access, and let students learn in your member portal.
+area: courses
+position: 200
+---
+
+Courses lets a client account run online courses and memberships. You build modules and lessons, then students learn in the account's **member portal** (the student portal), which also holds your community. Videos are links (unlisted YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4 file); nothing is uploaded.
+
+Open it from **Courses** in the account's menu. The list shows every course as **Published** or **Draft**, and a **Student portal** link to share.
+
+## Who can use it
+
+- The account's plan must include the **Courses (memberships)** module.
+- **Open courses** (courses.view) lets someone see courses, students, progress, quiz results, assignments and comments.
+- **Edit courses and give access** (courses.edit) lets someone review assignments, reply to and remove comments, and add students.
+- Creating courses and changing their content and settings is for admins (account owners and admins, and your agency's team). Others see "Only admins can change courses."
+
+## Create a course
+
+1. Click **New course**.
+2. Enter the **Course name** and click **Create course**. It starts as a draft.
+3. Add modules and lessons on the **Content** tab (below).
+4. On the **Settings** tab, set **Visibility** to **Published** when you're ready. While it's a draft, students can't see it.
+
+Every new course automatically gets its own discussion group in your community. See [Community](/help/community).
+
+### Plan a course with AI
+
+Click **Build with AI** (in the dialog "Plan a course with AI"), describe the course under **What's the course about?** (who it's for and what they'll learn), and let the account's own AI key draft it.
+
+- You get a title, a short description, modules in learning order and lessons. Each lesson has notes to record from: the goal, talking points and one action, with `[placeholders]` for your own stories, prices or links. The AI never invents them.
+- At most 10 modules and 50 lessons.
+- It's saved as a **draft** for you to add videos, quizzes and a cover, then publish.
+- It counts as one AI request from your plan. The AI key lives under Pages & websites, so someone without access to it is asked to go to an admin.
+
+### Duplicate a course
+
+**Duplicate** at the top of a course copies it as a new draft: settings, modules (with drip), lessons (video, notes, downloads, quiz, assignment, free preview) and a bundle's courses. Students, progress and comments stay with the original.
+
+## Add modules and lessons
+
+On the **Content** tab:
+
+1. Click **Add module**. Rename it with **Module name**, move it up or down, or **Delete module**.
+2. Choose **When [module] opens**: **Unlock after days** (days after the student enrols; 0 means straight away) or on a date (**opens on**). A date opens it at midnight in the account's time zone for everyone, which suits cohorts and launches. Students see "Opens on ..." with a lock until then.
+3. Click **Add lesson** inside the module and fill in:
+   - **Title**
+   - **Video link**: YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4. Links from other sites are shown as a link.
+   - **Lesson notes**: shown under the video.
+   - **Downloads**: **Add download** with a **Download name** and **Download link** (workbooks, PDFs).
+   - **Free preview**: anyone signed in to your portal can watch it before buying.
+   - **Quiz** and **Assignment** (below).
+4. Click **Save lesson**. Move lessons up or down with the arrows.
+
+### Quizzes
+
+In a lesson, click **Add a quiz**:
+
+- Up to 30 questions, each with 2 to 8 answers. Tick the right answer, or several for "pick all that apply". **Add question** adds more.
+- **Pass mark (%)** (default 70%).
+- **Students must pass to complete the lesson**: the "Mark as complete" button is replaced by the quiz, and passing completes the lesson. Without it, passing still completes the lesson.
+- **Write questions with AI**: the account's AI key writes 5 multiple-choice questions from the lesson's title and notes, for you to check and change before **Save lesson**.
+
+Quizzes are graded on the server and students never see the right answers, only which questions they got wrong. Students get at most 20 tries per lesson a day. The **Quiz results** tab shows each student's best score, tries, whether they passed and their last try.
+
+### Assignments
+
+In a lesson, click **Add assignment** and write **What should students do?** (up to 2,000 characters). Students write their answer under the lesson in the portal and press **Hand in** (text only, up to 10,000 characters).
+
+- **Must be approved to complete the lesson**: students can't use "Mark as complete" until you approve their answer.
+- Review answers on the **Assignments** tab (waiting answers first): **Approve**, or **Ask for changes** with feedback the student sees, then **Save review**. Students can hand in again only after you ask for changes. Approved answers are locked.
+- Students get a notification in the portal's bell when you review their answer.
+
+## Course settings
+
+On the **Settings** tab:
+
+- **Details**: **Course name**, **Description**, **Cover image link** and **Visibility** (**Draft (hidden from students)** or **Published**).
+- **Lessons in order**: each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).
+- **Lessons with a video**: **Students mark them complete** (default), **Complete when the video ends**, or **Watch to the end, then mark complete**. This works for YouTube videos and video files; other players behave as "Students mark them complete".
+- **Students can comment under lessons** (on by default).
+- **Certificate of completion**: **Give students a certificate when they finish every lesson**, with an optional **Signed by** line (for example "Dr. Nivetha, Founder"; without it the business name is used).
+- **Unlock at a community level**: **Off (bought or added only)**, or level 2 to 9. Members who reach that level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.
+- **Bundle**: tick other courses to sell them together (below).
+- **Discussion group**: the course's group in your community. If the course has none, **Create its group**.
+- **Delete course**: removes all modules, lessons, enrolments and progress. Its discussion group stays, unlinked. This can't be undone.
+
+### Video playback for students
+
+Lesson videos pick up where the student stopped watching (YouTube and video files only): "Picks up at 2:05, where you left off." YouTube videos play in your own player.
+
+### Certificates
+
+When certificates are on, a student who completes every lesson gets a certificate (students who already finished get theirs straight away). The certificate is a page anyone with the link can open to check it, showing the student's name, the course, the business, the date, the signature line and a code, never their email or phone. Students can print it or save it as PDF and **Add to LinkedIn**. The **Students** tab shows a **Certificate** link per student. Removing a student's access hides their certificate. The name comes from the contact, so correcting the contact's name corrects the certificate.
+
+### Bundles
+
+A bundle sells several courses as one. Make a course (with or without its own lessons), then tick the included courses under **Bundle** and click **Save bundle** (up to 50 courses).
+
+- Anyone with access to the bundle, however they got it, gets every included course. Adding a course to the bundle gives it to current students.
+- When bundle access ends (removed, refunded, subscription ended), courses that only the bundle gave are removed too. Courses the student got another way stay.
+- Bundles can't include other bundles.
+- In the portal, a bundle shows "Bundle · N courses" with each included course's progress.
+
+## Give students access
+
+Students get a course in any of these ways:
+
+- **Buying a product** that gives the course (Payments, a product's **Access**). See [Payments](/help/payments).
+- An automation's **Give course access** step. See [Automations](/help/automations).
+- **Add a student** on the course's **Students** tab: enter **Name** and **Email** and click **Give access**. The contact is created if they're new.
+- Reaching the course's community level, if **Unlock at a community level** is on.
+
+On the **Students** tab, each student shows their progress, when they joined and when they were last seen. **Remove access** closes the course for them (and its group, unless they were added to the group by hand); **Restore access** gives it back.
+
+## The member portal (student portal)
+
+Your portal is at `/learn/<account>`; copy the link from the **Student portal** card. Students sign in with their email: they enter it and click **Email me a sign-in link**, and get a link from the account's email (it works for a day, and keeps them signed in for 30 days). Google sign-in also appears when it's available. Only people with access to a published course or group can sign in.
+
+In the portal, students see:
+
+- **Learning**: every course as a card. Open ones show progress; locked ones show a lock and the lowest price with a Pay button, and free preview lessons under **Watch free**.
+- The course player: modules and lessons, videos, notes, downloads, **Mark as complete**, quizzes (**Check my answers**), assignments (**Hand in**) and **Questions and comments** under each lesson.
+- **Community**, **Groups**, **Calendar**, **Members**, **Leaderboard** and **Notifications** (see [Community](/help/community)).
+- **My account**: their profile, email settings, **Subscriptions and payment plans** (cancel a subscription or change plan), and **Invoices and documents** you sent them.
+
+Pay buttons in the portal open your normal checkout with the student's name and email filled in, and bring them back to the portal after paying.
+
+## Track progress
+
+- **Progress** tab: students with access now, how many **Started**, how many **Finished**, the **Average progress**, and **By lesson**: how many students finished each lesson, in course order, so a big drop shows where students stop.
+- **Comments** tab: the latest 100 threads with the lesson and student. Reply as yourself or **Remove** a comment.
+- Students' names in comments show as first name and last initial; your team shows with a **Team** badge. Students can post up to 30 comments a day.
+
+## How it connects
+
+- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)" and "Signed in to the student portal". Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
+- **Payments**: products give courses; refunds with access removal and ended subscriptions take them away.
+- **Community**: each course has a group that students join with the course.
+
+## Use it from AI apps (MCP)
+
+- `list_courses`: courses with lesson and student counts.
+- `get_course`: a course's modules, lessons and students.
+- `create_course`, `update_course`: build or change a course in one call (modules with drip, lessons with video, notes, quiz, assignment, free preview, settings) and publish it.
+- `duplicate_course`: copy a course as a new draft.
+- `enroll_student`: give someone access to a course by email.
+
+## Troubleshooting
+
+- **A student can't sign in**: they need access to a published course or group, and to use the same email you gave access to. The sign-in link works for a day; they can ask for a new one.
+- **Students can't see the course**: set **Visibility** to **Published**. Also check whether a module is still dripping ("Opens on ...") or **Lessons in order** is on.
+- **"Mark as complete" is missing**: the lesson has a required quiz or assignment, or **Watch to the end, then mark complete** is on.
+- **"That's a lot of tries for one day. Rewatch the lesson and try again tomorrow."** A student hit 20 quiz tries on a lesson today.
+- **A video shows as a link**: that site can't be embedded. Use YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4 link.
+- **"Building with AI uses the account's AI key, which needs access to Funnels & Websites. Ask an admin."**
+- **"The AI's questions didn't fit the quiz. Try again, or add more lesson notes."**
+- **"A bundle can't include another bundle, and a course in a bundle can't be a bundle itself."**
+- **"Tell the student what to change."** Asking for changes on an assignment needs feedback.

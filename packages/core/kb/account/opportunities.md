@@ -1,0 +1,184 @@
+---
+title: Opportunities (pipelines and deals)
+summary: Track sales as deals moving through the stages of a pipeline. Use the board or the list, add and move deals, mark them won, lost or abandoned, filter and act on many at once, set up pipelines, and import or export deals.
+area: opportunities
+position: 50
+---
+
+**Opportunities** is where you track sales. Each **deal** (opportunity) belongs to one contact and sits in a **stage** of a **pipeline**, for example New lead › Contacted › Qualified › Proposal sent › Negotiation. As a deal progresses you move it along, and finally mark it **won**, **lost** or **abandoned**. Open it from **Opportunities** in the sidebar.
+
+Every new client account starts with a **Sales pipeline** with the stages New lead, Contacted, Qualified, Proposal sent and Negotiation. You can add more pipelines for other sales processes, such as webinars or renewals.
+
+## Who can use it
+
+- The account's plan must include **Opportunities**, and you need the **Open opportunities** permission.
+- **Add deals** lets you add deals, **Edit and move deals** lets you change and move them, **Delete deals** lets you delete them.
+- Creating, renaming and deleting **pipelines and stages**, and the **Deal fields** button, are for admins of the account.
+- Every deal belongs to a contact, so you also need the **Contacts** module to add deals ("You need access to Contacts to add deals.").
+- **Export** needs the **Export contacts** permission (the file contains contact details).
+- If your records setting is "Only records assigned to them", you see only deals you own, and deals of contacts assigned to you.
+
+## The page at a glance
+
+Across the top:
+
+- The **pipeline picker** (the pipeline's name): switch pipelines. Admins also see **New pipeline** in it.
+- **Edit pipeline** (admins): rename the pipeline and manage its stages.
+- **Deal fields** (admins), **Import** and **Export**.
+- Under the heading: how many deals are shown and their total value, for example "12 open deals · ₹4,50,000".
+
+Above the deals:
+
+- **Board** / **List**: the two views.
+- **Open** / **Won** / **Lost** / **Abandoned**: which deals to show. Open is the default.
+- **Filters**, **Card fields** (board only) and **Add deal**.
+
+## Add a deal
+
+1. Click **Add deal** (or the **+** at the top of a stage column to add it straight into that stage).
+2. In **New deal**, fill in:
+   - **Deal name**, for example "Website + ads package".
+   - **Contact**: every deal belongs to a contact. If there are no contacts yet, add one first.
+   - **Stage** and **Value (₹)**.
+   - Any **deal fields** the account has.
+3. Click **Add deal**. You see "Deal added."
+
+You can also add deals from the Contacts list (**Add to pipeline** for many contacts at once), from an automation (**Create deal** step) or through import.
+
+## Move deals and change their status
+
+On the **Board**:
+
+- **Drag** a card to another stage. With a keyboard: focus the card, press space, use the arrow keys to choose a stage, then press space again (escape cancels).
+- **Click** a card to open its panel. There you can change the **Deal name**, **Contact**, **Stage**, **Value (₹)**, **Status** and deal fields, then click **Save deal**.
+- Set **Status** to **Won**, **Lost** or **Abandoned** to close the deal. For **Lost**, fill in **Why was it lost?** (for example "Budget, timing, chose a competitor…").
+- Use the **Open**, **Won**, **Lost** and **Abandoned** switch to see closed deals, and change a deal back to **Open** if needed.
+
+Each stage column shows its deals and their total value.
+
+### Notes and conversations from a card
+
+- The notes icon on a card opens **Notes** for the deal's contact (shared with your team). Type in **Add a note** and click **Add note**.
+- The message icon opens the contact's conversation (if you have Conversations).
+
+### Records
+
+A deal's panel has a **Records** section listing custom object records linked to it. Use **Link a record** to add one, or the unlink icon to remove it. See [Companies and custom objects](/help/companies-and-custom-objects).
+
+### Delete a deal
+
+In the deal's panel, click **Delete deal** and confirm. "This deletes the deal and its card for good. It can't be undone. To keep it on record, set its status to Lost or Abandoned instead."
+
+## Choose what shows on cards
+
+1. On the board, click **Card fields**.
+2. Tick the fields to show and use the arrows to set their order: **Contact**, **Value**, **Company**, **Email**, **Phone**, **Contact tags**, **Source**, **Owner**, **Created on**, **Updated on**, and any deal fields.
+3. Save.
+
+The default is Contact, Value, Created on and Updated on. "Only you see this choice."
+
+## The list view
+
+Click **List** to see the same deals (of the pipeline and status on screen) as a table: **Deal**, **Contact** (with email or phone), **Stage**, **Value**, **Owner**, **Updated** and **Created**.
+
+- **Search deals, contacts, companies**: matches the deal name, contact name, email, phone, company and owner. The count and total follow the search.
+- Click a column heading to sort; click again to reverse. The default is the latest update first.
+- Click a deal to open the same panel as on the board.
+- Rows show 100 at a time, with **Show more**.
+
+### Act on many deals at once
+
+Tick deals (or the header box to tick every deal the search shows), then use the bar:
+
+- **Move to stage…**: a stage of this pipeline.
+- **Set status…**: open, won, lost or abandoned. Deals that leave the status on screen leave the list.
+- **Assign owner…**: a team member, or **No owner (clear it)**.
+- **Tag contacts**: add a tag to, or remove it from, each deal's contact (a contact with several of these deals counts once). Needs **Edit contacts**.
+- **Add to automation…**: starts an active automation for each deal's contact, once per contact. Needs **Edit automations**.
+- **Delete**, after a confirmation.
+
+Up to 500 deals at a time. Automations for stage and status changes run as they do on the board.
+
+## Filter deals
+
+Click **Filters** above the board or list:
+
+- **Owner** (or **No owner**), the contact's **tag**, and the contact's **source** (or **No source**).
+- **Added** in the last 7, 30 or 90 days or the last year.
+- **Min ₹** and **Max ₹** value (either can be empty).
+
+The stage totals, the header count and the list's bulk bar all follow the filters. The button shows how many are set, for example **Filters (2)**. **Clear filters** removes them. Filters stay while you're on the page.
+
+## Set up pipelines (admins)
+
+### Create a pipeline
+
+1. Open the pipeline picker and choose **New pipeline**.
+2. Enter a **Name**, for example "Webinar funnel".
+3. Under **Stages**, list the stages, one per line. It starts with New lead, Contacted, Qualified, Proposal sent and Negotiation; change them as you like.
+4. Click **Create pipeline**.
+
+Each stage name must be different within the pipeline.
+
+### Edit a pipeline
+
+Click **Edit pipeline**:
+
+- **Rename** the pipeline.
+- **Rename a stage**: change its name and click **Save**.
+- **Reorder stages**: drag a stage by its handle. You see "Stage order saved."
+- **Add stage**: type a **New stage name** and click **Add stage**.
+- **Delete a stage**: click its delete icon. If it has deals, choose **Move its deals to** another stage, then **Delete stage**. A pipeline keeps at least one stage.
+- **Delete pipeline**: "Only possible when it has no deals." The last pipeline can't be deleted.
+
+### Deal fields
+
+Click **Deal fields** to add custom fields to deals, such as budget, expected close date or decision maker. It opens **Custom fields** on the **Deals** tab. Field types and rules are the same as for contact fields; see [Contacts](/help/contacts).
+
+## Import deals from a CSV
+
+1. Click **Import**.
+2. Choose the **Pipeline** the deals go into.
+3. Drop a CSV file (one deal per row, with the contact's email or phone). Up to 20,000 rows and 5 MB.
+4. Check how columns are matched: deal name, stage, status, value, currency, lost reason, the contact's name (or first and last name), email, phone and company, and deal fields. Choose **Don't import** for columns you don't need. You must match the contact's email, phone or name column.
+5. Choose the options:
+   - **Add contacts that don't exist yet**: deals find their contact by email, then by phone; otherwise the row adds a new contact (with source "Deal import" and the tag you choose). This needs **Import contacts** and counts toward the plan's contact limit.
+   - **When the contact already has a deal with the same name in this pipeline**: **Skip that row** (keep the existing deal) or **Update the deal** (change its stage, status, value and fields to what the file says; empty cells change nothing).
+6. Import, and keep the page open until it finishes.
+
+Rules: the stage is matched by name (any case); a row with no stage goes to the first stage; a stage the pipeline doesn't have is a problem row. Status is open (default), won, lost or abandoned. Values can be written like `₹1,25,000`. A row without a deal name is named after the contact. Problem rows are listed with their row number and can be downloaded. Each imported deal starts the same automations as one added by hand.
+
+## Export deals
+
+Click **Export** to download the deals of the pipeline and status on screen as a CSV: deal name, pipeline, stage, status, value, currency, lost reason, the contact's name, email, phone and company, the owner, deal fields, and the created and updated dates (in the account's time zone). The file opens in Excel and Google Sheets and can be imported back.
+
+## How it connects
+
+- **Automations** can start when a deal is **moved to a stage (or created in it)**, is **won, lost or abandoned**, or is **stuck in a stage** for a number of days. Steps can **Create deal**, **Move deal to stage**, **Set deal status**, **Update deal (name, value, owner)** and **Remove deal**. See [Automations](/help/automations).
+- **Calendars** with round robin can make the booked team member the owner of the contact's open deal. See [Calendars](/help/calendars).
+- The **Dashboard**'s **Open deals** widget and [Reporting](/help/reporting) show deal totals and deals won. [Goals](/help/goals) can track deals won.
+- Deals of a company's contacts show on the company's page. See [Companies and custom objects](/help/companies-and-custom-objects).
+- From [Contacts](/help/contacts), **Add to pipeline** gives many contacts a deal at once, and the **Deals** filter finds contacts with or without a deal.
+
+## Use it from AI apps (MCP)
+
+- `list_pipelines`: pipelines with their stages.
+- `list_opportunities`: deals by stage (open by default), for one pipeline or all.
+- `create_opportunity`: add a deal for a contact in a stage.
+- `update_opportunity`: move a deal and/or mark it won, lost (with a reason) or abandoned.
+- `create_pipeline`, `rename_pipeline`, `delete_pipeline`: manage pipelines.
+- `add_pipeline_stage`, `rename_pipeline_stage`, `reorder_pipeline_stages`, `delete_pipeline_stage`: manage stages.
+
+## Troubleshooting
+
+- **"No pipelines yet"**: an admin needs to create one.
+- **"Add a contact first; every deal belongs to one."**: add a contact, then the deal.
+- **"Only admins can change pipelines."**: ask an admin of the account.
+- **"This pipeline still has N deals. Move or delete them first."**: deals can't be moved between pipelines, so delete the pipeline's deals first (won, lost and abandoned ones count too). Use **Export** first if you want a copy.
+- **"You need at least one pipeline."**: the last pipeline can't be deleted.
+- **"A pipeline needs at least one stage."**: add another stage before deleting this one.
+- **"Choose a stage to move this stage's deals to."**: pick a stage under **Move its deals to**.
+- **"The stages changed while you were editing. Refresh and try again."**: someone else changed the stages; reload the page.
+- **"Those deals no longer exist, or you can't change them."**: they were deleted, or are outside the deals you're allowed to change.
+- **"You can't import contacts, so rows need the email or phone of an existing contact."**: without **Import contacts**, every row must match an existing contact.
+- **I don't see the Export button**: it needs the **Export contacts** permission.

@@ -18,6 +18,7 @@ import {
   youtubeConnection,
   youtubeLiveDetails,
   youtubeStreamStatus,
+  zonedLocalToIso,
   type HostAction,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
@@ -45,7 +46,7 @@ export async function saveWebinarAction(sub: string, id: string, input: WebinarF
     await requireModule(sub, "webinars");
     const { startsAtLocal, ...rest } = input;
     const tz = rest.timezone || "Asia/Kolkata";
-    await asUser((tx) => updateWebinar(tx, sub, id, { ...rest, timezone: tz, startsAt: rest.kind === "live" && startsAtLocal ? localToIso(startsAtLocal, tz) : null }));
+    await asUser((tx) => updateWebinar(tx, sub, id, { ...rest, timezone: tz, startsAt: rest.kind === "live" && startsAtLocal ? zonedLocalToIso(startsAtLocal, tz) : null }));
     revalidatePath(path(sub, id));
     return null;
   });
@@ -59,15 +60,6 @@ export async function answerQuestionAction(sub: string, webinarId: string, quest
     revalidatePath(path(sub, webinarId));
     return { message: hide ? "Updated." : "Answer sent. The attendee sees it in the room." };
   });
-}
-
-/** "2026-12-10T19:00" in the webinar's time zone → ISO instant. */
-function localToIso(local: string, tz: string) {
-  const [d, t] = local.split("T");
-  const guess = new Date(`${d}T${t}:00Z`);
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(guess).map((p) => [p.type, p.value]));
-  const asIfUtc = Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!);
-  return new Date(guess.getTime() - (asIfUtc - guess.getTime())).toISOString();
 }
 
 export async function deleteWebinarAction(sub: string, id: string, _: ActionState): Promise<ActionState> {
