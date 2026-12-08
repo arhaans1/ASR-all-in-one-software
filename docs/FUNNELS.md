@@ -446,6 +446,24 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
 
+## Order form section
+
+Sell on a funnel page itself, like GoHighLevel's order form element, instead of sending visitors to a separate
+checkout page. Pages → a page → **Add section** → **Order form**, then pick the product in the section's settings.
+The heading ("Get instant access" by default) and subheading are edited on the page.
+
+- The section shows the product's own checkout: price, name / email / phone, the order bump, coupons, GST, and the
+  pay button. It's the same checkout as `/pay/<product id>`, so stock limits, quantities, subscriptions and trials,
+  the thank-you page and upsells all work the same; nothing is set twice.
+- Buyers come back to the product's thank-you page (or its redirect) after paying, with the tracking of the page they
+  bought on.
+- In the editor the form shows as it will look but can't be filled in. The preview link and the live page take real
+  payments.
+- Only products of the same client account can be picked; an archived or deleted product, or one from another account,
+  isn't shown on the live page. The section has the id `order`, so a button or menu link to `#order` scrolls to it.
+- The AI page builder doesn't add it (it can't pick a product for you). Through MCP, add `{"type": "checkout",
+  "heading": …, "subheading": …, "productId": …}` with `update_page` or `update_section` (`list_section_types`
+  describes it; product ids from `list_products`).
 ## Image and text section
 
 A picture beside a heading, a short paragraph, up to 8 ticked lines and an optional button (GHL's image feature
@@ -521,6 +539,17 @@ coming back doesn't restart it; when it's over the Countdown shows its "time is 
 the editor the timer starts afresh each time. In the page's JSON (`update_page`, the AI page builder) it's
 `endsAt: "evergreen:<minutes>"`, e.g. `"evergreen:1440"` for 24 hours.
 
+### Countdown: when time is up
+
+The Countdown section's **When time is up** setting picks what happens once the time has passed: **Show a message**
+(the default, and what older countdowns do), **Hide this section** (heading, timer and button all go), or **Go to
+another page**: a page of the site (`/offer-closed`) or a full http(s) link, where visitors are sent as soon as the
+browser sees the time is up, including when they open the page after it ended. #anchors, the pop-up, `mailto:` and
+`tel:` links aren't followed (`countdownRedirect` in `packages/core/src/page-links.ts`). The editor keeps showing the
+message, with a note saying what the live page does. Works with evergreen timers too, so each visitor's own deadline
+can close the offer. In the page's JSON (`update_section`, `update_page`): `onExpire: "text" | "hide" | "redirect"` and
+`expireHref`.
+
 ## Pop-up triggers
 
 A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also
@@ -565,6 +594,15 @@ directly.
 
 **Phone preview** (next to Preview) saves any pending edits and shows the draft in a 390 px wide frame inside the
 editor, the layout phones get; **Reload** after more edits. Preview still opens the full-width draft in a new tab.
+
+## Pages that can't be read
+
+A page's stored content can stop matching the page format: a page seeded straight into the database (for example as
+`{}`), or a section saved before its shape changed. Such a page still opens. `readPageContent` (`@asr/core`
+page-schema) keeps every part that is valid: an unreadable colour / font falls back to the defaults, unreadable search
+settings are cleared, and sections (or the pop-up, HTML, head / body code) that don't parse are left out. The editor
+shows a notice listing what was left out; the next change saves the page without those parts. MCP `get_page` returns
+the same list as `contentIssues`. A live page with a broken section shows visitors the rest instead of an error.
 
 ## Global sections
 

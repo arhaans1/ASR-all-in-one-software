@@ -309,6 +309,8 @@ account, its jobs skip that account and the work waits until it's turned back on
 
 Checkout for client plans comes with onboarding (phase 4).
 
+The AI connector covers client plans too (docs/MCP-TOOLS.md "Client plans and features"), through the same functions.
+
 ## Phase 4: onboarding
 
 Every path runs `app.onboard_client_internal`, which:
@@ -454,6 +456,9 @@ GoHighLevel's snapshot share links: one agency hands a template to another agenc
   custom values' values (keys and names stay, values empty for the importer to fill in). The original accounts' and
   agency's ids are replaced with the nil id; ids of things the template didn't copy (calendars, products, people)
   stay and point at nothing in the importer's accounts, so re-pick them before switching automations on.
+
+The AI connector covers templates too (docs/MCP-TOOLS.md "Agency templates"): list, create, load, refresh, push, share,
+import from a link and delete, through the same functions.
 
 **v1 gaps:**
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
@@ -621,7 +626,8 @@ Deleting never removes data straight away. It archives the place, which can be r
   or by the platform owner during an owner visit (`app.can_agency_on`). They do this from the card's "…" menu,
   from the account's Settings, or with the MCP tools `delete_client_account` / `restore_client_account`.
   Name and time zone need `settings.edit` in the account. Changing its kind (client ↔ internal) also needs
-  `sub_accounts.create` (`app.update_sub_account`).
+  `sub_accounts.create` (`app.update_sub_account`), and so does changing who manages it (managed by the agency ↔
+  self-managed by the client, `app.set_sub_account_management`; docs/ONBOARDING-REVAMP.md §6).
 - **Typed-name confirm.** Both archive functions compare the typed text with the exact name. The UI asks for it,
   and so does the database.
 - **Blocks.** An internal workspace that sells client plans (`app.workspace_sells_plans`: an active product with a
@@ -653,6 +659,7 @@ Deleting never removes data straight away. It archives the place, which can be r
 | `agency_superadmin_keys` | Super-admin-only keys the platform owner switched on per agency |
 | `platform_admins.role` | Platform owner / admin / support (existing table, new column; existing rows are owners) |
 | `sub_accounts.kind`, `sub_accounts.status` | client or internal; active or suspended |
+| `sub_accounts.management` | managed (by the agency, the default) or self (self-managed by the client) |
 | `profiles.kind` | staff or customer |
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |

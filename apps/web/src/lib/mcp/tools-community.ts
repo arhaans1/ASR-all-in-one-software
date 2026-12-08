@@ -8,6 +8,7 @@ import {
   createTeamPost,
   declineJoinRequest,
   declinePendingPost,
+  deleteChannel,
   deleteComment,
   deleteCommunity,
   deleteCommunityEvent,
@@ -363,6 +364,26 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       await ctx.as((tx) => deleteComment(tx, a.scope.subAccountId, comment_id));
       return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "delete_community_channel",
+    "Delete a channel of a community together with every post, scheduled post and waiting post in it (admins). This can't be undone: ask the user first, and say how many posts go. A community keeps at least one channel.",
+    { ...subArg, community_id: z.uuid(), channel_id: z.uuid() },
+    async ({ sub_account_id, community_id, channel_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const c = await community(tx, sub, community_id);
+        const ch = c.channels.find((x) => x.id === channel_id);
+        if (!ch) throw new UserFacingError("No channel with that id in this community (list_communities shows them).");
+        if (c.channels.length === 1) throw new UserFacingError("A community needs at least one channel; add another first.");
+        await deleteChannel(tx, sub, channel_id);
+        if ((await community(tx, sub, community_id)).channels.some((x) => x.id === channel_id)) throw new UserFacingError("Only admins can delete channels.");
+        return { ok: true, deleted: ch.name };
+      });
     },
     { destructive: true },
   );

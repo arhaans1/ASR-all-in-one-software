@@ -6,15 +6,17 @@ import Script from "next/script";
 import { PageRenderer } from "@/components/page/page-renderer";
 import { TrackerScript } from "@/components/tracker-script";
 import { isOwnClientDomain, requestHost } from "@/lib/hosts";
+import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 
 type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVisitor>>>;
 
 /** A published page built from sections, as visitors see it: the tracker, the sections, forms, calendars and tracking code. */
 export async function PublishedPageBody({ subAccountId, page, thankYou }: { subAccountId: string; page: PublishedPage; thankYou: string | null }) {
-  const [forms, calendars, reviews, tracking] = await Promise.all([
+  const [forms, calendars, checkouts, reviews, tracking] = await Promise.all([
     loadPageForms(subAccountId, page.content),
     loadPageCalendars(subAccountId, page.content),
+    loadPageCheckouts(subAccountId, page.content),
     loadPageReviews(subAccountId, page.content),
     loadTracking(subAccountId, page.id, page.content, thankYou),
   ]);
@@ -22,7 +24,7 @@ export async function PublishedPageBody({ subAccountId, page, thankYou }: { subA
     <>
       <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
-      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} reviews={reviews} />
+      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} />
       {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
