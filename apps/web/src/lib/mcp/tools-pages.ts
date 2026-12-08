@@ -132,7 +132,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     const page = await ctx.as((tx) => getPage(tx, a.scope.subAccountId, page_id));
     if (!page) throw new UserFacingError("No page with that id.");
     if (page.content.html !== undefined) return { id: page.id, title: page.title, slug: page.slug, kind: "html", html: page.content.html, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
-    return { id: page.id, title: page.title, slug: page.slug, kind: "sections", content: page.content, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
+    // contentIssues: parts of the stored content that couldn't be read and are left out (the next save drops them).
+    return { id: page.id, title: page.title, slug: page.slug, kind: "sections", content: page.content, ...(page.contentIssues.length ? { contentIssues: page.contentIssues } : {}), editorUrl: urls(a.scope.subAccountId).editor(page.id) };
   }, { readOnly: true });
 
   tool("create_page", "Create a draft page from sections. Returns its id and a link for the user to review and publish.", { ...subArg, title: z.string().min(1).max(120).describe("Internal page name"), page: pageBody }, async ({ sub_account_id, title, page }) => {
