@@ -1,4 +1,4 @@
-import { buildTrackingParts, selfHostPageFonts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { buildTrackingParts, LATIN_LETTERS, selfHostPageFonts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
 
 // Images in the project's public storage get resized copies through /api/thumb (docs/FUNNELS.md "Speed").
 const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/` : undefined;
@@ -21,7 +21,8 @@ export async function siteHtmlDocument(input: {
 }): Promise<string> {
   const { page, tracking } = input;
   const html = page.content.html ?? "";
-  const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id));
+  // A page with pop-up forms keeps every basic Latin letter in its fonts: the pop-up's header (forms.js) uses them.
+  const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id), fetch, usesFormsScript(html) ? LATIN_LETTERS : "");
   let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');

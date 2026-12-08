@@ -3,7 +3,7 @@ import DIAL from "asr:dial-codes";
 
 /**
  * libphonenumber-js/min for the light form (scripts/build-form-lite.mjs swaps it in for @asr/core/phone): countries and
- * dial codes come from a small built-in table, and the full metadata (the big part) is fetched after the form shows.
+ * dial codes come from a small built-in table, and the full metadata (the big part) is fetched once a phone field gets focus (phone-focus.ts).
  * Until it arrives, numbers get a rough check (the server checks them again), so typing is never blocked.
  */
 export type { CountryCode };

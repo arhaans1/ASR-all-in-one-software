@@ -431,7 +431,11 @@ else. Set it in three places; per field, the first one that has a value wins:
 A price of digits is shown as rupees (`1999` → `₹1,999`); anything else is shown as written. The kicker appears by
 default once there is an image or a price; an empty kicker hides it. The header takes the form's background, text colour
 and font (or the page's, with Match page), so the pop-up box is one colour with no white frame. The image scales down
-(from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. Code: `packages/core/src/popup-header.ts`
+(from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. On other sites forms.js draws the header in the
+form's Google font without a connection to Google: if the page already has that font family (our self-hosted pages keep
+every basic Latin letter when they have pop-ups) it uses the page's; otherwise it loads `/api/font/css?h=<Google
+stylesheet>&t=<the header's other characters>`, the font's @font-face rules cut to basic Latin and those characters, with
+the files from `/api/font`. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
 
 ## Phone country
