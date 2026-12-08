@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
-import { asSuperAdmin } from "@/lib/session";
+import { asSupportStaff } from "@/lib/session";
 import { deleteKbArticleAction, updateKbArticleAction } from "../actions";
 import { ArticleForm } from "../article-form";
 
@@ -13,7 +13,7 @@ export const metadata = { title: "Edit help article" };
 
 export default async function EditKbArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const article = await asSuperAdmin((tx) => getKbArticleById(tx, id));
+  const article = await asSupportStaff((tx) => getKbArticleById(tx, id));
   if (!article) notFound();
   return (
     <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">

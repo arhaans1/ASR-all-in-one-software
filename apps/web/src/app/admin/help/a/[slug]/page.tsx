@@ -4,13 +4,13 @@ import { notFound } from "next/navigation";
 import { HelpArticle } from "@/components/help/help-center";
 import { AppShell } from "@/components/shell/app-shell";
 import { buttonClass } from "@/components/ui/button";
-import { asSuperAdmin } from "@/lib/session";
+import { asSupportStaff } from "@/lib/session";
 
 export const metadata = { title: "Help" };
 
 export default async function AdminHelpArticlePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const article = await asSuperAdmin((tx) => getKbArticle(tx, slug));
+  const article = await asSupportStaff((tx) => getKbArticle(tx, slug));
   if (!article) notFound();
   return (
     <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">

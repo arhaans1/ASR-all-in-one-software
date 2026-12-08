@@ -230,3 +230,4 @@ export * from "./email-signature";
 export * from "./quiz-ai";
 export * from "./prospecting";
 export * from "./kb";
+export * from "./support-tickets";

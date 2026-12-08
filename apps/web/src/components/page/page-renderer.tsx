@@ -134,7 +134,7 @@ const PageThemeContext = createContext<{ dark: boolean; serif: boolean; business
 /** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
 export type PageReviews = { reviews: { name: string; rating: number; text: string | null; date: string }[] } | null;
 
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string; look?: PageLook; reviews?: PageReviews }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; checkouts?: Record<string, ReactNode>; color: string; look?: PageLook; reviews?: PageReviews }>({ forms: {}, calendars: {}, color: "#4f46e5" });
 
 const reviewMonth = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
@@ -197,6 +197,34 @@ function BookingBlock({ calendarId }: { calendarId: string | null }) {
     ) : null;
   }
   return <BookingWidget calendar={cal} preview={editing} color={color} />;
+}
+
+/** An "Order form" section's checkout, rendered on the server (lib/page-checkouts.tsx); in the editor it can't be used. */
+function CheckoutBlock({ productId }: { productId: string | null }) {
+  const { checkouts } = useContext(FormsContext);
+  const editing = useEditing();
+  const panel = productId ? checkouts?.[productId] : undefined;
+  if (!panel) {
+    return editing ? (
+      <div className="rounded-2xl border-2 border-dashed border-current/20 p-8 text-center text-sm opacity-60">
+        Choose a product in this section&apos;s settings (or create one under Payments).
+      </div>
+    ) : null;
+  }
+  return editing ? (
+    <div inert className="pointer-events-none select-none">
+      {panel}
+    </div>
+  ) : (
+    <>{panel}</>
+  );
+}
+
+/** Live pages leave out an Order form section whose product isn't set or can't be sold (the editor always shows it). */
+function IfCheckout({ productId, children }: { productId: string | null; children: ReactNode }) {
+  const { checkouts } = useContext(FormsContext);
+  const editing = useEditing();
+  return editing || (productId && checkouts?.[productId]) ? <>{children}</> : null;
 }
 
 function FormBlock({ formId }: { formId: string | null }) {
@@ -800,6 +828,20 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "checkout":
+      return (
+        <IfCheckout productId={s.productId}>
+          <section id="order" className="py-20">
+            <div className={cn(wrap, "max-w-xl")}>
+              <div className="mb-8 text-center">
+                <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+                <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+              </div>
+              <CheckoutBlock productId={s.productId} />
+            </div>
+          </section>
+        </IfCheckout>
+      );
     case "form":
       return (
         <section className="py-20">
@@ -906,6 +948,7 @@ export function PageRenderer({
   frame,
   forms = {},
   calendars = {},
+  checkouts = {},
   reviews = null,
 }: {
   content: PageContent;
@@ -913,6 +956,8 @@ export function PageRenderer({
   frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
   forms?: Record<string, PublicFormData>;
   calendars?: Record<string, BookingCalendarData>;
+  /** "Order form" sections' checkouts by product id, rendered on the server. */
+  checkouts?: Record<string, ReactNode>;
   reviews?: PageReviews;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
@@ -934,7 +979,7 @@ export function PageRenderer({
   };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
-    <FormsContext.Provider value={{ forms, calendars, color: p, look, reviews }}>
+    <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}

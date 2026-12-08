@@ -4,7 +4,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpCenter } from "@/components/help/help-center";
 import { AppShell } from "@/components/shell/app-shell";
 import { buttonClass } from "@/components/ui/button";
-import { asSuperAdmin } from "@/lib/session";
+import { asSupportStaff } from "@/lib/session";
 import { syncKbArticlesAction } from "./actions";
 
 export const metadata = { title: "Help articles" };
@@ -13,7 +13,7 @@ export const metadata = { title: "Help articles" };
 export default async function AdminHelpPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const q = ((await searchParams).q ?? "").trim().slice(0, 200);
   const audiences: KbAudience[] = [...KB_AUDIENCES];
-  const results = await asSuperAdmin((tx) => searchKbArticles(tx, q, { audiences, limit: 200 }));
+  const results = await asSupportStaff((tx) => searchKbArticles(tx, q, { audiences, limit: 200 }));
   return (
     <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
       <HelpCenter
