@@ -8,6 +8,7 @@ import { docTools } from "./tools-docs";
 import { domainTools } from "./tools-domains";
 import { emailTools } from "./tools-email";
 import { engageTools } from "./tools-engage";
+import { listTools } from "./tools-lists";
 import { lmsTools } from "./tools-lms";
 import { mediaTools } from "./tools-media";
 import { metaAdsTools } from "./tools-meta-ads";
@@ -58,6 +59,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   engageTools(tool, ctx);
   calendarTools(tool, ctx);
   emailTools(tool, ctx);
+  listTools(tool, ctx);
   pageTools(tool, ctx);
   pageManageTools(tool, ctx);
   domainTools(tool, ctx);

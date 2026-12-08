@@ -1,6 +1,7 @@
 import "server-only";
 import {
   finishManualActions,
+  getSmartList,
   listManualActions,
   MANUAL_ACTION_VIEWS,
   type ManualActionView,
@@ -108,12 +109,27 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         .object({ pipeline_id: z.uuid().optional(), stage_id: z.uuid().optional(), status: z.enum(DEAL_STATUSES).optional(), none: z.boolean().optional() })
         .optional()
         .describe("Only contacts with a deal matching every part given (pipeline, stage, status); with none: true, only contacts without one. {} = has any deal."),
+      smart_list_id: z.uuid().optional().describe("Only contacts in this smart list (list_smart_lists); the other filters narrow it further"),
       limit: z.number().int().min(1).max(200).default(25),
       offset: z.number().int().min(0).default(0),
     },
-    async ({ sub_account_id, query, tag, field_conditions, deal, limit, offset }) => {
+    async ({ sub_account_id, query, tag, field_conditions, deal, smart_list_id, limit, offset }) => {
       const a = await ctx.account(sub_account_id);
-      const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, deal: deal && { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none }, limit, offset }));
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as(async (tx) => {
+        const list = smart_list_id ? await getSmartList(tx, sub, smart_list_id) : null;
+        if (smart_list_id && !list) throw new UserFacingError("No smart list with that id (list_smart_lists shows them).");
+        const base = list?.filter ?? {};
+        return listContacts(tx, sub, {
+          ...base,
+          ...(query ? { q: query } : {}),
+          tag,
+          fields: [...(base.fields ?? []), ...(field_conditions ?? [])].slice(0, 20),
+          deal: deal ? { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none } : base.deal,
+          limit,
+          offset,
+        });
+      });
       return {
         total: r.total,
         contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, leadScore: c.leadScore, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),

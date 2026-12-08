@@ -323,6 +323,24 @@ Changing rules needs an admin with Automations, the same as the rules page.
 | `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
 | `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
 
+## Smart lists, trigger links and the chat widget
+
+Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS);
+trigger links need Automations (creating and deleting are admin-only); the chat widget needs Conversations (changing
+it is admin-only).
+
+| Tool | What it does |
+|---|---|
+| `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
+| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. |
+| `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
+| `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
+| `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
+| `delete_trigger_link` | Deletes it; links already sent stop working. |
+| `get_chat_widget` | The widget's settings and `embedCode` (paste before `</body>`), or `widget: null` if it isn't set up. |
+| `update_chat_widget` | Sets it up or changes it; only what's passed changes: `enabled`, `title`, `greeting`, `color` (#rrggbb), `ask_phone`, `hours` (`on`, `days`, `from`, `to` in the account's time zone), `away_message`, `position` (left / right). Returns the `embedCode`. |
+
 ## Attribution
 
 Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md).

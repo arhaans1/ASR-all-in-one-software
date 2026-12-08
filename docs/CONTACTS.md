@@ -46,6 +46,8 @@ Code: `packages/core/src/contact-filter-ai.ts` (`findContactsWithAi`, `checkAiFi
 
 A smart list is a saved filter (`contact_smart_lists`), shown as tabs above the table with a live count. Members are
 worked out each time the list opens, so contacts join and leave as their tags, fields and details change.
+The AI connector has `list_smart_lists`, `save_smart_list`, `delete_smart_list` and `search_contacts` with
+`smart_list_id` (docs/MCP-TOOLS.md).
 
 - Everyone with the Contacts module sees the account's lists; saving, renaming, reordering and deleting needs
   **Edit contacts** (RLS: `app.has_module(…, 'contacts')` to read, `app.can(…, 'contacts.edit')` to write).

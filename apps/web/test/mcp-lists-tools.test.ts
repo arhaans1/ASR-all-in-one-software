@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Smart list, trigger link and chat widget tools, with the core database functions replaced: module and admin checks,
+// how the connector's filters become stored filters, and what gets saved.
+vi.mock("server-only", () => ({}));
+const SUB = "11111111-2222-4333-8444-555555555555";
+const LIST = "22222222-2222-4333-8444-555555555555";
+const LINK = "33333333-2222-4333-8444-555555555555";
+const CHAT = "44444444-2222-4333-8444-555555555555";
+const calls: unknown[][] = [];
+let widget: { id: string; settings: Record<string, unknown> } | null = null;
+vi.mock("@asr/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...real,
+    listSmartLists: async () => [{ id: LIST, name: "Hot leads", filter: { tagsAll: ["hot"] }, count: 3 }],
+    getSmartList: async (_tx: unknown, _sub: string, id: string) => (id === LIST ? { id: LIST, name: "Hot leads", filter: { tagsAll: ["hot"], fields: [{ key: "city", op: "is", value: "Pune" }] }, count: 0 } : null),
+    createSmartList: async (_tx: unknown, scope: { subAccountId: string }, name: string, filter: unknown) => (calls.push(["createList", scope.subAccountId, name, filter]), LIST),
+    updateSmartList: async (_tx: unknown, sub: string, id: string, input: unknown) => void calls.push(["updateList", sub, id, input]),
+    deleteSmartList: async (_tx: unknown, sub: string, id: string) => void calls.push(["deleteList", sub, id]),
+    listContacts: async (_tx: unknown, sub: string, opts: unknown) => (calls.push(["contacts", sub, opts]), { total: 0, rows: [] }),
+    listTriggerLinks: async () => [{ id: LINK, name: "Webinar", slug: "webinar", destinationUrl: "https://example.com/w", clicks: 4, people: 2 }],
+    createTriggerLink: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["createLink", input]), { id: LINK, slug: "offer" }),
+    deleteTriggerLink: async (_tx: unknown, sub: string, id: string) => void calls.push(["deleteLink", sub, id]),
+    getChatWidget: async () => widget,
+    saveChatWidget: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["saveChat", real.chatWidgetInput.parse(input)]), CHAT),
+  };
+});
+
+const { listTools } = await import("../src/lib/mcp/tools-lists");
+const { crmTools } = await import("../src/lib/mcp/tools-crm");
+
+function setup(level = "admin", modules: string[] = ["contacts", "automations", "conversations"]) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId: "u",
+    origin: "https://crm.example.test",
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    account: async () => ({ level, modules, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+  };
+  listTools(tool, ctx as never);
+  crmTools(tool, ctx as never);
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP smart list tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("lists them with a link that opens the list", async () => {
+    const out = (await setup()("list_smart_lists")({})) as { url: string; count: number }[];
+    expect(out[0]).toMatchObject({ count: 3, url: `https://crm.example.test/s/${SUB}/contacts?list=${LIST}` });
+  });
+
+  it("saves the connector's filters in the stored shape", async () => {
+    await setup()("save_smart_list")({
+      name: "Pune, no deal",
+      filter: { tags_any: ["lead", "vip"], created_within_days: 30, emailable: true, field_conditions: [{ key: "city", op: "is", value: "Pune" }], deal: { none: true } },
+    });
+    expect(calls[0]).toEqual([
+      "createList",
+      SUB,
+      "Pune, no deal",
+      { tagsAny: ["lead", "vip"], createdWithinDays: 30, emailable: true, fields: [{ key: "city", op: "is", value: "Pune" }], deal: { none: true } },
+    ]);
+  });
+
+  it("renames a list, refuses unknown ids and bad filters", async () => {
+    const run = setup()("save_smart_list");
+    await run({ smart_list_id: LIST, name: "Hottest" });
+    expect(calls[0]).toEqual(["updateList", SUB, LIST, { name: "Hottest", filter: undefined }]);
+    await expect(run({ smart_list_id: "99999999-2222-4333-8444-555555555555", name: "x" })).rejects.toThrow(/No smart list/);
+    await expect(run({ name: "x" })).rejects.toThrow(/needs a name and a filter/);
+    await expect(run({ name: "x", filter: { owner: "someone" } })).rejects.toThrow(/Filter owner/);
+  });
+
+  it("needs Contacts", async () => {
+    await expect(setup("admin", ["automations"])("list_smart_lists")({})).rejects.toThrow(/Contacts isn't turned on/);
+  });
+
+  it("search_contacts starts from a smart list's filters", async () => {
+    await setup()("search_contacts")({ smart_list_id: LIST, field_conditions: [{ key: "source", op: "is", value: "Meta" }], limit: 25, offset: 0 });
+    expect(calls[0]).toEqual([
+      "contacts",
+      SUB,
+      expect.objectContaining({ tagsAll: ["hot"], fields: [{ key: "city", op: "is", value: "Pune" }, { key: "source", op: "is", value: "Meta" }], limit: 25 }),
+    ]);
+    await expect(setup()("search_contacts")({ smart_list_id: LINK, limit: 25, offset: 0 })).rejects.toThrow(/No smart list/);
+  });
+});
+
+describe("MCP trigger link tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("lists links with their merge tag", async () => {
+    const out = (await setup()("list_trigger_links")({})) as { links: { mergeTag: string; clicks: number }[] };
+    expect(out.links[0]).toMatchObject({ mergeTag: "{{trigger_link.webinar}}", clicks: 4 });
+  });
+
+  it("creates and deletes for admins only", async () => {
+    const out = await setup()("create_trigger_link")({ name: "Offer", destination_url: "https://example.com/offer" });
+    expect(out).toMatchObject({ mergeTag: "{{trigger_link.offer}}" });
+    expect(calls[0]).toEqual(["createLink", { name: "Offer", destinationUrl: "https://example.com/offer", slug: "" }]);
+    await expect(setup("user")("create_trigger_link")({ name: "x", destination_url: "https://example.com" })).rejects.toThrow(/Only admins/);
+    await expect(setup("user")("delete_trigger_link")({ link_id: LINK })).rejects.toThrow(/Only admins/);
+    await expect(setup("admin", ["contacts"])("list_trigger_links")({})).rejects.toThrow(/Automations isn't turned on/);
+  });
+});
+
+describe("MCP chat widget tools", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    widget = null;
+  });
+
+  it("sets it up, then changes only what's passed", async () => {
+    expect(await setup()("get_chat_widget")({})).toMatchObject({ widget: null });
+    const out = (await setup()("update_chat_widget")({ title: "Chat with us", hours: { on: true, days: ["mon", "tue"] } })) as { embedCode: string };
+    expect(out.embedCode).toContain(`data-chat="${CHAT}"`);
+    expect(calls[0]![1]).toMatchObject({ enabled: true, title: "Chat with us", hours: { on: true, days: ["mon", "tue"], from: "10:00", to: "19:00" }, position: "right" });
+
+    widget = { id: CHAT, settings: calls[0]![1] as Record<string, unknown> };
+    await setup()("update_chat_widget")({ position: "left", hours: { on: true, to: "18:00" } });
+    expect(calls[1]![1]).toMatchObject({ title: "Chat with us", position: "left", hours: { on: true, days: ["mon", "tue"], from: "10:00", to: "18:00" } });
+    expect(await setup()("get_chat_widget")({})).toMatchObject({ widget: { title: "Chat with us", embedCode: expect.stringContaining(CHAT) } });
+  });
+
+  it("needs an admin with Conversations to change it", async () => {
+    await expect(setup("user")("update_chat_widget")({ title: "x" })).rejects.toThrow(/Only admins/);
+    await expect(setup("admin", ["contacts"])("get_chat_widget")({})).rejects.toThrow(/Conversations isn't turned on/);
+  });
+});
