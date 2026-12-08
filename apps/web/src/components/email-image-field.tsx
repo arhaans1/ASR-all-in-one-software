@@ -9,7 +9,7 @@ import { MediaPicker } from "@/components/media-picker";
 import { Button, Input, Label } from "@/components/ui";
 
 /**
- * The email designer's image address with Upload (saved to the media library's "Emails" folder with the person's own
+ * The email designer's image address with Upload (saved to the Library's "Emails" folder with the person's own
  * session) and Library (pick an image already there). Library images are public links, so they show in any inbox.
  */
 export function EmailImageField({ value, onChange }: { value: string; onChange: (url: string) => void }) {
@@ -25,7 +25,7 @@ export function EmailImageField({ value, onChange }: { value: string; onChange: 
       const res = await uploadMediaImageAction(subAccountId!, form);
       if (!res.ok) return void toast.error(res.error);
       onChange(res.data.url);
-      toast.success("Image uploaded to the media library (Emails).");
+      toast.success("Image uploaded to the Library (Emails).");
     });
 
   return (

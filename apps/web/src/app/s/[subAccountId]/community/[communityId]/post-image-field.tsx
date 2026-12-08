@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Input } from "@/components/ui";
 
-/** Optional image for a team post: pick from the media library or paste an https link. Clears when the form resets. */
+/** Optional image for a team post: pick from the Library or paste an https link. Clears when the form resets. */
 export function PostImageField() {
   const input = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState("");

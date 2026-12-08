@@ -173,7 +173,7 @@ export function studioTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "approve_generator_images",
-    "Approve images: each is re-made at high quality and replaces its file in the media library. Costs money on the account's AI keys.",
+    "Approve images: each is re-made at high quality and replaces its file in the Library. Costs money on the account's AI keys.",
     { ...subArg, job_id: z.uuid(), keys: imageKeys },
     async ({ sub_account_id, job_id, keys }) => {
       const a = await ownJob(sub_account_id, job_id);
