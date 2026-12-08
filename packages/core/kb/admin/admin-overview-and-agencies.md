@@ -117,7 +117,7 @@ own white-label branding on their settings page (see [Agency settings and white 
 
 1. Click **Delete** on the agency's row.
 2. Read the warning, then type the agency's name exactly.
-3. Click **Delete agency**. You see "Agency deleted. You can restore it for 30 days."
+3. Click **Delete agency**. You see "Agency deleted. You can restore it for 7 days."
 
 What happens straight away:
 
@@ -128,7 +128,7 @@ What happens straight away:
 Deleting doesn't cancel the agency's plan billing: cancel its subscription separately (the dialog reminds you).
 
 The agency moves to **Deleted agencies** at the bottom of the page, showing when it was deleted and the date it will be
-"removed for good". After 30 days it's deleted permanently with everything in it, and can't be brought back.
+"removed for good". After 7 days it's deleted permanently with everything in it, and can't be brought back.
 
 ## Restore a deleted agency
 
@@ -136,7 +136,7 @@ The agency moves to **Deleted agencies** at the bottom of the page, showing when
 2. Click **Restore** next to the agency, then **Restore** in the dialog.
 
 You see "Agency restored." Its people can sign in again and its client accounts come back. Client accounts that the
-agency deleted on its own before stay deleted (the agency can restore those itself within their own 30 days).
+agency deleted on its own before stay deleted (the agency can restore those itself within their own 7 days).
 
 ## Check platform email
 
@@ -200,7 +200,7 @@ sees each as **On** or **Off**. See [Agency team and roles](/help/agency-team-an
 - **"Use 3–48 lowercase letters, numbers or dashes"** The URL name has other characters, or starts or ends with a dash.
 - **"Agency name is too short"** Use at least 2 characters.
 - **"Type the agency's name exactly to confirm."** The name you typed doesn't match. Copy it from the dialog title.
-- **"It was deleted more than 30 days ago and can no longer be restored."** The restore window has passed.
+- **"It was deleted 7 days ago and can no longer be restored."** The restore window has passed.
 - **"This agency is already deleted." / "This agency isn't deleted."** Someone else changed it; reload the page.
 - **"The logo must be an https:// link."** / **"The brand colour must look like #2563eb."** Fix the field and save again.
 - **"Only the platform admin can change plans."** You're not on the platform team, or your session changed. Sign in again.
