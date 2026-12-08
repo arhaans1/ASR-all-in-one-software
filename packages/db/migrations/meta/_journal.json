@@ -3347,6 +3347,13 @@
       "when": 1796715913183,
       "tag": "0440_paid_vsl_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 478,
+      "version": "7",
+      "when": 1796715914183,
+      "tag": "0637_paid_vsl_seconds",
+      "breakpoints": true
     }
   ]
 }

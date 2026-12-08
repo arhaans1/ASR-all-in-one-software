@@ -12,8 +12,9 @@ import { WrappedPlayer } from "@/components/video/wrapped-player";
  * no seek bar, no speed, it starts where they left off and pauses when the tab is hidden or the window loses focus.
  * Seconds count only while it plays in view; every 15 s (and on pause / leaving) the page sends them to
  * /api/vsl/watch, which caps them and says when "Book your call" unlocks.
+ * `preview`: the owner's signed-in draft preview: the same player, counted in the browser only (nothing is sent or saved).
  */
-export type VslWatchClient = { pageId: string; token: string; firstName: string; watched: number; position: number; unlockSeconds: number; unlocked: boolean };
+export type VslWatchClient = { pageId: string; token: string; firstName: string; watched: number; position: number; unlockSeconds: number; unlocked: boolean; preview?: boolean };
 
 const BEAT_MS = 15_000;
 
@@ -56,6 +57,7 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
 
   const flush = useCallback(
     async (beacon = false) => {
+      if (access.preview) return void (pending.current = 0);
       if (pending.current <= 0 || (sending.current && !beacon)) return;
       const body = JSON.stringify({ page: access.pageId, t: access.token, s: pending.current, p: Math.floor(position.current) });
       pending.current = 0;
@@ -77,7 +79,7 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
         sending.current = false;
       }
     },
-    [access.pageId, access.token],
+    [access.pageId, access.token, access.preview],
   );
 
   // Count a second only while it plays and the page is in view; beat every 15 s.
@@ -100,8 +102,10 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
   // Reaching the unlock time: ask the server straight away (it decides).
   const due = !unlocked && watched >= access.unlockSeconds;
   useEffect(() => {
-    if (due) void flush();
-  }, [due, flush]);
+    if (!due) return;
+    if (access.preview) setUnlocked(true);
+    else void flush();
+  }, [due, flush, access.preview]);
 
   const onPlaying = useCallback(
     (p: boolean) => {
@@ -130,6 +134,7 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
 
   return (
     <div className="space-y-6">
+      {access.preview ? <p className="rounded-lg bg-amber-100 px-3 py-2 text-center text-sm text-amber-900">Preview: watch time is counted here only and isn&apos;t saved. Reload to start again.</p> : null}
       {player}
       {unlocked ? (
         <div className="flex justify-center animate-slide-up">{button}</div>

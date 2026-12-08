@@ -71,6 +71,39 @@ const link = z
 export const ROOM_KINDS = { in_app: "Our webinar room (YouTube Live)", zoom: "Zoom link", meet: "Google Meet link" } as const;
 export const WHATSAPP_CHANNELS = { qr: "WhatsApp (QR, free text)", api: "WhatsApp official API (approved templates)", none: "No WhatsApp (email only)" } as const;
 
+
+/**
+ * Paid VSL "Book your call" delay typed by a person: minutes ("10", "0.5") or "m:ss" ("1:30"). Returns minutes in whole
+ * seconds, or null when it isn't one or is over 600 minutes.
+ */
+export function parseWatchDelay(text: string): number | null {
+  const t = text.trim();
+  const mmss = /^(\d{1,3}):([0-5]\d)$/.exec(t);
+  let seconds: number;
+  if (mmss) seconds = Number(mmss[1]) * 60 + Number(mmss[2]);
+  else if (/^\d{1,3}(\.\d+)?$/.test(t) || /^\.\d+$/.test(t)) seconds = Math.round(Number(t) * 60);
+  else return null;
+  return seconds > 36000 ? null : seconds / 60;
+}
+
+/** The delay for people: "30 sec", "1:30 min", "10 min". */
+export function formatWatchDelay(minutes: number): string {
+  const s = Math.max(0, Math.round(minutes * 60));
+  if (s < 60) return `${s} sec`;
+  return s % 60 === 0 ? `${s / 60} min` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min`;
+}
+
+/** The delay as the settings form shows it: "10", "0:30", "1:30". */
+export function watchDelayInput(minutes: number): string {
+  const s = Math.max(0, Math.round(minutes * 60));
+  return s % 60 === 0 ? String(s / 60) : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Minutes (number, or text as parseWatchDelay reads it), 0–600, kept to whole seconds. */
+export const watchDelayMinutes = z
+  .preprocess((v) => (typeof v === "string" ? (parseWatchDelay(v) ?? Number.NaN) : v), z.number({ error: "Use minutes (10 or 0.5) or m:ss (1:30)" }).min(0, "0 or more minutes").max(600, "At most 600 minutes"))
+  .transform((m) => Math.round(m * 60) / 60);
+
 export const funnelSettingsSchema = z.object({
   /** The event's title in messages and pages (defaults to the funnel name). */
   eventTitle: z.string().trim().max(200).default(""),
@@ -102,8 +135,11 @@ export const funnelSettingsSchema = z.object({
   resourceLink: link,
   /** Paid VSL: the video sales letter (YouTube unlisted, Vimeo or an .mp4 link) on the locked watch page. */
   videoUrl: link,
-  /** Paid VSL: minutes of the video they must actually watch before "Book your call" appears (0 = straight away). */
-  bookAfterMinutes: z.coerce.number().int("Use whole minutes").min(0, "0 or more minutes").max(600, "At most 600 minutes").default(10),
+  /**
+   * Paid VSL: minutes of the video they must actually watch before "Book your call" appears (0 = straight away). Whole
+   * seconds: 0.5 is 30 s; text can also be "m:ss" ("1:30").
+   */
+  bookAfterMinutes: watchDelayMinutes.default(10),
   /** Lead generation: also email the lead magnet's link right after they opt in (part of the "Lead form submitted" automation). */
   sendResourceEmail: z.boolean().default(true),
   whatsappChannel: z.enum(["qr", "api", "none"]).default("qr"),
@@ -195,7 +231,7 @@ export function funnelMergeFields(name: string, settings: FunnelSettings, roomLi
     upsell_link: settings.upsellLink,
     resource_link: settings.resourceLink,
     video_url: settings.videoUrl,
-    book_after_minutes: String(settings.bookAfterMinutes),
+    book_after_minutes: String(Math.round(settings.bookAfterMinutes * 100) / 100),
     /** Paid VSL: the contact's own link to the watch page (filled in per contact by automations). */
     watch_link: "",
     calendar_link: valid ? addToCalendarLink(title, valid, settings.durationMinutes, settings.room === "in_app" ? "Your joining link is in your email and WhatsApp." : join) : "",

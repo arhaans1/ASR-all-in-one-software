@@ -1,10 +1,10 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FORM_FONTS, FUNNEL_KINDS, listFunnelCopyTargets, funnelStats, getFunnel, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, listFunnelCopyTargets, funnelStats, getFunnel, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardBody, CardHeader, formatMoney, Input, Label, PageHeader, Select, table } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";
 import { RangeTabs } from "@/components/range-tabs";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
@@ -73,6 +73,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
   const fill = (url: string | null) => (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => f.merge[k] ?? "");
+  // Paid VSL: the owner can try the locked watch page (draft, signed in) without paying.
+  const watchPageId = f.type === "paid_vsl_call" ? (f.steps.find((s) => s.key === "watch")?.pageId ?? null) : null;
   const offer = f.settings.offerProductId ? (products.find((p) => p.id === f.settings.offerProductId) ?? null) : null;
   const editorSteps: EditorStep[] = f.steps.map((s) => ({
     id: s.id,
@@ -112,6 +114,11 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
               <Link href={`${base}/project-studio?funnel=${f.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">
                 Generate pages with AI
               </Link>
+            ) : null}
+            {admin && watchPageId ? (
+              <a href={`/preview/${subAccountId}/${watchPageId}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">
+                Preview watch page
+              </a>
             ) : null}
             {admin ? <DuplicateButton action={duplicateFunnelAction.bind(null, subAccountId, f.id)} /> : null}
             {admin && copyTargets.length ? <CopyToAccountButton accounts={copyTargets} action={copyFunnelToAccountAction.bind(null, subAccountId, f.id)} /> : null}

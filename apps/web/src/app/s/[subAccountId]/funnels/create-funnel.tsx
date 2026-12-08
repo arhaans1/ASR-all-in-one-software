@@ -1,6 +1,6 @@
 "use client";
 
-import { FUNNEL_KINDS, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelKind } from "@asr/core/funnel-settings";
+import { FUNNEL_KINDS, parseWatchDelay, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelKind } from "@asr/core/funnel-settings";
 import { Check, Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -39,8 +39,10 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
+            const bookAfterMinutes = parseWatchDelay(bookAfter);
+            if (paidVsl && bookAfterMinutes === null) return void setError("Book button delay: use minutes (10 or 0.5) or m:ss (1:30), up to 600 minutes.");
             start(async () => {
-              const res = await createFunnelAction(subAccountId, { type, name, settings: paidVsl ? { timezone, whatsappChannel: channel, price, videoUrl, bookAfterMinutes: Number(bookAfter) } : { eventStart, timezone, room, whatsappChannel: channel } });
+              const res = await createFunnelAction(subAccountId, { type, name, settings: paidVsl ? { timezone, whatsappChannel: channel, price, videoUrl, bookAfterMinutes: bookAfterMinutes ?? 10 } : { eventStart, timezone, room, whatsappChannel: channel } });
               if (!res.ok) return void setError(res.error);
               router.push(`/s/${subAccountId}/funnels/${res.data}`);
             });
@@ -113,8 +115,8 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
                   <Input id="pvsl-price" value={price} onChange={(e) => setPrice(e.target.value)} required maxLength={40} placeholder="₹99" />
                 </div>
                 <div>
-                  <Label htmlFor="pvsl-minutes">&ldquo;Book your call&rdquo; button after (minutes watched)</Label>
-                  <Input id="pvsl-minutes" type="number" min={0} max={600} step={1} value={bookAfter} onChange={(e) => setBookAfter(e.target.value)} required />
+                  <Label htmlFor="pvsl-minutes">&ldquo;Book your call&rdquo; button after (minutes, or m:ss)</Label>
+                  <Input id="pvsl-minutes" inputMode="decimal" value={bookAfter} onChange={(e) => setBookAfter(e.target.value)} placeholder="10, 0.5 or 1:30" required />
                 </div>
               </div>
               <div>

@@ -558,7 +558,7 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
     if (f.settings.room !== "in_app" && f.type.includes("webinar") && !f.settings.joinLink) throw new UserFacingError(`Add the ${f.settings.room === "zoom" ? "Zoom" : "Google Meet"} link first (funnel settings).`);
     if (!opts.allowPlaceholders) {
       const left = await funnelPlaceholders(tx, subAccountId, f.assets.workflowIds ?? []);
-      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. Edit them, or confirm you want to publish anyway.`);
+      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. They are skipped (not sent) until you edit them. Edit them, or confirm you want to publish anyway.`);
     }
     for (const s of f.steps) if (s.pageId) await publishPage(tx, subAccountId, s.pageId);
     for (const id of f.assets.formIds ?? []) await setFormStatus(tx, subAccountId, id, "active");
