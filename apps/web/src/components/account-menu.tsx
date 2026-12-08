@@ -149,7 +149,7 @@ export function AccountMenu({
           open={open === "delete"}
           onOpenChange={onOpenChange}
           title={`Delete ${account.name}?`}
-          description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it for 30 days; after that it's deleted for good with all its contacts and data."
+          description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it for 7 days; after that it's deleted for good with all its contacts and data."
         >
           <ActionForm action={deleteAction} className="space-y-4" onSuccess={close}>
             {deleteNote ? <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-ink">{deleteNote}</p> : null}

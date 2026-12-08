@@ -9,7 +9,7 @@ import { assertWithinLimit } from "./plans";
  * Deleting archives: the place is hidden, nobody can sign in to it and nothing more is sent from it. It can be
  * restored for {@link RESTORE_DAYS} days; then the jobs tick purges it for good, with everything in it.
  */
-export const RESTORE_DAYS = 30;
+export const RESTORE_DAYS = 7;
 
 export const agencyEditInput = z.object({
   name: z.string().trim().min(2, "The agency name is too short").max(100),
@@ -28,7 +28,7 @@ export async function archiveAgency(tx: UserTx, agencyId: string, confirm: strin
   await guarded(() => tx.execute(sql`select app.archive_agency(${agencyId}::uuid, ${confirm})`));
 }
 
-/** Platform admin: bring an archived agency back (within 30 days). */
+/** Platform admin: bring an archived agency back (within 7 days). */
 export async function restoreAgency(tx: UserTx, agencyId: string) {
   await guarded(() => tx.execute(sql`select app.restore_agency(${agencyId}::uuid)`));
 }
@@ -67,7 +67,7 @@ export async function archiveSubAccount(tx: UserTx, subAccountId: string, confir
   await guarded(() => tx.execute(sql`select app.archive_sub_account(${subAccountId}::uuid, ${confirm})`));
 }
 
-/** sub_accounts.delete: bring an archived client account back (within 30 days, and within the agency's plan). */
+/** sub_accounts.delete: bring an archived client account back (within 7 days, and within the agency's plan). */
 export async function restoreSubAccount(tx: UserTx, agencyId: string, subAccountId: string) {
   await assertWithinLimit(tx, agencyId, "subAccounts");
   await guarded(() => tx.execute(sql`select app.restore_sub_account(${subAccountId}::uuid)`));
@@ -83,7 +83,7 @@ export async function listArchivedSubAccounts(tx: UserTx, agencyId: string): Pro
   return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, deletedAt: new Date(r.deleted_at), purgeAt: new Date(r.purge_at) }));
 }
 
-/** Jobs tick (withService): hard-delete what was archived more than 30 days ago, a few at a time. */
+/** Jobs tick (withService): hard-delete what was archived 7 days ago, a few at a time. */
 export async function purgeArchived(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>): Promise<number> {
   return run(async (tx) => Number((await tx.execute<{ n: number }>(sql`select app.purge_archived() as n`))[0]?.n ?? 0));
 }

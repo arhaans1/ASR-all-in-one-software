@@ -131,7 +131,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_client_account",
-    "Delete (archive) a client account: nobody can open it, its pages, forms and booking links stop and nothing more is sent. It can be restored for 30 days " +
+    "Delete (archive) a client account: nobody can open it, its pages, forms and booking links stop and nothing more is sent. It can be restored for 7 days " +
       "(restore_client_account), then it's removed for good. Needs 'Delete client accounts' at the agency. Pass the account's exact name as confirm_name. " +
       "Always ask the user before calling this. An internal workspace that sells client plans can't be deleted.",
     { agency_id: z.uuid(), sub_account_id: z.uuid(), confirm_name: z.string().min(1).max(100) },
@@ -158,7 +158,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "restore_client_account",
-    "Bring back a deleted (archived) client account within 30 days of deleting it. Needs 'Delete client accounts' at the agency; plan limits apply.",
+    "Bring back a deleted (archived) client account within 7 days of deleting it. Needs 'Delete client accounts' at the agency; plan limits apply.",
     { agency_id: z.uuid(), sub_account_id: z.uuid() },
     async ({ agency_id, sub_account_id }) => {
       await agency(agency_id);
