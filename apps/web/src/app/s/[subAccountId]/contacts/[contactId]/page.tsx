@@ -13,6 +13,10 @@ import {
   listContactOpportunities,
   listCustomFields,
   listNotes,
+  listCalls,
+  contactActivity,
+  ACTIVITY_KINDS,
+  type ActivityKind,
   visibleModules,
   listAccountPeople,
   listMetaEventLog,
@@ -38,7 +42,7 @@ import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { openConversationAction } from "../../conversations/actions";
 import { AppointmentList } from "@/components/appointment-list";
 import { BookAppointmentButton } from "../../calendars/book-appointment";
-import { ArrowLeft, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Pin, PinOff, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -50,8 +54,12 @@ import { addNoteAction, deleteContactAction, setContactDndAction, setLeadScoreAc
   updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 import { BillingCard } from "./billing-card";
+import { CallsCard } from "./calls-card";
+import { ActivityCard } from "./activity-card";
+import { pinNoteAction } from "./call-actions";
 import { DocumentsCard } from "./documents-card";
 import { ReviewsCard } from "./reviews-card";
+import { AiSummaryCard } from "./ai-summary-card";
 import { AccessCard, PaymentsCard } from "./access-cards";
 import { FormDialog } from "@/components/form-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -69,23 +77,33 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: c ? contactDisplayName(c) : "Contact" };
 }
 
-export default async function ContactPage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
+export default async function ContactPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ subAccountId: string; contactId: string }>;
+  searchParams: Promise<{ activity?: string }>;
+}) {
   const { subAccountId, contactId } = await params;
+  const { activity: activityParam } = await searchParams;
+  const activityKind = activityParam && activityParam in ACTIVITY_KINDS ? (activityParam as ActivityKind) : null;
   const validId = /^[0-9a-f-]{36}$/i.test(contactId);
   // The contact's own records don't depend on the role: start them while the access check runs.
   const core = startLoading(
     !validId ? Promise.resolve(null) : asUser(async (tx) => {
       const contact = await getContact(tx, subAccountId, contactId);
       if (!contact) return null;
-      const [notes, tasks, fields, groups, records, billing] = await oneByOne(
+      const [notes, tasks, fields, groups, records, billing, calls, activity] = await oneByOne(
         () => listNotes(tx, subAccountId, contactId),
         () => listContactTasks(tx, subAccountId, contactId),
         () => listCustomFields(tx, subAccountId),
         () => listCustomFieldGroups(tx, subAccountId),
         () => contactObjectRecords(tx, subAccountId, contactId),
         () => contactBilling(tx, subAccountId, contactId),
+        () => listCalls(tx, subAccountId, contactId),
+        () => contactActivity(tx, subAccountId, contactId, { kinds: activityKind ? [activityKind] : undefined, limit: 50 }),
       );
-      return { contact, notes, tasks, fields, groups, records, billing };
+      return { contact, notes, tasks, fields, groups, records, billing, calls, activity };
     }),
   );
   const ctx = await requireModule(subAccountId, "contacts");
@@ -132,7 +150,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     ),
   ]);
   if (!base) notFound();
-  const { contact: c, notes, tasks, fields, groups, records, billing } = base;
+  const { contact: c, notes, tasks, fields, groups, records, billing, calls, activity } = base;
   const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, courseAccess, communityAccess, courseChoices, communityChoices] = cards;
   const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
@@ -235,7 +253,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Lead score" description="Points from automations (“Change lead score”) or set by hand. Raising it can start “Lead score reached” automations." />
+            <CardHeader title="Lead score" description="Points from scoring rules (Automations → Lead scoring), automations (“Change lead score”) or set by hand. Raising it can start “Lead score reached” automations." />
             <CardBody>
               <ActionForm action={setLeadScoreAction.bind(null, subAccountId, contactId)} className="flex items-end gap-2" successMessage="Lead score saved.">
                 <div className="w-32">
@@ -282,6 +300,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
         </div>
 
         <div className="space-y-6">
+          <AiSummaryCard subAccountId={subAccountId} contactId={contactId} />
           {canSeeDeals ? (
             <Card>
               <CardHeader title="Deals" description={deals.length ? `${deals.length} in pipelines` : undefined} />
@@ -418,8 +437,10 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             </CardBody>
           </Card>
 
+          <CallsCard subAccountId={subAccountId} contactId={contactId} calls={calls} tz={tz} userId={ctx.userId} isAdmin={canManage(ctx.level)} />
+
           <Card>
-            <CardHeader title="Notes" description="Calls, meetings and anything worth remembering." />
+            <CardHeader title="Notes" description="Meetings and anything worth remembering. Pin the ones the team should see first." />
             <CardBody>
               <ActionForm action={addNoteAction.bind(null, subAccountId, contactId)} resetOnSuccess successMessage="Note added.">
                 <Textarea name="body" required rows={3} placeholder="Write a note…" aria-label="New note" />
@@ -436,14 +457,24 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                   {notes.map((n) => {
                     const author = n.authorName ?? n.authorEmail ?? "Someone";
                     return (
-                      <li key={n.id} className="relative">
+                      <li key={n.id} className="relative" data-note={n.pinnedAt ? "pinned" : ""}>
                         <span className="absolute top-0.5 -left-[31px] rounded-full ring-4 ring-surface">
                           <Avatar name={author} size="sm" />
                         </span>
                         <p className="text-xs text-muted">
                           <span className="font-medium text-ink">{author}</span> ·{" "}
                           {zoneTime(n.createdAt, ctx.subAccount.timezone)}
+                          {n.pinnedAt ? (
+                            <Badge tone="brand" className="ml-2">
+                              <Pin className="size-3" /> Pinned
+                            </Badge>
+                          ) : null}
                         </p>
+                        <ActionForm action={pinNoteAction.bind(null, subAccountId, contactId, n.id, !n.pinnedAt)} className="absolute top-0 right-0">
+                          <SubmitButton size="sm" variant="ghost" aria-label={n.pinnedAt ? "Unpin this note" : "Pin this note"}>
+                            {n.pinnedAt ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                          </SubmitButton>
+                        </ActionForm>
                         <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{n.body}</p>
                       </li>
                     );
@@ -452,6 +483,8 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
               )}
             </CardBody>
           </Card>
+
+          <ActivityCard subAccountId={subAccountId} contactId={contactId} items={activity} kind={activityKind} tz={tz} />
 
           {canManage(ctx.level) ? (
             <Card>

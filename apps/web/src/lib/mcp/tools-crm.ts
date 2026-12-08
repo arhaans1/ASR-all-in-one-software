@@ -1,5 +1,9 @@
 import "server-only";
 import {
+  finishManualActions,
+  listManualActions,
+  MANUAL_ACTION_VIEWS,
+  type ManualActionView,
   BILLING_CHANNELS,
   billingDetailsLink,
   contactBilling,
@@ -28,6 +32,9 @@ import {
   FIELD_OPS,
   setContactDnd,
   addNote,
+  logCall,
+  listCalls,
+  CALL_OUTCOMES,
   bulkAddTag,
   bulkRemoveTag,
   createContact,
@@ -64,6 +71,10 @@ import {
   setLeadScore,
   UserFacingError,
   type DealStatus,
+  linkRecordTo,
+  unlinkRecordFrom,
+  importObjectRecords,
+  OBJECT_IMPORT_MAX_ROWS,
 } from "@asr/core";
 import { CUSTOM_FIELD_TYPE_KEYS } from "@asr/core/field-types";
 import { z } from "zod";
@@ -249,6 +260,31 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
   });
 
   tool(
+    "log_contact_call",
+    "Log a call the team made or took on their own phone (docs/CONTACTS.md \"Call log\"): how it went, minutes, notes and when (ISO time, default now). The app places no calls itself.",
+    {
+      ...subArg,
+      contact_id: z.uuid(),
+      outcome: z.enum(Object.keys(CALL_OUTCOMES) as [keyof typeof CALL_OUTCOMES, ...(keyof typeof CALL_OUTCOMES)[]]),
+      direction: z.enum(["outbound", "inbound"]).optional(),
+      minutes: z.number().min(0).max(1440).optional(),
+      notes: z.string().max(10_000).optional(),
+      called_at: z.iso.datetime({ offset: true }).optional(),
+    },
+    async ({ sub_account_id, contact_id, outcome, direction, minutes, notes, called_at }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => logCall(tx, a.scope, contact_id, { outcome, direction, durationMinutes: minutes, notes, calledAt: called_at ? new Date(called_at) : undefined }));
+      return { id };
+    },
+  );
+
+  tool("list_contact_calls", "A contact's logged calls, newest first: direction, outcome, duration_seconds, notes, called_at, logged_by.", { ...subArg, contact_id: z.uuid() }, async ({ sub_account_id, contact_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const calls = await ctx.as((tx) => listCalls(tx, a.scope.subAccountId, contact_id));
+    return calls.map((c) => ({ id: c.id, direction: c.direction, outcome: c.outcome, duration_seconds: c.durationSeconds, notes: c.notes, called_at: c.calledAt, logged_by: c.loggedByName }));
+  }, { readOnly: true });
+
+  tool(
     "set_contact_dnd",
     "Set Do not disturb for a contact: the channels listed get nothing (no manual messages, automations or broadcasts). Pass [] to turn it off. Only when the user asks, or the contact asked not to be contacted.",
     { ...subArg, contact_id: z.uuid(), channels: z.array(z.enum(["email", "whatsapp"])).max(2) },
@@ -415,7 +451,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     },
     { readOnly: true },
   );
-  tool("get_object_record", "One custom object record with its values and linked contacts.", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {
+  tool("get_object_record", "One custom object record with its values and linked contacts, deals and companies (the ones the user can see).", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {
     const a = await ctx.account(sub_account_id);
     const r = await ctx.as((tx) => getObjectRecord(tx, a.scope.subAccountId, record_id));
     if (!r) throw new UserFacingError("No record with that id in this account.");
@@ -453,6 +489,32 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         for (const id of contact_ids) await unlinkRecordContact(tx, a.scope.subAccountId, record_id, id);
       });
       return { unlinked: contact_ids.length };
+    },
+  );
+  tool(
+    "link_object_record_to",
+    "Link deals or companies to a custom object record (GoHighLevel's associations), or with unlink: true, unlink them. Deal ids come from list_opportunities, company ids from list_companies.",
+    { ...subArg, record_id: z.uuid(), kind: z.enum(["deal", "company"]), ids: z.array(z.uuid()).min(1).max(500), unlink: z.boolean().default(false) },
+    async ({ sub_account_id, record_id, kind, ids, unlink }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!unlink) return { linked: await ctx.as((tx) => linkRecordTo(tx, a.scope, record_id, kind, ids)) };
+      await ctx.as(async (tx) => {
+        for (const id of ids) await unlinkRecordFrom(tx, a.scope.subAccountId, record_id, kind, id);
+      });
+      return { unlinked: ids.length };
+    },
+  );
+  tool(
+    "import_object_records",
+    `Add many records to a custom object at once (up to ${OBJECT_IMPORT_MAX_ROWS}), like Import CSV: each row maps column names to text. The name goes under the object's name label (or "Name"); other columns match fields by label or key; a "Contact email" or "Contact phone" column links the record to that contact. Rows with a bad value are skipped and listed.`,
+    {
+      ...subArg,
+      object_id: z.string().max(40).describe("The object's id or key"),
+      rows: z.array(z.record(z.string().max(100), z.string().max(5000))).min(1).max(OBJECT_IMPORT_MAX_ROWS),
+    },
+    async ({ sub_account_id, object_id, rows }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => importObjectRecords(tx, a.scope, object_id, rows));
     },
   );
   tool("delete_object_record", "Delete a custom object record (its contacts stay). Only when the user clearly asks.", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {
@@ -546,6 +608,50 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => deleteTask(tx, a.scope.subAccountId, task_id));
     return { ok: true };
   }, { destructive: true });
+
+  // ── Manual actions (docs/AUTOMATIONS-MCP.md "Manual actions") ──
+  tool(
+    "list_manual_actions",
+    `Calls, WhatsApp messages and emails automations asked the team to do by hand (the "Manual action" step); each automation waits until its action is done or skipped. view: ${Object.entries(MANUAL_ACTION_VIEWS).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(", ")}. assignee: "me", "unassigned", a user id, or omit for everyone.`,
+    { ...subArg, view: z.enum(Object.keys(MANUAL_ACTION_VIEWS) as [ManualActionView, ...ManualActionView[]]).optional(), assignee: z.string().max(40).optional(), contact_id: z.uuid().optional(), limit: z.number().int().min(1).max(500).optional() },
+    async ({ sub_account_id, view, assignee, contact_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const who = assignee === "me" ? ctx.userId : assignee || null;
+      if (who && who !== "unassigned" && !z.uuid().safeParse(who).success) throw new UserFacingError('assignee is "me", "unassigned" or a user id from list_account_people.');
+      const rows = await ctx.as((tx) => listManualActions(tx, sub, { view, assignee: who, contactId: contact_id, limit }));
+      return rows.map((m) => ({
+        id: m.id,
+        kind: m.kind,
+        title: m.title,
+        instructions: m.instructions,
+        status: m.status,
+        note: m.note || undefined,
+        contact: m.contactName,
+        contactId: m.contactId,
+        phone: m.phone,
+        email: m.email,
+        automation: m.workflowName,
+        assignedTo: m.assigneeName,
+        doneBy: m.completedByName,
+        doneAt: m.completedAt,
+        createdAt: m.createdAt,
+        url: contactUrl(sub, m.contactId),
+      }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "finish_manual_action",
+    "Mark manual actions done or skipped (outcome), with an optional note shown in the automation's history; each automation then carries on at once. Up to 200 ids.",
+    { ...subArg, action_ids: z.array(z.uuid()).min(1).max(200), outcome: z.enum(["done", "skipped"]), note: z.string().max(2000).optional() },
+    async ({ sub_account_id, action_ids, outcome, note }) => {
+      const a = await ctx.account(sub_account_id);
+      const changed = await ctx.as((tx) => finishManualActions(tx, a.scope.subAccountId, action_ids, { outcome, note }));
+      return { changed };
+    },
+  );
 
   // ── Opportunities ──
   tool("list_pipelines", "Deal pipelines with their stages (ids for creating and moving deals).", { ...subArg }, async ({ sub_account_id }) => {

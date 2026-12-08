@@ -1,6 +1,6 @@
 "use server";
 
-import { canManage, createForm, getAccountBrandKit, deleteForm, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { buildFormWithAi, canManage, createForm, getAccountBrandKit, deleteForm, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -76,4 +76,14 @@ export async function duplicateFormAction(subAccountId: string, formId: string, 
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
+}
+
+/** "Build with AI": a form from a description, with the account's own AI key (docs/FORMS.md "Build with AI"). */
+export async function buildFormWithAiAction(subAccountId: string, input: { description: string }): Promise<DataResult<{ id: string; name: string; summary: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    const out = await buildFormWithAi(asUser, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input);
+    revalidatePath(base(subAccountId));
+    return out;
+  });
 }

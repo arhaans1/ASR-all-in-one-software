@@ -2,7 +2,7 @@ import { contacts, conversations, messages, subAccountMembers, withUser, type Us
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, loadReplyContext, saveConversationAi, suggestReply, suggestReplyPrompt, writeSocialPostText, type AiClient, type BrandContext } from "../src";
+import { createAgency, createSubAccount, loadReplyContext, saveConversationAi, suggestReply, suggestReplyPrompt, summarizeConversation, summaryPrompt, writeSocialPostText, type AiClient, type BrandContext } from "../src";
 
 // docs/CONVERSATIONS.md "Suggest a reply", docs/SOCIAL.md "Write with AI".
 let t: TestDb;
@@ -105,5 +105,18 @@ describe("AI writing help", () => {
     expect(calls.at(-1)!.system).toContain("Up to 3 hashtags");
     expect(calls.at(-1)!.prompt).toContain("Here is the current post:\nLong post text");
     expect(calls.at(-1)!.prompt).toContain("Rewrite it: make it shorter");
+  });
+
+  it("summarises the conversation without its internal notes", async () => {
+    const ctx = await as(staff, (tx) => loadReplyContext(tx, subAccountId, convId));
+    answer = { summary: "- Asked about whitening price\n- Asked if open Sunday", next_step: "Send the whitening price." };
+    const r = await summarizeConversation(fakeAi, brand, ctx);
+    expect(r).toEqual({ summary: "- Asked about whitening price\n- Asked if open Sunday", nextStep: "Send the whitening price.", usage: { inputTokens: 50, outputTokens: 20 } });
+    const call = calls.at(-1)!;
+    expect(call.prompt).toContain("Customer: Priya Shah");
+    expect(call.prompt).toContain("Customer: Also, are you open on Sunday?");
+    expect(call.prompt).not.toContain("SECRET");
+    expect(summaryPrompt(brand, ctx).system).toContain("Smile Dental");
+    await expect(summarizeConversation(fakeAi, brand, { ...ctx, history: [] })).rejects.toThrow("nothing to summarise");
   });
 });
