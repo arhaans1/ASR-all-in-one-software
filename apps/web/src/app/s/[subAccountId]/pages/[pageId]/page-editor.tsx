@@ -48,6 +48,8 @@ export function PageEditor({
   calendars,
   reviews,
   calendarOptions,
+  checkouts = {},
+  productOptions = [],
   brandColors = [],
   globals: initialGlobals = [],
 }: {
@@ -64,6 +66,9 @@ export function PageEditor({
   calendars: Record<string, BookingCalendarData>;
   reviews: PageReviews;
   calendarOptions: { id: string; name: string }[];
+  /** "Order form" sections: each product's checkout, rendered on the server, and the products to choose from. */
+  checkouts?: Record<string, ReactNode>;
+  productOptions?: { id: string; name: string }[];
   /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
   brandColors?: string[];
   /** The account's global sections (docs/FUNNELS.md "Global sections"). */
@@ -410,12 +415,12 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} reviews={reviews} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} />
         </EditContext.Provider>
       </div>
 
       <Sheet open={settingsSection !== undefined} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsSection ? `${SECTION_LABELS[settingsSection.type]} settings` : ""} description="Links, images, layout and list items.">
-        {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} calendarOptions={calendarOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
+        {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} calendarOptions={calendarOptions} productOptions={productOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
       </Sheet>
 
       <Dialog

@@ -133,6 +133,14 @@ export const bookingSection = z.object({
   calendarId: z.string().nullable().describe("Id of one of the business's booking calendars (from the list you're given), or null"),
 });
 
+/** Order form (GHL's order form element): a product's checkout on the page, so visitors pay without leaving it. */
+export const checkoutSection = z.object({
+  type: z.literal("checkout"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  productId: z.string().nullable().describe("Id of one of the business's products (list_products), or null"),
+});
+
 export const videoSection = z.object({
   type: z.literal("video"),
   heading: z.string().nullable(),
@@ -299,6 +307,7 @@ export const SECTION_SCHEMAS = [
   ctaSection,
   formSection,
   bookingSection,
+  checkoutSection,
   videoSection,
   countdownSection,
   gallerySection,
@@ -321,12 +330,12 @@ export const SECTION_SCHEMAS = [
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
- * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
+ * What AI models fill in: every section but the order form (a real product), custom code (only people add code), the picture-only ones (gallery,
  * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
  * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
  * files), the map (a real address), the image slider (real pictures), dividers (layout only) and reviews (real customers' words).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
+const NOT_FOR_AI: readonly unknown[] = [checkoutSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -347,6 +356,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   cta: "Call to action",
   form: "Form",
   booking: "Booking calendar",
+  checkout: "Order form",
   video: "Video",
   countdown: "Countdown",
   gallery: "Gallery",
@@ -567,6 +577,8 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Get in touch", subheading: "Leave your details and we'll call you back.", formId: null };
     case "booking":
       return { type, heading: "Book a time", subheading: "Pick a slot that suits you.", calendarId: null };
+    case "checkout":
+      return { type, heading: "Get instant access", subheading: null, productId: null };
     case "video":
       return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
     case "countdown":

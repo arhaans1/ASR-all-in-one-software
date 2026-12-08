@@ -5418,3 +5418,38 @@ describe("imported Word files (docs bucket, docs/DOCS.md \"Import and export\")"
     }
   });
 });
+
+describe("help articles (kb_articles, docs/SUPPORT.md)", () => {
+  it("everyone signed in reads published agency / account articles; drafts, admin articles and writes are for support staff", async () => {
+    const { kbArticles, platformAdmins } = await import("../src/schema");
+    const support = await t.createUser("kb-support@example.com");
+    const platformOnlyAdmin = await t.createUser("kb-admin@example.com");
+    await t.admin.insert(platformAdmins).values([{ userId: support, role: "support" }, { userId: platformOnlyAdmin, role: "admin" }]);
+    const article = (slug: string, audience: string, published = true) => ({ slug, title: slug, audience, published, bodyMd: `About ${slug}` });
+    // Staff write (and are recorded as the writer, whatever the app sends).
+    await as(support, (tx) => tx.insert(kbArticles).values([article("kb-contacts", "account"), article("kb-clients", "agency"), article("kb-admin", "admin"), article("kb-draft", "account", false)]));
+    const [row] = await t.admin.select().from(kbArticles).where(eq(kbArticles.slug, "kb-contacts"));
+    expect([row!.createdBy, row!.updatedBy]).toEqual([support, support]);
+    const slugs = async (user: string) => (await as(user, (tx) => tx.select({ slug: kbArticles.slug }).from(kbArticles))).map((r) => r.slug).filter((s) => s.startsWith("kb-")).sort();
+    expect(await slugs(ids.clientUser)).toEqual(["kb-clients", "kb-contacts"]);
+    expect(await slugs(ids.ownerB)).toEqual(["kb-clients", "kb-contacts"]);
+    expect(await slugs(support)).toEqual(["kb-admin", "kb-clients", "kb-contacts", "kb-draft"]);
+    expect(await slugs(platformOnlyAdmin)).toEqual(["kb-admin", "kb-clients", "kb-contacts", "kb-draft"]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(kbArticles)))).toBe("42501");
+    // Customers and agency owners can't write; their updates and deletes touch nothing.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(kbArticles).values(article("kb-mine", "account"))))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.update(kbArticles).set({ title: "Hacked" }).where(eq(kbArticles.slug, "kb-contacts")).returning())).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.delete(kbArticles).where(eq(kbArticles.slug, "kb-contacts")).returning())).toEqual([]);
+    // Staff edit and delete; the creator stays.
+    await as(platformOnlyAdmin, (tx) => tx.update(kbArticles).set({ title: "Contacts", createdBy: platformOnlyAdmin }).where(eq(kbArticles.slug, "kb-contacts")));
+    const [edited] = await t.admin.select().from(kbArticles).where(eq(kbArticles.slug, "kb-contacts"));
+    expect([edited!.title, edited!.createdBy, edited!.updatedBy]).toEqual(["Contacts", support, platformOnlyAdmin]);
+    expect(await as(support, (tx) => tx.delete(kbArticles).where(eq(kbArticles.slug, "kb-draft")).returning())).toHaveLength(1);
+    // Search runs over title, summary and body; staff roles are checked; actions are audited.
+    const found = await as(ids.clientUser, (tx) => tx.select({ slug: kbArticles.slug }).from(kbArticles).where(sql`${kbArticles.search} @@ websearch_to_tsquery('english', 'clients')`));
+    expect(found.map((r) => r.slug)).toEqual(["kb-clients"]);
+    expect(await pgError(t.admin.insert(platformAdmins).values({ userId: ids.clientAdmin, role: "boss" }))).toBe("23514");
+    expect((await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "kb_articles"), eq(auditLog.actorUserId, platformOnlyAdmin)))).length).toBe(1);
+    await t.admin.delete(platformAdmins).where(sql`${platformAdmins.userId} in (${support}, ${platformOnlyAdmin})`);
+  });
+});
