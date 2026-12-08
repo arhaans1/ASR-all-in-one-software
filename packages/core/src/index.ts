@@ -197,6 +197,7 @@ export * from "./delivery";
 export * from "./agency-funnel-types";
 export * from "./delivery-starter";
 export * from "./onboarding-steps";
+export * from "./intake-form-builder";
 export * from "./onboarding";
 export * from "./saas";
 export * from "./support";

@@ -32,6 +32,21 @@ export type OnboardingStepDef = {
   help?: string;
 };
 
+/** One question of an agency's onboarding (intake) form, as stored (packages/core/src/intake-form-builder.ts). */
+export type IntakeFormFieldDef = {
+  key: string;
+  label: string;
+  kind: string;
+  help?: string;
+  placeholder?: string;
+  counted: boolean;
+  options?: { value: string; label: string }[];
+  columns?: { key: string; label: string }[];
+  maxRows?: number;
+};
+/** One section of an agency's onboarding form: a built-in key ("contact", "domain", ...) or the agency's own "sec_<slug>". */
+export type IntakeFormSectionDef = { key: string; title: string; description?: string; fields: IntakeFormFieldDef[] };
+
 /**
  * The agency's client delivery setup (docs/ONBOARDING-REVAMP.md §9): how it delivers to managed client accounts. One
  * row per agency. Agency members read it; `client_delivery.manage` changes it; clients reach only what their screens
@@ -48,6 +63,8 @@ export const agencyDelivery = pgTable(
     libraryFolders: jsonb("library_folders").$type<LibraryTemplateFolder[]>().notNull().default(sql`'[]'::jsonb`),
     /** The onboarding checklist; null means the built-in steps (packages/core/src/onboarding-steps.ts). */
     onboardingSteps: jsonb("onboarding_steps").$type<OnboardingStepDef[]>(),
+    /** The onboarding form's sections; null means the built-in form (packages/core/src/client-intake-form.ts). */
+    intakeForm: jsonb("intake_form").$type<IntakeFormSectionDef[]>(),
     updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -55,6 +72,7 @@ export const agencyDelivery = pgTable(
   (t) => [
     check("agency_delivery_library_folders_check", sql`jsonb_typeof(${t.libraryFolders}) = 'array'`),
     check("agency_delivery_onboarding_steps_check", sql`${t.onboardingSteps} is null or jsonb_typeof(${t.onboardingSteps}) = 'array'`),
+    check("agency_delivery_intake_form_check", sql`${t.intakeForm} is null or jsonb_typeof(${t.intakeForm}) = 'array'`),
   ],
 );
 

@@ -7,6 +7,7 @@ import {
   createAgencyFunnelType,
   DELIVERY_STARTERS,
   reorderAgencyFunnelTypes,
+  saveIntakeForm,
   saveLibraryTemplate,
   saveOnboardingSteps,
   startAgencyDelivery,
@@ -17,6 +18,7 @@ import {
   type FunnelTypePhase,
   type LibraryTemplateFolder,
   type OnboardingStep,
+  type StoredIntakeSection,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -121,4 +123,14 @@ export async function saveOnboardingStepsAction(agencyId: string, steps: Onboard
     revalidatePath(page(agencyId));
     return saved;
   }, "saveOnboardingSteps");
+}
+
+/** Saves the agency's onboarding form (null: back to the built-in form). Clients see it straight away. */
+export async function saveIntakeFormAction(agencyId: string, sections: StoredIntakeSection[] | null): Promise<DataResult<{ customised: boolean; sections: StoredIntakeSection[] }>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    const saved = await asUser((tx) => saveIntakeForm(tx, agencyId, sections));
+    revalidatePath(page(agencyId));
+    return saved;
+  }, "saveIntakeForm");
 }

@@ -2,7 +2,7 @@ import { projects, type UserTx } from "@asr/db";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import { getClientIntake, listIntakeUploads } from "./client-intake";
 import { intakeStepsDone } from "./client-intake-form";
-import { accountOnboardingSteps } from "./delivery";
+import { accountIntakeForm, accountOnboardingSteps } from "./delivery";
 import { stepWizardSection, type OnboardingStep } from "./onboarding-steps";
 import { summarizeProject } from "./project-progress";
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
@@ -68,17 +68,18 @@ export function projectLocked(phases: Parameters<typeof summarizeProject>[0]): b
 }
 
 export async function getClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null) {
-  const [funnelType, list, intake, uploads, steps] = await Promise.all([
+  const [funnelType, list, intake, uploads, steps, form] = await Promise.all([
     getFunnelType(tx, subAccountId),
     accountProjects(tx, subAccountId),
     getClientIntake(tx, subAccountId),
     listIntakeUploads(tx, subAccountId),
     accountOnboardingSteps(tx, subAccountId),
+    accountIntakeForm(tx, subAccountId),
   ]);
   const wanted = projectId && /^[0-9a-f-]{36}$/i.test(projectId) ? projectId : null;
   const id = wanted ?? list[0]?.id ?? null;
   const project = id ? await getProject(tx, subAccountId, id) : null;
-  const intakeDone = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))]);
+  const intakeDone = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))], form.sections);
   const checklist = onboardingChecklist(steps, intakeDone, project ? project.phases.flatMap((p) => p.tasks) : null);
   return {
     funnelType,
