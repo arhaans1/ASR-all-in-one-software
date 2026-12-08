@@ -362,6 +362,12 @@ Changing rules needs an admin with Automations, the same as the rules page.
 | `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
 | `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
 
+## Contact activity
+
+| Tool | What it does |
+|---|---|
+| `get_contact_activity` | `contact_id`, optional `kinds` (message, call, note, task, appointment, deal, payment, form, automation) and `limit` (1-200, default 50): the contact's Activity timeline, newest first, each item with `title`, `detail`, `by` and its app `url`. Each kind follows its module and RLS (docs/CONTACTS.md "Activity"). |
+
 ## Smart lists, tags, trigger links and the chat widget
 
 Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS),

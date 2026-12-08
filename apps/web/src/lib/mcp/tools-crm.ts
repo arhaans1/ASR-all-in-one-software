@@ -1,5 +1,8 @@
 import "server-only";
 import {
+  ACTIVITY_KINDS,
+  contactActivity,
+  type ActivityKind,
   finishManualActions,
   getSmartList,
   listManualActions,
@@ -292,6 +295,25 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       const id = await ctx.as((tx) => logCall(tx, a.scope, contact_id, { outcome, direction, durationMinutes: minutes, notes, calledAt: called_at ? new Date(called_at) : undefined }));
       return { id };
     },
+  );
+
+  tool(
+    "get_contact_activity",
+    "A contact's Activity timeline, newest first (like the Activity card on the contact page): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations, each with a one-line title, a short excerpt, who did it and an app link. Parts whose module the person doesn't have are empty. Optionally only some kinds; up to 200 items (default 50).",
+    { ...subArg, contact_id: z.uuid(), kinds: z.array(z.enum(Object.keys(ACTIVITY_KINDS) as [ActivityKind, ...ActivityKind[]])).max(9).optional(), limit: z.number().int().min(1).max(200).default(50) },
+    async ({ sub_account_id, contact_id, kinds, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getContact(tx, sub, contact_id))) throw new UserFacingError("No contact with that id.");
+        const items = await contactActivity(tx, sub, contact_id, { kinds, limit });
+        return {
+          items: items.map((i) => ({ kind: i.kind, at: i.at, title: i.title, detail: i.detail, by: i.by, startsAt: i.startsAt, url: i.href ? `${ctx.origin}/s/${sub}${i.href}` : null })),
+          url: contactUrl(sub, contact_id),
+        };
+      });
+    },
+    { readOnly: true },
   );
 
   tool("list_contact_calls", "A contact's logged calls, newest first: direction, outcome, duration_seconds, notes, called_at, logged_by.", { ...subArg, contact_id: z.uuid() }, async ({ sub_account_id, contact_id }) => {
