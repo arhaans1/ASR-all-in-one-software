@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocImport } from "@/components/docs/doc-import";
+import { DocsSheetsNav } from "@/components/docs/docs-sheets-nav";
 import { EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { docAccess } from "@/lib/docs";
@@ -44,6 +45,7 @@ export default async function DocsPage({ params, searchParams }: { params: Promi
 
   return (
     <>
+      <DocsSheetsNav subAccountId={subAccountId} current="docs" />
       <PageHeader
         title="Docs"
         description="Write, paste or import from Google Docs or Word, and share documents with your team. AI apps can add docs here too."
