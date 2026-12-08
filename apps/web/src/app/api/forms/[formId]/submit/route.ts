@@ -1,4 +1,4 @@
-import { FormValidationError, formMailboxChecker, submitForm, UserFacingError } from "@asr/core";
+import { FormValidationError, formMailboxChecker, submitForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { linkForRequest } from "@/lib/hosts";
 import { requestTracking } from "@/lib/tracker";
@@ -46,9 +46,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
     });
     // The visitor's tracking: cookies first, gaps from the browser, IP and browser from the headers.
     const tracking = requestTracking(request, body.tracking);
-    const result = await withAnon(getDatabase(), (tx) => submitForm(tx, formId, values, meta, { mailbox }, tracking));
+    const { contactId, ...result } = await withAnon(getDatabase(), (tx) => submitForm(tx, formId, values, meta, { mailbox }, tracking));
     // On the account's own domain the next step (e.g. the checkout) stays on it (docs/FUNNELS.md "Checkout on your domain").
-    if (result.redirectUrl) result.redirectUrl = await linkForRequest(result.redirectUrl, request.headers);
+    // A checkout gets the signed hand-off: the buyer and the funnel's tracking carry over (docs/PAYMENTS.md).
+    if (result.redirectUrl) result.redirectUrl = withCheckoutHandoff(await linkForRequest(result.redirectUrl, request.headers), contactId);
     // The event id the browser's Meta Pixel event uses (the same one is stored, for deduplication).
     return Response.json({ ok: true, ...result, eventId: tracking.event_id }, { headers: PUBLIC_CORS });
   } catch (error) {

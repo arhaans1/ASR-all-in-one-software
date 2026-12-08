@@ -378,7 +378,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_ab_variant", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_ab_running", "page_ab_variant", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });

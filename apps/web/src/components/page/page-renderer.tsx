@@ -10,6 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
+import { preconnect } from "react-dom";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
@@ -973,6 +974,28 @@ function Toned({ tone, p, children }: { tone: SectionTone | undefined; p: string
   );
 }
 
+/**
+ * The page's Google fonts without holding up the first paint (docs/FUNNELS.md "Speed"): each stylesheet starts as
+ * media="print" (downloaded, not waited for) and switches to all screens once loaded, or when the page comes alive,
+ * whichever is first. display=swap shows text at once in the fallback font.
+ */
+function PageFontLinks({ hrefs }: { hrefs: string[] }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    ref.current?.querySelectorAll<HTMLLinkElement>("link[data-page-font]").forEach((l) => (l.media = "all"));
+  }, [hrefs]);
+  if (!hrefs.length) return null;
+  preconnect("https://fonts.googleapis.com");
+  preconnect("https://fonts.gstatic.com", { crossOrigin: "anonymous" });
+  return (
+    <span ref={ref} hidden>
+      {hrefs.map((href) => (
+        <link key={href} rel="stylesheet" href={href} media="print" data-page-font="" onLoad={(e) => (e.currentTarget.media = "all")} />
+      ))}
+    </span>
+  );
+}
+
 export function PageRenderer({
   content,
   businessName,
@@ -1040,10 +1063,7 @@ export function PageRenderer({
         tokens?.heading && "page-heading-color",
       )}
     >
-      {/* React puts these in <head> once each; display=swap shows text at once in the fallback font. */}
-      {fonts.hrefs.map((href) => (
-        <link key={href} rel="stylesheet" href={href} precedence="default" />
-      ))}
+      <PageFontLinks hrefs={fonts.hrefs} />
       {content.sections.map((s, i) => {
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
         // and "#contact" goes to the last section (the usual call to action).

@@ -1,3 +1,4 @@
+import { handoffMatches, type CheckoutHandoff } from "./checkout-handoff";
 import { communities, coupons, courses, funnels, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
 import { saveConversionTracking } from "./conversion-tracking";
 import type { TrackingValues } from "./tracking";
@@ -893,11 +894,17 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
 export async function startCheckout(
   tx: UserTx,
   productId: string,
-  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues; cancelUrl?: string },
+  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues; cancelUrl?: string; handoff?: CheckoutHandoff | null },
   origin: string,
   f: typeof fetch = fetch,
 ) {
   const customer = checkoutInput.parse(input);
+  // Right after a funnel's form (docs/PAYMENTS.md "From a form to the checkout"): the order goes to that form's contact
+  // when the buyer is the same person (same email or phone).
+  const linkTo = input.handoff && handoffMatches(input.handoff, customer) ? input.handoff.contactId : null;
+  const link = async (orderId: string) => {
+    if (linkTo) await tx.execute(sql`select app.checkout_link_contact(${orderId}::uuid, ${linkTo}::uuid)`);
+  };
   const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "" });
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
@@ -929,6 +936,7 @@ export async function startCheckout(
         sql`select app.create_checkout_order(${orderId}, ${productId}, ${`free_${orderId}`}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${0})`,
       ),
     );
+    await link(orderId);
     await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
     const [done] = await tx.execute<{ id: string | null }>(sql`select app.complete_free_order(${orderId}) as id`);
     if (!done?.id) throw new UserFacingError("This order couldn't be completed. Please try again.");
@@ -965,6 +973,7 @@ export async function startCheckout(
       sql`select app.create_checkout_order(${orderId}, ${productId}, ${result.providerRef}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${quote.amount})`,
     ),
   );
+  await link(orderId);
   await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
   return { orderId, url: result.url };
 }

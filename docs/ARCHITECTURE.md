@@ -85,13 +85,15 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - Opt-in per person: menu → **Two-step sign-in** (`/account/security`) adds an authenticator app
   (Supabase Auth MFA, TOTP: QR code or key, then a first code). Several devices can be added.
   Supabase keeps the secret; we never see or store it. Nothing changes for people who don't add one.
-- The proxy enforces it on every signed-in, non-public request: when the session is password-level
-  (`aal` claim not `aal2`), it asks the database `app.mfa_required()` (reads `auth.mfa_factors` for the
-  caller, so an edited session cookie can't hide a factor) and sends people who have one to `/auth/mfa`
-  (keeping `next`, e.g. an AI app's OAuth consent); API routes answer 401. Sessions of people without a factor
-  are remembered for 30 seconds per server instance, so most requests don't ask (per session, so a new
-  sign-in right after adding an authenticator still asks). Password sign-in goes straight to the code page
-  when the new session needs one. `/auth/*` and `/login` stay open (code page, sign-out, links).
+- Every page, server action and API route that shows or changes account data checks it through `requireRealUser()`
+  (`apps/web/src/lib/session.ts`, which `requireUser`, `asUser` and the other helpers go through), next to the
+  database: when the session is password-level (`aal` claim not `aal2`), it asks `app.mfa_required()` (reads
+  `auth.mfa_factors` for the caller, so an edited session cookie can't hide a factor) and sends people who have one
+  to `/auth/mfa`. Sessions of people without a factor are remembered for a minute per server instance (per session,
+  so a new sign-in right after adding an authenticator still asks). Password sign-in goes straight to the code page,
+  keeping `next` (e.g. an AI app's OAuth consent), when the new session needs one. `/auth/*` and `/login` don't use
+  these helpers (code page, sign-out, links). The proxy used to make this check, but it runs at the edge near each
+  visitor, so it cost a database round trip to Singapore on most clicks.
 - The code page confirms with `challengeAndVerify`; the session becomes `aal2`. A password reset that
   Supabase refuses at `aal1` sends the person to the code page first.
 - Not covered: the MCP endpoint and webhooks (their own keys and tokens), and Supabase's own APIs with a

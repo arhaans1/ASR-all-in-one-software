@@ -127,3 +127,28 @@ export async function pageSlugRedirect(tx: UserTx, subAccountId: string, slug: s
   const rows = await tx.execute<{ slug: string | null }>(sql`select app.page_slug_redirect(${subAccountId}::uuid, ${slug}) as slug`);
   return rows[0]?.slug ?? null;
 }
+
+/** For visitors (withAnon): true while the page is in a running split test (each visitor sees their own version). */
+export async function pageAbRunning(tx: UserTx, pageId: string): Promise<boolean> {
+  const rows = await tx.execute<{ r: boolean }>(sql`select app.page_ab_running(${pageId}::uuid) as r`);
+  return rows[0]?.r === true;
+}
+
+/** For the tick (withService): the edge cache tags marked since the last tick (migration 0844), removed from the queue. */
+export async function claimPublicCacheTags(tx: UserTx, limit = 200): Promise<string[]> {
+  const rows = await tx.execute<{ tag: string }>(sql`select * from app.public_cache_claim(${limit}) as tag`);
+  return rows.map((r) => r.tag);
+}
+
+/**
+ * For warming the edge cache (withService): the live addresses of these client accounts' published pages on their
+ * verified domains, newest first (migration 0846). A domain's home page is listed at "/".
+ */
+export async function publicWarmUrls(tx: UserTx, subAccountIds: string[], limit = 40): Promise<string[]> {
+  const ids = [...new Set(subAccountIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (!ids.length) return [];
+  const rows = await tx.execute<{ hostname: string; slug: string; home: boolean }>(
+    sql`select * from app.public_warm_targets(${`{${ids.join(",")}}`}::uuid[], ${limit})`,
+  );
+  return [...new Set(rows.map((r) => `https://${r.hostname}/${r.home ? "" : r.slug}`))];
+}

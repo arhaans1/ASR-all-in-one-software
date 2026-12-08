@@ -33,10 +33,13 @@ type AfterTap = (fn: () => void) => void;
 const AfterTapContext = createContext<AfterTap>((fn) => fn());
 const TAP_WINDOW_MS = 800;
 
-/** The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). */
-function captureMeta(): Record<string, string> {
+/**
+ * The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). In a forms.js pop-up
+ * or embed the page is the one around the form (`parentPage`), not the frame's own address.
+ */
+function captureMeta(parentPage?: string): Record<string, string> {
   if (typeof window === "undefined") return {};
-  const meta: Record<string, string> = { page: window.location.href.slice(0, 300) };
+  const meta: Record<string, string> = { page: (parentPage || window.location.href).slice(0, 300) };
   if (document.referrer) meta.referrer = document.referrer.slice(0, 300);
   return meta;
 }
@@ -200,7 +203,7 @@ export function PublicForm({
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ values, meta: captureMeta(), tracking, hp }),
+        body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined), tracking, hp }),
       });
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {

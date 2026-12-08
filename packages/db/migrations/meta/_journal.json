@@ -3389,6 +3389,27 @@
       "when": 1796740957151,
       "tag": "0646_funnel_checkout_look_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1796741017151,
+      "tag": "0844_public_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 485,
+      "version": "7",
+      "when": 1796741077151,
+      "tag": "0845_checkout_handoff",
+      "breakpoints": true
+    },
+    {
+      "idx": 486,
+      "version": "7",
+      "when": 1796741137151,
+      "tag": "0846_public_warm_targets",
+      "breakpoints": true
     }
   ]
 }

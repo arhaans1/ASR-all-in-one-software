@@ -1,5 +1,5 @@
 import { billingEvery, formatMoney, PAYMENT_PROVIDERS, priceLabel, type getPublicProduct } from "@asr/core";
-import { CheckoutForm } from "@/components/checkout-form";
+import { CheckoutForm, type CheckoutHandoffPrefill } from "@/components/checkout-form";
 import type { CheckoutLook } from "@/lib/checkout-look";
 
 type PublicProduct = NonNullable<Awaited<ReturnType<typeof getPublicProduct>>>;
@@ -15,7 +15,7 @@ const UNAVAILABLE: Record<NonNullable<PublicProduct["unavailable"]>, string> = {
  * The checkout card: product, price (GST, trial, instalments) and the buyer form. Used by the public
  * /pay page and by the member portal's buy page (signed-in member, comes back to the portal).
  */
-export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCountry }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; look?: CheckoutLook | null; phoneCountry?: string | null }) {
+export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCountry, handoff }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; look?: CheckoutLook | null; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill }) {
   return (
     <main className="min-h-screen bg-[var(--ck-bg,#f6f6f8)] px-4 py-10 text-[var(--ck-text,#0b0b10)] sm:py-16" style={look?.style}>
       {look?.fontHrefs.map((href) => <link key={href} rel="stylesheet" href={href} precedence="default" />)}
@@ -24,7 +24,7 @@ export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCo
           ← Back
         </a>
       ) : null}
-      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} color={look?.color} phoneCountry={phoneCountry} />
+      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} color={look?.color} phoneCountry={phoneCountry} handoff={handoff} />
     </main>
   );
 }
@@ -33,7 +33,7 @@ export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCo
  * The white checkout card on its own: the /pay page's, and the "Order form" page section's (`embedded`: a smaller
  * product heading, as the page around it has its own).
  */
-export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false, color: themeColor, phoneCountry }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean; color?: string; phoneCountry?: string | null }) {
+export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false, color: themeColor, phoneCountry, handoff }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean; color?: string; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill }) {
   // A funnel's checkout takes the funnel page's brand colour (lib/checkout-look.ts); otherwise the account's.
   const color = themeColor ?? (p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5");
   const price = priceLabel(p.amount, p.currency, p.billing);
@@ -96,6 +96,7 @@ export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = f
               prefill={prefill}
               phoneRequired={p.phoneRequired}
               phoneCountry={phoneCountry}
+              handoff={handoff}
             />
           ) : (
             <p data-checkout-unavailable={p.unavailable ?? ""} className="rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] p-5 text-center text-sm text-[var(--ck-muted,rgb(0_0_0/0.6))]">

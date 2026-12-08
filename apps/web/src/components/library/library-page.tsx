@@ -19,17 +19,19 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
   const sub = ctx.subAccount.id;
   const agency = AGENCY_LEVELS.includes(ctx.level);
   const answers = dashboardTabs(ctx).includes("onboarding");
-  const [folders, unfiled, responsesTabId] = await asUser((tx) => Promise.all([listLibraryFolders(tx, sub), countUnfiled(tx, sub), answers ? libraryResponsesFolder(tx, sub) : null]));
-  const visibleTabs = childFolders(folders, null).filter((f) => agency || !f.hidden);
-
-  let view: LibraryView;
-  if (search.archived === "1") view = { kind: "archived" };
-  else if (search.responses === "1" && responsesTabId) view = { kind: "responses" };
-  else if (search.f === "unfiled") view = { kind: "unfiled" };
-  else if (search.f && folders.some((f) => f.id === search.f)) view = { kind: "folder", id: search.f };
-  else view = visibleTabs[0] ? { kind: "folder", id: visibleTabs[0].id } : { kind: "unfiled" };
-
-  const files = view.kind === "responses" ? [] : await asUser((tx) => listLibraryFiles(tx, sub, { folderId: view.kind === "folder" ? view.id : null, archived: view.kind === "archived" }));
+  // One transaction for the folders and the files shown (the files depend on which folder is open).
+  const { folders, unfiled, responsesTabId, view, files } = await asUser(async (tx) => {
+    const [folders, unfiled, responsesTabId] = await Promise.all([listLibraryFolders(tx, sub), countUnfiled(tx, sub), answers ? libraryResponsesFolder(tx, sub) : null]);
+    const visibleTabs = childFolders(folders, null).filter((f) => agency || !f.hidden);
+    let view: LibraryView;
+    if (search.archived === "1") view = { kind: "archived" };
+    else if (search.responses === "1" && responsesTabId) view = { kind: "responses" };
+    else if (search.f === "unfiled") view = { kind: "unfiled" };
+    else if (search.f && folders.some((f) => f.id === search.f)) view = { kind: "folder", id: search.f };
+    else view = visibleTabs[0] ? { kind: "folder", id: visibleTabs[0].id } : { kind: "unfiled" };
+    const files = view.kind === "responses" ? [] : await listLibraryFiles(tx, sub, { folderId: view.kind === "folder" ? view.id : null, archived: view.kind === "archived" });
+    return { folders, unfiled, responsesTabId, view, files };
+  });
   let responses = null;
   if (view.kind === "responses") {
     const intake = await asUser((tx) => getIntakeOverview(tx, sub));
