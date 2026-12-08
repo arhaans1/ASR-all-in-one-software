@@ -114,6 +114,21 @@ course's group (null unlinks). To sell access, link a product with `set_product_
 Replies carry `adminUrl` and `portalUrl` (`/learn/<account>/c/<course>`, `/learn/<account>/community/<id>`), and
 the module and lesson ids.
 
+### Community posts and events
+
+With the Community module, as the connected person (RLS decides: events need "Moderate the community", pinning is
+admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
+
+| Tool | What it does |
+|---|---|
+| `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
+| `pin_community_post` | Pins or unpins a post. |
+| `list_community_events` | Upcoming (default) or past events. |
+| `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
+| `delete_community_event` | Deletes it. |
+
 ## Products and checkout links
 
 Admin-only, with the Payments module (the same as the Payments page). One product has one price: a second price

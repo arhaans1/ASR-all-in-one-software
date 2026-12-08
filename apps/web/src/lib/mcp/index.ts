@@ -2,6 +2,7 @@ import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
 import { calendarTools } from "./tools-calendars";
+import { communityTools } from "./tools-community";
 import { crmTools } from "./tools-crm";
 import { documentTools } from "./tools-documents";
 import { docTools } from "./tools-docs";
@@ -62,6 +63,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   emailTools(tool, ctx);
   listTools(tool, ctx);
   socialTools(tool, ctx);
+  communityTools(tool, ctx);
   pageTools(tool, ctx);
   pageManageTools(tool, ctx);
   domainTools(tool, ctx);
