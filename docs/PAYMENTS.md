@@ -285,6 +285,25 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
   - Not allowed: instalments, during a free trial, while cancelling, or with another change pending.
   - Razorpay can't change plans on subscriptions paid by UPI or a bank mandate. Its error is shown
     with the advice to cancel and subscribe to the new plan.
+- **Pausing** (GoHighLevel's "Pause subscription"): Payments → Subscriptions → **Pause** on an active
+  subscription stops its charges until **Resume**. The status stays active, so the buyer keeps the
+  course and community; `paused_at` says it's paused.
+  - Razorpay: `POST /v1/subscriptions/:id/pause` with `pause_at=now`, and `/resume` with `resume_at=now`.
+  - Stripe: `pause_collection[behavior]=void` (invoices while paused are voided), and an empty
+    `pause_collection` to resume.
+  - Nothing is charged for the paused time, and the next date isn't shown while paused. The buyer's
+    My account says "Paused since …".
+  - Paused subscriptions aren't in MRR, renewals or expected revenue. The Revenue report lists them under
+    "Stopped, paused and failing" with the MRR on hold.
+  - MCP: `pause_subscription` (`paused: true` pauses, `false` resumes), the same request and gateway call.
+  - A pause or resume done at the provider (Razorpay dashboard, Stripe "Pause payment collection")
+    arrives by webhook (`subscription.paused` / `subscription.resumed`; Stripe's
+    `customer.subscription.updated` with `pause_collection`), and both add a contact note.
+  - Steps: `request_subscription_pause` (checks `payments.manage`), then `subscription_pause_claim` →
+    provider → `subscription_pause_result`; webhooks use `subscription_paused`.
+  - Not allowed: instalments, during a free trial, while cancelling or with a plan change pending. A
+    paused subscription can't change plan until it's resumed. If the provider refuses (Razorpay can't
+    pause some UPI AutoPay mandates), its reason is shown and nothing changes.
 - **Setup help:** choosing Subscription or Instalments on a new product shows step-by-step setup
   for Razorpay (switch on Subscriptions, webhook URL, the events to tick) and Stripe, with copy
   buttons.
@@ -334,6 +353,7 @@ viewer's own permissions, so RLS applies to every number).
   state; paused client accounts are in the agency's SaaS report.
 - **CSV**: paid orders in the range (paid time in IST, buyer, product, order bump, one-time or
   subscription payment number, amount, bump, GST, refunded, status).
+- **MCP**: `get_revenue_report` (`range` preset, or `from` + `to`) returns the same numbers (money in paise).
 
 ## Agency billing (ASR charging agencies)
 

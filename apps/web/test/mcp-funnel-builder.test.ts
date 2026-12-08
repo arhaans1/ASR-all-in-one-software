@@ -12,6 +12,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     addFunnelStep: async (_tx: unknown, _scope: unknown, _f: string, input: unknown) => (calls.push(["add", input]), { id: "new", pageId: "p-new" }),
     duplicateFunnelStep: async (_tx: unknown, _scope: unknown, _f: string, id: string) => (calls.push(["duplicate", id]), { id: "copy" }),
     removeFunnelStep: async (_tx: unknown, _s: string, _f: string, id: string, opts: unknown) => (calls.push(["remove", id, opts]), { removed: id, pageKept: "p1" }),
+    funnelStepReferences: async () => [],
     moveFunnelStep: async (_tx: unknown, _s: string, _f: string, id: string, to: number) => (calls.push(["move", id, to]), []),
     publishFunnelStepPage: async (_tx: unknown, _s: string, _f: string, id: string) => void calls.push(["publish", id]),
     instantiateFunnelTemplate: async (_tx: unknown, _scope: unknown, input: { type: string; name: string }) => (calls.push(["create", input.type]), { id: "f-new", name: input.name }),
@@ -97,12 +98,12 @@ describe("MCP funnel builder tools", () => {
   it("duplicate_funnel_step and remove_funnel_step (with force)", async () => {
     const t = setup("admin");
     await t("duplicate_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP });
-    const out = (await t("remove_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP, force: true })) as { removed: string; pageKept: string };
+    const out = (await t("remove_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP, force: true })) as { removed: boolean; pageKept: string };
     expect(calls).toEqual([
       ["duplicate", STEP],
       ["remove", STEP, { force: true }],
     ]);
-    expect(out).toMatchObject({ removed: STEP, pageKept: "p1" });
+    expect(out).toMatchObject({ removed: true, pageKept: "p1" });
   });
 
   it("only admins can add, duplicate or remove steps", async () => {

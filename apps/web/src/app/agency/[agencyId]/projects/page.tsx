@@ -1,4 +1,4 @@
-import { ACTIVE_PROJECT_STATUSES, funnelLabel, getProject, listAgencyTeam, listProjects, listSubAccounts, projectStatusLabel } from "@asr/core";
+import { ACTIVE_PROJECT_STATUSES, funnelTypeChoices, funnelTypeName, getProject, listAgencyFunnelTypes, listAgencyTeam, listProjects, listSubAccounts, projectStatusLabel } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { FolderKanban, KanbanSquare, PanelLeft, Table2 } from "lucide-react";
 import Link from "next/link";
@@ -46,12 +46,12 @@ export default async function AgencyProjects({ params, searchParams }: { params:
   const everyone = sp.who === "all";
   // Operator layout: the left list is my clients (I manage the project or have open tasks on it), or every active project.
   const isMine = (p: { operatorId: string | null; assigneeIds: string[] }) => p.operatorId === ctx.userId || p.assigneeIds.includes(ctx.userId);
-  const { all, subs, team, myList, opened } = await asUser(async (tx) => {
-    const [all, subs, team] = await Promise.all([listProjects(tx, { agencyId }), listSubAccounts(tx, agencyId), listAgencyTeam(tx, agencyId)]);
+  const { all, subs, team, myList, opened, types } = await asUser(async (tx) => {
+    const [all, subs, team, { types }] = await Promise.all([listProjects(tx, { agencyId }), listSubAccounts(tx, agencyId), listAgencyTeam(tx, agencyId), listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })]);
     const myList = all.filter((p) => ACTIVE_PROJECT_STATUSES.includes(p.status) && (everyone || isMine(p)));
     const pick = all.find((p) => p.id === sp.open) ?? (operator ? myList[0] : undefined);
     const opened = pick ? await getProject(tx, pick.subAccountId, pick.id) : null;
-    return { all, subs, team, myList, opened };
+    return { all, subs, team, myList, opened, types };
   });
   // The board shows every status but Archived; the table shows the chosen tab ("All" leaves out Archived too).
   const inView = all.filter((p) =>
@@ -88,7 +88,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
                   <option value="" disabled>Pick a client account</option>
                   {subs.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </SelectField>
-                <ProjectFields operators={team} withTemplate defaults={{ operatorId: ctx.userId }} />
+                <ProjectFields operators={team} templates={funnelTypeChoices(types)} defaults={{ operatorId: ctx.userId }} />
               </div>
             </FormDialog>
           ) : null
@@ -164,7 +164,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
             {opened ? (
               <Card className="p-4 sm:p-5">
                 <h2 className="mb-3 text-lg font-semibold text-ink">{opened.subAccountName}</h2>
-                <ProjectPeek agencyId={agencyId} project={opened} team={team} />
+                <ProjectPeek agencyId={agencyId} project={opened} team={team} funnelName={funnelTypeName(types, opened.funnelType)} />
               </Card>
             ) : null}
           </div>
@@ -182,7 +182,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
             subAccountId: p.subAccountId,
             clientName: p.subAccountName,
             name: p.name,
-            funnel: funnelLabel(p.funnelType),
+            funnel: funnelTypeName(types, p.funnelType),
             status: p.status,
             stageLabel: p.progress.stage.label,
             stageTone: STAGE_TONE[p.progress.stage.key],
@@ -215,7 +215,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
                 <tr key={p.id} className={table.row}>
                   <td className={table.td}>
                     <Link href={`${peekBase}${p.id}`} scroll={false} className="font-medium text-ink hover:underline">{p.subAccountName}</Link>
-                    <p className="text-xs text-muted">{[p.name, funnelLabel(p.funnelType), projectStatusLabel(p.status)].filter(Boolean).join(" · ")}</p>
+                    <p className="text-xs text-muted">{[p.name, funnelTypeName(types, p.funnelType), projectStatusLabel(p.status)].filter(Boolean).join(" · ")}</p>
                   </td>
                   <td className={table.td}>
                     <Badge tone={STAGE_TONE[p.progress.stage.key]}>{p.progress.stage.label}</Badge>
@@ -241,7 +241,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
       )}
       {opened && !operator ? (
         <PeekSheet title={opened.subAccountName} description={opened.name} closeHref={link()}>
-          <ProjectPeek agencyId={agencyId} project={opened} team={team} />
+          <ProjectPeek agencyId={agencyId} project={opened} team={team} funnelName={funnelTypeName(types, opened.funnelType)} />
         </PeekSheet>
       ) : null}
     </>

@@ -19,7 +19,8 @@ export const teamNotifications = pgTable(
     /**
      * What it's about: "whatsapp_qr_unlinked" (a WhatsApp (QR) number was unlinked or lost its connection), and the
      * social planner's "social_post_failed", "social_approval_requested" and "social_approval_decided", and
-     * "note_mention" (someone @mentioned this person in an internal note in Conversations).
+     * "note_mention" (someone @mentioned this person in an internal note in Conversations), "doc_mention" (in a doc
+     * comment) and "doc_comment" (a new comment on a doc they made, or a reply in a thread they're in).
      */
     kind: text("kind").notNull(),
     title: text("title").notNull(),
@@ -33,7 +34,7 @@ export const teamNotifications = pgTable(
   },
   (t) => [
     foreignKey({ name: "team_notifications_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention')`),
+    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment')`),
     check("team_notifications_link_check", sql`${t.link} is null or ${t.link} like '/%'`),
     index("team_notifications_user_idx").on(t.userId, t.subAccountId, t.createdAt.desc()).where(sql`${t.readAt} is null`),
     index("team_notifications_email_idx").on(t.createdAt).where(sql`${t.email} and ${t.emailedAt} is null`),

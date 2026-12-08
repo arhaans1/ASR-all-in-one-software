@@ -2,7 +2,7 @@
 
 import type { getConversation, MessageAttachment, ShareLinkKind, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Star, X } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, IndianRupee, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Sparkles, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, requestPaymentAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, summarizeConversationAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -65,6 +65,7 @@ export function Thread({
   canManage = false,
   qrNumbers = [],
   aiChannels = [],
+  canRequestPayment = false,
 }: {
   subAccountId: string;
   conversation: Conv;
@@ -87,6 +88,8 @@ export function Thread({
   qrNumbers?: { id: string; label: string; phone: string | null; linked: boolean }[];
   /** The channels AI replies are on for (docs/CONVERSATIONS.md "AI replies"); empty when it's off. */
   aiChannels?: string[];
+  /** "Request payment" (docs/CONVERSATIONS.md "Request a payment"): the person can make invoices. */
+  canRequestPayment?: boolean;
 }) {
   const router = useRouter();
   // Re-checked every minute and whenever the thread refreshes (a reply opens the window, 24 hours close it).
@@ -144,6 +147,17 @@ export function Thread({
   const fileInput = useRef<HTMLInputElement>(null);
   const bodyBox = useRef<HTMLTextAreaElement>(null);
   const [filling, setFilling] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  /** "Suggest a reply" (docs/CONVERSATIONS.md): the AI's draft goes into the box; nothing is sent. */
+  const suggest = async () => {
+    if (body.trim() && !window.confirm("Replace what you've written with a suggested reply?")) return;
+    setSuggesting(true);
+    const res = await suggestReplyAction(subAccountId, c.id, channel, "");
+    setSuggesting(false);
+    if (!res.ok) return void toast.error(res.error);
+    setBody(res.data);
+    bodyBox.current?.focus();
+  };
   /** Drops a snippet (merge fields filled for this contact) in at the cursor; its subject fills an empty email subject. */
   const insertSnippet = async (id: string) => {
     setFilling(true);
@@ -156,9 +170,11 @@ export function Thread({
   /** Puts text in at the cursor (replacing a selection) and leaves the cursor after it. */
   const insertText = (text: string) => {
     const el = bodyBox.current;
-    const at = el ? el.selectionStart : body.length;
-    const end = el ? el.selectionEnd : body.length;
-    setBody(body.slice(0, at) + text + body.slice(end));
+    // The text and cursor both from the box itself: state can be a keystroke behind it (e.g. Enter, then a link).
+    const value = el ? el.value : body;
+    const at = el ? el.selectionStart : value.length;
+    const end = el ? el.selectionEnd : value.length;
+    setBody(value.slice(0, at) + text + value.slice(end));
     requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(at + text.length, at + text.length);
@@ -167,8 +183,27 @@ export function Thread({
   /** A link on its own, with a space before it when it would run into the text. */
   const insertLink = (url: string) => {
     const el = bodyBox.current;
-    const before = body.slice(0, el ? el.selectionStart : body.length);
+    const before = el ? el.value.slice(0, el.selectionStart) : body;
     insertText((before && !/\s$/.test(before) ? " " : "") + url);
+  };
+  /** "Request payment" (docs/CONVERSATIONS.md "Request a payment"): a one-line invoice whose link goes into the reply. */
+  const [payOpen, setPayOpen] = useState(false);
+  const [payFor, setPayFor] = useState("");
+  const [payAmount, setPayAmount] = useState("");
+  const [payGst, setPayGst] = useState("0");
+  const [paying, setPaying] = useState(false);
+  const requestPayment = async () => {
+    setPaying(true);
+    const r = await requestPaymentAction(subAccountId, c.contactId, { description: payFor, amount: payAmount, gstRate: payGst });
+    setPaying(false);
+    if (!r.ok) return void toast.error(r.error);
+    insertText((body && !/\s$/.test(body) ? "\n" : "") + r.data.message);
+    if (channel === "email" && !subject.trim()) setSubject(`Payment request: ${payFor.trim()}`);
+    toast.success(`Invoice ${r.data.number} made and marked sent. Check the message, then send it.`);
+    setPayOpen(false);
+    setPayFor("");
+    setPayAmount("");
+    setPayGst("0");
   };
   const canAttach = !templateMode && channel !== "chat" && !social;
   /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
@@ -289,6 +324,7 @@ export function Thread({
         >
           <Mail className="size-4" />
         </button>
+        <SummaryButton subAccountId={subAccountId} conversationId={c.id} />
         <Select
           aria-label="Assigned to"
           className="h-8 w-auto max-w-44 text-xs"
@@ -518,6 +554,11 @@ export function Thread({
               <option value="manage">{snippets.length ? "Manage snippets…" : "Add snippets…"}</option>
             </Select>
           ) : null}
+          {!templateMode && channel !== "note" ? (
+            <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" disabled={suggesting} onClick={() => void suggest()} title="Draft a reply with your AI; check it before sending">
+              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} {suggesting ? "Writing…" : "Suggest a reply"}
+            </Button>
+          ) : null}
           {!templateMode && links.length ? (
             <Select
               value=""
@@ -540,13 +581,18 @@ export function Thread({
               })}
             </Select>
           ) : null}
+          {!templateMode && channel !== "note" && canRequestPayment ? (
+            <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" aria-expanded={payOpen} onClick={() => setPayOpen((v) => !v)} title="Make a one-line invoice for any amount and put its payment link in your reply">
+              <IndianRupee /> Request payment
+            </Button>
+          ) : null}
           {channel === "note" && team.some((m) => m.userId !== meId) ? (
             <Select
               value=""
               onChange={(e) => {
                 const who = team.find((m) => m.userId === e.target.value);
                 if (!who) return;
-                const before = body.slice(0, bodyBox.current?.selectionStart ?? body.length);
+                const before = bodyBox.current ? bodyBox.current.value.slice(0, bodyBox.current.selectionStart) : body;
                 insertText((before && !/\s$/.test(before) ? " " : "") + `@${who.name} `);
               }}
               aria-label="Mention a teammate"
@@ -591,6 +637,45 @@ export function Thread({
             </label>
           ) : null}
         </div>
+        {payOpen && !templateMode && channel !== "note" && canRequestPayment ? (
+          <div
+            role="group"
+            aria-label="Request payment"
+            className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-surface-muted p-2 text-xs"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (payFor.trim() && payAmount.trim() && !paying) void requestPayment();
+              }
+            }}
+          >
+            <label className="flex min-w-48 flex-1 flex-col gap-1 text-muted">
+              What it&apos;s for
+              <Input value={payFor} onChange={(e) => setPayFor(e.target.value)} maxLength={200} placeholder="Coaching call, 1 hour" className="h-8 text-sm" autoFocus />
+            </label>
+            <label className="flex w-32 flex-col gap-1 text-muted">
+              Amount (₹)
+              <Input value={payAmount} onChange={(e) => setPayAmount(e.target.value)} inputMode="decimal" placeholder="2000" className="h-8 text-sm" />
+            </label>
+            <label className="flex w-28 flex-col gap-1 text-muted">
+              GST
+              <Select value={payGst} onChange={(e) => setPayGst(e.target.value)} className="h-8 text-sm">
+                <option value="0">No GST</option>
+                <option value="5">+ 5%</option>
+                <option value="12">+ 12%</option>
+                <option value="18">+ 18%</option>
+                <option value="28">+ 28%</option>
+              </Select>
+            </label>
+            <Button type="button" size="sm" className="h-8" disabled={paying || !payFor.trim() || !payAmount.trim()} onClick={() => void requestPayment()}>
+              {paying ? <Loader2 className="animate-spin" /> : null} Add payment link
+            </Button>
+            <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setPayOpen(false)}>
+              Cancel
+            </Button>
+            <p className="basis-full text-muted">Makes an invoice for this contact, marked sent, and puts its link in your reply. With a payment gateway connected they can pay online; otherwise the invoice shows your bank details.</p>
+          </div>
+        ) : null}
         {scheduling ? (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <CalendarClock className="size-4" />
@@ -685,5 +770,61 @@ function AiBanner({ subAccountId, c }: { subAccountId: string; c: Conv }) {
         {on ? "Stop AI" : "Let AI reply"}
       </button>
     </div>
+  );
+}
+
+/** "Summarise" (docs/CONVERSATIONS.md): the AI's summary in a panel; "Add as note" keeps it in the conversation. */
+function SummaryButton({ subAccountId, conversationId }: { subAccountId: string; conversationId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ summary: string; nextStep: string } | null>(null);
+  const [saving, startSave] = useTransition();
+  const run = async () => {
+    setBusy(true);
+    const r = await summarizeConversationAction(subAccountId, conversationId);
+    setBusy(false);
+    if (!r.ok) return void toast.error(r.error);
+    setResult(r.data);
+  };
+  const noteText = result ? `Summary (AI):\n${result.summary}${result.nextStep ? `\n\nNext step: ${result.nextStep}` : ""}` : "";
+  return (
+    <>
+      <Button size="sm" variant="secondary" className="h-8 text-xs" disabled={busy} onClick={() => void run()} title="Sum up this conversation with your AI">
+        {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy ? "Reading…" : "Summarise"}
+      </Button>
+      {result ? (
+        <section role="region" aria-label="Conversation summary" className="basis-full rounded-lg border border-line bg-surface-muted p-3 text-sm">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-medium text-ink">Summary</h3>
+            <button type="button" aria-label="Close summary" className="rounded p-0.5 text-muted hover:text-ink" onClick={() => setResult(null)}>
+              <X className="size-4" />
+            </button>
+          </div>
+          <p className="mt-1 whitespace-pre-line text-ink">{result.summary}</p>
+          {result.nextStep ? (
+            <p className="mt-2 text-ink">
+              <span className="font-medium">Next step:</span> {result.nextStep}
+            </p>
+          ) : null}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mt-2"
+            disabled={saving}
+            onClick={() =>
+              startSave(async () => {
+                const r = await sendMessageAction(subAccountId, conversationId, { channel: "note", body: noteText });
+                if (!r.ok) return void toast.error(r.error);
+                toast.success("Added as a note.");
+                setResult(null);
+                router.refresh();
+              })
+            }
+          >
+            Add as note
+          </Button>
+        </section>
+      ) : null}
+    </>
   );
 }

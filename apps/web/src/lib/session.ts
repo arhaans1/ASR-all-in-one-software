@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  isSupportStaff,
   getAgencyAccess,
   getSubAccountAccess,
   isModuleKey,
@@ -84,14 +85,21 @@ export async function requireModule(subAccountId: string, module: ModuleKey): Pr
   return ctx;
 }
 
-/** The media library: open to people with Project Studio or Pages & websites in this account. */
+/** Modules that opened the media library before the Library (same list as app.media_can). */
 const MEDIA_MODULES: string[] = ["project_studio", "funnels", "conversations", "automations", "social", "meta_ads"];
+
+/**
+ * The Library (docs/ONBOARDING-REVAMP.md §4), same rule as app.library_can: the media library's modules, the Media
+ * permission (media.view), or Client onboarding (the client's people).
+ */
+export function canUseLibrary(ctx: SubAccountAccess): boolean {
+  if (ctx.features.media === "hidden") return false;
+  return visibleModules(ctx.level, ctx.modules).some((m) => MEDIA_MODULES.includes(m.key) || m.key === "onboarding") || ctx.permissions.includes("media.view");
+}
 
 export async function requireMediaLibrary(subAccountId: string): Promise<SubAccountContext> {
   const ctx = await requireSubAccount(subAccountId);
-  // Same rule as app.media_can: Project Studio, Pages & websites, sending email (Conversations / Automations), the social planner or Meta Ads.
-  const open = visibleModules(ctx.level, ctx.modules).some((m) => MEDIA_MODULES.includes(m.key));
-  if (!open) notFound();
+  if (!canUseLibrary(ctx)) notFound();
   return ctx;
 }
 
@@ -135,6 +143,16 @@ export function startLoading<T>(load: Promise<T>): () => Promise<T> {
  */
 export async function asSuperAdmin<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
   const result = await asUser(async (tx, user) => ((await isPlatformAdmin(tx)) ? { value: await fn(tx, user) } : null));
+  if (!result) notFound();
+  return result.value;
+}
+
+/**
+ * Support pages (help articles, the support inbox; docs/SUPPORT.md): platform owners, admins and support staff
+ * (app.is_support_staff). Anyone else gets a 404 and the page's queries don't run.
+ */
+export async function asSupportStaff<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
+  const result = await asUser(async (tx, user) => ((await isSupportStaff(tx)) ? { value: await fn(tx, user) } : null));
   if (!result) notFound();
   return result.value;
 }

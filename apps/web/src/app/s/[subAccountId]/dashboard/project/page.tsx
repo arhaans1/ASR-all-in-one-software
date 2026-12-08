@@ -1,4 +1,4 @@
-import { buildJourney, guideFor, listAgencyTeam, onboardingSettings, PROJECT_STATUSES, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
+import { buildJourney, funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, PROJECT_STATUSES, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { CalendarRange, Columns3, ListChecks, Lock, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -48,18 +48,20 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const onboardingHref = `${base}/dashboard/onboarding`;
   const view: View = VIEWS.some((v) => v.key === sp.view) ? (sp.view as View) : "list";
   const project = ws.project;
-  const operators = team ? await asUser((tx) => listAgencyTeam(tx, ctx.agency.id)) : [];
+  const [operators, funnelTypes] = team
+    ? await asUser(async (tx) => [await listAgencyTeam(tx, ctx.agency.id), funnelTypeChoices((await listAgencyFunnelTypes(tx, ctx.agency.id, { includeArchived: true })).types)] as const)
+    : [[], []];
   // Another project (a relaunch, an extra funnel) or a blank board; the funnel's own project is launched above.
   const newProject = team ? (
     <FormDialog trigger="New project" triggerVariant="secondary" title="New project" description="Phases and tasks are listed from the template. You can change everything afterwards." action={createProjectAction.bind(null, subAccountId)} submitLabel="Create project" wide>
-      <ProjectFields operators={operators} withTemplate />
+      <ProjectFields operators={operators} templates={funnelTypes} />
     </FormDialog>
   ) : null;
 
   if (!project) {
     return team ? (
       <div className="max-w-3xl space-y-6">
-        <FunnelLaunchCard funnelType={ws.funnelType} hasProject={false} onSave={setFunnelTypeAction.bind(null, subAccountId, null)} onLaunch={launchProjectAction.bind(null, subAccountId)} />
+        <FunnelLaunchCard types={funnelTypes} funnelType={ws.funnelType} hasProject={false} onSave={setFunnelTypeAction.bind(null, subAccountId, null)} onLaunch={launchProjectAction.bind(null, subAccountId)} />
         {!ws.onboardingDone ? (
           <p className="text-sm text-muted">
             The client can start onboarding now: {ws.checklist.filter((c) => c.done).length} of {ws.checklist.length} steps done. The project overview stays locked for them until onboarding is complete.
@@ -74,7 +76,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
     );
   }
 
-  if (client && ws.locked) return <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} />;
+  if (client && ws.locked) return <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} onTick={setStepAction.bind(null, subAccountId)} />;
 
   const summary = summarizeProject(project.phases);
   const journey = buildJourney(summary);
@@ -83,7 +85,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   // The client's own tasks after onboarding (approvals, recordings, handover), each with its short guide.
   const settings = onboardingSettings(ctx.agency.branding);
   const toStep = (t: ProjectTask): ClientStep => {
-    const guide = guideFor(t.taskKey, { agencyName: ctx.agency.name, metaBusinessId: settings.metaBusinessId });
+    const guide = guideFor(t.taskKey, { agencyName: ctx.agency.name, metaBusinessId: settings.metaBusinessId, metaInstructions: settings.metaInstructions, metaVideoUrl: settings.metaVideoUrl, steps: ws.checklist });
     const links = { driveFolderUrl: null, assetsFolderUrl: null, startVideoUrl: null, worksheetUrl: null, welcomeVideoUrl: null, intakeUrl: onboardingHref };
     return {
       id: t.id,
@@ -204,7 +206,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
                   </div>
                 </CardBody>
               </Card>
-              <FunnelLaunchCard funnelType={ws.funnelType} hasProject onSave={setFunnelTypeAction.bind(null, subAccountId, project.id)} />
+              <FunnelLaunchCard types={funnelTypes} funnelType={ws.funnelType} hasProject onSave={setFunnelTypeAction.bind(null, subAccountId, project.id)} />
               {project.notes ? (
                 <Card>
                   <CardHeader title="Team notes" description="Only your team sees these." />

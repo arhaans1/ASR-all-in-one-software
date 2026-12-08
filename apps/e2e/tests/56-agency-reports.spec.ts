@@ -28,6 +28,13 @@ test("agency reports: every client account side by side, sortable, by date range
   await expect(page.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "page");
   const rows = page.locator("tbody tr");
   await expect(rows).toHaveCount(2);
+  // Printed (or saved as PDF), the table stays and the agency menu doesn't.
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("aside[data-safe-area=side]")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeHidden();
+  await expect(rows).toHaveCount(2);
+  await page.emulateMedia({ media: "screen" });
+  await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
   await expect(tile(page, "New leads")).toHaveText("3");
   const clinicRow = page.getByRole("row", { name: /Reports Clinic/ });
   await expect(clinicRow.locator("td").nth(1)).toHaveText("2");

@@ -227,6 +227,8 @@ export const contactNotes = pgTable(
     contactId: uuid("contact_id").notNull(),
     body: text("body").notNull(),
     authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** Pinned notes stay at the top of the contact's notes (docs/CONTACTS.md "Pinned notes"). */
+    pinnedAt: timestamp("pinned_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -242,6 +244,37 @@ export const contactNotes = pgTable(
       foreignColumns: [contacts.id, contacts.subAccountId],
     }).onDelete("cascade"),
     index("contact_notes_contact_idx").on(t.contactId, t.createdAt.desc()),
+  ],
+);
+
+/**
+ * A phone call logged by hand on a contact (docs/CONTACTS.md "Call log"; GoHighLevel's "Log a call"): the app makes no
+ * calls itself, so the team records the ones they made or took on their own phones, with the outcome, how long it took
+ * and notes. Same access as notes (Contacts module and the person's data scope).
+ */
+export const contactCalls = pgTable(
+  "contact_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactId: uuid("contact_id").notNull(),
+    direction: text("direction").notNull().default("outbound"),
+    outcome: text("outcome").notNull(),
+    durationSeconds: integer("duration_seconds"),
+    notes: text("notes"),
+    calledAt: timestamp("called_at", { withTimezone: true }).notNull().defaultNow(),
+    loggedBy: uuid("logged_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "contact_calls_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "contact_calls_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    index("contact_calls_contact_idx").on(t.contactId, t.calledAt.desc()),
+    index("contact_calls_sub_account_idx").on(t.subAccountId, t.calledAt),
+    check("contact_calls_direction_check", sql`${t.direction} in ('outbound', 'inbound')`),
+    check("contact_calls_outcome_check", sql`${t.outcome} in ('connected', 'no_answer', 'voicemail', 'busy', 'wrong_number')`),
+    check("contact_calls_duration_check", sql`${t.durationSeconds} is null or ${t.durationSeconds} between 0 and 86400`),
+    check("contact_calls_notes_check", sql`${t.notes} is null or length(${t.notes}) <= 10000`),
   ],
 );
 
@@ -392,6 +425,8 @@ export const opportunities = pgTable(
     }).onDelete("cascade"),
     index("opportunities_pipeline_stage_idx").on(t.pipelineId, t.stageId),
     index("opportunities_contact_idx").on(t.contactId),
+    // For foreign keys that keep a link inside one account (custom object records ↔ deals).
+    unique("opportunities_id_sub_account_key").on(t.id, t.subAccountId),
   ],
 );
 
@@ -573,5 +608,65 @@ export const customObjectRecordContacts = pgTable(
       foreignColumns: [contacts.id, contacts.subAccountId],
     }).onDelete("cascade"),
     index("custom_object_record_contacts_contact_idx").on(t.contactId),
+  ],
+);
+
+/** Which deals a custom object record is linked to (many to many; GoHighLevel's associations). */
+export const customObjectRecordDeals = pgTable(
+  "custom_object_record_deals",
+  {
+    ...tenantColumns,
+    recordId: uuid("record_id").notNull(),
+    opportunityId: uuid("opportunity_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "custom_object_record_deals_pkey", columns: [t.recordId, t.opportunityId] }),
+    foreignKey({
+      name: "custom_object_record_deals_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_deals_record_fk",
+      columns: [t.recordId, t.subAccountId],
+      foreignColumns: [customObjectRecords.id, customObjectRecords.subAccountId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_deals_deal_fk",
+      columns: [t.opportunityId, t.subAccountId],
+      foreignColumns: [opportunities.id, opportunities.subAccountId],
+    }).onDelete("cascade"),
+    index("custom_object_record_deals_deal_idx").on(t.opportunityId),
+  ],
+);
+
+/** Which companies a custom object record is linked to (many to many). */
+export const customObjectRecordCompanies = pgTable(
+  "custom_object_record_companies",
+  {
+    ...tenantColumns,
+    recordId: uuid("record_id").notNull(),
+    companyId: uuid("company_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "custom_object_record_companies_pkey", columns: [t.recordId, t.companyId] }),
+    foreignKey({
+      name: "custom_object_record_companies_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_companies_record_fk",
+      columns: [t.recordId, t.subAccountId],
+      foreignColumns: [customObjectRecords.id, customObjectRecords.subAccountId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_companies_company_fk",
+      columns: [t.companyId, t.subAccountId],
+      foreignColumns: [companies.id, companies.subAccountId],
+    }).onDelete("cascade"),
+    index("custom_object_record_companies_company_idx").on(t.companyId),
   ],
 );

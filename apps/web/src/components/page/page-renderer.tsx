@@ -1,19 +1,26 @@
 "use client";
 
-import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import { mapLinks, SOCIAL_NETWORKS, type PageContent, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, mapLinks, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
+import { pageFonts } from "@asr/core/fonts";
+import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
+import { SOCIAL_NETWORKS } from "@asr/core/social-networks";
 import {
-  Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
+  Award, Calendar, Check, ChevronLeft, ChevronRight, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
 } from "lucide-react";
-import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
-import { BookingWidget, type BookingCalendarData } from "../booking/booking-widget";
+import dynamic from "next/dynamic";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import type { BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
 import type { PageLook } from "@asr/core/form-theme";
-import { PublicForm, type PublicFormData } from "../forms/public-form";
+import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
-import { Countdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
+import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
+
+// Forms and booking pull in the phone library and zod; load them only on pages that have one (still server-rendered).
+const BookingWidget = dynamic(() => import("../booking/booking-widget").then((m) => m.BookingWidget));
+const PublicForm = dynamic(() => import("../forms/public-form").then((m) => m.PublicForm));
 
 const ICON: Record<string, LucideIcon> = {
   check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
@@ -125,7 +132,79 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
 const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string }>({ dark: false, serif: false, businessName: "" });
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string; look?: PageLook }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+/** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
+export type PageReviews = { reviews: { name: string; rating: number; text: string | null; date: string }[] } | null;
+
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; checkouts?: Record<string, ReactNode>; color: string; look?: PageLook; reviews?: PageReviews }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+
+const reviewMonth = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return y && m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) : "";
+};
+
+/** The reviews section: hidden on the live page until there's a review to show. */
+function ReviewsBlock({ heading, limit }: { heading: string | null; limit: number }) {
+  const { reviews } = useContext(FormsContext);
+  const editing = useEditing();
+  const list = (reviews?.reviews ?? []).slice(0, Math.max(1, Math.min(24, limit)));
+  if (list.length === 0 && !editing) return null;
+  return (
+    <section className="py-20">
+      <div className={wrap}>
+        <T as="h2" value={heading} path={["heading"]} optional className={cn(h2, "mb-12 text-center")} />
+        <ReviewCards list={list} empty={reviews == null ? "off" : "none"} />
+      </div>
+    </section>
+  );
+}
+
+function ReviewCards({ list, empty }: { list: NonNullable<PageReviews>["reviews"]; empty: "off" | "none" }) {
+  if (list.length === 0) {
+    return (
+      <p className="rounded-2xl border border-dashed border-current/20 p-6 text-center text-sm opacity-70">
+        {empty === "off"
+          ? "Reviews show here once Reputation is on for this account."
+          : "No reviews shown yet. In Reputation, choose Show on website on reviews your customers allowed."}
+      </p>
+    );
+  }
+  return (
+    <ul className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+      {list.map((r, i) => (
+        <li key={i} className="flex flex-col rounded-2xl bg-current/[0.03] p-7 ring-1 ring-current/10">
+          <p className="mb-4 flex gap-0.5" aria-label={`${r.rating} out of 5 stars`}>
+            {Array.from({ length: 5 }, (_, k) => <Star key={k} aria-hidden className={cn("size-4", k < r.rating ? "fill-current text-amber-400" : "text-current/20")} />)}
+          </p>
+          {r.text ? <blockquote className="flex-1 text-lg leading-relaxed whitespace-pre-line">“{r.text}”</blockquote> : <div className="flex-1" />}
+          <p className="mt-6">
+            <span className="font-semibold">{r.name}</span>
+            <span className="text-sm opacity-60"> · {reviewMonth(r.date)}</span>
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The countdown section; "Hide this section" takes the heading and button away too once the time is up. */
+function CountdownBlock({ s, editing }: { s: Extract<StoredSection, { type: "countdown" }>; editing: boolean }) {
+  const [hidden, setHidden] = useState(false);
+  const hide = useCallback(() => setHidden(true), []);
+  if (hidden && !editing) return null;
+  return (
+    <section className="py-14" data-countdown-section="">
+      <div className={cn(wrap, "max-w-3xl text-center")}>
+        <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
+        <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} onExpire={s.onExpire} expireHref={s.expireHref} onDone={hide} />
+        {s.ctaLabel !== null ? (
+          <div className="mt-8 flex justify-center">
+            <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
 
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
   const { calendars, color } = useContext(FormsContext);
@@ -139,6 +218,34 @@ function BookingBlock({ calendarId }: { calendarId: string | null }) {
     ) : null;
   }
   return <BookingWidget calendar={cal} preview={editing} color={color} />;
+}
+
+/** An "Order form" section's checkout, rendered on the server (lib/page-checkouts.tsx); in the editor it can't be used. */
+function CheckoutBlock({ productId }: { productId: string | null }) {
+  const { checkouts } = useContext(FormsContext);
+  const editing = useEditing();
+  const panel = productId ? checkouts?.[productId] : undefined;
+  if (!panel) {
+    return editing ? (
+      <div className="rounded-2xl border-2 border-dashed border-current/20 p-8 text-center text-sm opacity-60">
+        Choose a product in this section&apos;s settings (or create one under Payments).
+      </div>
+    ) : null;
+  }
+  return editing ? (
+    <div inert className="pointer-events-none select-none">
+      {panel}
+    </div>
+  ) : (
+    <>{panel}</>
+  );
+}
+
+/** Live pages leave out an Order form section whose product isn't set or can't be sold (the editor always shows it). */
+function IfCheckout({ productId, children }: { productId: string | null; children: ReactNode }) {
+  const { checkouts } = useContext(FormsContext);
+  const editing = useEditing();
+  return editing || (productId && checkouts?.[productId]) ? <>{children}</> : null;
 }
 
 function FormBlock({ formId }: { formId: string | null }) {
@@ -155,6 +262,119 @@ function FormBlock({ formId }: { formId: string | null }) {
   return <PublicForm form={form} preview={editing} color={color} pageLook={look} />;
 }
 const h2 = "text-3xl font-bold tracking-tight sm:text-4xl";
+
+type TabsData = Extract<StoredSection, { type: "tabs" }>;
+/** Tabs section: a tab list (arrow keys move between tabs) and the chosen tab's paragraph. */
+function TabsBlock({ s }: { s: TabsData }) {
+  const [active, setActive] = useState(0);
+  const base = useId();
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const current = Math.min(active, Math.max(0, s.items.length - 1));
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const n = s.items.length;
+    const next = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    setActive(next);
+    refs.current[next]?.focus();
+  };
+  return (
+    <section className="py-16" data-tabs-section>
+      <div className={cn(wrap, "max-w-4xl")}>
+        <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8 text-center")} />
+        <div role="tablist" aria-label={s.heading ?? "Tabs"} className="flex flex-wrap justify-center gap-2 border-b border-current/10 pb-3">
+          {s.items.map((it, i) => (
+            <button
+              key={i}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${base}-tab-${i}`}
+              aria-selected={i === current}
+              aria-controls={`${base}-panel-${i}`}
+              tabIndex={i === current ? 0 : -1}
+              onClick={() => setActive(i)}
+              onKeyDown={(e) => onKey(e, i)}
+              className={cn("rounded-full px-4 py-2 text-sm font-semibold transition", i === current ? "bg-[var(--p)] text-[var(--on-p)]" : "opacity-70 hover:opacity-100")}
+            >
+              <T value={it.label} path={["items", i, "label"]} />
+            </button>
+          ))}
+        </div>
+        {s.items.map((it, i) => (
+          <div key={i} role="tabpanel" id={`${base}-panel-${i}`} aria-labelledby={`${base}-tab-${i}`} hidden={i !== current} className="pt-6">
+            <T as="p" value={it.body} path={["items", i, "body"]} multiline className="mx-auto max-w-3xl text-lg leading-relaxed whitespace-pre-line opacity-80" />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type SliderData = Extract<StoredSection, { type: "slider" }>;
+/** Image slider: one picture at a time, arrows and dots; with autoplay it moves on every 5 seconds (not while hovered or focused, or for people who ask for less motion). */
+function SliderBlock({ s }: { s: SliderData }) {
+  const editing = useEditing();
+  // On the live page, pictures without an image are left out (in the editor they show where to add one).
+  const slides = s.slides.map((it, i) => ({ ...it, i })).filter((it) => editing || safeImageUrl(it.imageUrl));
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const n = slides.length;
+  const current = n ? Math.min(index, n - 1) : 0;
+  useEffect(() => {
+    if (!s.autoplay || editing || paused || n < 2) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setInterval(() => setIndex((x) => (x + 1) % n), 5000);
+    return () => clearInterval(t);
+  }, [s.autoplay, editing, paused, n]);
+  if (!n) return null;
+  const go = (d: number) => setIndex((current + d + n) % n);
+  return (
+    <section className="py-16" data-slider-section>
+      <div className={cn(wrap, "max-w-4xl")}>
+        <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8 text-center")} />
+        <div
+          role="region"
+          aria-roledescription="carousel"
+          aria-label={s.heading ?? "Pictures"}
+          className="relative"
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          onFocus={() => setPaused(true)}
+          onBlur={() => setPaused(false)}
+        >
+          <div className="overflow-hidden rounded-2xl">
+            <div className="flex transition-transform duration-500 ease-out" style={{ transform: `translateX(-${current * 100}%)` }}>
+              {slides.map((it, k) => (
+                <figure key={it.i} className="w-full shrink-0" role="group" aria-roledescription="slide" aria-label={`${k + 1} of ${n}`} aria-hidden={k !== current} data-slide={k}>
+                  <Img src={it.imageUrl} alt={it.alt} className="aspect-[16/9] w-full" />
+                  <T as="figcaption" value={it.caption} path={["slides", it.i, "caption"]} optional className="mt-3 text-center text-sm opacity-70" />
+                </figure>
+              ))}
+            </div>
+          </div>
+          {n > 1 ? (
+            <>
+              <button type="button" onClick={() => go(-1)} aria-label="Previous picture" className="absolute top-[calc(50%-1.25rem)] left-2 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white hover:bg-black/70">
+                <ChevronLeft className="size-5" aria-hidden />
+              </button>
+              <button type="button" onClick={() => go(1)} aria-label="Next picture" className="absolute top-[calc(50%-1.25rem)] right-2 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white hover:bg-black/70">
+                <ChevronRight className="size-5" aria-hidden />
+              </button>
+              <div className="mt-4 flex justify-center gap-2">
+                {slides.map((it, k) => (
+                  <button key={it.i} type="button" onClick={() => setIndex(k)} aria-label={`Picture ${k + 1}`} aria-current={k === current} className={cn("size-2.5 rounded-full transition", k === current ? "bg-[var(--p)]" : "bg-current/25")} />
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function SectionBody({ s }: { s: StoredSection }) {
   const editing = useEditing();
@@ -222,6 +442,8 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "reviews":
+      return <ReviewsBlock heading={s.heading} limit={s.limit} />;
     case "testimonials":
       return (
         <section className="py-20">
@@ -316,6 +538,54 @@ function SectionBody({ s }: { s: StoredSection }) {
           </figure>
         </section>
       );
+    case "split": {
+      // Without a picture (live page), the text stands alone.
+      const pic = safeImageUrl(s.imageUrl) || editing;
+      return (
+        <section className="py-16" data-split-section>
+          <div className={cn(wrap, "grid items-center gap-10", pic ? "md:grid-cols-2 md:gap-14" : "max-w-3xl")}>
+            {pic ? <Img src={s.imageUrl} alt={s.heading ?? ""} className={cn("aspect-[4/3] w-full", s.imageSide === "right" && "md:order-2")} /> : null}
+            <div>
+              <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-4")} />
+              <T as="div" value={s.body} path={["body"]} multiline className="space-y-4 text-lg leading-relaxed opacity-80" />
+              {s.bullets.length ? (
+                <ul className="mt-6 space-y-3">
+                  {s.bullets.map((b, i) => (
+                    <li key={i} className="flex items-start gap-3">
+                      <span aria-hidden className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--p)] text-[var(--on-p)]">
+                        <Check className="size-3.5" />
+                      </span>
+                      <T as="span" value={b.text} path={["bullets", i, "text"]} className="text-base font-medium" />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {s.ctaLabel !== null ? (
+                <div className="mt-8">
+                  <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      );
+    }
+    case "tabs":
+      return <TabsBlock s={s} />;
+    case "slider":
+      return <SliderBlock s={s} />;
+    case "divider": {
+      const pad = { sm: "py-4", md: "py-8", lg: "py-16" }[s.size];
+      return (
+        <div className={pad} data-divider={s.style}>
+          {s.style === "line" ? (
+            <div className={wrap}><hr className="border-current/15" /></div>
+          ) : s.style === "dots" ? (
+            <div className="flex justify-center gap-3" aria-hidden><span className="size-1.5 rounded-full bg-current/40" /><span className="size-1.5 rounded-full bg-current/40" /><span className="size-1.5 rounded-full bg-current/40" /></div>
+          ) : null}
+        </div>
+      );
+    }
     case "gallery":
       return (
         <section className="py-16">
@@ -502,6 +772,54 @@ function SectionBody({ s }: { s: StoredSection }) {
         </header>
       );
     }
+    case "progress": {
+      const pct = Math.min(100, Math.max(0, Math.round(s.percent)));
+      return (
+        <section className="py-6">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <div className="mb-2 flex items-baseline justify-between gap-4 text-sm font-semibold">
+              <T as="p" value={s.label} path={["label"]} />
+              <span className="tabular-nums opacity-70">{pct}%</span>
+            </div>
+            <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={s.label} className="h-3 overflow-hidden rounded-full bg-current/10">
+              <div className="h-full rounded-full bg-[var(--p)] transition-[width]" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        </section>
+      );
+    }
+    case "audio": {
+      const src = safeImageUrl(s.audioUrl);
+      if (!src && !editing) return null;
+      return (
+        <section className="py-12">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-6 text-center")} />
+            {src ? (
+              <audio controls preload="metadata" src={src} className="w-full" data-audio-player>
+                <a href={src}>Listen</a>
+              </audio>
+            ) : (
+              <p className="rounded-2xl border-2 border-dashed border-current/20 p-6 text-center text-sm opacity-60">Add the audio file&apos;s https link in section settings.</p>
+            )}
+          </div>
+        </section>
+      );
+    }
+    case "bar":
+      return (
+        <div className="bg-[var(--p)] text-[var(--on-p)]" data-announcement-bar>
+          <div className={cn(wrap, "flex flex-wrap items-center justify-center gap-x-4 gap-y-2 py-2.5 text-center text-sm font-medium")}>
+            <T as="p" value={s.text} path={["text"]} />
+            <InlineCountdown endsAt={s.endsAt} editing={editing} storageKey={s.id} />
+            {s.ctaLabel !== null ? (
+              <div className="[&>*]:bg-[var(--on-p)] [&>*]:px-4 [&>*]:py-1.5 [&>*]:text-sm [&>*]:text-[var(--p)]">
+                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      );
     case "footer":
       return (
         <footer className="border-t border-current/10 py-12">
@@ -530,6 +848,20 @@ function SectionBody({ s }: { s: StoredSection }) {
             </div>
           </div>
         </section>
+      );
+    case "checkout":
+      return (
+        <IfCheckout productId={s.productId}>
+          <section id="order" className="py-20">
+            <div className={cn(wrap, "max-w-xl")}>
+              <div className="mb-8 text-center">
+                <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+                <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+              </div>
+              <CheckoutBlock productId={s.productId} />
+            </div>
+          </section>
+        </IfCheckout>
       );
     case "form":
       return (
@@ -566,19 +898,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         </section>
       );
     case "countdown":
-      return (
-        <section className="py-14">
-          <div className={cn(wrap, "max-w-3xl text-center")}>
-            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} />
-            {s.ctaLabel !== null ? (
-              <div className="mt-8 flex justify-center">
-                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
-              </div>
-            ) : null}
-          </div>
-        </section>
-      );
+      return <CountdownBlock s={s} editing={editing} />;
     case "code":
       return <CodeBlock html={s.html} editing={editing} theme={theme} />;
     case "cta":
@@ -599,26 +919,67 @@ function SectionBody({ s }: { s: StoredSection }) {
 }
 
 /** Renders a page. Inside <EditContext> the text becomes editable; `frame` wraps each section (editor toolbars). */
+/**
+ * A section's own background (docs/FUNNELS.md "Section backgrounds"): a light tint of the brand colour, the brand
+ * colour, dark or light. Text, buttons, the header and forms set to "Match page" follow it.
+ */
+function Toned({ tone, p, children }: { tone: SectionTone | undefined; p: string; children: ReactNode }) {
+  const theme = useContext(PageThemeContext);
+  const forms = useContext(FormsContext);
+  if (!tone) return <>{children}</>;
+  const pageBg = theme.dark ? "#0b0b10" : "#ffffff";
+  const on = onColor(p);
+  const t =
+    tone === "soft"
+      ? { bg: `color-mix(in srgb, ${p} 8%, ${pageBg})`, text: theme.dark ? "#ffffff" : "#0b0b10", dark: theme.dark, vars: {} }
+      : tone === "brand"
+        ? { bg: p, text: on, dark: on === "#ffffff", vars: { "--p": on, "--on-p": p, "--p-text": on } }
+        : tone === "dark"
+          ? { bg: "#0b0b10", text: "#ffffff", dark: true, vars: { "--p-text": on === "#ffffff" ? "#ffffff" : p } }
+          : { bg: "#ffffff", text: "#0b0b10", dark: false, vars: { "--p-text": p } };
+  const look = forms.look
+    ? { ...forms.look, dark: t.dark, background: tone === "soft" ? forms.look.background : t.bg, text: t.text, ...(tone === "brand" ? { buttonBg: on, buttonText: p } : {}) }
+    : undefined;
+  return (
+    <PageThemeContext.Provider value={{ ...theme, dark: t.dark }}>
+      <FormsContext.Provider value={{ ...forms, ...(tone === "brand" ? { color: on } : {}), look }}>
+        <div style={{ background: t.bg, color: t.text, ...t.vars } as CSSProperties} data-tone={tone}>
+          {children}
+        </div>
+      </FormsContext.Provider>
+    </PageThemeContext.Provider>
+  );
+}
+
 export function PageRenderer({
   content,
   businessName,
   frame,
   forms = {},
   calendars = {},
+  checkouts = {},
+  reviews = null,
 }: {
   content: PageContent;
   businessName: string;
   frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
   forms?: Record<string, PublicFormData>;
   calendars?: Record<string, BookingCalendarData>;
+  /** "Order form" sections' checkouts by product id, rendered on the server. */
+  checkouts?: Record<string, ReactNode>;
+  reviews?: PageReviews;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
+  // Google fonts for headings and the rest (docs/FUNNELS.md "Page fonts"); unset keeps Modern / Classic.
+  const fonts = pageFonts(content.theme);
   const style = {
     "--p": p,
     "--on-p": onColor(p),
     // On dark pages a dark brand colour is hard to read as text; use white there.
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
+    ...(fonts.body ? { fontFamily: fonts.body } : {}),
+    ...(fonts.heading ? { "--page-heading-font": fonts.heading } : {}),
   } as CSSProperties;
   // What a form with "Match page" on takes from this page (docs/FORMS.md "Design").
   const look: PageLook = {
@@ -627,11 +988,11 @@ export function PageRenderer({
     text: dark ? "#ffffff" : "#0b0b10",
     buttonBg: p,
     buttonText: onColor(p),
-    ...(content.theme.font === "serif" ? { font: "serif" } : {}),
+    ...(fonts.body ? { font: content.theme.bodyFont!.trim() } : content.theme.font === "serif" ? { font: "serif" } : {}),
   };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
-    <FormsContext.Provider value={{ forms, calendars, color: p, look }}>
+    <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}
@@ -640,9 +1001,14 @@ export function PageRenderer({
       className={cn(
         "min-h-full antialiased",
         dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",
-        content.theme.font === "serif" && "font-serif",
+        content.theme.font === "serif" && !fonts.body && "font-serif",
+        fonts.heading && "page-heading-font",
       )}
     >
+      {/* React puts these in <head> once each; display=swap shows text at once in the fallback font. */}
+      {fonts.hrefs.map((href) => (
+        <link key={href} rel="stylesheet" href={href} precedence="default" />
+      ))}
       {content.sections.map((s, i) => {
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
         // and "#contact" goes to the last section (the usual call to action).
@@ -652,14 +1018,22 @@ export function PageRenderer({
           <ButtonEventsContext.Provider value={s.events}>
             {i === content.sections.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
             <div id={firstOfType ? s.type : undefined} className="scroll-mt-4">
-              <SectionBody s={s} />
+              <Toned tone={s.tone} p={p}>
+                <SectionBody s={s} />
+              </Toned>
             </div>
           </ButtonEventsContext.Provider>
           </SectionIdContext.Provider>
         );
-        // A sticky menu bar sticks to the page (not in the editor, where it would cover the toolbars).
-        const sticky = s.type === "header" && s.sticky && !frame;
-        return <div key={s.id} className={sticky ? "sticky top-0 z-40" : undefined}>{frame ? frame(s, i, body) : body}</div>;
+        // A sticky menu bar or announcement bar sticks to the page (not in the editor, where it would cover the toolbars).
+        const sticky = (s.type === "header" || s.type === "bar") && s.sticky && !frame;
+        // Shown on phones or computers only (the editor shows every section, marked in its toolbar).
+        const device = frame ? undefined : s.hideOn === "mobile" ? "max-md:hidden" : s.hideOn === "desktop" ? "md:hidden" : undefined;
+        return (
+          <div key={s.id} className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame ? undefined : s.hideOn}>
+            {frame ? frame(s, i, body) : body}
+          </div>
+        );
       })}
       {content.sections.some((s) => s.type === "footer") ? null : (
         <footer className="border-t border-current/10 py-10 text-center text-sm opacity-60">

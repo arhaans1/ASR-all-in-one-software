@@ -4,6 +4,7 @@ import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { StatTile } from "@/components/charts";
 import { PageHeader, table } from "@/components/ui";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { PrintReportButton } from "@/components/print-report-button";
 
 export const metadata = { title: "Reports" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -30,7 +31,7 @@ export default async function AgencyReports({ params, searchParams }: { params: 
       <PageHeader
         title="Reports"
         description={`All your client accounts side by side. ${range.label}, India time; compared with the same length of time before.`}
-        actions={<Link href={`/agency/${agencyId}/revenue?${q}`} className="text-sm font-medium text-brand hover:underline">Your SaaS income</Link>}
+        actions={<div className="flex flex-wrap items-center gap-3"><Link href={`/agency/${agencyId}/revenue?${q}`} className="text-sm font-medium text-brand hover:underline print:hidden">Your SaaS income</Link><PrintReportButton /></div>}
       />
       <div className="mb-6">
         <RevenueRangePicker base={`/agency/${agencyId}/reports`} range={range} extra={sp.sort ? { sort: sortKey } : undefined} />

@@ -26,6 +26,8 @@ describe("media imports", () => {
     expect(directDownloadUrl("https://drive.google.com/open?id=1AbCdEfGhIjKlMn_op-Q")).toBe("https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMn_op-Q&export=download&confirm=t");
     expect(directDownloadUrl("https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMn_op-Q")).toContain("id=1AbCdEfGhIjKlMn_op-Q");
     expect(() => directDownloadUrl("https://drive.google.com/drive/folders/abc")).toThrow("not a folder");
+    // A Google Docs document: its Word export (docs import).
+    expect(directDownloadUrl("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit")).toBe("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/export?format=docx");
     expect(directDownloadUrl("https://www.dropbox.com/s/xyz/cover.png?dl=0")).toBe("https://www.dropbox.com/s/xyz/cover.png?dl=1");
     expect(directDownloadUrl("https://cdn.example.test/a.png")).toBe("https://cdn.example.test/a.png");
   });

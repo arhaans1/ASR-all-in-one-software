@@ -20,7 +20,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     listPaymentAccounts: async () => accounts,
     listProducts: async () => products.map((p) => ({ id: p.id, name: p.name })),
     getProduct: async (_tx: unknown, _s: string, id: string) => products.find((p) => p.id === id) ?? null,
-    createProduct: async (_tx: unknown, _scope: unknown, input: Record<string, unknown>) => (calls.push(["create", input]), products.push(toRow("p-new", input)), "p-new"),
+    createProduct: async (_tx: unknown, _scope: unknown, input: Record<string, unknown>) => {
+      // The database's own check on client plans (app.check_product_saas_plan) answers with 22023.
+      if (input.saasPlanId === "66666666-4444-4444-8444-000000000bad") throw Object.assign(new Error("Failed query"), { cause: { code: "22023", message: "only the agency's own account can sell client plans" } });
+      return calls.push(["create", input]), products.push(toRow("p-new", input)), "p-new";
+    },
     updateProduct: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => {
       calls.push(["update", id, input]);
       products = products.map((p) => (p.id === id ? { ...toRow(id, input), status: p.status } : p));
@@ -89,6 +93,20 @@ describe("MCP product tools", () => {
     await setup("admin")("set_product_access")({ product_id: "p-new", community_id: null });
     expect(calls).toEqual([["access", "p-new", { courseId: undefined, communityId: null }]]);
     await expect(setup("admin")("update_product")({ product_id: COURSE, price: 5 })).rejects.toThrow("No product with that id");
+  });
+
+  it("sells a client plan with saas_plan_id (null makes it a normal product); the database's refusal is the tool's error", async () => {
+    const PLAN = "66666666-4444-4444-8444-666666666666";
+    const create = setup("admin")("create_product");
+    await create({ name: "Agency starter", price: 4999, billing: "subscription", interval: "month", saas_plan_id: PLAN });
+    expect(calls[0]![1]).toMatchObject({ saasPlanId: PLAN });
+    calls.length = 0;
+    await setup("admin")("update_product")({ product_id: "p-new", saas_plan_id: null });
+    expect(calls[0]![2]).toMatchObject({ saasPlanId: null });
+    calls.length = 0;
+    await setup("admin")("update_product")({ product_id: "p-new", price: 5999 });
+    expect(calls[0]![2]).not.toHaveProperty("saasPlanId");
+    await expect(create({ name: "Other", price: 10, saas_plan_id: "66666666-4444-4444-8444-000000000bad" })).rejects.toThrow("Only the agency's own account can sell client plans.");
   });
 
   it("defaults to Razorpay when nothing is connected; admin-only with Payments", async () => {

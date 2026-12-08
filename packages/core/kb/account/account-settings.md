@@ -1,0 +1,98 @@
+---
+title: Account settings
+summary: Change the client account's name and time zone, add the logo used on emails, set the brand kit (colours, font, tagline, tone of voice), fill in GST details so tax invoices are issued automatically, and delete the account.
+area: settings
+position: 310
+---
+
+The **Settings** page holds the client account's own settings and registered business details. Find it under **Manage** › **Settings** in the sidebar. It has five parts: **Account**, **Logo**, **Brand kit**, **GST and invoices**, and (for agency staff who may delete accounts) **Delete this account**.
+
+Your personal settings (your calendar, email signature, two-step sign-in and theme) are not here; they're in your user menu at the bottom of the sidebar. See [Getting started](/help/getting-started).
+
+## Who can use it
+
+- You need the **Change settings, custom fields and values** permission to change anything here. Account owners, account admins and agency staff usually have it, and they see **Settings** in the sidebar.
+- People who can only open settings (the **Open settings** permission) or Payments can view the page, with everything greyed out: "Only people who can change settings can edit this."
+- The **Kind** field and **Delete this account** are only for agency staff with the right agency permissions (see below).
+
+## Account
+
+"The account's name and the time zone its calendars, reports and scheduled sends use."
+
+1. Change the **Name** (2 to 100 characters).
+2. Change the **Time zone**: start typing and pick one from the list, for example `Asia/Kolkata`.
+3. Agency staff who can create client accounts also see **Kind**: **Client business** or **Our own workspace** (the agency's internal account).
+4. Click **Save**. You see "Saved."
+
+The time zone is used in many places: calendars, reports and scheduled sends, Dashboard times, task due times, `{{right_now.*}}` merge fields (today's date and so on), the Activity log, and dates in exports.
+
+## Logo
+
+"Shown on emails this account sends." If you don't add one, emails use the business name.
+
+1. Click the file box and choose a PNG, JPG or WebP image, up to 1 MB.
+2. Click **Upload**. You see "Logo updated."
+
+To take it off, click **Remove logo**.
+
+## Brand kit
+
+"New pages, forms and emails start in these colours and font, the page editor offers them, and the AI writers use the tagline and tone of voice."
+
+1. **Colours**: up to 8 hex codes, separated by commas, with the main colour first, for example `#1f6feb, #f97316, #111827`. Until you add colours, the agency's colour is used.
+2. **Page font**: **Modern** (sans serif) or **Classic** (serif).
+3. **Tagline**: a short line, up to 200 characters, for example "Healthy smiles for the whole family".
+4. **Tone of voice**: how the business writes, up to 1,000 characters, for example "Warm and simple. Short sentences, no jargon. We say 'you' and 'we'." The AI page and email writers and connected AI apps write like this.
+5. Click **Save brand kit**. You see "Brand kit saved."
+
+## GST and invoices
+
+When a product with GST turned on is paid, a tax invoice is issued automatically, and the buyer gets a link to it on the thank-you page and by email. A badge shows **Invoices on** once the GSTIN, legal name and registered address are filled in, and **Invoices off** until then.
+
+1. **GSTIN**: your 15-character GST number. Once entered, the state it belongs to shows under the box.
+2. **Legal name**: as on your GST registration.
+3. **Registered address**: street, city, state and PIN.
+4. **HSN/SAC**: 4 to 8 digits, for example `999293`. Products can override it.
+5. **GST rate (%)**: a whole number from 1 to 40 (18 by default).
+6. **Invoice prefix**: 1 to 3 letters or numbers. The next invoice number is shown under it.
+7. **Email buyers their invoice, and their credit note when you refund**: on by default. These emails are sent from this account's email and saved in the contact's conversation.
+8. Click **Save**. You see "Business profile saved."
+
+How invoice numbers work: they run per financial year (April to March), like `PREFIX/2026-27/0001`, `0002` and so on. GST allows at most 16 characters, which is why the prefix is up to 3. Sales are charged CGST + SGST in your state; buyers aren't asked for their GSTIN or address.
+
+To get invoices for a product, also turn GST on for that product in Payments. See [Payments](/help/payments).
+
+## Delete this account
+
+Only agency staff with the **Delete client accounts** permission see this.
+
+1. Click **Delete account**.
+2. Type the account's name to confirm, and click **Delete account**.
+
+What happens: "Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it." The agency can restore it from its client accounts for 30 days. After that it's deleted for good with all its data. See [Client accounts](/help/client-accounts).
+
+## How it connects
+
+- The **brand kit** is used by new pages, forms and emails, the page editor, and the AI writers. See [Funnels and websites](/help/funnels-and-websites), [Forms](/help/forms) and [Email templates](/help/email-templates).
+- The **logo** appears on the account's emails.
+- **GST details** are used for tax invoices and credit notes on paid orders. See [Payments](/help/payments) and [Documents and invoices](/help/documents-and-invoices).
+- Facts like your booking link and support number belong in [Custom values](/help/custom-values).
+- Other account-wide settings live with their module, for example the AI key under **Pages & websites** › **AI settings**, email sending under [Email channels](/help/email-channels), and WhatsApp under [WhatsApp](/help/whatsapp).
+
+## Use it from AI apps (MCP)
+
+- `get_brand_kit`: the business name, brand kit (colours, font, tagline, tone of voice, logo) and custom values. AI apps read this before writing pages or messages.
+- `update_brand_kit`: change the brand kit. Only the fields given change. Needs permission to change the account's settings.
+- `update_client_account`: rename the account or change its time zone (or, for agency staff, its kind).
+- `delete_client_account`: delete (archive) the account, restorable for 30 days (agency staff only).
+
+## Troubleshooting
+
+- **"Only people who can change settings can edit this."**: you can view but not change settings. Ask an admin.
+- **"The logo must be 1 MB or smaller."** / **"Use a PNG, JPG or WebP image."** / **"That file doesn't look like a valid image."**: export the logo again as a PNG, JPG or WebP under 1 MB.
+- **"Colours are written like #1f6feb."** / **"Up to 8 colours."**: use 6-digit hex codes separated by commas, no more than 8.
+- **"That GSTIN doesn't look right"**: check the 15 characters.
+- **"Enter the legal name on your GST registration"** / **"Enter your registered address"**: both are needed once you enter a GSTIN.
+- **"HSN/SAC is 4 to 8 digits"** and **"1 to 3 letters or numbers"** for the invoice prefix.
+- **"No invoice: fill in GSTIN, legal name and address in Business profile, and tick GST on the product."**: complete GST and invoices here, then turn GST on for the product.
+- **Times look wrong on the Dashboard or in messages**: check the account's **Time zone**.
