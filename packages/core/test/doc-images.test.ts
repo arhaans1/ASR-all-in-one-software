@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { docImageFolder, docImagePath, prepareDocImage } from "../src";
+import { convertDocx, docImageFolder, docImagePath, prepareDocImage, sanitizeDocHtml, storeInlineDocImages } from "../src";
+import { docx, image, para, run } from "./docx-fixture";
 
 /** docs/DOCS.md "Images" */
 const SUB = "6f1b0d1e-3c0a-4b8e-9a51-1f0b0f0b0f0b";
@@ -44,5 +45,34 @@ describe("doc images", () => {
     expect(docImageFolder(SUB, DOC)).toBe(`${SUB}/${DOC}`);
     expect(() => docImageFolder(SUB, "../other")).toThrow();
     expect(() => docImageFolder("x", DOC)).toThrow();
+  });
+
+  it("moves data: images out of a doc's HTML (each once); ones that can't be read or stored stay", async () => {
+    const png = await sharp({ create: { width: 30, height: 30, channels: 3, background: "#f00" } }).png().toBuffer();
+    const good = `data:image/png;base64,${png.toString("base64")}`;
+    const broken = `data:image/png;base64,${Buffer.from("not an image").toString("base64")}`;
+    const html = sanitizeDocHtml(`<p><img src="${good}" alt="a"></p><p><img alt="b" src="${good}"></p><p><img src="${broken}"></p><p><img src="https://example.com/x.png"></p>`);
+    const stored = new Map<string, Buffer>();
+    const out = await storeInlineDocImages(html, SUB, DOC, async (path, data) => (stored.set(path, data), `https://cdn.test/${path}`));
+    expect(out.paths).toEqual([...stored.keys()]);
+    expect(out.paths).toEqual([expect.stringMatching(new RegExp(`^${SUB}/${DOC}/[0-9a-f-]{36}\\.webp$`))]);
+    const srcs = [...out.html.matchAll(/src="([^"]+)"/g)].map((m) => m[1]);
+    expect(srcs).toEqual([`https://cdn.test/${out.paths[0]}`, `https://cdn.test/${out.paths[0]}`, broken, "https://example.com/x.png"]);
+    // Storage down: everything stays inside the doc.
+    const failed = await storeInlineDocImages(html, SUB, DOC, () => Promise.reject(new Error("down")));
+    expect(failed).toEqual({ html, paths: [] });
+  });
+
+  it("stores a Word file's images through storeImage, and keeps them inside the doc if that fails", async () => {
+    const png = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: "#3366ff" } }).png().toBuffer();
+    const file = await docx({ body: para(run("Logo")) + para(image("rIdI")), png });
+    const saved: Buffer[] = [];
+    const doc = await convertDocx(file, { storeImage: async (webp) => (saved.push(webp), "https://cdn.test/logo.webp") });
+    expect(doc.html).toContain('src="https://cdn.test/logo.webp"');
+    expect(doc.warnings).toEqual([]);
+    // Prepared like an uploaded image: WebP, at most 2000 px wide.
+    expect(await sharp(saved[0]!).metadata()).toMatchObject({ format: "webp", width: 2000 });
+    const fallback = await convertDocx(file, { storeImage: () => Promise.reject(new Error("down")) });
+    expect(fallback.html).toMatch(/src="data:image\/webp;base64,/);
   });
 });
