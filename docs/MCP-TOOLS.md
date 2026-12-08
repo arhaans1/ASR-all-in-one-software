@@ -681,6 +681,8 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `remove_document_signer` | Takes a signer off (before anyone signed). |
 | `send_document_to_signer` | Emails or WhatsApps a signer their link (after the document went to the client). |
 | `remove_document_payment` | Takes back an invoice payment recorded by mistake; online payments are refunded from Payments instead. |
+| `clear_document_payment` | Takes back a payment marked the old way (one amount on the invoice, no payment rows); online payments are refunded from Payments instead. |
+| `refresh_document_client` | Copies the client's current details (and state, for the place of supply) from the linked contact and company onto the document. Countersigning stays in the app: it's a person's signature. |
 
 ## Community settings
 
