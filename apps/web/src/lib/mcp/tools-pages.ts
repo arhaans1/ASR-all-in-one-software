@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  addPopupForm,
   duplicateFunnel,
   funnelStats,
   optInRate,
@@ -157,11 +158,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_popup",
-    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up. auto_open makes it open by itself (after auto_delay_seconds, after scrolling auto_scroll_percent of the page, or on exit intent on computers), auto_repeat how often (once per visit by default); never again for someone who sent the form.',
+    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up; new_form true creates the usual opt-in form (name, email, phone) for it instead, like "Add a pop-up form" in the editor. auto_open makes it open by itself (after auto_delay_seconds, after scrolling auto_scroll_percent of the page, or on exit intent on computers), auto_repeat how often (once per visit by default); never again for someone who sent the form.',
     {
       ...subArg,
       page_id: z.uuid(),
       form_id: z.uuid().nullable().optional().describe("The form to open (create_form); null removes the pop-up"),
+      new_form: z.boolean().optional().describe("true: create the usual opt-in form (name, email, phone) as the pop-up, instead of form_id"),
       heading: z.string().max(200).nullable().optional().describe("The program's title"),
       subheading: z.string().max(500).nullable().optional().describe("Optional small text under the offer line; usually left empty"),
       image_url: z.string().max(1000).nullable().optional().describe("https link to the mega bundle or collage (transparent PNG); it shrinks so the pop-up fits a phone screen"),
@@ -173,15 +175,21 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       auto_scroll_percent: z.number().int().min(10).max(100).optional().describe("For scroll: how far down the page, in % (default 50)"),
       auto_repeat: z.enum(["visit", "week", "always"]).optional().describe("How often it opens by itself: once per visit (default), once a week, or every page view"),
     },
-    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer, auto_open, auto_delay_seconds, auto_scroll_percent, auto_repeat }) => {
+    async ({ sub_account_id, page_id, form_id, new_form, heading, subheading, image_url, kicker, price, offer, auto_open, auto_delay_seconds, auto_scroll_percent, auto_repeat }) => {
       const a = await ctx.account(sub_account_id);
       if (image_url && !cleanPopupImage(image_url)) throw new UserFacingError("image_url must be an https:// link to an image.");
       const popup = await ctx.as(async (tx) => {
-        const current = await getPage(tx, a.scope.subAccountId, page_id);
+        let current = await getPage(tx, a.scope.subAccountId, page_id);
         if (!current) throw new UserFacingError("No page with that id.");
         if (current.content.html !== undefined) throw new UserFacingError('This is an HTML page: give its buttons data-asr-popup="<form id>" with data-asr-popup-title, -image, -kicker and -price instead.');
-        const formId = form_id === undefined ? (current.content.popup?.formId ?? null) : form_id;
-        if (formId && !(await getForm(tx, a.scope.subAccountId, formId))) throw new UserFacingError("No form with that id in this account.");
+        let created: string | null = null;
+        if (new_form) {
+          if (form_id) throw new UserFacingError("Give form_id or new_form, not both.");
+          created = await addPopupForm(tx, a.scope, page_id);
+          current = (await getPage(tx, a.scope.subAccountId, page_id)) ?? current;
+        }
+        const formId = created ?? (form_id === undefined ? (current.content.popup?.formId ?? null) : form_id);
+        if (formId && !created && !(await getForm(tx, a.scope.subAccountId, formId))) throw new UserFacingError("No form with that id in this account.");
         const keep = <T,>(given: T | null | undefined, old: T | null | undefined) => (given === undefined ? (old ?? null) : given || null);
         const was = current.content.popup;
         const next = formId

@@ -28,6 +28,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     getForm: async () => form,
     idleFormAutomations: async () => idleRows,
     getPage: async () => pageRow,
+    addPopupForm: async (_tx: unknown, _scope: unknown, id: string) => {
+      calls.push(["add_popup_form", id]);
+      pageRow = { ...(pageRow as object), content: { ...(pageRow as { content: object }).content, popup: { formId: "form-new", heading: "Reserve your spot", subheading: "Enter your details below." } } };
+      return "form-new";
+    },
     savePageContent: async (_tx: unknown, _s: string, id: string, content: unknown) => void calls.push(["save_page", id, content]),
     setPageFonts: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["fonts", id, input]), { primaryColor: "#123456", headingFont: input.headingFont ?? undefined }),
     listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
@@ -231,8 +236,16 @@ describe("MCP create_custom_field and forms", () => {
     calls.length = 0;
     await setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, form_id: null });
     expect((calls[0] as [string, string, Record<string, unknown>])[2].popup).toBeNull();
+    // new_form creates the usual opt-in form for the pop-up, then applies the header fields given.
+    calls.length = 0;
+    pageRow = { id: PAGE, content: { theme: {}, seo: {}, sections: [] } };
+    const made = (await setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, new_form: true, heading: "Hair Growth Blueprint" })) as { popup: { formId: string } };
+    expect(calls[0]).toEqual(["add_popup_form", PAGE]);
+    expect(made.popup).toMatchObject({ formId: "form-new", heading: "Hair Growth Blueprint", subheading: "Enter your details below." });
+    await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, new_form: true, form_id: "44444444-2222-4333-8444-555555555555" })).rejects.toThrow(/not both/);
     pageRow = { id: PAGE, content: { html: "<html></html>" } };
     await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, heading: "x" })).rejects.toThrow(/data-asr-popup-title/);
+    await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, new_form: true })).rejects.toThrow(/data-asr-popup-title/);
     pageRow = null;
   });
 
