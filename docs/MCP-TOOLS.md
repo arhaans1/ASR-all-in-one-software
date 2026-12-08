@@ -678,3 +678,19 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `delete_community_post` | Deletes a community post with its comments and uploaded image (moderators or its writer). |
 | `get_activity_log` | Who changed what, newest first: the whole agency (`agency_id`), one client account (admins) or one contact's history; filters by person, action and item type, paged with `before`. |
 | `get_agency_usage` | The agency's plan and this month's use of it: client accounts, seats, contacts, built-in emails, WhatsApp and AI requests. |
+
+## Agency templates
+
+Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The database checks "Manage templates" for each step.
+
+| Tool | What it does |
+|---|---|
+| `list_templates` | The agency's templates: what each holds, its version, accounts with copies, plans using it and its share link. |
+| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template. |
+| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. |
+| `refresh_template` | Captures it again from its source account as the next version. |
+| `list_template_accounts` | Accounts with copies from it and the version each last got. |
+| `push_template` | Pushes the current version into up to 100 accounts: untouched copies updated, new items added as drafts, nothing deleted. |
+| `share_template` | Turns its share link on (a new link) or off. |
+| `import_shared_template` | Imports a copy of another agency's shared template from its link. |
+| `delete_template` | Deletes a template; accounts keep what they got. |

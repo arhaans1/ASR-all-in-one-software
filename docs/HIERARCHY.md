@@ -455,6 +455,9 @@ GoHighLevel's snapshot share links: one agency hands a template to another agenc
   agency's ids are replaced with the nil id; ids of things the template didn't copy (calendars, products, people)
   stay and point at nothing in the importer's accounts, so re-pick them before switching automations on.
 
+The AI connector covers templates too (docs/MCP-TOOLS.md "Agency templates"): list, create, load, refresh, push, share,
+import from a link and delete, through the same functions.
+
 **v1 gaps:**
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
