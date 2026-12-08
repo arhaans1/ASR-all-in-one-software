@@ -14,7 +14,8 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
-import { deleteFunnelAction, setFunnelLookAction } from "../actions";
+import { deleteFunnelAction, duplicateFunnelAction, setFunnelLookAction } from "../actions";
+import { DuplicateButton } from "@/components/duplicate-button";
 import { Checklist, FunnelSettingsForm, PublishButton } from "./funnel-panels";
 import { StepsEditor, type EditorStep } from "./steps-editor";
 
@@ -102,6 +103,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 Generate pages with AI
               </Link>
             ) : null}
+            {admin ? <DuplicateButton action={duplicateFunnelAction.bind(null, subAccountId, f.id)} /> : null}
             {admin ? <PublishButton subAccountId={subAccountId} funnelId={f.id} published={f.status === "published"} /> : null}
           </span>
         }

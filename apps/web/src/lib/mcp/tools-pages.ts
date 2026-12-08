@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  duplicateFunnel,
   funnelStats,
   optInRate,
   reportDays,
@@ -18,6 +19,7 @@ import {
   getForm,
   getPage,
   cleanPopupImage,
+  copySectionToPage,
   instantiateFunnelTemplate,
   listDomains,
   listFunnels,
@@ -303,6 +305,25 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
+  tool(
+    "copy_section",
+    "Copy one section of a page into another page of the same account (both section pages, not HTML ones). The copy gets a new id and goes into the target page's draft, at the end or at position (0 = top); publish the target to make it live. Use get_page to find section ids.",
+    {
+      ...subArg,
+      from_page_id: z.uuid(),
+      section_id: z.string().min(1).max(64),
+      to_page_id: z.uuid().describe("The page to copy into; the same page makes a copy on it"),
+      position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"),
+    },
+    async ({ sub_account_id, from_page_id, section_id, to_page_id, position }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      requireModuleAccess(a, "funnels");
+      const copied = await ctx.as((tx) => copySectionToPage(tx, sub, { fromPageId: from_page_id, sectionId: section_id, toPageId: to_page_id, position }));
+      return { ok: true, ...copied, editorUrl: urls(sub).editor(to_page_id) };
+    },
+  );
+
   const htmlArg = z.string().min(1).max(MAX_PAGE_HTML).describe(
     "A complete HTML document (<!doctype html> … </html>) with inline <style>; scripts are allowed but run sandboxed. " +
       'Forms: <form method="post" action="{{form_action}}"> with inputs named name (or first_name/last_name), email and phone; any other fields are saved as a note. ' +
@@ -380,6 +401,29 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         checklist: f?.checklist.map((c) => ({ item: c.label, done: c.done })),
         next: "Finish the checklist: settings with update_funnel (date, links, product, calendar), copy marked [EDIT] in its automations (update_workflow) and pages, then publish_funnel. Or the user can do it at the funnel link.",
       };
+    },
+  );
+
+  tool(
+    "duplicate_funnel",
+    "Copy a funnel in the same client account (admins), like Duplicate in the app: a draft named \"<name> (copy)\" with its own pages (drafts, at addresses based on the new name), forms (paused), automations (drafts), pipeline (same stages) and linked webinar, every id and link swapped to the copies. Settings and tracking come along; contacts, deals, submissions and stats stay with the original. Returns the copy's id and link.",
+    { ...subArg, funnel_id: z.uuid() },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can create and change funnels.");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const copy = await duplicateFunnel(tx, a.scope, funnel_id);
+        const f = (await getFunnel(tx, sub, copy.id))!;
+        return {
+          id: copy.id,
+          name: copy.name,
+          status: f.status,
+          url: funnelUrl(sub, copy.id),
+          steps: f.steps.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
+          next: "Edit what should differ (update_funnel for the date and links, update_page, update_workflow), then publish_funnel.",
+        };
+      });
     },
   );
 

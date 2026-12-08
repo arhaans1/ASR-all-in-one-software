@@ -1,13 +1,13 @@
-import { formatCustomValue, getObjectRecord, objectFieldDefs, recordContactChoices } from "@asr/core";
-import { ArrowLeft, Boxes, UserPlus } from "lucide-react";
+import { formatCustomValue, getObjectRecord, objectFieldDefs, recordContactChoices, recordLinkChoices, visibleModules } from "@asr/core";
+import { ArrowLeft, Boxes, Building, KanbanSquare, Link2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CustomFieldInput } from "@/components/custom-field-input";
 import { FormDialog } from "@/components/form-dialog";
-import { Card, CardHeader, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
+import { Badge, Card, CardHeader, Field, formatDate, formatMoney, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { linkContactToRecordAction, updateRecordAction } from "../../actions";
-import { DeleteRecordButton, UnlinkButton } from "../../object-buttons";
+import { linkContactToRecordAction, linkRecordToAction, updateRecordAction } from "../../actions";
+import { DeleteRecordButton, UnlinkButton, UnlinkTargetButton } from "../../object-buttons";
 
 export const metadata = { title: "Record" };
 
@@ -15,13 +15,20 @@ export default async function RecordPage({ params }: { params: Promise<{ subAcco
   const { subAccountId, objectId, recordId } = await params;
   const ctx = await requireModule(subAccountId, "contacts");
   const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
+  const canSeeDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
   const data = await asUser(async (tx) => {
     const record = await getObjectRecord(tx, subAccountId, recordId);
     if (!record || record.objectId !== objectId) return null;
-    return { record, choices: can("contacts.edit") ? await recordContactChoices(tx, subAccountId, record.id) : [] };
+    const edit = can("contacts.edit");
+    return {
+      record,
+      choices: edit ? await recordContactChoices(tx, subAccountId, record.id) : [],
+      dealChoices: edit && canSeeDeals ? await recordLinkChoices(tx, subAccountId, record.id, "deal") : [],
+      companyChoices: edit ? await recordLinkChoices(tx, subAccountId, record.id, "company") : [],
+    };
   });
   if (!data) notFound();
-  const { record: r, choices } = data;
+  const { record: r, choices, dealChoices, companyChoices } = data;
   const o = r.object;
   const defs = objectFieldDefs(o.fields);
   const base = `/s/${subAccountId}/contacts`;
@@ -110,6 +117,81 @@ export default async function RecordPage({ params }: { params: Promise<{ subAcco
                     <p className="truncate text-xs text-muted">{[c.email, c.phone].filter(Boolean).join(" · ")}</p>
                   </div>
                   {can("contacts.edit") ? <UnlinkButton subAccountId={subAccountId} recordId={r.id} contactId={c.id} label={`Unlink ${c.name}`} /> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        {canSeeDeals ? (
+          <Card className="lg:col-span-2 lg:col-start-2">
+            <CardHeader
+              title={`Deals (${r.deals.length})`}
+              actions={
+                can("contacts.edit") && dealChoices.length ? (
+                  <FormDialog trigger={<><Link2 /> Link deal</>} triggerVariant="secondary" plusIcon={false} title={`Link a deal to ${r.name}`} action={linkRecordToAction.bind(null, subAccountId, "deal", r.id)} submitLabel="Link" successMessage="Deal linked.">
+                    <SelectField label="Deal" name="targetId" required defaultValue="">
+                      <option value="" disabled>Pick a deal</option>
+                      {dealChoices.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.detail ? `${d.name} (${d.detail})` : d.name}
+                        </option>
+                      ))}
+                    </SelectField>
+                  </FormDialog>
+                ) : null
+              }
+            />
+            {r.deals.length === 0 ? (
+              <p className="px-4 pb-4 text-sm text-muted">No deals linked.</p>
+            ) : (
+              <ul className="divide-y divide-line" data-record-deals>
+                {r.deals.map((d) => (
+                  <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <KanbanSquare className="size-4 shrink-0 text-muted" />
+                      <Link href={`/s/${subAccountId}/opportunities?deal=${d.id}`} className="truncate font-medium text-ink hover:text-brand hover:underline">
+                        {d.title}
+                      </Link>
+                      <span className="shrink-0 text-xs text-muted">{formatMoney(d.value, d.currency)}</span>
+                      {d.status !== "open" ? <Badge tone={d.status === "won" ? "success" : "neutral"}>{d.status === "won" ? "Won" : d.status === "lost" ? "Lost" : "Abandoned"}</Badge> : null}
+                    </div>
+                    {can("contacts.edit") ? <UnlinkTargetButton subAccountId={subAccountId} recordId={r.id} kind="deal" targetId={d.id} label={`Unlink ${d.title}`} /> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        ) : null}
+
+        <Card className="lg:col-span-2 lg:col-start-2">
+          <CardHeader
+            title={`Companies (${r.companies.length})`}
+            actions={
+              can("contacts.edit") && companyChoices.length ? (
+                <FormDialog trigger={<><Building /> Link company</>} triggerVariant="secondary" plusIcon={false} title={`Link a company to ${r.name}`} action={linkRecordToAction.bind(null, subAccountId, "company", r.id)} submitLabel="Link" successMessage="Company linked.">
+                  <SelectField label="Company" name="targetId" required defaultValue="">
+                    <option value="" disabled>Pick a company</option>
+                    {companyChoices.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </SelectField>
+                </FormDialog>
+              ) : null
+            }
+          />
+          {r.companies.length === 0 ? (
+            <p className="px-4 pb-4 text-sm text-muted">No companies linked.</p>
+          ) : (
+            <ul className="divide-y divide-line" data-record-companies>
+              {r.companies.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <Link href={`${base}/companies/${c.id}`} className="inline-flex min-w-0 items-center gap-2 font-medium text-ink hover:text-brand hover:underline">
+                    <Building className="size-4 shrink-0 text-muted" /> <span className="truncate">{c.name}</span>
+                  </Link>
+                  {can("contacts.edit") ? <UnlinkTargetButton subAccountId={subAccountId} recordId={r.id} kind="company" targetId={c.id} label={`Unlink ${c.name}`} /> : null}
                 </li>
               ))}
             </ul>

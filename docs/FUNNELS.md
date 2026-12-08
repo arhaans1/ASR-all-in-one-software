@@ -100,6 +100,19 @@ Tabs: **Overview** (steps and what the funnel created), **Settings** (settings a
 **Stats** (views, unique visitors, opt-ins and sales per step, see "Stats" below), **Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
 (publish or unpublish, every page's address and state, the setup checklist).
 
+## Duplicating a funnel
+
+**Duplicate** in the funnel's header (admins) or the MCP tool `duplicate_funnel` runs `duplicateFunnel` (funnels.ts):
+a draft funnel named "<name> (copy)" (then "(copy 2)", …) of the same type and settings, with its own pipeline (same
+stages), linked webinar (time from the settings; the original's room, video, interactions and replay), forms (paused),
+pages (drafts; the original's address prefix swapped for the new name's, made unique) and automations (drafts; one with
+the inbound webhook trigger gets its own URL), renamed `<new name>: …`. Steps keep their keys, names and order. Every id
+(forms, pages, automations, pipeline and stages, webinar) and every `/p/<account>/<old address>` link is then swapped
+in the copies' JSON, so the copy's forms send people to the copy's pages and its automations start on the copy's forms.
+A page's head / body code comes along only if the person may add custom code (`funnels.custom_code`). The plan's
+funnel limit applies. All as the signed-in admin (RLS). Contacts, deals, submissions, stats and A/B tests stay with the
+original, which isn't changed.
+
 ## Publishing
 
 `publishFunnel` checks that the event time is set and in the future (and the Zoom or Meet link for
@@ -380,6 +393,17 @@ browser (Pixel) with the same event id, so Meta counts each once.
   second copy is *skipped* and shows in the Events log as "already sent by …". The step's builder warns
   when its trigger overlaps an automatic event; nothing is suppressed silently.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
+
+## Copying a section to another page
+
+Like GoHighLevel's copy and paste between pages: hover a section in the page editor and click **Copy to another
+page** (the clipboard button next to Duplicate). Pick one of the account's other section pages and **At the end** or
+**At the top**. The page's latest edits are saved first, then a copy of the section (with a new id) is added to the
+other page's **draft**, so nothing changes on its live page until it's published; the toast's **Open it** goes there.
+Website (HTML) pages aren't offered, and a page already at 40 sections is refused. The section keeps its settings, so
+a form or booking section points at the same form or calendar; a button that opens the page's popup form opens the
+other page's popup (set one up there if it has none). Over MCP: `copy_section` (`from_page_id`, `section_id`,
+`to_page_id`, optional `position`, 0 = top).
 
 ## Gallery, logos, map, header menu and footer sections
 
