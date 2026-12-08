@@ -1,4 +1,4 @@
-import { formatMoney, SUBSCRIPTION_STATUSES, type ContactCommunity, type ContactCourse, type listCommunities, type listCourses, type listOrders, type listSubscriptions } from "@asr/core";
+import { formatMoney, SUBSCRIPTION_STATUSES, type ContactCommunity, type ContactCourse, type listCommunities, type listCourses, type listOrders, type listSubscriptions, type PaymentFailure } from "@asr/core";
 import { GraduationCap, Users } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -20,11 +20,14 @@ export function PaymentsCard({
   timeZone,
   orders,
   subscriptions,
+  failures = [],
 }: {
   subAccountId: string;
   timeZone: string | null;
   orders: Awaited<ReturnType<typeof listOrders>>;
   subscriptions: Awaited<ReturnType<typeof listSubscriptions>>;
+  /** Failed recurring charges (docs/PAYMENTS.md "When a recurring payment fails"). */
+  failures?: PaymentFailure[];
 }) {
   const paid = orders.filter((o) => o.status === "paid" || o.status === "refunded");
   const byCurrency = new Map<string, number>();
@@ -41,7 +44,7 @@ export function PaymentsCard({
           </Link>
         }
       />
-      {orders.length === 0 && subscriptions.length === 0 ? (
+      {orders.length === 0 && subscriptions.length === 0 && failures.length === 0 ? (
         <CardBody className="text-sm text-muted">No orders or subscriptions yet.</CardBody>
       ) : (
         <ul className="divide-y divide-line" aria-label="Orders and subscriptions">
@@ -62,6 +65,23 @@ export function PaymentsCard({
                 ) : (
                   <Badge tone={SUB_TONE[s.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[s.status as "active"] ?? s.status}</Badge>
                 )}
+                {s.accessPausedAt ? <Badge tone="warning">Access paused</Badge> : null}
+              </div>
+            </li>
+          ))}
+          {failures.map((f) => (
+            <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm" data-testid="payment-failure">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-ink">Failed payment · {f.productName}</p>
+                <p className="text-xs text-muted">
+                  {zoneTime(f.failedAt, timeZone)}
+                  {f.reason ? ` · ${f.reason}` : ""}
+                  {f.emailedAt && !f.resolvedAt ? " · pay link emailed" : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-ink tabular-nums">{formatMoney(f.amount, f.currency)}</span>
+                <Badge tone={f.resolvedAt ? "success" : "danger"}>{f.resolvedAt ? "Paid later" : "Unpaid"}</Badge>
               </div>
             </li>
           ))}

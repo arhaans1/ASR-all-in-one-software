@@ -86,6 +86,8 @@ export const communityMembers = pgTable(
     contactId: uuid("contact_id").notNull(),
     status: text("status").notNull().default("active"),
     source: text("source").notNull().default("manual"),
+    /** Removed because a payment of this subscription failed; given back when it's paid (docs/PAYMENTS.md "When a recurring payment fails"). */
+    pausedSubscriptionId: uuid("paused_subscription_id"),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

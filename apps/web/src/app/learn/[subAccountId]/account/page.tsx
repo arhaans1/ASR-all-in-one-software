@@ -1,4 +1,4 @@
-import { formatMoney, levelFor, priceLabel, studentDocuments, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
+import { formatMoney, levelFor, priceLabel, retryToken, studentDocuments, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
 import { KIND_LABEL } from "@asr/core/document-math";
 import { getDatabase, withService } from "@asr/db";
 import Link from "next/link";
@@ -114,13 +114,22 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                             : s.paused_at
                               ? `Paused since ${day(s.paused_at)}: no payments until it's resumed.`
                             : s.status === "past_due"
-                              ? "Your last payment didn't go through. The payment provider will try again."
+                              ? "Payment failed: your access is paused until it's paid. The payment provider will also try again."
                               : end
                                 ? `${s.billing === "instalments" ? "Next payment" : "Renews"} on ${end}.`
                                 : "Active."}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-start gap-2">
+                      {s.status === "past_due" && !s.paused_at ? (
+                        <a
+                          href={`/pay/retry/${retryToken(s.id)}`}
+                          className="rounded-full px-4 py-1.5 text-sm font-semibold text-white"
+                          style={{ backgroundColor: color }}
+                        >
+                          Payment failed — Pay now
+                        </a>
+                      ) : null}
                       {s.plans.length > 0 ? (
                         <ChangePlan
                           subAccountId={subAccountId}

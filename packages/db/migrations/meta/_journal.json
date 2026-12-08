@@ -3172,6 +3172,20 @@
       "when": 1796689724580,
       "tag": "0503_library_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 453,
+      "version": "7",
+      "when": 1796691708934,
+      "tag": "0460_failed_payment_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 454,
+      "version": "7",
+      "when": 1796691717231,
+      "tag": "0461_failed_payment_pause_fns",
+      "breakpoints": true
     }
   ]
 }

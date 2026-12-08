@@ -9,6 +9,7 @@ import {
   listCreditNotes,
   listInvoices,
   listPaymentAccounts,
+  listPaymentFailures,
   listRefunds,
   listSubscriptions,
   PAYMENT_PROVIDERS,
@@ -17,8 +18,10 @@ import {
   processSubscriptionCancel,
   requestCreditNote,
   requestInvoice,
+  requestPaymentRetryEmail,
   requestPlanChange,
   requestRefund,
+  retryLink,
   requestSubscriptionCancel,
   SUBSCRIPTION_STATUSES,
   UserFacingError,
@@ -65,10 +68,65 @@ export function paymentManageTools(tool: ToolFn, ctx: McpCtx) {
         trialEndsAt: iso(s.trialEndsAt),
         currentPeriodEnd: iso(s.currentPeriodEnd),
         endsAtPeriodEnd: s.cancelAtPeriodEnd,
+        /** A payment failed: the course/community access it gave is paused until it's paid. */
+        accessPaused: s.accessPausedAt !== null,
+        accessPausedAt: iso(s.accessPausedAt),
         createdAt: iso(s.createdAt),
       }));
     },
     { readOnly: true },
+  );
+
+  tool(
+    "list_payment_failures",
+    "Failed recurring payments (instalments and subscription renewals) of a client account, newest first, optionally for one contact or subscription: product, amount, when it failed, the provider's reason, whether the buyer was emailed the pay link, and whether it was paid later (resolvedAt). While a subscription is past_due its course and community access is paused.",
+    {
+      ...subArg,
+      contact_id: z.uuid().optional(),
+      subscription_id: z.uuid().optional(),
+      open_only: z.boolean().default(false).describe("Only the ones not paid yet"),
+      limit: z.number().int().min(1).max(200).default(50),
+    },
+    async ({ sub_account_id, contact_id, subscription_id, open_only, limit }) => {
+      const a = await account(sub_account_id);
+      const rows = await ctx.as((tx) => listPaymentFailures(tx, a.scope.subAccountId, { contactId: contact_id, subscriptionId: subscription_id, openOnly: open_only, limit }));
+      return rows.map((f) => ({
+        id: f.id,
+        subscriptionId: f.subscriptionId,
+        contactId: f.contactId,
+        product: f.productName,
+        provider: f.provider,
+        amount: money(f.amount, f.currency),
+        reason: f.reason,
+        failedAt: iso(f.failedAt),
+        payLinkEmailedAt: iso(f.emailedAt),
+        resolvedAt: iso(f.resolvedAt),
+        status: f.resolvedAt ? "paid_later" : "unpaid",
+        subscriptionStatus: f.subscriptionStatus,
+      }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "send_payment_retry_link",
+    "Email the buyer the \"Pay now\" link for a failed recurring payment again (needs permission to manage payments). Pass a failure id (list_payment_failures) or a subscription id (its latest unpaid failure). The email goes from the account's own email within a minute and is saved in the conversation. Only when the user asks.",
+    { ...subArg, failure_id: z.uuid().optional(), subscription_id: z.uuid().optional() },
+    async ({ sub_account_id, failure_id, subscription_id }) => {
+      const id = failure_id ?? subscription_id;
+      if (!id) throw new UserFacingError("Pass failure_id or subscription_id.");
+      const a = await account(sub_account_id);
+      const sent = await ctx.as(async (tx) => {
+        const found = failure_id
+          ? (await listPaymentFailures(tx, a.scope.subAccountId, { id: failure_id, limit: 1 }))[0]
+          : await getSubscriptionInAccount(tx, a.scope.subAccountId, id);
+        if (!found) throw new UserFacingError(failure_id ? "No failed payment with that id in this account." : "No subscription with that id in this account.");
+        const failureId = await requestPaymentRetryEmail(tx, id);
+        const [f] = await listPaymentFailures(tx, a.scope.subAccountId, { id: failureId, limit: 1 });
+        return f!;
+      });
+      return { status: "queued", failureId: sent.id, subscriptionId: sent.subscriptionId, payLink: retryLink(ctx.origin, sent.subscriptionId), message: "The pay link email goes to the buyer within a minute." };
+    },
   );
 
   tool(
