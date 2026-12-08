@@ -93,3 +93,42 @@ describe("the forms script draws the same header", () => {
     expect(js).toContain("i.style.maxHeight=Math.max(48,Math.min(220,room))+'px'");
   });
 });
+
+describe("the forms script loads the header's font without Google", () => {
+  const js = formsScript("https://crm.example.test");
+  const src = js.slice(js.indexOf("function webfont("), js.indexOf("function hset("));
+  const HREF = "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap";
+  const run = (pageFamilies: string[]) => {
+    const links: { rel: string; href: string }[] = [];
+    const d = {
+      fonts: { forEach: (cb: (f: { family: string }) => void) => pageFamilies.forEach((family) => cb({ family })) },
+      createElement: () => ({ rel: "", href: "" }),
+      head: { appendChild: (l: { rel: string; href: string }) => links.push(l) },
+    };
+    const webfont = new Function("d", "O", "HK", "fonts", `${src}; return webfont;`)(d, "https://crm.example.test", ["title", "image", "kicker", "price", "offer"], {}) as (h: unknown, fr: object) => void;
+    return { links, webfont };
+  };
+
+  it("uses the page's own copy when the page already has the family", () => {
+    const { links, webfont } = run(['"DM Sans"', "Fraunces"]);
+    webfont(HREF, { h: { title: "Café" } });
+    expect(links).toEqual([]);
+  });
+
+  it("otherwise loads it from this site, with the header's non-Latin characters, once", () => {
+    const { links, webfont } = run(["Inter"]);
+    const fr = { h: { title: "Café Ñ", image: "https://x.test/é.png", offer: "Get it for ₹499" } };
+    webfont(HREF, fr);
+    webfont(HREF, fr);
+    expect(links).toHaveLength(1);
+    expect(links[0]!.rel).toBe("stylesheet");
+    expect(links[0]!.href).toBe(`https://crm.example.test/api/font/css?h=${encodeURIComponent(HREF)}&t=${encodeURIComponent("Ñé₹")}`);
+    expect(js).not.toContain("lk.href=m.fontHref");
+  });
+
+  it("ignores anything that isn't a Google Fonts stylesheet", () => {
+    const { links, webfont } = run([]);
+    for (const h of [null, "", "https://evil.test/a.css", "https://fonts.googleapis.com/css2?family=A\"<x"]) webfont(h, { h: {} });
+    expect(links).toEqual([]);
+  });
+});

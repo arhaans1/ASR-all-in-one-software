@@ -41,9 +41,9 @@ test("pop-up forms load the light form: small, fast, and they still submit", asy
     const cold = Date.now() - t0;
     expect(cold).toBeLessThan(3000);
 
-    // No Next.js chunks in the frame: the HTML, the light script (and the phone data, later).
-    await expect.poll(() => fromFrame.some((r) => r.url.includes("/_asr/phone-meta."))).toBe(true);
+    // No Next.js chunks in the frame: the HTML and the light script. The phone data waits for the phone field.
     expect(fromFrame.some((r) => r.url.includes("/_next/"))).toBe(false);
+    expect(fromFrame.some((r) => r.url.includes("/_asr/phone-meta."))).toBe(false);
     expect(fromFrame.filter((r) => /\/_asr\/form-lite\.[0-9a-f]{12}\.js$/.test(r.url))).toHaveLength(1);
     const scripts = fromFrame.filter((r) => r.url.endsWith(".js")).reduce((n, r) => n + r.bytes, 0);
     expect(scripts).toBeLessThan(60 * 1024);
@@ -53,6 +53,7 @@ test("pop-up forms load the light form: small, fast, and they still submit", asy
     await expect(frame.getByText("+91").first()).toBeVisible();
     await frame.getByRole("textbox", { name: "Name*" }).fill("Asha Rao");
     await frame.getByRole("textbox", { name: "WhatsApp number*" }).fill("98450 12345");
+    await expect.poll(() => fromFrame.some((r) => r.url.includes("/_asr/phone-meta."))).toBe(true);
     await frame.getByRole("textbox", { name: "Email*" }).fill(email);
     await frame.getByRole("checkbox").check();
     await frame.getByRole("button", { name: "Send it to me" }).click();

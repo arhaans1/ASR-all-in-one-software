@@ -248,11 +248,10 @@ w.addEventListener('message',function(e){
       if(fr.box&&hex.test(String(m.background)))fr.box.style.background=m.background;
       if(fr.box&&hex.test(String(m.text)))fr.box.style.color=m.text;
       if(fr.box&&typeof m.font==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.font))fr.box.style.fontFamily=m.font;
-      if(fr.box&&typeof m.fontHref==='string'&&/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(m.fontHref)&&!fonts[m.fontHref]){fonts[m.fontHref]=1;var lk=d.createElement('link');lk.rel='stylesheet';lk.href=m.fontHref;d.head.appendChild(lk)}
-      if(fr.box&&typeof m.headingFontHref==='string'&&/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(m.headingFontHref)&&!fonts[m.headingFontHref]){fonts[m.headingFontHref]=1;var lh=d.createElement('link');lh.rel='stylesheet';lh.href=m.headingFontHref;d.head.appendChild(lh)}
       if(fr.box&&typeof m.radius==='number'&&m.radius>=0&&m.radius<=40)fr.box.style.borderRadius=Math.round(m.radius)+'px';
       if(fr.hd){var hf=typeof m.headingFont==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.headingFont)?m.headingFont:'';if(hf!==(fr.hf||'')){fr.hf=hf;paint(fr)}}
       if(fr.hd&&m.popup&&typeof m.popup==='object'){fr.dflt=m.popup;var h=hmerge(fr.given||{},m.popup),j=JSON.stringify(h);if(j!==fr.hj){fr.h=h;fr.hj=j;paint(fr)}}
+      if(fr.box){webfont(m.fontHref,fr);webfont(m.headingFontHref,fr)}
       if(fr.box)fit(fr);}
     if(m.type==='asr:form:close'&&open&&open.frame===fr.el)close();
     if(m.type==='asr:form:submitted'){
@@ -274,6 +273,13 @@ function hlines(h){var t=sx(h.title,120),im=himg(h.image),p=hprice(h.price),of=s
 function hattrs(from,opt){var a=function(n){return from&&from.getAttribute?from.getAttribute(n):null},o={};
   var t=opt.title!=null?opt.title:opt.heading!=null?opt.heading:a('data-asr-popup-title')!=null?a('data-asr-popup-title'):a('data-asr-popup-heading');if(typeof t==='string')o.title=t;
   for(var i=1;i<HK.length;i++){var v=opt[HK[i]]!=null?opt[HK[i]]:a('data-asr-popup-'+HK[i]);if(typeof v==='string')o[HK[i]]=v}return o}
+// The header's Google font: the page's own when it already has that family (self-hosted pages carry every basic Latin
+// letter), else a stylesheet from this site cut to Latin letters plus the header's other characters (/api/font/css).
+function webfont(h,fr){if(typeof h!=='string'||!/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(h)||fonts[h])return;fonts[h]=1;
+  var fam='',has=0,x={},t='',hh=fr.h||{};try{fam=decodeURIComponent(h.split('family=')[1].split(/[:&;]/)[0]).replace(/\\+/g,' ')}catch(e){}
+  try{d.fonts.forEach(function(f){if(f.family.replace(/["']/g,'')===fam)has=1})}catch(e){}if(has)return;
+  for(var i=0;i<HK.length;i++){var v=HK[i]!=='image'&&typeof hh[HK[i]]==='string'?hh[HK[i]]:'';for(var c=0;c<v.length&&t.length<200;c++){var ch=v.charAt(c);if(ch>'~'&&!x[ch]){x[ch]=1;t+=ch}}}
+  var lk=d.createElement('link');lk.rel='stylesheet';lk.href=O+'/api/font/css?h='+encodeURIComponent(h)+(t?'&t='+encodeURIComponent(t.split('').sort().join('')):'');d.head.appendChild(lk)}
 function hset(o,k){return o&&typeof o[k]==='string'&&(o[k]!==''||k==='kicker')}
 function hmerge(given,dflt){var h={};for(var i=0;i<HK.length;i++){var k=HK[i];if(hset(given,k))h[k]=given[k];else if(hset(dflt,k))h[k]=dflt[k]}return h}
 function gap(){return (w.innerWidth||800)<480?8:16}

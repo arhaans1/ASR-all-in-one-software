@@ -1003,8 +1003,9 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   budget 50 KB, checked by `build-form-lite.mjs --check` in `next build` and by `test/form-lite.test.ts`), which takes
   over that HTML. It's the same `PublicForm` the app uses, built with Preact instead of React, so every form feature
   works the same. Phone numbers: countries and dial codes are built in; libphonenumber's metadata
-  (`/_asr/phone-meta.<hash>.json`, 19 KB gzipped) is fetched once the form shows, and until then numbers get a rough
-  length check (the server checks them again). Without a theme font, the form uses the device's sans-serif instead of
+  (`/_asr/phone-meta.<hash>.json`, 19 KB gzipped) is fetched the first time a phone field gets focus (forms, and the
+  booking widget on light section pages; `form-lite/phone-focus.ts`), and until then numbers get a rough length check
+  (the server checks them again). Without a theme font, the form uses the device's sans-serif instead of
   downloading the app's font. Files under `/_asr/` are cached for a year (their names carry a hash) and are never
   rewritten or sent through the proxy. The outputs are built before `next dev`, `next build`, typecheck and tests, and
   aren't committed. A closed pop-up stays loaded unless it was submitted.

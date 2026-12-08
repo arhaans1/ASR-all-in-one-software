@@ -4,7 +4,7 @@
  * whole Next.js app.
  *
  * - public/_asr/form-lite.<hash>.js: the browser script (it takes over the server's HTML).
- * - public/_asr/phone-meta.<hash>.json: libphonenumber's metadata, fetched once a form with a phone field shows.
+ * - public/_asr/phone-meta.<hash>.json: libphonenumber's metadata, fetched once a phone field gets focus.
  * - public/_asr/page/page-lite.<hash>.js and its chunks: the section pages' browser script (an ES module; booking,
  *   forms and the pop-up are chunks loaded when a page shows them).
  * - src/page-lite/generated/: the pages' server half, stylesheet (Tailwind from the files the page script is built
