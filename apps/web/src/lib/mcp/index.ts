@@ -25,6 +25,7 @@ import { trackingTools } from "./tools-tracking";
 import { paymentGatewayTools } from "./tools-payment-gateway";
 import { projectTools } from "./tools-projects";
 import { prospectingTools } from "./tools-prospecting";
+import { settingsTools } from "./tools-settings";
 import { socialTools } from "./tools-social";
 import { studioTools } from "./tools-studio";
 import { whatsappTools } from "./tools-whatsapp";
@@ -66,6 +67,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   socialTools(tool, ctx);
   communityTools(tool, ctx);
   prospectingTools(tool, ctx);
+  settingsTools(tool, ctx);
   pageTools(tool, ctx);
   pageManageTools(tool, ctx);
   domainTools(tool, ctx);

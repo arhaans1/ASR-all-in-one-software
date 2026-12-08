@@ -405,6 +405,20 @@ from the planner's publisher at their time. There's no "post now".
 | `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
 | `delete_social_feed` | Removes the feed; posts it made stay. |
 
+## Email signature and agency menu links
+
+Both run as the connected person: the signature is their own profile row; menu links need an agency owner
+(`white_label.manage`; others are refused by RLS).
+
+| Tool | What it does |
+|---|---|
+| `get_email_signature` | The person's email signature (null when none) and the page link. |
+| `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
+| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
+| `move_menu_link` | `direction` up or down. |
+| `delete_menu_link` | Removes it from every client account. |
+
 ## Website audits (agency Prospecting)
 
 For agency members (docs/PROSPECTING.md). Audits are saved for the agency team.
