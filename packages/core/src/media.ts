@@ -29,6 +29,8 @@ export const mediaUploadInput = z.object({
   width: z.number().int().min(1).max(20000).nullable().optional(),
   height: z.number().int().min(1).max(20000).nullable().optional(),
   folder: z.enum(MEDIA_FOLDERS).default("other"),
+  /** The Library folder to put it in; left out, the agency's template files it by category (or Unfiled). */
+  folderId: z.string().uuid().nullable().optional(),
   funnelId: z.string().uuid().nullable().optional(),
   tags: z.array(tag).max(20).default([]),
 });
@@ -79,12 +81,12 @@ export async function registerMediaUpload(tx: UserTx, scope: { agencyId: string;
   try {
     const [row] = await tx
       .insert(mediaAssets)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId: d.funnelId ?? null, folder: d.folder, name: d.name, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, width: d.width ?? null, height: d.height ?? null, tags: d.tags, createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId: d.funnelId ?? null, folder: d.folder, folderId: d.folderId ?? null, name: d.name, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, width: d.width ?? null, height: d.height ?? null, tags: d.tags, createdBy: scope.userId })
       .returning({ id: mediaAssets.id });
     return row!.id;
   } catch (error) {
     const code = (error as { cause?: { code?: string } }).cause?.code;
-    if (code === "42501") throw new UserFacingError("You can't add files to this library.");
+    if (code === "42501") throw new UserFacingError("You can't add files to this Library.");
     if (code === "23505") throw new UserFacingError("That file is already in the library.");
     throw error;
   }

@@ -97,3 +97,14 @@ export function timeLeft(endsAt: string, now = Date.now()): { days: number; hour
   const left = Math.max(0, Math.floor((t - now) / 1000));
   return { days: Math.floor(left / 86_400), hours: Math.floor((left % 86_400) / 3600), minutes: Math.floor((left % 3600) / 60), seconds: left % 60, done: left === 0 };
 }
+
+/** Google's public map embed and a directions link for an address (no key needed). Null without an address. */
+export function mapLinks(address: string, zoom: number): { embed: string; directions: string } | null {
+  const q = address.trim();
+  if (!q) return null;
+  const z = Math.min(20, Math.max(3, Math.round(zoom) || 15));
+  return {
+    embed: `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`,
+    directions: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`,
+  };
+}

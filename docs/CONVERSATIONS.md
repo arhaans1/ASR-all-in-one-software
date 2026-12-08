@@ -97,7 +97,8 @@ there are none, and with an approved WhatsApp template. Code: `listShareLinks` a
   line when it's sent or scheduled, so the thread shows exactly what the contact got. Untick it for a quick reply.
   Without a signature the composer links to the page instead.
 - Only inbox emails: notes, WhatsApp, broadcasts, automations and the MCP tools don't add it (`signature` is false
-  unless the composer asks).
+  unless the composer asks). The AI connector can read and change the person's signature (`get_email_signature`,
+  `set_email_signature`).
 - Database: `profiles.email_signature` (0379, with a length check); `profiles_update` already limits people to their
   own row. Code: `packages/core/src/email-signature.ts` (`getEmailSignature`, `saveEmailSignature`, `withSignature`),
   used by `queueMessage`.
