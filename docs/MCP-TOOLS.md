@@ -348,6 +348,23 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 
+## Payments: refunds, subscriptions, tax invoices, gateways
+
+The rest of the Payments page. Needs the Payments module; the database checks the refund / manage-payments permissions, and gateway calls use the client's own keys as the app's trusted server step, after the person's request is recorded. Ids are checked to belong to the account. Amounts are in rupees (or the currency's main unit).
+
+| Tool | What it does |
+|---|---|
+| `list_subscriptions` | Subscriptions and instalment plans, newest first (`contact_id` optional): status (pending, active, past_due, cancelled, completed), price, payments made, period end and whether it ends then. |
+| `list_refunds` | Refunds of the account or one `order_id`: amount, reason, status, error, whether access was taken away. |
+| `list_tax_invoices` | GST tax invoices and credit notes (number, date, total) with links to open them in the app. |
+| `refund_order` | `order_id`, `amount` (leave out: everything not refunded yet), `reason`, `revoke_access`. Sent to the gateway at once; a gateway error is the tool's error. Only when the user clearly asks. |
+| `cancel_subscription` | `subscription_id`, `when` `period_end` (default) or `now`, at the gateway. |
+| `change_subscription_plan` | `subscription_id`, `product_id` (a plan in the same plan group): dearer plans start now (the gateway charges the difference), cheaper ones at the next renewal. |
+| `issue_order_invoice` | `order_id`: the GST tax invoice for a paid order without one (needs the business profile's GSTIN, legal name and address, and GST on the product). Returns its link. |
+| `issue_credit_note` | `refund_id`: the GST credit note for a refund that went through once the order had its invoice. Returns its link. |
+| `duplicate_product` | `product_id`: a copy with its own checkout link; change it with `update_product`. |
+| `disconnect_payment_gateway` | `provider` (e.g. `razorpay`): deletes the saved keys, so its checkouts, refunds and subscription changes stop until it's connected again. |
+| `delete_meta_dataset` | `dataset_id` (admins): removes a Meta dataset; the site falls back to none and funnels using it stop loading the Pixel. Switching one on or off is `save_meta_dataset` `enabled`. |
 ## Pages and funnels: details, copies, code, deleting and split tests
 
 The rest of what the page and funnel editors do. Needs the Funnels module; deleting a funnel is admin-only. Page ids come from `list_pages`, funnel ids from `list_funnels`.
