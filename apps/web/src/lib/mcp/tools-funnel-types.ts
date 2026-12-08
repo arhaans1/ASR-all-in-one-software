@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  addBuiltinFunnelType,
   archiveAgencyFunnelType,
   createAgencyFunnelType,
   FUNNEL_KIND_KEYS,
@@ -8,6 +9,7 @@ import {
   getAgencyFunnelType,
   getAgencyOnboardingSteps,
   listAgencyFunnelTypes,
+  missingBuiltinFunnelTypes,
   reorderAgencyFunnelTypes,
   saveOnboardingSteps,
   updateAgencyFunnelType,
@@ -37,12 +39,14 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "list_agency_funnel_types",
     "An agency's funnel types: what its client accounts can pick (New client account, set_funnel_type, launch_project) and the project each launches. " +
-      "customised false means the agency still uses the built-in list (the first change copies it).",
+      "customised false means the agency still uses the built-in list (the first change copies it). missingBuiltin lists built-in types an agency's own copy " +
+      "doesn't have (add them with add_builtin_agency_funnel_type).",
     { agency_id: z.uuid(), include_archived: z.boolean().default(false) },
     async ({ agency_id, include_archived }) => {
       await member(agency_id);
-      const { customised, types } = await ctx.as((tx) => listAgencyFunnelTypes(tx, agency_id, { includeArchived: include_archived }));
-      return { customised, types: types.map(summary), settingsUrl: settingsUrl(agency_id) };
+      const { customised, types } = await ctx.as((tx) => listAgencyFunnelTypes(tx, agency_id, { includeArchived: true }));
+      const missingBuiltin = customised ? missingBuiltinFunnelTypes(types).map((t) => ({ key: t.key, name: t.name, builderType: t.builderType })) : [];
+      return { customised, types: types.filter((t) => include_archived || !t.archived).map(summary), missingBuiltin, settingsUrl: settingsUrl(agency_id) };
     },
     { readOnly: true },
   );
@@ -123,6 +127,18 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
       await member(agency_id);
       await ctx.as((tx) => archiveAgencyFunnelType(tx, agency_id, key, archived));
       return { key, archived };
+    },
+  );
+
+  tool(
+    "add_builtin_agency_funnel_type",
+    "Add a built-in funnel type (a key from missingBuiltin in list_agency_funnel_types, e.g. lead_gen or blank) to an agency that customised its list, at the end with its " +
+      "built-in task template. An archived copy is brought back instead. Agencies still on the built-in list already have every built-in type.",
+    { agency_id: z.uuid(), key: z.string().min(2).max(64) },
+    async ({ agency_id, key }) => {
+      await member(agency_id);
+      const type = await ctx.as((tx) => addBuiltinFunnelType(tx, agency_id, key));
+      return { type: summary(type), settingsUrl: settingsUrl(agency_id) };
     },
   );
 

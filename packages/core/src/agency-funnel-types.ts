@@ -118,6 +118,38 @@ export async function createAgencyFunnelType(tx: UserTx, agencyId: string, input
   return rowToType(row!);
 }
 
+/**
+ * Adds a built-in funnel type the agency's own list doesn't have (one added to the built-in list after the agency
+ * customised, like Lead generation and Start from scratch) at the end of the list. An archived copy is brought back
+ * instead. Returns it.
+ */
+export async function addBuiltinFunnelType(tx: UserTx, agencyId: string, key: string): Promise<AgencyFunnelType> {
+  const builtin = BUILTIN_FUNNEL_TYPES.find((t) => t.key === normalizeFunnelKey(key));
+  if (!builtin) throw new UserFacingError("That isn't one of the built-in funnel types.");
+  if (await customiseFunnelTypes(tx, agencyId)) return builtin;
+  const rows = await tx.select({ key: agencyFunnelTypes.key, position: agencyFunnelTypes.position, archivedAt: agencyFunnelTypes.archivedAt }).from(agencyFunnelTypes).where(eq(agencyFunnelTypes.agencyId, agencyId));
+  const existing = rows.find((r) => r.key === builtin.key);
+  if (existing) {
+    if (existing.archivedAt) await archiveAgencyFunnelType(tx, agencyId, builtin.key, false);
+    return (await getAgencyFunnelType(tx, agencyId, builtin.key))!;
+  }
+  const [row] = await guarded(() =>
+    tx
+      .insert(agencyFunnelTypes)
+      .values({
+        agencyId,
+        key: builtin.key,
+        name: builtin.name,
+        projectName: builtin.projectName,
+        builderType: builtin.builderType,
+        template: builtin.template,
+        position: rows.reduce((m, r) => Math.max(m, r.position + 1), 0),
+      })
+      .returning(),
+  );
+  return rowToType(row!);
+}
+
 /** After an update that changed nothing: the type is missing, or RLS hid the row from someone who can't change it. */
 async function missingOrDenied(tx: UserTx, agencyId: string, key: string): Promise<never> {
   const [row] = await tx.select({ key: agencyFunnelTypes.key }).from(agencyFunnelTypes).where(and(eq(agencyFunnelTypes.agencyId, agencyId), eq(agencyFunnelTypes.key, key)));

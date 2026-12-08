@@ -96,7 +96,7 @@ describe("MCP add_funnel_step", () => {
     await tool({ funnel_id: FUNNEL, name: "Welcome", position: 1, publish: false });
     await tool({ funnel_id: FUNNEL, name: "Group", url: "{{funnel.whatsapp_group_link}}", publish: false });
     expect(calls).toEqual([
-      ["add", { kind: "page", name: "Welcome", afterStepId: null }],
+      ["add", { kind: "page", name: "Welcome", copyPageId: null, afterStepId: null }],
       ["move", "new", 0],
       ["add", { kind: "link", name: "Group", url: "{{funnel.whatsapp_group_link}}", afterStepId: "s2" }],
     ]);

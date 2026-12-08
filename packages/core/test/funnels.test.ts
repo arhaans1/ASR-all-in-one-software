@@ -73,7 +73,8 @@ describe("all templates (data)", () => {
           expect(new Set(built.steps.map((s) => s.id)).size, `${tpl!.type} ${wf.key} ids`).toBe(built.steps.length);
           for (const s of built.steps) {
             expect(stepSchema.safeParse(s).success, `${tpl!.type} ${wf.key} ${s.id}`).toBe(true);
-            if (s.type === "send_email") expect(s.body.startsWith("[EDIT]")).toBe(true);
+            // Lead generation's delivery email is ready to send as it is (the funnel can go live straight away).
+            if (s.type === "send_email" && !(tpl!.type === "lead_gen" && s.id === "lg-email")) expect(s.body.startsWith("[EDIT]"), `${tpl!.type} ${s.id}`).toBe(true);
           }
           if (whatsappChannel === "none") expect(built.steps.map((s) => s.type)).not.toContain("send_whatsapp");
         }
