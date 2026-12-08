@@ -344,14 +344,18 @@ function DealFields({
   deal,
   defaultStageId,
   dealFields,
+  lostReasons = [],
 }: {
   contacts: ContactOption[];
   stages: BoardStage[];
   deal?: BoardDeal;
   defaultStageId?: string;
   dealFields: CustomFieldDef[];
+  /** The account's most used lost reasons, offered as one-click choices. */
+  lostReasons?: string[];
 }) {
   const [status, setStatus] = useState<DealStatus>(deal?.status ?? "open");
+  const [lostReason, setLostReason] = useState(deal?.lostReason ?? "");
   return (
     <>
       <Field label="Deal name" name="title" defaultValue={deal?.title} required placeholder="Website + ads package" autoFocus={!deal} />
@@ -392,7 +396,23 @@ function DealFields({
           {status === "lost" ? (
             <div>
               <Label htmlFor="deal-lost">Why was it lost?</Label>
-              <Textarea id="deal-lost" name="lostReason" defaultValue={deal.lostReason ?? ""} rows={2} placeholder="Budget, timing, chose a competitor…" />
+              <Textarea id="deal-lost" name="lostReason" value={lostReason} onChange={(e) => setLostReason(e.target.value)} rows={2} maxLength={500} placeholder="Budget, timing, chose a competitor…" />
+              {lostReasons.length ? (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Reasons used before">
+                  <span className="text-xs text-muted">Used before:</span>
+                  {lostReasons.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setLostReason(r)}
+                      aria-pressed={lostReason.trim().toLowerCase() === r.toLowerCase()}
+                      className="rounded-full border border-line px-2 py-0.5 text-xs text-ink hover:bg-surface-muted aria-pressed:border-brand aria-pressed:bg-brand/10"
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </>
@@ -418,7 +438,10 @@ export function Board({
   people,
   knownTags,
   workflows,
+  lostReasons = [],
 }: {
+  /** The account's most used lost reasons, offered when a deal is marked lost. */
+  lostReasons?: string[];
   /** A deal to open on arrival (`?deal=`). */
   openDealId?: string;
   subAccountId: string;
@@ -643,7 +666,7 @@ export function Board({
               className="space-y-4"
               onSuccess={() => setSelected(null)}
             >
-              <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} />
+              <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} lostReasons={lostReasons} />
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
             {access.contacts ? <DealRecords key={`records-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} /> : null}

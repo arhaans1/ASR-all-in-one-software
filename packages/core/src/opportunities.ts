@@ -241,6 +241,25 @@ export async function setOpportunityStatus(
   return rows.length > 0;
 }
 
+/**
+ * The account's most used lost reasons (the same reason typed differently counted once, as in the Deals closed report),
+ * offered as one-click choices when a deal is marked lost, so reasons stay consistent (GoHighLevel's lost reason list).
+ * Counted as the person (RLS).
+ */
+export async function commonLostReasons(tx: UserTx, subAccountId: string, limit = 8): Promise<string[]> {
+  // Each group shows its most used spelling, preferring one that isn't all capitals and starts with a capital.
+  const rows = await tx.execute<{ reason: string }>(sql`
+    with spellings as (
+      select btrim(lost_reason) as s, count(*) as n from opportunities
+      where sub_account_id = ${subAccountId} and status = 'lost' and nullif(btrim(coalesce(lost_reason, '')), '') is not null
+        and length(btrim(lost_reason)) <= 80
+      group by 1
+    )
+    select (array_agg(s order by n desc, (s = upper(s) and s <> lower(s)), (left(s, 1) <> upper(left(s, 1))), s))[1] as reason
+    from spellings group by lower(s) order by sum(n) desc, 1 limit ${limit}`);
+  return rows.map((r) => r.reason);
+}
+
 export async function listContactOpportunities(tx: UserTx, subAccountId: string, contactId: string) {
   return tx
     .select({
