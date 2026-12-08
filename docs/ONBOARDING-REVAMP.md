@@ -303,7 +303,7 @@ Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) 
 | 1 | Funnel types, Launch project | 0500, 0501 | merged (#417) |
 | 2 | Dashboard tabs, Project overview, redirects | none | merged (#419) |
 | 3 | Onboarding wizard | none | merged (#425) |
-| 4 | Library + Client delivery foundation | 0502, 0503 | in review (#428) |
+| 4 | Library + Client delivery foundation | 0502, 0503 | merged (#428) |
 | 5 | Account types | | planned |
 | 6 | Funnel types and task templates per agency | | planned |
 | 7 | Onboarding steps and Meta access per agency | | planned |
