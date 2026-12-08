@@ -34,6 +34,7 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `rename_pipeline_stage` | New `name` for `stage_id` (unique in its pipeline, ignoring case). |
 | `reorder_pipeline_stages` | Every stage id of the pipeline, once each, in the new order. |
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
+| `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
 
 Every pipeline reply is `{ id, name, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
@@ -234,24 +235,8 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 |---|---|
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
 | `duplicate_funnel` | `funnel_id`: a draft copy named "<name> (copy)" with its own pages (drafts at addresses based on the new name), forms (paused), automations (drafts), pipeline and webinar, every id and link swapped, like Duplicate in the app. Returns the copy's id, link and steps. |
+| `copy_funnel_to_account` | `funnel_id`, `target_sub_account_id` (another client account of the same agency; admin of both): the same copy as `duplicate_funnel`, made there, keeping the name and page addresses. The offer product, calendar and Meta dataset are cleared and checkout / upsell steps lose their product; `gaps` lists what to set again. Returns the copy's id, account, link and steps. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
-
-## Page sections
-
-Needs the Funnels module. Pages made of sections are built with `create_page` / `update_section` (see `list_section_types`).
-
-| Tool | What it does |
-|---|---|
-| `copy_section` | `from_page_id`, `section_id` (from `get_page`), `to_page_id` (the same page makes a copy on it) and optional `position` (0 = top; default the end). The copy gets a new id and goes into the target's draft; returns `sectionId`, `type` and the target's `editorUrl`. Refused for website (HTML) pages and pages already at 40 sections (docs/FUNNELS.md "Copying a section to another page"). |
-
-## Manual actions
-
-The "Manual action" automation step's queue (docs/AUTOMATIONS-MCP.md "Manual actions").
-
-| Tool | What it does |
-| --- | --- |
-| `list_manual_actions` | Calls, WhatsApp messages and emails waiting for the team (`view`: `pending`, `done`, `skipped`; `assignee`: `"me"`, `"unassigned"` or a user id; `contact_id`), with the contact's phone and email, the automation, who it's given to, and who finished it. |
-| `finish_manual_action` | Marks up to 200 actions `done` or `skipped` with an optional `note`; their automations carry on at once. |
 
 ## Global sections
 
@@ -300,6 +285,7 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 | `add_redirect` | `path` (the old address, e.g. `/old-offer`; a pasted link is cut to its address), `target` (a path on the domain or a full link), optional `permanent` (default true = 301; false = 302). Saving the same address again changes its target. |
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
 | `set_page_seo` | `page_id`, optional `title`, `description`, `image_url` (https share image; null removes it) and `noindex` (hide from search engines and the sitemap). Omitted fields are kept; live once the page is published. |
+| `set_page_fonts` | `page_id`, optional `heading_font` and `body_font`: any Google font name (Poppins, DM Sans, Playfair Display…), loaded on the page; null or "" goes back to Modern / Classic. Omitted fields are kept; live once the page is published. Section pages only. |
 | `set_site_settings` | `not_found_page_id` (one of the account's pages, shown with status 404 at missing addresses; null = the standard page) and `favicon_url` (https image, e.g. from `upload_media`; null removes it). Omitted fields are kept. |
 | `set_robots_txt` | `robots_txt` (empty = the default, allow everything); a `Sitemap:` line is added when the text has none. Returns what `/robots.txt` now serves. |
 
@@ -381,7 +367,9 @@ in the database, as in the app.
 | Tool | What it does |
 |---|---|
 | `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
-| `list_support_tickets` | Tickets you can see (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
+| `ask_support` | Ask ASR's help assistant (`question`; a new chat needs `sub_account_id` or `agency_id`, the next questions `conversation_id`). Answers from the help articles: `answer`, `articles`, `confident`, `suggest_human`. Once a person has the chat it returns its `status` only (they answer in the app and by email). |
+| `request_human_support` | Hand a chat (`conversation_id`) to ASR's support team; `as_ticket` turns it into a ticket. |
+| `list_support_tickets` | Tickets you can see, and chats handed to a person (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
 | `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
 | `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
 | `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |

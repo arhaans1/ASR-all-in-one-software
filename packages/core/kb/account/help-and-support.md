@@ -1,6 +1,6 @@
 ---
 title: Help and support
-summary: Find step-by-step guides for every part of the app, and contact support with a ticket when you need a person.
+summary: Find step-by-step guides for every part of the app, ask the help assistant, and reach the support team in a chat or with a ticket.
 area: support
 position: 350
 ---
@@ -31,6 +31,31 @@ pages and websites, automations, payments and so on. Each card shows what the gu
 - Links to other guides open inside the account you're in, so you never lose your place.
 - **← Help** at the top takes you back to the list.
 - The date at the bottom shows when the guide was last updated.
+
+## Ask the help assistant
+
+**Ask for help** at the bottom of the menu (above your name) opens a chat in the corner of the screen.
+
+1. Type your question, for example `How do I add a team member?`, and press **Enter** (**Shift + Enter** starts a new
+   line).
+2. The assistant answers from these guides and links the ones it used. Click a link to read the whole guide.
+3. Ask a follow-up question in the same chat. It remembers what you asked.
+
+Under each answer:
+
+- **Talk to a person** passes the chat to the support team. They answer in the same chat (it checks for new replies
+  while it's open) and by email, so you can close it and come back: **Ask for help** opens the chat where you left it.
+- **Raise a ticket** turns the chat into a ticket, with the usual ticket emails. With a person, **Turn it into a
+  ticket** does the same.
+
+**New chat** starts again. A chat that's been marked solved closes by itself.
+
+The assistant only knows what's in the guides, not your account's data. For billing, something that's broken, or
+anything about your own contacts, pages or payments, pass it to a person. You can ask it 50 questions a day; after that,
+or if it can't answer just now, it shows the guides that match your question and offers a person instead. You can start
+up to 20 chats an hour.
+
+Chats handed to a person also show in **Help → Your tickets**, marked **Chat**.
 
 ## Contact support
 
@@ -74,6 +99,8 @@ can look things up in the same guides:
 
 - `search_help_articles`: searches the guides (or lists them all).
 - `get_help_article`: reads one guide in full.
+- `ask_support`: asks the help assistant (pass `conversation_id` to carry on the same chat).
+- `request_human_support`: passes that chat to the support team, or turns it into a ticket (`as_ticket`).
 - `create_support_ticket`: raises a ticket for this account (`sub_account_id`), with a subject and message.
 - `list_support_tickets`, `get_support_ticket`: your tickets and their conversations.
 - `reply_support_ticket`, `solve_support_ticket`: reply, or mark one solved.
@@ -86,8 +113,11 @@ So you can ask your AI app "how do I set up a booking calendar?" and it answers 
 menu item mentioned in a guide may be missing for you. Ask your agency to turn it on, or to check your role's
 permissions.
 
-**I can't find a guide for something.** Try other words (for example "deal" instead of "opportunity"). If you still
-can't find it, use **Contact support** (or ask your agency).
+**I can't find a guide for something.** Try other words (for example "deal" instead of "opportunity"), or ask the
+help assistant. If you still can't find it, use **Talk to a person** or **Contact support** (or ask your agency).
+
+**I don't see Ask for help.** Like **Contact support**, it's there only when you can contact ASR's support team. Your
+agency may look after support for this account itself.
 
 **I replied by email but nothing showed up.** Reply from the same email address you sign in with, to the support
 email itself (keep its reply address). Replies from other addresses aren't added, to keep tickets private.

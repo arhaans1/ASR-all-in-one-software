@@ -32,8 +32,10 @@ test("inbox: tick conversations and change them all at once", async ({ page }) =
   await expect(page.getByText("3 conversations updated.")).toBeVisible();
   await expect.poll(async () => (await db`select count(*)::int as n from conversations where sub_account_id = ${subAccountId} and assigned_user_id is not null`)[0]!.n).toBe(3);
 
-  // Closing takes them off the Open list.
+  // Closing takes them off the Open list. The list refreshes after the last change: wait for it before ticking again.
+  await expect(bar).not.toContainText("selected");
   await page.getByLabel("Select Meera").check();
+  await expect(bar).toContainText("1 selected");
   await bar.getByLabel("Bulk action").selectOption("close");
   await bar.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByText("1 conversation updated.")).toBeVisible();

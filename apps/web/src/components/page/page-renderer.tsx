@@ -1,6 +1,7 @@
 "use client";
 
 import { buttonEventOf, mapLinks, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
+import { pageFonts } from "@asr/core/fonts";
 import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
 import { SOCIAL_NETWORKS } from "@asr/core/social-networks";
 import {
@@ -970,11 +971,15 @@ export function PageRenderer({
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
+  // Google fonts for headings and the rest (docs/FUNNELS.md "Page fonts"); unset keeps Modern / Classic.
+  const fonts = pageFonts(content.theme);
   const style = {
     "--p": p,
     "--on-p": onColor(p),
     // On dark pages a dark brand colour is hard to read as text; use white there.
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
+    ...(fonts.body ? { fontFamily: fonts.body } : {}),
+    ...(fonts.heading ? { "--page-heading-font": fonts.heading } : {}),
   } as CSSProperties;
   // What a form with "Match page" on takes from this page (docs/FORMS.md "Design").
   const look: PageLook = {
@@ -983,7 +988,7 @@ export function PageRenderer({
     text: dark ? "#ffffff" : "#0b0b10",
     buttonBg: p,
     buttonText: onColor(p),
-    ...(content.theme.font === "serif" ? { font: "serif" } : {}),
+    ...(fonts.body ? { font: content.theme.bodyFont!.trim() } : content.theme.font === "serif" ? { font: "serif" } : {}),
   };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
@@ -996,9 +1001,14 @@ export function PageRenderer({
       className={cn(
         "min-h-full antialiased",
         dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",
-        content.theme.font === "serif" && "font-serif",
+        content.theme.font === "serif" && !fonts.body && "font-serif",
+        fonts.heading && "page-heading-font",
       )}
     >
+      {/* React puts these in <head> once each; display=swap shows text at once in the fallback font. */}
+      {fonts.hrefs.map((href) => (
+        <link key={href} rel="stylesheet" href={href} precedence="default" />
+      ))}
       {content.sections.map((s, i) => {
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
         // and "#contact" goes to the last section (the usual call to action).

@@ -12,7 +12,7 @@ export default async function SubAccountTicketsPage({ params }: { params: Promis
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
   const { threads, canOpen } = await asUser(async (tx, user) => ({
-    threads: await listSupportThreads(tx, user.sub, { subAccountId, kind: "ticket", limit: 200 }),
+    threads: await listSupportThreads(tx, user.sub, { subAccountId, kind: "customer", limit: 200 }),
     canOpen: await supportCanOpen(tx, ctx.agency.id, subAccountId),
   }));
   const base = `/s/${subAccountId}/help/tickets`;

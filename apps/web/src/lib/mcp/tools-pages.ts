@@ -19,6 +19,7 @@ import {
   getForm,
   getPage,
   cleanPopupImage,
+  copyFunnelToAccount,
   copySectionToPage,
   instantiateFunnelTemplate,
   listDomains,
@@ -39,6 +40,8 @@ import {
   saveHtmlPage,
   savePageContent,
   setPageSeo,
+  setPageFonts,
+  storedThemeSchema,
   sectionSchema,
   SECTION_LABELS,
   unpublishPage,
@@ -51,7 +54,8 @@ import { requireModuleAccess } from "./access";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-const pageBody = aiPageSchema.omit({ title: true });
+/** The AI page shape, plus the optional heading / body fonts (docs/FUNNELS.md "Page fonts"). */
+const pageBody = aiPageSchema.omit({ title: true }).extend({ theme: storedThemeSchema });
 
 /** Pages & funnels: build pages from typed sections, then publish. */
 export function pageTools(tool: ToolFn, ctx: McpCtx) {
@@ -214,7 +218,11 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const current = await getPage(tx, a.scope.subAccountId, page_id);
       if (current?.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
       // The share image and "hide from search engines" (set_page_seo) are kept.
-      await savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: { ...current?.content.seo, ...page.seo }, sections: withIds(page.sections), popup: current?.content.popup ?? null });
+      // Fonts left out of the theme are kept (set_page_fonts or "" clears them).
+      const fonts = { headingFont: current?.content.theme.headingFont, bodyFont: current?.content.theme.bodyFont };
+      const theme = { ...Object.fromEntries(Object.entries(fonts).filter(([, v]) => v)), ...page.theme };
+      for (const k of ["headingFont", "bodyFont"] as const) if (!theme[k]) delete theme[k];
+      await savePageContent(tx, a.scope.subAccountId, page_id, { theme, seo: { ...current?.content.seo, ...page.seo }, sections: withIds(page.sections), popup: current?.content.popup ?? null });
     });
     return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
   });
@@ -234,6 +242,22 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const seo = await ctx.as((tx) => setPageSeo(tx, a.scope.subAccountId, page_id, { title, description, image: image_url, noindex }));
       return { ok: true, seo, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
+    },
+  );
+
+  tool(
+    "set_page_fonts",
+    'Set a section page\'s fonts (GHL\'s typography): heading_font for headings, body_font for text, buttons and forms that match the page. Any Google font name (e.g. Poppins, DM Sans, Playfair Display, Montserrat), loaded on the page automatically; null or "" goes back to the page\'s Modern / Classic font. Omitted fields are kept. Publish the page to make it live. Not for website (HTML) pages.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      heading_font: z.string().max(40).nullable().optional(),
+      body_font: z.string().max(40).nullable().optional(),
+    },
+    async ({ sub_account_id, page_id, heading_font, body_font }) => {
+      const a = await ctx.account(sub_account_id);
+      const theme = await ctx.as((tx) => setPageFonts(tx, a.scope.subAccountId, page_id, { headingFont: heading_font, bodyFont: body_font }));
+      return { ok: true, headingFont: theme.headingFont ?? null, bodyFont: theme.bodyFont ?? null, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
     },
   );
 
@@ -398,6 +422,32 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           url: funnelUrl(sub, copy.id),
           steps: f.steps.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
           next: "Edit what should differ (update_funnel for the date and links, update_page, update_workflow), then publish_funnel.",
+        };
+      });
+    },
+  );
+
+  tool(
+    "copy_funnel_to_account",
+    "Copy a funnel into another client account of the same agency (admins of both), like Copy to account in the app: a draft with its own pages (same addresses where free), forms (paused), automations (drafts), pipeline and linked webinar, every id and link swapped to the copies. The offer product, booking calendar and Meta dataset belong to the first account, so they're cleared (and checkout / upsell steps lose their product): `gaps` lists what to set again with update_funnel / update_funnel_step in the other account.",
+    { ...subArg, funnel_id: z.uuid(), target_sub_account_id: z.uuid().describe("The client account to copy it to (from list_workspaces)") },
+    async ({ sub_account_id, funnel_id, target_sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can create and change funnels.");
+      const t = await ctx.account(target_sub_account_id);
+      if (!canManage(t.level)) throw new UserFacingError("You need to be an admin of the client account you copy to.");
+      return ctx.as(async (tx) => {
+        const copy = await copyFunnelToAccount(tx, a.scope, funnel_id, target_sub_account_id);
+        const f = (await getFunnel(tx, target_sub_account_id, copy.id))!;
+        return {
+          id: copy.id,
+          name: copy.name,
+          subAccountId: target_sub_account_id,
+          status: f.status,
+          gaps: copy.gaps,
+          url: funnelUrl(target_sub_account_id, copy.id),
+          steps: f.steps.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
+          next: "In the other account: set what gaps lists, check the automations' messages and sender, then publish_funnel.",
         };
       });
     },

@@ -3239,14 +3239,21 @@
     {
       "idx": 462,
       "version": "7",
-      "when": 1796701586932,
-      "tag": "0508_onboarding_steps",
+      "when": 1796703446404,
+      "tag": "0810_support_chat_fns",
       "breakpoints": true
     },
     {
       "idx": 463,
       "version": "7",
-      "when": 1796701587932,
+      "when": 1796704760939,
+      "tag": "0508_onboarding_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 464,
+      "version": "7",
+      "when": 1796704761939,
       "tag": "0509_onboarding_steps_fns",
       "breakpoints": true
     }
