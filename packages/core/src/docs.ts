@@ -147,6 +147,8 @@ function denied(error: unknown, message: string): never {
 }
 
 export type CreateDocInput = {
+  /** A new id chosen beforehand (its images are stored under it before the doc is saved). */
+  id?: string;
   title?: string | null;
   /** The body, in `format` (default html). */
   content?: string;
@@ -167,6 +169,7 @@ export async function createDoc(tx: UserTx, scope: Scope, input: CreateDocInput 
     const [row] = await tx
       .insert(docs)
       .values({
+        ...(input.id ? { id: input.id } : {}),
         agencyId: scope.agencyId,
         subAccountId: scope.subAccountId,
         title,
