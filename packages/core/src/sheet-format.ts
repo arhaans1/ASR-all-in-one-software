@@ -253,6 +253,8 @@ function cleanTab(raw: unknown, id: string, index: number, budget: { cells: numb
 /** The hyperlink plugin's links: only https / http / mailto (and links to places inside the sheet, "#…"). */
 function cleanResource(name: string, data: string): string | null {
   if (data.length > SHEET_LIMITS.resourceBytes) return null;
+  // Comments live in sheet_comments, not in the workbook (the editor adds them when it opens the sheet).
+  if (name === SHEET_COMMENT_RESOURCE) return null;
   if (name !== "SHEET_HYPER_LINK_PLUGIN") return data;
   try {
     const parsed = JSON.parse(data) as unknown;
@@ -469,4 +471,85 @@ export function stableJson(x: unknown): string {
     .sort()
     .map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`)
     .join(",")}}`;
+}
+
+// ── Comments in the editor ────────────────────────────────────────────────────────────────────────────────────────
+
+/** Univer's comment plugin keeps its threads in this workbook resource; the editor fills it from sheet_comments. */
+export const SHEET_COMMENT_RESOURCE = "SHEET_UNIVER_THREAD_COMMENT_PLUGIN";
+
+export type SheetCommentView = {
+  id: string;
+  body: string;
+  createdBy: string | null;
+  createdByName: string;
+  createdAt: string;
+  editedAt: string | null;
+};
+export type SheetCommentThreadView = SheetCommentView & { tabId: string; cell: string; resolved: boolean; replies: SheetCommentView[] };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** Univer's comment time format ("2026/12/08 14:05", local time). */
+const commentTime = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+/** A comment's text as a Univer document body. */
+export const commentBody = (text: string) => {
+  const t = text.replace(/\r\n?/g, "\n").replace(/\n/g, "\r");
+  const dataStream = `${t}\r\n`;
+  const paragraphs = [...dataStream.matchAll(/\r/g)].map((m) => ({ startIndex: m.index! }));
+  return { dataStream, paragraphs };
+};
+/** A Univer document body's plain text. */
+export function commentText(body: unknown): string {
+  const ds = isObj(body) && typeof body.dataStream === "string" ? body.dataStream : "";
+  return ds.replace(/\r\n$/, "").replace(/[\r\n]+$/, "").replace(/\r/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f]/g, "").trim();
+}
+
+/** The workbook with its comment threads, for the editor (threads on tabs that no longer exist are left out). */
+export function withSheetComments(wb: Workbook, threads: SheetCommentThreadView[]): Workbook {
+  const bySub: Record<string, unknown[]> = {};
+  for (const t of threads) {
+    if (!wb.sheets[t.tabId]) continue;
+    const item = (c: SheetCommentView, parentId?: string) => ({
+      id: c.id,
+      threadId: t.id,
+      ref: t.cell,
+      dT: commentTime(c.createdAt),
+      ...(c.editedAt ? { updateT: commentTime(c.editedAt), updated: true } : {}),
+      personId: c.createdBy ?? "unknown",
+      authorName: c.createdByName,
+      text: commentBody(c.body),
+      unitId: wb.id,
+      subUnitId: t.tabId,
+      ...(parentId ? { parentId } : {}),
+    });
+    (bySub[t.tabId] ??= []).push({ ...item(t), resolved: t.resolved, children: t.replies.map((r) => item(r, t.id)) });
+  }
+  const resources = (wb.resources ?? []).filter((r) => r.name !== SHEET_COMMENT_RESOURCE);
+  return { ...wb, resources: [...resources, { name: SHEET_COMMENT_RESOURCE, data: JSON.stringify(bySub) }] };
+}
+
+/** Where each comment thread is in a snapshot from the editor (Univer moves them when rows or columns change). */
+export function sheetCommentPlaces(snapshot: unknown): Record<string, { tabId: string; cell: string }> {
+  const out: Record<string, { tabId: string; cell: string }> = {};
+  const res = isObj(snapshot) && Array.isArray(snapshot.resources) ? snapshot.resources.find((r) => isObj(r) && r.name === SHEET_COMMENT_RESOURCE) : null;
+  if (!isObj(res) || typeof res.data !== "string") return out;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(res.data);
+  } catch {
+    return out;
+  }
+  if (!isObj(parsed)) return out;
+  for (const [tabId, list] of Object.entries(parsed)) {
+    if (!ID.test(tabId) || !Array.isArray(list)) continue;
+    for (const c of list) {
+      if (!isObj(c) || typeof c.threadId !== "string" || typeof c.ref !== "string") continue;
+      const cell = c.ref.toUpperCase();
+      if (/^[0-9a-f-]{36}$/i.test(c.threadId) && /^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(cell)) out[c.threadId.toLowerCase()] = { tabId, cell };
+    }
+  }
+  return out;
 }

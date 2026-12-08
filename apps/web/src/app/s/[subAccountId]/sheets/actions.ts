@@ -1,7 +1,16 @@
 "use server";
 
 import {
+  addSheetComment,
   createSheet,
+  deleteSheetComment,
+  editSheetComment,
+  listSheetComments,
+  moveSheetComments,
+  setSheetCommentResolved,
+  sheetCommentsStamp,
+  sheetCommentViews,
+  type SheetCommentThreadView,
   downloadSheetFile,
   importSheetFile,
   SHEET_FILE_MAX_BYTES,
@@ -112,9 +121,32 @@ export async function saveSheetAction(sub: string, sheetId: string, form: FormDa
       data = JSON.parse(json);
     }
     const title = form.has("title") ? formText(form, "title") : undefined;
-    const saved = await asUser((tx) => saveSheet(tx, scope, sheetId, { title, data, baseRevision }));
+    const places = parsePlaces(form.get("commentPlaces"));
+    const saved = await asUser(async (tx) => {
+      const out = await saveSheet(tx, scope, sheetId, { title, data, baseRevision });
+      // Comments the editor moved with their cells (rows or columns inserted or deleted).
+      if (places) await moveSheetComments(tx, sub, sheetId, places);
+      return out;
+    });
     return { revision: saved.revision, editedAt: saved.editedAt.toISOString(), title: saved.title };
   });
+}
+
+/** `{ threadId: { tabId, cell } }` from the editor, checked. */
+function parsePlaces(raw: FormDataEntryValue | null): Record<string, { tabId: string; cell: string }> | null {
+  if (typeof raw !== "string" || !raw || raw.length > 200_000) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const out: Record<string, { tabId: string; cell: string }> = {};
+    for (const [id, p] of Object.entries(parsed as Record<string, { tabId?: unknown; cell?: unknown }>).slice(0, 5000)) {
+      if (/^[0-9a-f-]{36}$/.test(id) && typeof p?.tabId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(p.tabId) && typeof p.cell === "string" && /^[A-Z]{1,3}[1-9][0-9]{0,5}$/.test(p.cell))
+        out[id] = { tabId: p.tabId, cell: p.cell };
+    }
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 /** The sheet as saved now (gzipped, base64): the editor merges it into unsaved changes, or shows it as is. */
@@ -133,13 +165,62 @@ export async function loadSheetAction(sub: string, sheetId: string): Promise<Res
   });
 }
 
-/** The 10-second check for other people's saves. */
-export async function sheetRevisionAction(sub: string, sheetId: string): Promise<Result<{ revision: number; title: string; binned: boolean }>> {
+/** The 10-second check for other people's saves (and comments). */
+export async function sheetRevisionAction(sub: string, sheetId: string): Promise<Result<{ revision: number; title: string; binned: boolean; comments: string }>> {
   return step("sheetRevision", async () => {
     await access(sub, "view");
-    const row = await asUser((tx) => getSheetRevision(tx, sub, sheetId));
+    const [row, comments] = await asUser((tx) => Promise.all([getSheetRevision(tx, sub, sheetId), sheetCommentsStamp(tx, sub, sheetId)]));
     if (!row) throw new UserFacingError("This sheet was deleted.");
-    return { revision: row.revision, title: row.title, binned: !!row.archivedAt };
+    return { revision: row.revision, title: row.title, binned: !!row.archivedAt, comments };
+  });
+}
+
+// ── Comments (docs/SHEETS.md "Comments"): from Univer's comment panel; anyone who can open the sheet comments. ──────
+
+/** The sheet's comment threads as the editor's panel shows them, and the stamp that changes with them. */
+export async function sheetCommentsAction(sub: string, sheetId: string): Promise<Result<{ threads: SheetCommentThreadView[]; stamp: string }>> {
+  return step("sheetComments", async () => {
+    await access(sub, "view");
+    return asUser(async (tx) => ({ threads: sheetCommentViews(await listSheetComments(tx, sub, sheetId)), stamp: await sheetCommentsStamp(tx, sub, sheetId) }));
+  });
+}
+
+export async function addSheetCommentAction(
+  sub: string,
+  sheetId: string,
+  input: { body: string; parentId?: string | null; tabId?: string | null; cell?: string | null },
+): Promise<Result<{ id: string; threadId: string }>> {
+  return step("addSheetComment", async () => {
+    const scope = await access(sub, "view");
+    const tab = typeof input.tabId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(input.tabId) ? input.tabId : null;
+    const made = await asUser((tx) =>
+      addSheetComment(tx, scope, sheetId, { body: String(input.body ?? "").slice(0, 20_000), parentId: input.parentId || null, tab, cell: typeof input.cell === "string" ? input.cell.slice(0, 20) : null }),
+    );
+    return { id: made.id, threadId: made.threadId };
+  });
+}
+
+export async function editSheetCommentAction(sub: string, commentId: string, body: string): Promise<Result> {
+  return step("editSheetComment", async () => {
+    const scope = await access(sub, "view");
+    await asUser((tx) => editSheetComment(tx, scope, commentId, String(body ?? "").slice(0, 20_000)));
+    return {};
+  });
+}
+
+export async function resolveSheetCommentAction(sub: string, commentId: string, resolved: boolean): Promise<Result> {
+  return step("resolveSheetComment", async () => {
+    await access(sub, "view");
+    await asUser((tx) => setSheetCommentResolved(tx, sub, commentId, !!resolved));
+    return {};
+  });
+}
+
+export async function deleteSheetCommentAction(sub: string, commentId: string): Promise<Result> {
+  return step("deleteSheetComment", async () => {
+    await access(sub, "view");
+    await asUser((tx) => deleteSheetComment(tx, sub, commentId));
+    return {};
   });
 }
 

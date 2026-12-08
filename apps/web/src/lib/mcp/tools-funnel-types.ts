@@ -7,20 +7,25 @@ import {
   funnelTypeTaskCount,
   getAgencyAccess,
   getAgencyFunnelType,
+  getAgencyIntakeForm,
   getAgencyOnboardingSteps,
+  isBuiltinIntakeSection,
+  isLockedIntakeField,
   listAgencyFunnelTypes,
   missingBuiltinFunnelTypes,
   reorderAgencyFunnelTypes,
+  saveIntakeForm,
   saveOnboardingSteps,
   updateAgencyFunnelType,
   UserFacingError,
   type AgencyFunnelType,
   type OnboardingStep,
+  type StoredIntakeSection,
 } from "@asr/core";
 import { z } from "zod";
 import type { McpCtx, ToolFn } from "./context";
 
-/** Funnel types with their task templates, and onboarding steps, per agency (Client delivery, docs/ONBOARDING-REVAMP.md §9). Agency scope only. */
+/** Funnel types with their task templates, onboarding steps and the onboarding form, per agency (Client delivery, docs/ONBOARDING-REVAMP.md §9). Agency scope only. */
 export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
   if (ctx.fixedSubAccountId) return; // old single-account keys have no agency scope
 
@@ -200,6 +205,94 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
       if (!reset && !steps) throw new UserFacingError("Pass steps, or reset true.");
       const saved = await ctx.as((tx) => saveOnboardingSteps(tx, agency_id, reset ? null : steps));
       return { customised: saved.customised, steps: saved.steps.map(stepOut) };
+    },
+  );
+
+  const formOut = (sections: StoredIntakeSection[]) =>
+    sections.map((s) => ({
+      key: s.key,
+      title: s.title,
+      description: s.description ?? null,
+      builtIn: isBuiltinIntakeSection(s.key),
+      questions: s.fields.map((f) => ({
+        key: f.key,
+        label: f.label,
+        kind: f.kind,
+        required: f.counted,
+        help: f.help ?? null,
+        example: f.placeholder ?? null,
+        builtIn: !f.key.startsWith("f_"),
+        locked: isLockedIntakeField(s.key, f.key),
+        ...(f.options ? { choices: f.options } : {}),
+        ...(f.columns ? { columns: f.columns, maxRows: f.maxRows } : {}),
+      })),
+    }));
+
+  tool(
+    "get_intake_form",
+    "An agency's client onboarding form (the questions a managed client answers in the Onboarding tab), section by section. " +
+      "Built-in sections and questions (builtIn true) keep what they do: logins are encrypted, the payment section connects Razorpay, the domain, payment and Meta sections and the form tick their onboarding steps. " +
+      "locked questions stay while their section is in the form. The agency's own sections have sec_ keys and questions f_ keys. " +
+      "The domain, payment and Meta sections only show to clients while their onboarding step is in get_onboarding_steps. customised false means the built-in form.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await member(agency_id);
+      const { customised, sections } = await ctx.as((tx) => getAgencyIntakeForm(tx, agency_id));
+      return { customised, sections: formOut(sections), settingsUrl: settingsUrl(agency_id) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "update_intake_form",
+    "Replace an agency's client onboarding form (all sections, in order, each with all its questions), or pass reset true to go back to the built-in form. " +
+      "Start from get_intake_form and send it back changed. Built-in sections and questions are matched by key: you can rename them (title, label), change help, example and required, reorder or remove them " +
+      "(locked questions are kept while their section is there). Your own questions take kind text, textarea, email, tel, url, select, multiselect (with choices: labels or {value, label}), checkbox or table (with columns and maxRows up to 50); " +
+      "pass back their key to keep answers already given (new ones get an f_ key, new sections a sec_ key). Up to 30 sections and 60 questions each. Clients see it straight away; answers already given stay saved. " +
+      "Needs client_delivery.manage (agency owner or admin).",
+    {
+      agency_id: z.uuid(),
+      reset: z.boolean().default(false),
+      sections: z
+        .array(
+          z.object({
+            key: z.string().max(60).optional(),
+            title: z.string().min(1).max(120),
+            description: z.string().max(500).nullish(),
+            questions: z
+              .array(
+                z.object({
+                  key: z.string().max(60).optional(),
+                  label: z.string().min(1).max(300),
+                  kind: z.string().max(30).optional(),
+                  required: z.boolean().default(false),
+                  help: z.string().max(500).nullish(),
+                  example: z.string().max(500).nullish(),
+                  choices: z.array(z.union([z.string(), z.object({ value: z.string().max(60).optional(), label: z.string() })])).max(50).nullish(),
+                  columns: z.array(z.union([z.string(), z.object({ key: z.string().max(60).optional(), label: z.string() })])).max(10).nullish(),
+                  maxRows: z.number().int().min(1).max(50).nullish(),
+                }),
+              )
+              .max(60)
+              .default([]),
+          }),
+        )
+        .max(30)
+        .optional(),
+    },
+    async ({ agency_id, reset, sections }) => {
+      await member(agency_id);
+      if (!reset && !sections) throw new UserFacingError("Pass sections, or reset true.");
+      const input = reset
+        ? null
+        : sections!.map((s) => ({
+            key: s.key,
+            title: s.title,
+            description: s.description,
+            fields: s.questions.map((q) => ({ key: q.key, label: q.label, kind: q.kind, counted: q.required, help: q.help, placeholder: q.example, options: q.choices, columns: q.columns, maxRows: q.maxRows })),
+          }));
+      const saved = await ctx.as((tx) => saveIntakeForm(tx, agency_id, input));
+      return { customised: saved.customised, sections: formOut(saved.sections) };
     },
   );
 }

@@ -656,7 +656,9 @@ Deleting never removes data straight away. It archives the place, which can be r
   `list_deleted_client_accounts`). Archived agencies are listed on `/admin`.
 - **Purge.** `app.purge_archived()` (`app_service` only) runs from the jobs tick every 15 minutes, a few places
   at a time. It deletes each sub-account or agency archived 7 days ago, with cascading deletes and
-  its audit rows, and writes one `purge` audit row. Files in Storage are not removed yet. The cut-off is
+  its audit rows, and writes one `purge` audit row. The tick then also deletes the place's files in Storage
+  (`purgeOrphanFiles`: `app.orphan_storage_files` lists files whose first folder is an id that is no longer a client
+  account or agency, and the Storage API removes them with the server key, up to 1,000 every 5 minutes). The cut-off is
   6 days 23 hours, so with the 15-minute tick everything is gone within 7 days (privacy policy).
 - **YouTube data goes at once** (migration 0464). Archiving a client account or agency deletes its
   `youtube_connections` rows, and deleting a connection row (Disconnect, or the archive) clears every webinar's

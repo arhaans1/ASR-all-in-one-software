@@ -4351,6 +4351,11 @@ describe("editing, archiving, restoring and purging agencies and client accounts
     expect(await t.admin.select().from(memberships).where(eq(memberships.agencyId, agency))).toEqual([]);
   });
 
+  it("only the service role can list Storage files of deleted places", async () => {
+    const rows = await t.admin.execute<{ role: string; ok: boolean }>(sql`select r as role, has_function_privilege(r, 'app.orphan_storage_files(integer)', 'execute') as ok from unnest(array['app_service', 'authenticated', 'anon']) r`);
+    expect(Object.fromEntries(rows.map((r) => [r.role, r.ok]))).toEqual({ app_service: true, authenticated: false, anon: false });
+  });
+
   it("YouTube data goes straight away: on disconnect, when the account or agency is archived, and the purge still works", async () => {
     const { youtubeConnections, webinars } = await import("../src/schema");
     const boss = await t.createUser("yt-boss@example.com");
@@ -4869,6 +4874,82 @@ describe("onboarding steps per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
     // Back to the built-in steps; audited.
     expect(await set(O.owner, null)).toHaveLength(1);
     const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'agency_delivery' and agency_id = ${O.agency} and actor_user_id = ${O.owner}`);
+    expect(audit[0]!.n).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("onboarding form per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
+  const F = {} as Record<"owner" | "staff" | "client" | "agency" | "sub", string>;
+
+  beforeAll(async () => {
+    const { agencyMembers } = await import("../src/schema");
+    F.owner = await t.createUser("form-owner@example.com");
+    F.staff = await t.createUser("form-staff@example.com");
+    F.client = await t.createUser("form-client@example.com");
+    F.agency = await as(F.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Form Agency', 'form-agency') as id`))[0]!.id);
+    await t.admin.insert(agencyMembers).values({ agencyId: F.agency, userId: F.staff, role: "staff" });
+    await t.admin.execute(sql`update memberships set role_id = (select id from roles where key = 'agency_staff' and agency_id is null) where user_id = ${F.staff} and agency_id = ${F.agency}`);
+    [F.sub] = await as(F.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: F.agency, name: "Form Client" }).returning({ id: subAccounts.id })).map((r) => r.id) as [string]);
+    await as(F.owner, (tx) => tx.insert(subAccountMembers).values({ agencyId: F.agency, subAccountId: F.sub, userId: F.client, role: "user", modules: ["onboarding"] }));
+  });
+
+  const form = [
+    { key: "contact", title: "About you", fields: [{ key: "firstName", label: "Your first name", kind: "text", counted: true }] },
+    { key: "domain", title: "Domain", fields: [{ key: "loginId", label: "Login", kind: "secret", counted: true }] },
+    {
+      key: "sec_goals",
+      title: "Your goals",
+      description: "What you want from us.",
+      fields: [
+        { key: "f_goal", label: "Main goal", kind: "textarea", counted: true, placeholder: "e.g. 50 calls a month" },
+        { key: "f_channels", label: "Where you sell", kind: "multiselect", counted: false, options: [{ value: "instagram", label: "Instagram" }, { value: "youtube", label: "YouTube" }] },
+        { key: "f_team", label: "Your team", kind: "table", counted: false, columns: [{ key: "name", label: "Name" }], maxRows: 5 },
+      ],
+    },
+  ];
+  const read = (who: string) => as(who, async (tx) => (await tx.execute<{ f: unknown }>(sql`select app.account_intake_form(${F.sub}) as f`))[0]!.f);
+
+  it("only people with Client delivery setup change the form; every section and question is checked; the account's people read it", async () => {
+    const { agencyDelivery } = await import("../src/schema");
+    await as(F.owner, (tx) => tx.insert(agencyDelivery).values({ agencyId: F.agency }));
+    expect(await read(F.client)).toBeNull(); // the built-in form
+    const set = (who: string, value: unknown) => as(who, (tx) => tx.update(agencyDelivery).set({ intakeForm: value as never }).where(eq(agencyDelivery.agencyId, F.agency)).returning());
+    expect(await set(F.staff, form)).toEqual([]);
+    expect(await set(F.client, form)).toEqual([]);
+    expect(await set(ids.ownerB, form)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.update(agencyDelivery).set({ intakeForm: form as never })))).toBe("42501");
+
+    const goals = form[2]!;
+    const q = (field: Record<string, unknown>) => [{ ...goals, fields: [field] }];
+    const bad = (value: unknown) => pgError(set(F.owner, value));
+    expect(await bad({ not: "a list" })).toBe("22023");
+    expect(await bad([{ ...goals, key: "goals" }])).toBe("22023"); // own sections are sec_<slug>
+    expect(await bad([goals, goals])).toBe("22023");
+    expect(await bad([{ ...goals, title: " " }])).toBe("22023");
+    expect(await bad([{ ...goals, extra: 1 }])).toBe("22023");
+    expect(await bad(q({ key: "goal", label: "Goal", kind: "text", counted: true }))).toBe("22023"); // own questions are f_<slug>
+    expect(await bad(q({ key: "f_x", label: "X", kind: "upload", counted: true }))).toBe("22023");
+    expect(await bad(q({ key: "f_x", label: "X", kind: "text", counted: "yes" }))).toBe("22023");
+    expect(await bad(q({ key: "f_x", label: "X", kind: "text", counted: true, help: "x".repeat(501) }))).toBe("22023");
+    // Logins only in the built-in domain and payment sections.
+    expect(await bad(q({ key: "f_pw", label: "Password", kind: "secret", counted: true }))).toBe("22023");
+    expect(await bad([{ key: "contact", title: "About you", fields: [{ key: "password", label: "Password", kind: "secret", counted: true }] }])).toBe("22023");
+    // Choices and tables.
+    expect(await bad(q({ key: "f_c", label: "C", kind: "select", counted: false }))).toBe("22023");
+    expect(await bad(q({ key: "f_c", label: "C", kind: "select", counted: false, options: [{ value: "a", label: "A" }, { value: "a", label: "B" }] }))).toBe("22023");
+    expect(await bad(q({ key: "f_c", label: "C", kind: "text", counted: false, options: [{ value: "a", label: "A" }] }))).toBe("22023");
+    expect(await bad(q({ key: "f_t", label: "T", kind: "table", counted: false, columns: [{ key: "a", label: "A" }], maxRows: 51 }))).toBe("22023");
+    expect(await bad(q({ key: "f_t", label: "T", kind: "table", counted: false }))).toBe("22023");
+    expect(await bad(Array.from({ length: 31 }, (_, i) => ({ key: `sec_s${i}`, title: `S${i}`, fields: [] })))).toBe("22023");
+
+    expect(await set(F.owner, form)).toHaveLength(1);
+    expect(await read(F.client)).toEqual(form);
+    expect(await read(F.staff)).toEqual(form);
+    expect(await read(ids.ownerB)).toBeNull(); // another agency gets nothing
+    expect(await withAnon(t.admin, (tx) => tx.execute(sql`select app.account_intake_form(${F.sub})`)).catch((e: { cause?: { code?: string } }) => e.cause?.code)).toBe("42501");
+    // Back to the built-in form; audited.
+    expect(await set(F.owner, null)).toHaveLength(1);
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'agency_delivery' and agency_id = ${F.agency} and actor_user_id = ${F.owner}`);
     expect(audit[0]!.n).toBeGreaterThanOrEqual(3);
   });
 });
@@ -5878,6 +5959,65 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
 });
 
 describe("sheets (docs/SHEETS.md)", () => {
+  it("comments: viewers comment and resolve, writers edit their own, only editors move threads, docs.delete removes anyone's", async () => {
+    const { sheets, sheetComments, teamNotifications } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    const data = { id: "wb", sheetOrder: ["s1"], sheets: { s1: { id: "s1", name: "Sheet1", rowCount: 10, columnCount: 5, cellData: {} } } };
+    const [sheet] = await as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Prices", data, createdBy: ids.clientAdmin }).returning());
+    await t.admin.update(sam).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    const [m] = await t.admin.execute<{ id: string }>(sql`select id from memberships where user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    await t.admin.execute(sql`insert into membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'docs.edit', 'deny') on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    try {
+      // View only: comments on a cell (resolved_at is the database's), not as someone else, not without a cell.
+      const [root] = await as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "B3", body: "Price? @Owner A", mentions: [ids.ownerA], createdBy: ids.clientUser, resolvedAt: new Date() }).returning());
+      expect(root!.resolvedAt).toBeNull();
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "B3", body: "Spoof", createdBy: ids.clientAdmin })))).toBe("42501");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, body: "Where?", createdBy: ids.clientUser })))).toBe("23514");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "b3", body: "x", createdBy: ids.clientUser })))).toBe("23514");
+      // Only editors move a thread to another cell.
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheetComments).set({ cell: "B4" }).where(eq(sheetComments.id, root!.id))))).toBe("42501");
+      const [moved] = await as(ids.clientAdmin, (tx) => tx.update(sheetComments).set({ cell: "B4" }).where(eq(sheetComments.id, root!.id)).returning());
+      expect(moved!.cell).toBe("B4");
+      // Alerts: the people mentioned and the sheet's creator, once each; nobody else can send them for this comment.
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.notify_sheet_comment(${root!.id}::uuid)`));
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.notify_sheet_comment(${root!.id}::uuid)`));
+      const sent = await t.admin.select({ userId: teamNotifications.userId, kind: teamNotifications.kind, link: teamNotifications.link, body: teamNotifications.body }).from(teamNotifications).where(sql`link like ${`/s/${ids.subA1}/sheets/${sheet!.id}%`}`);
+      expect(sent.map((n) => `${n.kind}:${n.userId}`).sort()).toEqual([`doc_comment:${ids.clientAdmin}`, `doc_mention:${ids.ownerA}`].sort());
+      expect(sent[0]!.link).toBe(`/s/${ids.subA1}/sheets/${sheet!.id}?comment=${root!.id}#comment-${root!.id}`);
+      expect(sent[0]!.body).toContain('On "Prices" (B4)');
+      expect((await as(ids.clientAdmin, (tx) => tx.execute<{ n: number }>(sql`select app.notify_sheet_comment(${root!.id}::uuid) as n`)))[0]!.n).toBe(0);
+
+      // Replies: one level, same sheet, no cell. The admin replies and resolves; the member can't edit the admin's reply.
+      const [reply] = await as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, parentId: root!.id, body: "₹699", createdBy: ids.clientAdmin }).returning());
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, parentId: reply!.id, body: "Deep", createdBy: ids.clientAdmin })))).toBe("22023");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, parentId: root!.id, tabId: "s1", cell: "A1", body: "x", createdBy: ids.clientAdmin })))).toBe("23514");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheetComments).set({ body: "Changed" }).where(eq(sheetComments.id, reply!.id))))).toBe("42501");
+      const [resolved] = await as(ids.clientAdmin, (tx) => tx.update(sheetComments).set({ resolvedAt: new Date("2020-01-01"), resolvedBy: ids.ownerA }).where(eq(sheetComments.id, root!.id)).returning());
+      expect(resolved!.resolvedBy).toBe(ids.clientAdmin);
+      const [reopened] = await as(ids.clientUser, (tx) => tx.update(sheetComments).set({ resolvedAt: null, body: "Price for Pro?" }).where(eq(sheetComments.id, root!.id)).returning());
+      expect([reopened!.resolvedAt, reopened!.resolvedBy, !!reopened!.editedAt]).toEqual([null, null, true]);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheetComments).set({ sheetId: sheet!.id, createdBy: ids.ownerA }).where(eq(sheetComments.id, root!.id))))).toBe("42501");
+      expect(await as(ids.clientUser, (tx) => tx.delete(sheetComments).where(eq(sheetComments.id, reply!.id)).returning())).toEqual([]);
+      // Another agency and visitors see nothing; no comments on a sheet in the bin.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(sheetComments))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(sheetComments)).catch(() => [])).toEqual([]);
+      expect(await pgError(as(ids.ownerB, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "A1", body: "x", createdBy: ids.ownerB })))).toBe("42501");
+      await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ archivedAt: new Date() }).where(eq(sheets.id, sheet!.id)));
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "A1", body: "x", createdBy: ids.clientAdmin })))).toBe("42501");
+      await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ archivedAt: null }).where(eq(sheets.id, sheet!.id)));
+      // The member deletes their own thread (its replies go with it); docs.delete removes anyone's.
+      expect((await as(ids.clientUser, (tx) => tx.delete(sheetComments).where(eq(sheetComments.id, root!.id)).returning())).length).toBe(1);
+      expect(await t.admin.select().from(sheetComments).where(eq(sheetComments.sheetId, sheet!.id))).toEqual([]);
+      const [mine] = await as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "A1", body: "Mine", createdBy: ids.clientUser }).returning());
+      expect((await as(ids.clientAdmin, (tx) => tx.delete(sheetComments).where(eq(sheetComments.id, mine!.id)).returning())).length).toBe(1);
+    } finally {
+      await t.admin.execute(sql`delete from membership_overrides where membership_id = ${m!.id} and permission_key like 'docs.%'`);
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(sheets).where(eq(sheets.id, sheet!.id));
+    }
+  });
+
   it("same access as docs: docs.view reads, docs.edit writes, docs.delete bins and deletes; other agencies and visitors see nothing", async () => {
     const { sheets, sheetVersions } = await import("../src/schema");
     const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };

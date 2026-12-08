@@ -161,6 +161,35 @@ describe("MCP sheet tools", () => {
     await expect(run("import_sheet")({ csv: "a", base64: "YQ==" })).rejects.toThrow(/one of url, base64 or csv/);
   });
 
+  it("comments on cells: add, reply, edit, resolve, list and delete; viewers comment too", async () => {
+    const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
+    const { id } = (await run("create_sheet")({ title: "Budget", tabs: ["Costs", "Notes"], values: [["Item", "Cost"]] })) as { id: string };
+    type Thread = { id: string; body: string; tab: string; cell: string; resolved: boolean; replies: { id: string; body: string }[] };
+    const added = (await run("add_sheet_comment")({ sheet_id: id, cell: "'Notes'!C4:D9", body: "Check this" })) as Thread & { added: boolean };
+    expect(added).toMatchObject({ added: true, tab: "Notes", cell: "C4", body: "Check this", resolved: false });
+    const onFirst = (await run("add_sheet_comment")({ sheet_id: id, cell: "B1", body: "Cost in rupees?" })) as Thread;
+    expect(onFirst).toMatchObject({ tab: "Costs", cell: "B1" });
+
+    const viewOnly = setup(viewer, ["docs.view"], "user");
+    const reply = (await viewOnly("reply_sheet_comment")({ comment_id: added.id, body: "Looks fine" })) as { id: string; thread: Thread };
+    expect(reply.thread.replies.map((r) => r.body)).toEqual(["Looks fine"]);
+    await expect(run("edit_sheet_comment")({ comment_id: reply.id, body: "Mine now" })).rejects.toThrow();
+    const edited = (await viewOnly("edit_sheet_comment")({ comment_id: reply.id, body: "Looks fine to me" })) as { thread: Thread };
+    expect(edited.thread.replies[0]!.body).toBe("Looks fine to me");
+
+    // Resolving through a reply resolves the thread; resolved threads can be left out of the list.
+    expect(((await viewOnly("resolve_sheet_comment")({ comment_id: reply.id })) as { thread: Thread }).thread.resolved).toBe(true);
+    const open = (await run("list_sheet_comments")({ sheet_id: id, include_resolved: false })) as { threads: Thread[] };
+    expect(open.threads.map((x) => x.cell)).toEqual(["B1"]);
+    expect(((await run("resolve_sheet_comment")({ comment_id: added.id, resolved: false })) as { thread: Thread }).thread.resolved).toBe(false);
+
+    // A viewer can't delete someone else's thread; docs.delete can.
+    await expect(viewOnly("delete_sheet_comment")({ comment_id: onFirst.id })).rejects.toThrow();
+    expect(await run("delete_sheet_comment")({ comment_id: added.id })).toMatchObject({ deleted: true, threadDeleted: true, sheetId: id });
+    expect(((await run("list_sheet_comments")({ sheet_id: id })) as { threads: Thread[] }).threads.map((x) => x.id)).toEqual([onFirst.id]);
+    await expect(run("add_sheet_comment")({ sheet_id: id, cell: "nope", body: "x" })).rejects.toThrow();
+  });
+
   it("view only: reads but can't change; the database refuses even when the app would allow it", async () => {
     const run = setup(owner, ["docs.view", "docs.edit", "docs.delete"]);
     const { id } = (await run("create_sheet")({ title: "Prices", values: [["Plan", "Price"]] })) as { id: string };
