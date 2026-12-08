@@ -5926,6 +5926,65 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
 });
 
 describe("sheets (docs/SHEETS.md)", () => {
+  it("comments: viewers comment and resolve, writers edit their own, only editors move threads, docs.delete removes anyone's", async () => {
+    const { sheets, sheetComments, teamNotifications } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    const data = { id: "wb", sheetOrder: ["s1"], sheets: { s1: { id: "s1", name: "Sheet1", rowCount: 10, columnCount: 5, cellData: {} } } };
+    const [sheet] = await as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Prices", data, createdBy: ids.clientAdmin }).returning());
+    await t.admin.update(sam).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    const [m] = await t.admin.execute<{ id: string }>(sql`select id from memberships where user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    await t.admin.execute(sql`insert into membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'docs.edit', 'deny') on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    try {
+      // View only: comments on a cell (resolved_at is the database's), not as someone else, not without a cell.
+      const [root] = await as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "B3", body: "Price? @Owner A", mentions: [ids.ownerA], createdBy: ids.clientUser, resolvedAt: new Date() }).returning());
+      expect(root!.resolvedAt).toBeNull();
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "B3", body: "Spoof", createdBy: ids.clientAdmin })))).toBe("42501");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, body: "Where?", createdBy: ids.clientUser })))).toBe("23514");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "b3", body: "x", createdBy: ids.clientUser })))).toBe("23514");
+      // Only editors move a thread to another cell.
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheetComments).set({ cell: "B4" }).where(eq(sheetComments.id, root!.id))))).toBe("42501");
+      const [moved] = await as(ids.clientAdmin, (tx) => tx.update(sheetComments).set({ cell: "B4" }).where(eq(sheetComments.id, root!.id)).returning());
+      expect(moved!.cell).toBe("B4");
+      // Alerts: the people mentioned and the sheet's creator, once each; nobody else can send them for this comment.
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.notify_sheet_comment(${root!.id}::uuid)`));
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.notify_sheet_comment(${root!.id}::uuid)`));
+      const sent = await t.admin.select({ userId: teamNotifications.userId, kind: teamNotifications.kind, link: teamNotifications.link, body: teamNotifications.body }).from(teamNotifications).where(sql`link like ${`/s/${ids.subA1}/sheets/${sheet!.id}%`}`);
+      expect(sent.map((n) => `${n.kind}:${n.userId}`).sort()).toEqual([`doc_comment:${ids.clientAdmin}`, `doc_mention:${ids.ownerA}`].sort());
+      expect(sent[0]!.link).toBe(`/s/${ids.subA1}/sheets/${sheet!.id}?comment=${root!.id}#comment-${root!.id}`);
+      expect(sent[0]!.body).toContain('On "Prices" (B4)');
+      expect((await as(ids.clientAdmin, (tx) => tx.execute<{ n: number }>(sql`select app.notify_sheet_comment(${root!.id}::uuid) as n`)))[0]!.n).toBe(0);
+
+      // Replies: one level, same sheet, no cell. The admin replies and resolves; the member can't edit the admin's reply.
+      const [reply] = await as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, parentId: root!.id, body: "₹699", createdBy: ids.clientAdmin }).returning());
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, parentId: reply!.id, body: "Deep", createdBy: ids.clientAdmin })))).toBe("22023");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, parentId: root!.id, tabId: "s1", cell: "A1", body: "x", createdBy: ids.clientAdmin })))).toBe("23514");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheetComments).set({ body: "Changed" }).where(eq(sheetComments.id, reply!.id))))).toBe("42501");
+      const [resolved] = await as(ids.clientAdmin, (tx) => tx.update(sheetComments).set({ resolvedAt: new Date("2020-01-01"), resolvedBy: ids.ownerA }).where(eq(sheetComments.id, root!.id)).returning());
+      expect(resolved!.resolvedBy).toBe(ids.clientAdmin);
+      const [reopened] = await as(ids.clientUser, (tx) => tx.update(sheetComments).set({ resolvedAt: null, body: "Price for Pro?" }).where(eq(sheetComments.id, root!.id)).returning());
+      expect([reopened!.resolvedAt, reopened!.resolvedBy, !!reopened!.editedAt]).toEqual([null, null, true]);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(sheetComments).set({ sheetId: sheet!.id, createdBy: ids.ownerA }).where(eq(sheetComments.id, root!.id))))).toBe("42501");
+      expect(await as(ids.clientUser, (tx) => tx.delete(sheetComments).where(eq(sheetComments.id, reply!.id)).returning())).toEqual([]);
+      // Another agency and visitors see nothing; no comments on a sheet in the bin.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(sheetComments))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(sheetComments)).catch(() => [])).toEqual([]);
+      expect(await pgError(as(ids.ownerB, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "A1", body: "x", createdBy: ids.ownerB })))).toBe("42501");
+      await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ archivedAt: new Date() }).where(eq(sheets.id, sheet!.id)));
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "A1", body: "x", createdBy: ids.clientAdmin })))).toBe("42501");
+      await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ archivedAt: null }).where(eq(sheets.id, sheet!.id)));
+      // The member deletes their own thread (its replies go with it); docs.delete removes anyone's.
+      expect((await as(ids.clientUser, (tx) => tx.delete(sheetComments).where(eq(sheetComments.id, root!.id)).returning())).length).toBe(1);
+      expect(await t.admin.select().from(sheetComments).where(eq(sheetComments.sheetId, sheet!.id))).toEqual([]);
+      const [mine] = await as(ids.clientUser, (tx) => tx.insert(sheetComments).values({ ...base, sheetId: sheet!.id, tabId: "s1", cell: "A1", body: "Mine", createdBy: ids.clientUser }).returning());
+      expect((await as(ids.clientAdmin, (tx) => tx.delete(sheetComments).where(eq(sheetComments.id, mine!.id)).returning())).length).toBe(1);
+    } finally {
+      await t.admin.execute(sql`delete from membership_overrides where membership_id = ${m!.id} and permission_key like 'docs.%'`);
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(sheets).where(eq(sheets.id, sheet!.id));
+    }
+  });
+
   it("same access as docs: docs.view reads, docs.edit writes, docs.delete bins and deletes; other agencies and visitors see nothing", async () => {
     const { sheets, sheetVersions } = await import("../src/schema");
     const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };

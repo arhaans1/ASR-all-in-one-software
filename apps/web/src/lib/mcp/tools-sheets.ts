@@ -1,12 +1,15 @@
 import "server-only";
 import {
+  addSheetComment,
   addSheetTab,
   appendSheetRows,
   changeSheet,
   clearSheetRange,
   createSheet,
   decodeBase64File,
+  deleteSheetComment,
   deleteSheetForever,
+  editSheetComment,
   downloadPublicFile,
   downloadSheetFile,
   deleteSheetTab,
@@ -15,6 +18,7 @@ import {
   formatSheetRange,
   getSheet,
   importSheetFile,
+  listSheetComments,
   listSheets,
   listSheetVersions,
   moveSheet,
@@ -26,6 +30,9 @@ import {
   renameSheetTab,
   restoreSheetVersion,
   setSheetBinned,
+  setSheetCommentResolved,
+  sheetOfComment,
+  type SheetCommentItem,
   setSheetLayout,
   SHEET_FILE_MAX_BYTES,
   sheetFileName,
@@ -494,5 +501,121 @@ export function sheetTools(tool: ToolFn, ctx: McpCtx, deps: { download?: typeof 
       await ctx.as((tx) => restoreSheetVersion(tx, a.scope, sheet_id, version_id));
       return out(a.scope.subAccountId, sheet_id);
     },
+  );
+
+  // ── Comments ──────────────────────────────────────────────────────────────
+
+  const commentIdArg = z.uuid().describe("Comment id from list_sheet_comments (a thread or a reply)");
+  const commentOut = (c: SheetCommentItem) => ({
+    id: c.id,
+    body: c.body,
+    by: c.createdByName,
+    at: iso(c.createdAt),
+    editedAt: c.editedAt ? iso(c.editedAt) : null,
+    mentions: c.mentions.map((m) => m.name),
+  });
+  async function commentsOut(sub: string, sheetId: string, includeResolved = true) {
+    const threads = await ctx.as((tx) => listSheetComments(tx, sub, sheetId));
+    return {
+      sheetId,
+      threads: threads
+        .filter((t) => includeResolved || !t.resolvedAt)
+        .map((t) => ({
+          ...commentOut(t),
+          tab: t.tab || null,
+          tabDeleted: !t.tab,
+          cell: t.cell,
+          resolved: !!t.resolvedAt,
+          resolvedBy: t.resolvedByName,
+          replies: t.replies.map(commentOut),
+        })),
+      url: url(sub, sheetId),
+    };
+  }
+  async function threadOf(sub: string, commentId: string) {
+    const found = await ctx.as((tx) => sheetOfComment(tx, sub, commentId));
+    if (!found) throw new UserFacingError("No sheet comment with that id in this client account.");
+    return found;
+  }
+
+  tool(
+    "list_sheet_comments",
+    "A sheet's comments, Google Sheets style: threads on a cell (tab and cell, e.g. Sales!B3), each with its replies, @mentions and whether it's resolved. Oldest first.",
+    { ...subArg, sheet_id: sheetIdArg, include_resolved: z.boolean().optional().describe("Also list resolved threads (default true)") },
+    async ({ sub_account_id, sheet_id, include_resolved }) => {
+      const a = await account(sub_account_id, "view");
+      return commentsOut(a.scope.subAccountId, sheet_id, include_resolved ?? true);
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "add_sheet_comment",
+    "Comment on a cell of a sheet (it shows as a marker on the cell for everyone). Write \"@Full Name\" to mention someone who works in the account (they're alerted in the app and by email). Anyone who can read the sheet can comment, unless it's in the bin.",
+    {
+      ...subArg,
+      sheet_id: sheetIdArg,
+      cell: z.string().min(2).max(120).describe("The cell, like B3 or 'Tab name'!B3 (a range uses its first cell)"),
+      tab: tabArg,
+      body: z.string().min(1).max(10_000),
+    },
+    async ({ sub_account_id, sheet_id, cell, tab, body }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const made = await ctx.as((tx) => addSheetComment(tx, a.scope, sheet_id, { body, tab: tab ?? null, cell }));
+      const thread = (await commentsOut(sub, sheet_id)).threads.find((t) => t.id === made.id);
+      return { added: true, ...thread };
+    },
+  );
+
+  tool(
+    "reply_sheet_comment",
+    "Reply in a sheet comment thread (comment_id: the thread or any reply in it). A reply reopens a resolved thread. \"@Full Name\" mentions someone.",
+    { ...subArg, comment_id: commentIdArg, body: z.string().min(1).max(10_000) },
+    async ({ sub_account_id, comment_id, body }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const { sheetId, threadId } = await threadOf(sub, comment_id);
+      const made = await ctx.as((tx) => addSheetComment(tx, a.scope, sheetId, { body, parentId: threadId }));
+      return { replied: true, id: made.id, thread: (await commentsOut(sub, sheetId)).threads.find((t) => t.id === threadId) };
+    },
+  );
+
+  tool(
+    "edit_sheet_comment",
+    "Change the text of one of your own sheet comments or replies.",
+    { ...subArg, comment_id: commentIdArg, body: z.string().min(1).max(10_000) },
+    async ({ sub_account_id, comment_id, body }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const { sheetId, threadId } = await threadOf(sub, comment_id);
+      await ctx.as((tx) => editSheetComment(tx, a.scope, comment_id, body));
+      return { edited: true, thread: (await commentsOut(sub, sheetId)).threads.find((t) => t.id === threadId) };
+    },
+  );
+
+  tool(
+    "resolve_sheet_comment",
+    "Resolve a sheet comment thread (its marker leaves the cell), or reopen it with resolved: false. comment_id: the thread or any reply in it.",
+    { ...subArg, comment_id: commentIdArg, resolved: z.boolean().optional().describe("false reopens (default true)") },
+    async ({ sub_account_id, comment_id, resolved }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const { sheetId, threadId } = await threadOf(sub, comment_id);
+      await ctx.as((tx) => setSheetCommentResolved(tx, sub, threadId, resolved ?? true));
+      return { resolved: resolved ?? true, thread: (await commentsOut(sub, sheetId)).threads.find((t) => t.id === threadId) };
+    },
+  );
+
+  tool(
+    "delete_sheet_comment",
+    "Delete a sheet comment: a thread goes with its replies; a reply goes alone. Your own comments, or anyone's if you can delete docs and sheets. Ask the user first.",
+    { ...subArg, comment_id: commentIdArg },
+    async ({ sub_account_id, comment_id }) => {
+      const a = await account(sub_account_id, "view");
+      const res = await ctx.as((tx) => deleteSheetComment(tx, a.scope.subAccountId, comment_id));
+      return { deleted: true, id: comment_id, threadDeleted: res.threadDeleted, sheetId: res.sheetId };
+    },
+    { destructive: true },
   );
 }

@@ -46,8 +46,8 @@ gates both. People with view only get the grid read-only (selecting, copying, fi
 - `folder_id` / `library_folder`: where it sits in the Library (same as docs).
 - `sheet_versions`: snapshots, same rules as `doc_versions` (one per 10 minutes of editing per person, named
   versions, "Before restore", imports; newest 100 kept).
-- `sheet_comments` (comments PR): threads on a cell (`tab_id` + `cell` such as `B4`), replies, mentions, resolve,
-  same rules and alerts as doc comments. Kept outside the workbook, so people with view only can comment.
+- `sheet_comments`: threads on a cell (`tab_id` + `cell` such as `B4`), replies, mentions, resolve, same rules and
+  alerts as doc comments. Kept outside the workbook, so people with view only can comment (see "Comments").
 
 ## Editing and saving (conflict-safe)
 
@@ -63,6 +63,35 @@ gates both. People with view only get the grid read-only (selecting, copying, fi
 - **MCP changes** go through the same check: the change runs on the sheet as saved, and if someone saved meanwhile it
   runs again once on the newer sheet.
 - Real-time co-editing (seeing others type) is not in v1: Univer's collaboration server is a paid product.
+
+## Comments
+
+Google Sheets style: right-click a cell → **Add Comment** (or the comment button in the toolbar), replies, `@Name`
+mentions, **Mark as resolved** / unresolved, edit and delete; **Comment Management** lists every thread with filters.
+The UI is Univer's thread-comment plugin (`@univerjs/preset-sheets-thread-comment`, Apache-2.0); the data is ours.
+
+- **Storage**: `sheet_comments` (`0842_sheet_comments`), never the workbook. `cleanWorkbook` drops Univer's
+  `SHEET_UNIVER_THREAD_COMMENT_PLUGIN` resource on every save (and MCP change), so comments can't be smuggled in or lost
+  by a workbook save, and people who can only view can still comment. A root has `tab_id` + `cell` (`B4`); a reply has
+  `parent_id` and neither. Bodies are plain text up to 10,000 characters.
+- **Rules** (`0843_sheet_comments_fns`, `app.sheet_comments_before_write`): anyone with `docs.view` reads and comments
+  (not on a sheet in the bin); only the writer edits a body; anyone who can view resolves and reopens (the database
+  sets `resolved_at` / `resolved_by`; a reply reopens); only `docs.edit` moves a thread to another cell; your own
+  comments, or anyone's with `docs.delete`, can be deleted (a thread goes with its replies).
+- **Editor**: the page loads the threads (`listSheetComments`, threads on deleted tabs left out) and the editor puts
+  them into the workbook's comment resource when it opens Univer (`withSheetComments`). Univer's comment data source
+  (`IThreadCommentDataSourceService`) is pointed at server actions: add, edit, resolve and delete each go to the
+  database right away; the comment UI is allowed for everyone who can comment (`IThreadCommentAuthzService`), even on
+  a read-only grid. Comment mutations don't mark the sheet as changed.
+- **Moving with the cells**: Univer moves comment markers when rows or columns are inserted or deleted. The editor
+  reads where each thread is now (`sheetCommentPlaces`) with every data save and sends it as `commentPlaces`;
+  `moveSheetComments` updates the ones that moved, in the same transaction (editors only).
+- **Others' comments**: the 10-second revision check also returns a comments stamp (count and last change). When it
+  differs and you have nothing unsaved and haven't touched the grid for 5 seconds, the editor fetches the threads and
+  reloads them in place.
+- **Mentions and alerts**: `@Full Name` of someone in the account (the same candidates as docs). `app.notify_sheet_comment`
+  sends the doc alert kinds (`doc_mention`, `doc_comment`): mentioned people, else the sheet's creator for a new thread,
+  else the others in the thread; the link opens the sheet.
 
 ## Import and export
 
@@ -131,7 +160,11 @@ notation, optionally with a tab (`Sheet1!A1:D20`, `'My tab'!B2`).
 | `list_sheet_versions`, `save_sheet_version`, `restore_sheet_version` | History. |
 | `import_sheet` | A new sheet from an Excel or CSV file: `url` (Google Sheets link, Drive / Dropbox share link, public https), `base64`, or `csv` text; `file_name`, `title`, `folder_id`, `library_folder`. Returns `warnings` for what didn't come in. |
 | `export_sheet` | `format` `xlsx` (every tab) or `csv` (one `tab`): base64, file name, type and an app download link; CSV also as text (up to 200,000 characters). Files over 8 MB: the download link only. |
-| `list_sheet_comments`, `add_sheet_comment`, … | Comments (comments PR). |
+| `list_sheet_comments` | Threads (tab, cell, body, author, time, mentions, resolved, replies); `include_resolved`. |
+| `add_sheet_comment` | A thread on a `cell` (`B3`, `'Tab'!B3`; a range uses its first cell; `tab` optional) with `body`; `@Full Name` mentions. |
+| `reply_sheet_comment`, `edit_sheet_comment` | Reply in a thread (reopens it); change your own comment. `comment_id`: the thread or any reply. |
+| `resolve_sheet_comment` | Resolve, or reopen with `resolved: false`. |
+| `delete_sheet_comment` | A thread with its replies, or one reply (your own, or anyone's with `docs.delete`). |
 
 Each change returns the new `revision` and what it touched (`range`, `tab`, `cells`).
 
