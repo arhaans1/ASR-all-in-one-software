@@ -366,7 +366,7 @@ Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) 
 | 3 | Onboarding wizard | none | merged (#425) |
 | 4 | Library + Client delivery foundation | 0502, 0503 | merged (#428) |
 | 5 | Account types | 0504, 0505 | merged (#502) |
-| 6 | Funnel types and task templates per agency | 0506, 0507 | in review |
+| 6 | Funnel types and task templates per agency | 0506, 0507 | merged (#504) |
 | 7 | Onboarding steps and Meta access per agency | 0508, 0509 | in review |
 | 8 | Intake form builder | | planned |
 | 9 | Import from Google Drive | | planned |
