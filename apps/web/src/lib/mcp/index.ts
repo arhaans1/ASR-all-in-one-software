@@ -15,6 +15,7 @@ import { libraryTools } from "./tools-library";
 import { lifecycleTools } from "./tools-lifecycle";
 import { adminExtraTools } from "./tools-admin-extras";
 import { templateTools } from "./tools-templates";
+import { planTools } from "./tools-plans";
 import { contactExtraTools } from "./tools-contact-extras";
 import { roleTools } from "./tools-roles";
 import { documentExtraTools } from "./tools-document-extras";
@@ -84,6 +85,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   lifecycleTools(tool, ctx);
   adminExtraTools(tool, ctx);
   templateTools(tool, ctx);
+  planTools(tool, ctx);
   contactExtraTools(tool, ctx);
   roleTools(tool, ctx);
   documentExtraTools(tool, ctx);

@@ -694,3 +694,17 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `share_template` | Turns its share link on (a new link) or off. |
 | `import_shared_template` | Imports a copy of another agency's shared template from its link. |
 | `delete_template` | Deletes a template; accounts keep what they got. |
+
+## Client plans and features
+
+| Tool | What it does |
+|---|---|
+| `list_client_plans` | The agency's client plans (price in rupees, interval, template, each feature's state), every account's plan and overrides, and the feature list. |
+| `save_client_plan` | Adds a plan, or changes one's name, price or interval; the rest stays. |
+| `delete_client_plan` | Deletes a client plan. |
+| `set_plan_feature` | A plan switches one feature on, locks it (upgrade prompt) or hides it; null follows the default. |
+| `set_plan_template` | The template new accounts on the plan are set up from (or none). |
+| `set_client_plan` | Puts a client account on a plan, or none. |
+| `set_client_feature` | Overrides one feature for one account (null removes the override). |
+| `list_upgrade_requests` | Open requests from clients for locked features. |
+| `resolve_upgrade_request` | Marks one handled. |

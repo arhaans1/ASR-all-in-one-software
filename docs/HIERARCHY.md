@@ -309,6 +309,8 @@ account, its jobs skip that account and the work waits until it's turned back on
 
 Checkout for client plans comes with onboarding (phase 4).
 
+The AI connector covers client plans too (docs/MCP-TOOLS.md "Client plans and features"), through the same functions.
+
 ## Phase 4: onboarding
 
 Every path runs `app.onboard_client_internal`, which:
