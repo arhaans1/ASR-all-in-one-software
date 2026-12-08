@@ -36,6 +36,9 @@ async function legacySubAccountAccess(tx: UserTx, userId: string, subAccountId: 
     permissions,
     features,
     billing: { pausedAt: row.billingPausedAt, reason: row.billingPauseReason },
+    // Added with 0463 (ASR's billing of the agency); none of these agencies is paused.
+    agencyBilling: { paused: false, pausedAt: null },
+    agencyMember: agencyWide !== undefined,
     menuLinks: (await tx.execute<{ id: string; label: string; url: string; open_in: string }>(sql`select id, label, url, open_in from public.agency_menu_links where agency_id = ${row.agencyId} and (sub_account_ids is null or ${subAccountId}::uuid = any(sub_account_ids)) order by position, created_at`)).map((l) => ({ id: l.id, label: l.label, url: l.url, openIn: l.open_in })),
   };
 }

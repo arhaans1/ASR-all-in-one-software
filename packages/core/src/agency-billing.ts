@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { getAgencyBillingProfile } from "./gst";
+import { sendPlatformEmail } from "./platform-email";
 import { getRazorpayPayment, getRazorpaySubscription, ProviderError, verifyRazorpaySignature, verifyRazorpaySubscriptionCallback, verifyStripeSignature, type ProviderKey } from "./payment-providers";
 
 /**
@@ -65,6 +66,21 @@ export function trialEligible(sub: { firstActiveAt: Date | null } | null) {
 export async function getAgencySubscription(tx: UserTx, agencyId: string) {
   const [row] = await tx.select().from(agencySubscriptions).where(eq(agencySubscriptions.agencyId, agencyId));
   return row ?? null;
+}
+
+export type AgencyBillingPause = { pausedAt: Date; payUrl: string | null };
+
+/**
+ * The agency's pause for a failed renewal of ASR's plan, or null when it isn't paused. The pay link is on
+ * agency_subscriptions, which only owners (billing.manage) can read, so it's null for everyone else.
+ */
+export async function getAgencyBillingPause(tx: UserTx, agencyId: string): Promise<AgencyBillingPause | null> {
+  const [row] = await tx.execute<{ paused_at: string | null; pay_url: string | null }>(sql`
+    select a.billing_paused_at as paused_at, s.pay_url
+    from public.agencies a left join public.agency_subscriptions s on s.agency_id = a.id
+    where a.id = ${agencyId}::uuid`);
+  if (!row?.paused_at) return null;
+  return { pausedAt: new Date(row.paused_at), payUrl: row.pay_url };
 }
 
 async function call(cfg: BillingConfig, path: string, body: Record<string, unknown> | URLSearchParams | null, f: typeof fetch, method = "POST") {
@@ -236,7 +252,22 @@ export type BillingEvent = {
   agencyId: string | null;
   plan: PaidPlan | null;
   charge?: BillingCharge | null;
+  /** A failed renewal: the provider's page to pay it (Stripe hosted invoice, Razorpay subscription link). */
+  payUrl?: string | null;
 };
+
+/** Only the providers' own https pages are kept as pay links. */
+export function isProviderPayLink(url: unknown): url is string {
+  if (typeof url !== "string" || url.length > 2000) return false;
+  try {
+    const u = new URL(url);
+    const h = u.hostname;
+    return u.protocol === "https:" && (h === "rzp.io" || h.endsWith(".razorpay.com") || h === "invoice.stripe.com" || h.endsWith(".stripe.com"));
+  } catch {
+    return false;
+  }
+}
+const payLink = (v: unknown) => (isProviderPayLink(v) ? v : null);
 
 const uuidOrNull = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
 const planOrNull = (v: unknown) => ((PAID_PLANS as readonly string[]).includes(v as string) ? (v as PaidPlan) : null);
@@ -271,7 +302,16 @@ export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBo
       body.event === "subscription.charged" && pay && typeof pay.id === "string" && typeof pay.amount === "number" && pay.status === "captured"
         ? { paymentId: pay.id, amount: pay.amount, currency: String(pay.currency ?? "").toUpperCase() }
         : null;
-    return { subscriptionId: String(sub.id), status, periodEnd: unix(sub.current_end), agencyId: uuidOrNull(notes.agency_id), plan: planOrNull(notes.plan), charge };
+    return {
+      subscriptionId: String(sub.id),
+      status,
+      periodEnd: unix(sub.current_end),
+      agencyId: uuidOrNull(notes.agency_id),
+      plan: planOrNull(notes.plan),
+      charge,
+      // A renewal failed: Razorpay's subscription link is where the owner pays it (or updates the card).
+      payUrl: status === "past_due" ? payLink(sub.short_url) : null,
+    };
   }
   verifyStripeSignature(secret, rawBody, headers, now);
   const body = JSON.parse(rawBody) as { type?: string; data?: { object?: Record<string, unknown> } };
@@ -295,6 +335,13 @@ export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBo
       charge: { paymentId: o.id, amount: o.amount_paid, currency: String(o.currency ?? "").toUpperCase() },
     };
   }
+  if (body.type === "invoice.payment_failed") {
+    // A renewal didn't go through: pause until it's paid. The first invoice of a new subscription is Checkout's to handle.
+    const parent = (o.parent ?? {}) as { subscription_details?: { subscription?: unknown } };
+    const subId = typeof o.subscription === "string" ? o.subscription : parent.subscription_details?.subscription;
+    if (typeof subId !== "string" || o.billing_reason === "subscription_create") return null;
+    return { subscriptionId: subId, status: "past_due", periodEnd: null, agencyId: null, plan: null, payUrl: payLink(o.hosted_invoice_url) };
+  }
   if (body.type === "customer.subscription.updated" || body.type === "customer.subscription.deleted") {
     const st = String(o.status ?? "");
     const status: BillingEvent["status"] | null =
@@ -312,8 +359,53 @@ export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBo
   return null;
 }
 
+type PauseRow = { agency_id: string; agency_name: string; paused: boolean; pay_url: string | null; owner_emails: string[] | null };
+
+/** The email to an agency's owner when a renewal of ASR's plan fails and its client accounts are paused. */
+export function billingPauseEmail(m: { to: string; agencyName: string; payUrl: string | null; usageUrl: string }) {
+  const link = m.payUrl ?? m.usageUrl;
+  return {
+    to: m.to,
+    subject: `Payment failed: ${m.agencyName}'s client accounts are paused`,
+    text:
+      `Hi,\n\nThe latest payment for ${m.agencyName}'s ASR Media Pro plan didn't go through, so your client accounts are paused ` +
+      `until it's paid. Your published pages, forms, bookings and automations keep running, and no data is lost.\n\n` +
+      `Pay now: ${link}\n\nAs soon as the payment goes through, everything opens again. You can also pay from Plan & usage in your agency: ${m.usageUrl}\n\nASR Media Pro`,
+  };
+}
+
+/**
+ * Pauses or lifts the agency's pause for a billing event (app.agency_billing_pause, before apply_billing_event)
+ * and emails the owners the pay link once per failure. A failed email never fails the webhook; it's tried
+ * again on the provider's next failure event.
+ */
+async function applyBillingPause(tx: UserTx, provider: ProviderKey, event: BillingEvent & { status: NonNullable<BillingEvent["status"]> }, send: typeof sendPlatformEmail) {
+  const [row] = await tx.execute<PauseRow>(
+    sql`select * from app.agency_billing_pause(${provider}, ${event.subscriptionId}, ${event.status}, ${event.payUrl ?? null})`,
+  );
+  if (!row?.paused || !row.owner_emails?.length) return;
+  const origin = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
+  const usageUrl = `${origin}/agency/${row.agency_id}/usage`;
+  let sent = false;
+  for (const to of row.owner_emails) {
+    try {
+      if (await send(billingPauseEmail({ to, agencyName: row.agency_name, payUrl: row.pay_url, usageUrl }))) sent = true;
+    } catch (error) {
+      console.error("billing pause email failed", error instanceof Error ? error.message : error);
+    }
+  }
+  if (sent) await tx.execute(sql`select app.agency_billing_pause_emailed(${row.agency_id}::uuid)`);
+}
+
 /** Webhook from ASR's billing account (run withService). False when the signature is wrong. */
-export async function handleBillingWebhook(tx: UserTx, provider: ProviderKey, rawBody: string, headers: Headers, cfg = billingConfig()) {
+export async function handleBillingWebhook(
+  tx: UserTx,
+  provider: ProviderKey,
+  rawBody: string,
+  headers: Headers,
+  cfg = billingConfig(),
+  send: typeof sendPlatformEmail = sendPlatformEmail,
+) {
   if (!cfg || cfg.provider !== provider) return false;
   let event: BillingEvent | null;
   try {
@@ -323,6 +415,7 @@ export async function handleBillingWebhook(tx: UserTx, provider: ProviderKey, ra
     throw error;
   }
   if (event?.status) {
+    await applyBillingPause(tx, provider, { ...event, status: event.status }, send);
     await tx.execute(
       sql`select app.apply_billing_event(${provider}, ${event.subscriptionId}, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.agencyId}::uuid, ${event.plan})`,
     );

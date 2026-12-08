@@ -235,28 +235,28 @@ describe("access helpers after 0274 return exactly what the 0273 versions did", 
 // Migration 0280 remembers app.can / app.has_module / app.platform_sub_access / app.data_scope answers for the rest
 // of one statement (the transaction-local setting app.access_memo). The rules moved unchanged into *_uncached
 // copies; these tests check the remembered answers always equal a fresh one.
-describe("access memo (0280)", () => {
-  /** Every person x place x key: memoised (first call and repeat) vs uncached, in one statement. */
-  async function compareMemo(tx: UserTx, a: Args) {
-    const uuids = (xs: string[]) => sql`${`{${xs.join(",")}}`}::uuid[]`;
-    const [row] = await tx.execute<{ mismatches: string[] | null; calls: number; trues: number; memo: number }>(sql`
-      with subs as (select unnest(${uuids(a.subs)}) id),
-      keys as (select key from public.permissions union all select 'nope.view' union all select 'odd=key' union all select E'odd\nkey'),
-      mods as (select distinct module from public.permissions union all select 'nope'),
-      cmp(f, arg, n, r, o) as (
-        select 'can', s.id || ' ' || k.key, app.can(s.id, k.key)::text, app.can(s.id, k.key)::text, app.can_uncached(s.id, k.key)::text from subs s, keys k
-        union all select 'has_module', s.id || ' ' || m.module, app.has_module(s.id, m.module)::text, app.has_module(s.id, m.module)::text, app.has_module_uncached(s.id, m.module)::text from subs s, mods m
-        union all select 'platform_sub_access', s.id::text, app.platform_sub_access(s.id)::text, app.platform_sub_access(s.id)::text, app.platform_sub_access_uncached(s.id)::text from subs s
-        union all select 'data_scope', s.id::text, app.data_scope(s.id), app.data_scope(s.id), app.data_scope_uncached(s.id) from subs s
-        union all select 'null sub', k.key, app.can(null, k.key)::text, app.has_module(null, k.key)::text, app.can_uncached(null, k.key)::text from keys k
-      )
-      select array_agg(f || '(' || arg || '): ' || coalesce(n, 'null') || ' / ' || coalesce(r, 'null') || ' <> ' || coalesce(o, 'null'))
-          filter (where n is distinct from o or r is distinct from o or (f = 'null sub' and r is distinct from 'false')) as mismatches,
-        count(*)::int as calls, count(*) filter (where o = 'true')::int as trues, length(current_setting('app.access_memo', true))::int as memo
-      from cmp`);
-    return row!;
-  }
+/** Every person x place x key: memoised (first call and repeat) vs uncached, in one statement. */
+async function compareMemo(tx: UserTx, a: Args) {
+  const uuids = (xs: string[]) => sql`${`{${xs.join(",")}}`}::uuid[]`;
+  const [row] = await tx.execute<{ mismatches: string[] | null; calls: number; trues: number; memo: number }>(sql`
+    with subs as (select unnest(${uuids(a.subs)}) id),
+    keys as (select key from public.permissions union all select 'nope.view' union all select 'odd=key' union all select E'odd\nkey'),
+    mods as (select distinct module from public.permissions union all select 'nope'),
+    cmp(f, arg, n, r, o) as (
+      select 'can', s.id || ' ' || k.key, app.can(s.id, k.key)::text, app.can(s.id, k.key)::text, app.can_uncached(s.id, k.key)::text from subs s, keys k
+      union all select 'has_module', s.id || ' ' || m.module, app.has_module(s.id, m.module)::text, app.has_module(s.id, m.module)::text, app.has_module_uncached(s.id, m.module)::text from subs s, mods m
+      union all select 'platform_sub_access', s.id::text, app.platform_sub_access(s.id)::text, app.platform_sub_access(s.id)::text, app.platform_sub_access_uncached(s.id)::text from subs s
+      union all select 'data_scope', s.id::text, app.data_scope(s.id), app.data_scope(s.id), app.data_scope_uncached(s.id) from subs s
+      union all select 'null sub', k.key, app.can(null, k.key)::text, app.has_module(null, k.key)::text, app.can_uncached(null, k.key)::text from keys k
+    )
+    select array_agg(f || '(' || arg || '): ' || coalesce(n, 'null') || ' / ' || coalesce(r, 'null') || ' <> ' || coalesce(o, 'null'))
+        filter (where n is distinct from o or r is distinct from o or (f = 'null sub' and r is distinct from 'false')) as mismatches,
+      count(*)::int as calls, count(*) filter (where o = 'true')::int as trues, length(current_setting('app.access_memo', true))::int as memo
+    from cmp`);
+  return row!;
+}
 
+describe("access memo (0280)", () => {
   it("remembered answers equal fresh ones for every person, place and key", async () => {
     const a = await args();
     for (const [name, who] of Object.entries(u)) {
@@ -310,6 +310,7 @@ describe("access memo (0280)", () => {
       ["role permission removed", u.manager, can("contacts.view"), `delete from public.role_permissions where permission_key = 'contacts.view' and role_id = (select role_id from public.memberships where user_id = '${u.manager}')`, "true,false,false"],
       ["account suspended", u.owner, mod("contacts"), `update public.sub_accounts set status = 'suspended' where id = '${sub}'`, "true,false,false"],
       ["agency archived", u.owner, mod("contacts"), `update public.agencies set deleted_at = now() where id = '${ids.agency}'`, "true,false,false"],
+      ["agency paused for a failed payment (0463)", u.owner, mod("contacts"), `update public.agencies set billing_paused_at = now() - interval '1 minute' where id = '${ids.agency}'`, "true,false,false"],
       ["feature hidden for the agency", u.owner, mod("courses"), `insert into public.agency_feature_overrides (agency_id, feature_key, state) values ('${ids.agency}', 'courses', 'hidden')`, "true,false,false"],
       ["feature hidden for the account", u.owner, mod("contacts"), `insert into public.sub_account_features (agency_id, sub_account_id, feature_key, state) values ('${ids.agency}', '${sub}', 'contacts', 'hidden')`, "true,false,false"],
       ["super-admin key removed", u.owner, can("conversations.whatsapp_qr"), `delete from public.agency_superadmin_keys where agency_id = '${ids.agency}'`, "true,false,false"],
@@ -353,5 +354,41 @@ describe("access memo (0280)", () => {
     );
     expect(r).toMatchObject({ forged: false, real: false });
     expect(r.memo).not.toContain("x=t");
+  });
+});
+
+// Migration 0463: while ASR's billing has the agency paused for a failed renewal, nobody's membership opens its
+// client accounts (app.can_uncached / app.my_permissions); agency pages (app.can_agency) and support access stay.
+describe("agency paused for a failed payment (0463)", () => {
+  const pause = (at: Date | null) => t.admin.update(agencies).set({ billingPausedAt: at }).where(eq(agencies.id, ids.agency));
+  const one = <T>(who: string, q: ReturnType<typeof sql>) => as(who, async (tx) => (await tx.execute<{ v: T }>(q))[0]!.v);
+
+  it("closes every client account to every membership, keeps agency pages and support access, and the memo agrees", async () => {
+    await pause(new Date(Date.now() - 60_000));
+    try {
+      for (const who of [u.owner, u.staff, u.clientAdmin, u.clientUser])
+        expect(await one<string[]>(who, sql`select array(select app.my_permissions(${ids.sub}::uuid)) as v`), who).toEqual([]);
+      expect(await one<boolean>(u.owner, sql`select app.can(${ids.sub}::uuid, 'contacts.view') as v`)).toBe(false);
+      expect(await one<boolean>(u.owner, sql`select app.has_module(${ids.sub}::uuid, 'contacts') as v`)).toBe(false);
+      // The owner can still open Plan & usage and pay.
+      expect(await one<boolean>(u.owner, sql`select app.can_agency(${ids.agency}::uuid, 'billing.manage') as v`)).toBe(true);
+      expect(await one<boolean>(u.visitor, sql`select app.has_module(${ids.sub}::uuid, 'contacts') as v`)).toBe(true);
+      // Other agencies aren't touched.
+      expect((await one<string[]>(u.freeOwner, sql`select array(select app.my_permissions(${ids.freeSub}::uuid)) as v`)).length).toBeGreaterThan(20);
+      const a = await args();
+      for (const who of [u.owner, u.clientAdmin, u.visitor]) expect((await asClaims(who, (tx) => compareMemo(tx, a))).mismatches ?? [], who).toEqual([]);
+    } finally {
+      await pause(null);
+    }
+    expect((await one<string[]>(u.owner, sql`select array(select app.my_permissions(${ids.sub}::uuid)) as v`)).length).toBeGreaterThan(20);
+  }, 60_000);
+
+  it("a pause set for later doesn't close anything yet", async () => {
+    await pause(new Date(Date.now() + 3_600_000));
+    try {
+      expect(await one<boolean>(u.clientAdmin, sql`select app.can(${ids.sub}::uuid, 'contacts.view') as v`)).toBe(true);
+    } finally {
+      await pause(null);
+    }
   });
 });

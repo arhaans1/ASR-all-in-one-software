@@ -211,11 +211,20 @@ export type SubAccountAccess = {
   features: Record<string, "enabled" | "locked" | "hidden">;
   /** SaaS mode: when the account is (or will be) paused for its client's people, and why. */
   billing: ClientBilling;
+  /** ASR's billing of the agency: paused for a failed renewal closes every client account (app.can_uncached). */
+  agencyBilling: { paused: boolean; pausedAt: Date | null };
+  /** They're on the agency's own team (an agency-wide membership), not only the client's. */
+  agencyMember: boolean;
   /** The agency's custom menu links for this account, in order (docs/HIERARCHY.md "Custom menu links"). */
   menuLinks: { id: string; label: string; url: string; openIn: "new_tab" | "embed" }[];
 };
 
 export type ClientBilling = { pausedAt: Date | null; reason: "payment_failed" | "cancelled" | "manual" | null };
+
+function agencyBillingState(pausedAt: string | null): SubAccountAccess["agencyBilling"] {
+  const at = pausedAt === null ? null : new Date(pausedAt);
+  return { paused: at !== null && at <= new Date(), pausedAt: at };
+}
 
 /** Paused now (not just scheduled after a failed payment). */
 export const isPaused = (b: ClientBilling, now = new Date()) => b.pausedAt !== null && b.pausedAt <= now;
@@ -233,6 +242,7 @@ export async function getSubAccountAccess(
     kind: string;
     billing_paused_at: string | null;
     billing_pause_reason: string | null;
+    agency_billing_paused_at: string | null;
     agency_id: string;
     agency_name: string;
     branding: Record<string, unknown>;
@@ -242,7 +252,7 @@ export async function getSubAccountAccess(
     platform: boolean;
     menu_links: { id: string; label: string; url: string; openIn: "new_tab" | "embed" }[];
   }>(sql`
-    select s.id, s.name, s.timezone, s.kind, s.billing_paused_at, s.billing_pause_reason,
+    select s.id, s.name, s.timezone, s.kind, s.billing_paused_at, s.billing_pause_reason, a.billing_paused_at as agency_billing_paused_at,
       a.id as agency_id, a.name as agency_name, a.branding,
       coalesce((select json_agg(json_build_object('subAccountId', m.sub_account_id, 'roleKey', r.key))
         from public.memberships m join public.roles r on r.id = m.role_id
@@ -275,6 +285,8 @@ export async function getSubAccountAccess(
     permissions,
     features,
     billing: { pausedAt: row.billing_paused_at === null ? null : new Date(row.billing_paused_at), reason: row.billing_pause_reason as ClientBilling["reason"] },
+    agencyBilling: agencyBillingState(row.agency_billing_paused_at),
+    agencyMember: agencyWide !== undefined,
     menuLinks: row.menu_links,
   };
 }
@@ -336,6 +348,7 @@ export async function listAllAgencies(tx: UserTx) {
     members: number;
     deleted_at: string | null;
     branding: { logoUrl?: string; primaryColor?: string };
+    billing_paused_at: string | null;
   }>(sql`select * from app.platform_agencies()`);
   return rows.map((r) => ({
     id: r.id,
@@ -347,6 +360,8 @@ export async function listAllAgencies(tx: UserTx) {
     members: r.members,
     deletedAt: r.deleted_at ? new Date(r.deleted_at) : null,
     branding: r.branding ?? {},
+    /** ASR's billing paused it for a failed renewal (its client accounts are closed until it's paid). */
+    billingPausedAt: r.billing_paused_at ? new Date(r.billing_paused_at) : null,
   }));
 }
 
