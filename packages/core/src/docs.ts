@@ -22,7 +22,7 @@ export const DOC_LIST_LIMIT = 200;
 /** Content in any of the formats docs accept, as the doc's stored HTML. */
 export function docContentToHtml(content: string, format: DocFormat): string {
   const html = format === "markdown" ? markdownToDocHtml(content) : format === "text" ? textToDocHtml(content) : sanitizeDocHtml(content);
-  if (Buffer.byteLength(html, "utf8") > DOC_MAX_HTML_BYTES) throw new UserFacingError("This document is too long (over 2 MB). Split it into several docs, or move big images into the media library.");
+  if (Buffer.byteLength(html, "utf8") > DOC_MAX_HTML_BYTES) throw new UserFacingError("This document is too long (over 2 MB). Split it into several docs, or move big images into the Library.");
   return html;
 }
 
