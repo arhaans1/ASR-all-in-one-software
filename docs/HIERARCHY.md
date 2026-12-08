@@ -184,9 +184,18 @@ appointments, so dashboards and reports are filtered too. A record is in scope f
 |---|---|
 | `all` | Everything |
 | `assigned` | Records whose people include the user: a contact's owner (`contacts.owner_user_id`, which now defaults to whoever creates it) and assignees (`contact_assignees`); a deal's owner; a conversation's or appointment's assignee. A record also follows its contact's people. |
-| `team` | Records whose people include someone on one of the user's teams (`teams`, `team_members`; there's no teams UI yet) |
+| `team` | Their own records, and records whose people include someone on one of the user's teams (`teams`, `team_members`; see "Teams" below) |
 
 Adding a record needs only the module.
+
+### Teams
+
+A client account's teams are set up on its **Team** page (the Teams card) or with MCP `list_teams` / `save_team` /
+`delete_team`. Anyone who can change the account's team (`users.manage_users`) adds, renames and deletes teams and
+picks who is on them; people with "See the team" (`users.view`) see them. Only people who work in the account (on its
+own team or the agency's, `app.can_host_for`) can be put on a team; the `team_members_write` policy checks that too
+(migration 0635). Teams only matter for people whose records setting is "Team records only": until they're on a team,
+they see just their own records. Deleting a team takes nobody's access away.
 
 Round robin bookings give the lead to the booked team member: they're added to the contact's people
 (`contact_assignees`, role `round_robin`). Depending on the calendar's "Assign the lead" setting,

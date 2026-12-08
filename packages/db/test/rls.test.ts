@@ -561,6 +561,25 @@ describe("calendars", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(appointments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, calendarId: cal!.id, startsAt: tomorrow10, endsAt: new Date(tomorrow10.getTime() + 600_000) })))).toBe("23P01");
   });
 
+  it("teams (team data scope): managers set them up, only with people who work in the account", async () => {
+    const { teams, teamMembers } = await import("../src/schema");
+    // A client user without "change the team" can't add a team; the account admin can.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(teams).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Nope" })))).toBe("42501");
+    const [team] = await as(ids.clientAdmin, (tx) => tx.insert(teams).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Sales" }).returning());
+    const member = (userId: string) => ({ teamId: team!.id, agencyId: ids.agencyA, subAccountId: ids.subA1, userId });
+    await as(ids.clientAdmin, (tx) => tx.insert(teamMembers).values([member(ids.clientUser), member(ids.ownerA)]));
+    // Someone from another agency can't be put on the team.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(teamMembers).values(member(ids.ownerB))))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(teamMembers).values(member(ids.clientAdmin))))).toBe("42501");
+    // The other agency sees none of it.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(teams))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(teamMembers))).toEqual([]);
+    // Members see their own team rows; deleting the team removes its members.
+    expect((await as(ids.clientUser, (tx) => tx.select().from(teamMembers).where(eq(teamMembers.userId, ids.clientUser)))).length).toBe(1);
+    await as(ids.clientAdmin, (tx) => tx.delete(teams).where(eq(teams.id, team!.id)));
+    expect(await t.admin.select().from(teamMembers).where(eq(teamMembers.teamId, team!.id))).toEqual([]);
+  });
+
   it("round-robin teams: managers set them (only people on the client's or agency's team), visitors book through the function", async () => {
     const { calendars, calendarMembers, appointments } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

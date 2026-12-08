@@ -2,6 +2,7 @@ import { ATTRIBUTION_GROUPS, ATTRIBUTION_MODELS, attributionGroup, attributionMo
 import Link from "next/link";
 import { RankedBars, StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
+import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -35,7 +36,7 @@ export default async function AttributionPage({ params, searchParams }: { params
         title="Attribution"
         description="Where your leads, sales and won deals came from, by the ad click or campaign visit the tracker saw."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<RangeTabs base={base} days={days} query={`model=${model}&by=${group}`} />}
+        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={`model=${model}&by=${group}`} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <PillTabs label="Attribution model" tabs={(Object.keys(ATTRIBUTION_MODELS) as AttributionModel[]).map((m) => ({ href: href({ model: m }), label: ATTRIBUTION_MODELS[m], on: m === model }))} />
