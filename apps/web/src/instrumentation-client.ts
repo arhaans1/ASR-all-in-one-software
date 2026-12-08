@@ -5,9 +5,9 @@ import { privacyOptions } from "@/lib/sentry-options";
  * (never on clients' public pages, forms, booking or webinar pages), with all text and media masked.
  * The free plan has few replays, so production records only sessions that hit an error.
  *
- * The SDK loads as its own file instead of in every page's first JavaScript: straight away in the signed-in app, and
- * once the browser is idle on public pages (checkouts, funnels, forms), so a buyer's first visit doesn't wait for it.
- * Errors before it has loaded aren't reported.
+ * The SDK loads as its own file instead of in every page's first JavaScript, once the browser is idle (within 2 s in
+ * the signed-in app, 4 s on public pages such as checkouts, funnels and forms), so it never competes with the page
+ * becoming usable. Errors before it has loaded aren't reported.
  */
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 const production = process.env.NEXT_PUBLIC_VERCEL_ENV === "production";
@@ -37,9 +37,8 @@ function start() {
 }
 
 if (dsn && typeof window !== "undefined") {
-  if (inApp) start();
-  else if ("requestIdleCallback" in window) window.requestIdleCallback(start, { timeout: 4000 });
-  else setTimeout(start, 1500);
+  if ("requestIdleCallback" in window) window.requestIdleCallback(start, { timeout: inApp ? 2000 : 4000 });
+  else setTimeout(start, inApp ? 500 : 1500);
 }
 
 export function onRouterTransitionStart(...args: Parameters<SentryModule["captureRouterTransitionStart"]>) {
