@@ -5,12 +5,16 @@ import {
   changeSheet,
   clearSheetRange,
   createSheet,
+  decodeBase64File,
   deleteSheetForever,
+  downloadPublicFile,
+  downloadSheetFile,
   deleteSheetTab,
   duplicateSheet,
   findReplaceInSheet,
   formatSheetRange,
   getSheet,
+  importSheetFile,
   listSheets,
   listSheetVersions,
   moveSheet,
@@ -23,10 +27,15 @@ import {
   restoreSheetVersion,
   setSheetBinned,
   setSheetLayout,
+  SHEET_FILE_MAX_BYTES,
+  sheetFileName,
   sortSheetRange,
   UserFacingError,
   usedRange,
+  workbookToCsv,
+  workbookToXlsx,
   writeSheetRange,
+  XLSX_MIME,
   type Workbook,
 } from "@asr/core";
 import { z } from "zod";
@@ -72,7 +81,7 @@ const formatArg = z
  * same time gets them merged in. Runs as the person (row-level security: docs.view reads, docs.edit writes, docs.delete
  * bins), and the audit trigger logs it.
  */
-export function sheetTools(tool: ToolFn, ctx: McpCtx) {
+export function sheetTools(tool: ToolFn, ctx: McpCtx, deps: { download?: typeof downloadPublicFile } = {}) {
   async function account(subAccountId: string | undefined, need: "view" | "edit" | "delete") {
     const a = await ctx.account(subAccountId);
     requireModuleAccess(a, "docs");
@@ -179,6 +188,73 @@ export function sheetTools(tool: ToolFn, ctx: McpCtx) {
       });
       return { created: true, ...(await out(sub, id)) };
     },
+  );
+
+  tool(
+    "import_sheet",
+    "Import a spreadsheet as a new sheet: an Excel file (.xlsx) or CSV, up to 10 MB, from a link (a Google Sheets link shared as \"Anyone with the link\", a Google Drive or Dropbox share link, or a direct https link), from base64, or CSV as text. Tabs, values, formulas, number formats, fonts, colours, borders, alignment, merged cells, column widths, frozen rows and links come in; charts, images and conditional formatting don't (warnings say so). Returns the new sheet's id, tabs and link.",
+    {
+      ...subArg,
+      url: z.string().max(2000).optional().describe("Google Sheets link, Drive/Dropbox share link to an .xlsx or .csv, or a public https link"),
+      base64: z.string().max(14_000_000).optional().describe("The .xlsx or .csv file as base64 (a data: prefix is fine)"),
+      csv: z.string().max(10_000_000).optional().describe("CSV (or tab-separated) text"),
+      file_name: z.string().max(200).optional().describe("The file's name, e.g. Leads.xlsx (names the sheet when there's no title)"),
+      title: z.string().max(200).optional().describe("The sheet's title (default: the file's name)"),
+      folder_id: z.uuid().optional().describe("A Library folder to put the sheet in"),
+      library_folder: z.string().regex(/^[a-z_]{1,40}$/).optional().describe("The Library's top-level folder key (e.g. brand)"),
+    },
+    async ({ sub_account_id, url: link, base64, csv, file_name, title, folder_id, library_folder }) => {
+      const a = await account(sub_account_id, "edit");
+      const sub = a.scope.subAccountId;
+      if ([link, base64, csv].filter((x) => x !== undefined && x !== "").length !== 1) throw new UserFacingError("Pass one of url, base64 or csv.");
+      const got = link
+        ? await downloadSheetFile(link, deps.download)
+        : base64
+          ? { data: decodeBase64File(base64), name: "" }
+          : { data: Buffer.from(csv!, "utf8"), name: "Imported.csv" };
+      if (got.data.length > SHEET_FILE_MAX_BYTES) throw new UserFacingError("Spreadsheet files can be up to 10 MB.");
+      const name = (file_name?.trim() || got.name || "").replace(/[\u0000-\u001f]/g, "").slice(0, 200);
+      const imported = await importSheetFile(got.data, csv !== undefined && !/\.(csv|tsv|txt)$/i.test(name) ? `${name || "Imported"}.csv` : name);
+      const id = await ctx.as(async (tx) =>
+        (await createSheet(tx, a.scope, { title: title?.trim() || imported.title, data: imported.data, source: imported.source, folderId: folder_id ?? null, libraryFolder: library_folder ?? null })).id,
+      );
+      return { created: true, format: imported.source, warnings: imported.warnings, ...(await out(sub, id)) };
+    },
+  );
+
+  tool(
+    "export_sheet",
+    "Export a sheet as a file: xlsx (Excel, every tab, with formulas and formatting) or csv (one tab, as the cells show). Returns base64 with the file name and type, plus a download link for people signed in to the app. CSV also comes back as text.",
+    { ...subArg, sheet_id: sheetIdArg, format: z.enum(["xlsx", "csv"]).describe("xlsx (Excel) or csv"), tab: tabArg.describe("For csv: the tab (default: the first tab)") },
+    async ({ sub_account_id, sheet_id, format, tab }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      const s = await ctx.as((tx) => getSheet(tx, sub, sheet_id));
+      if (!s) throw new UserFacingError("No sheet with that id in this client account.");
+      const downloadUrl = `${url(sub, s.id)}/export?${new URLSearchParams({ format, ...(tab ? { tab } : {}) })}`;
+      if (format === "xlsx") {
+        const file = await workbookToXlsx(s.data, { title: s.title });
+        if (file.length > 8 * 1024 * 1024) throw new UserFacingError(`The Excel file is over 8 MB, too big to send here. Download it in the app: ${downloadUrl}`);
+        return { id: s.id, title: s.title, revision: s.revision, format, fileName: sheetFileName(s.title, "xlsx"), mimeType: XLSX_MIME, sizeBytes: file.length, base64: file.toString("base64"), downloadUrl };
+      }
+      const { csv, tab: tabName } = await workbookToCsv(s.data, { tab: tab ?? null });
+      const file = Buffer.from(`\uFEFF${csv}`, "utf8");
+      if (file.length > 8 * 1024 * 1024) throw new UserFacingError(`The CSV is over 8 MB, too big to send here. Download it in the app: ${downloadUrl}`);
+      return {
+        id: s.id,
+        title: s.title,
+        revision: s.revision,
+        format,
+        tab: tabName,
+        fileName: sheetFileName(s.title, "csv", s.data.sheetOrder.length > 1 ? tabName : undefined),
+        mimeType: "text/csv",
+        sizeBytes: file.length,
+        csv: csv.length <= 200_000 ? csv : undefined,
+        base64: file.toString("base64"),
+        downloadUrl,
+      };
+    },
+    { readOnly: true },
   );
 
   tool(

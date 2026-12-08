@@ -50,7 +50,7 @@ export const funnels = pgTable(
     foreignKey({ name: "funnels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("funnels_id_sub_account_key").on(t.id, t.subAccountId),
     unique("funnels_name_key").on(t.subAccountId, t.name),
-    check("funnels_type_check", sql`${t.type} in ('free_webinar', 'paid_webinar', 'long_form_call', 'vsl_call', 'cam', 'lead_magnet')`),
+    check("funnels_type_check", sql`${t.type} in ('free_webinar', 'paid_webinar', 'long_form_call', 'vsl_call', 'paid_vsl_call', 'cam', 'lead_magnet', 'lead_gen', 'blank')`),
     check("funnels_status_check", sql`${t.status} in ('draft', 'published')`),
   ],
 );

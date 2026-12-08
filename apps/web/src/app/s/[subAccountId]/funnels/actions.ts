@@ -2,7 +2,9 @@
 
 import {
   addFunnelStep,
+  type addFunnelStepInput,
   canManage,
+  duplicateFunnelStep,
   copyFunnelToAccount,
   type FunnelCopyGap,
   deleteFunnel,
@@ -25,6 +27,7 @@ import {
   type FunnelSettings,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import type { z } from "zod";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -158,7 +161,7 @@ export async function moveFunnelStepAction(subAccountId: string, funnelId: strin
 export async function addFunnelStepAction(
   subAccountId: string,
   funnelId: string,
-  input: { kind: "page"; name: string; afterStepId?: string | null } | { kind: "link"; name: string; url: string; afterStepId?: string | null },
+  input: z.input<typeof addFunnelStepInput>,
 ): Promise<DataResult<null>> {
   return runDataAction(async () => {
     const scope = await adminScope(subAccountId);
@@ -181,6 +184,15 @@ export async function funnelStepReferencesAction(subAccountId: string, funnelId:
   return runDataAction(async () => {
     await adminScope(subAccountId);
     return asUser((tx) => funnelStepReferences(tx, subAccountId, funnelId, stepId));
+  });
+}
+
+export async function duplicateFunnelStepAction(subAccountId: string, funnelId: string, stepId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const scope = await adminScope(subAccountId);
+    await asUser((tx) => duplicateFunnelStep(tx, scope, funnelId, stepId));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
   });
 }
 

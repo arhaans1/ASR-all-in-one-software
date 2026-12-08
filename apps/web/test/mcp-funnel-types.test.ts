@@ -18,6 +18,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     createAgencyFunnelType: async (_tx: unknown, agencyId: string, input: unknown) => (calls.push(["create", agencyId, input]), workshop),
     updateAgencyFunnelType: async (_tx: unknown, agencyId: string, key: string, input: unknown) => (calls.push(["update", agencyId, key, input]), workshop),
     archiveAgencyFunnelType: async (_tx: unknown, agencyId: string, key: string, archived: boolean) => void calls.push(["archive", agencyId, key, archived]),
+    addBuiltinFunnelType: async (_tx: unknown, agencyId: string, key: string) => (calls.push(["addBuiltin", agencyId, key]), real.BUILTIN_FUNNEL_TYPES.find((x) => x.key === key)!),
     reorderAgencyFunnelTypes: async (_tx: unknown, agencyId: string, keys: string[]) => void calls.push(["reorder", agencyId, keys]),
     getAgencyOnboardingSteps: async () => ({ customised: false, steps: real.BUILTIN_ONBOARDING_STEPS }),
     getAgencyIntakeForm: async () => ({ customised: false, sections: real.toStoredIntakeForm(real.INTAKE_SECTIONS) }),
@@ -41,7 +42,7 @@ describe("MCP funnel type tools", () => {
 
   it("are agency scope only", () => {
     expect(setup("11111111-2222-4333-8444-555555555555").names).toEqual([]);
-    expect(setup().names.sort()).toEqual(["archive_agency_funnel_type", "create_agency_funnel_type", "get_agency_funnel_type", "get_intake_form", "get_onboarding_steps", "list_agency_funnel_types", "reorder_agency_funnel_types", "update_agency_funnel_type", "update_intake_form", "update_onboarding_steps"]);
+    expect(setup().names.sort()).toEqual(["add_builtin_agency_funnel_type", "archive_agency_funnel_type", "create_agency_funnel_type", "get_agency_funnel_type", "get_intake_form", "get_onboarding_steps", "list_agency_funnel_types", "reorder_agency_funnel_types", "update_agency_funnel_type", "update_intake_form", "update_onboarding_steps"]);
   });
 
   it("lists and reads types with their template (snake_case for MCP)", async () => {
@@ -49,6 +50,10 @@ describe("MCP funnel type tools", () => {
     expect(await t.run("list_agency_funnel_types", { agency_id: AGENCY, include_archived: true })).toEqual({
       customised: true,
       types: [{ key: "agency_workshop", name: "Workshop", projectName: "Workshop Funnel", builderType: null, taskCount: 2, archived: false }],
+      missingBuiltin: expect.arrayContaining([
+        { key: "lead_gen", name: "Lead generation", builderType: "lead_gen" },
+        { key: "blank", name: "Start from scratch", builderType: "blank" },
+      ]),
       settingsUrl: `https://crm.example.test/agency/${AGENCY}/client-delivery`,
     });
     expect(calls).toEqual([["list", AGENCY, { includeArchived: true }]]);
@@ -57,6 +62,16 @@ describe("MCP funnel type tools", () => {
     });
     await expect(t.run("get_agency_funnel_type", { agency_id: AGENCY, key: "agency_nope" })).rejects.toThrow("Funnel type not found.");
     await expect(t.run("list_agency_funnel_types", { agency_id: OTHER })).rejects.toThrow("You aren't in that agency.");
+  });
+
+  it("adds a built-in type the agency's own list doesn't have", async () => {
+    const t = setup();
+    expect(await t.run("add_builtin_agency_funnel_type", { agency_id: AGENCY, key: "lead_gen" })).toEqual({
+      type: { key: "lead_gen", name: "Lead generation", projectName: "Lead Generation Funnel", builderType: "lead_gen", taskCount: expect.any(Number), archived: false },
+      settingsUrl: `https://crm.example.test/agency/${AGENCY}/client-delivery`,
+    });
+    expect(calls).toEqual([["addBuiltin", AGENCY, "lead_gen"]]);
+    await expect(t.run("add_builtin_agency_funnel_type", { agency_id: OTHER, key: "blank" })).rejects.toThrow("You aren't in that agency.");
   });
 
   it("creates, updates (phases mapped to the stored shape), archives and reorders", async () => {

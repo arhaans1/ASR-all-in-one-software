@@ -1,15 +1,20 @@
 import "server-only";
 import {
+  addPopupForm,
   duplicateFunnel,
   funnelStats,
   optInRate,
   reportDays,
   addFunnelStep,
+  duplicateFunnelStep,
   aiPageSchema,
   canManage,
   createHtmlPage,
   createPage,
   FUNNEL_KINDS,
+  FUNNEL_PAGE_TYPE_KEYS,
+  FUNNEL_PAGE_TYPES,
+  funnelStepPageType,
   FUNNEL_TEMPLATES,
   funnelSettingsSchema,
   getAccountBrandKit,
@@ -27,6 +32,7 @@ import {
   listPages,
   MAX_PAGE_HTML,
   moveFunnelStep,
+  removeFunnelStep,
   renameFunnelStep,
   setFunnelStepPath,
   setFunnelStepUrl,
@@ -54,7 +60,6 @@ import {
   renameGlobalSection,
   deleteGlobalSection,
   funnelStepReferences,
-  removeFunnelStep,
   buttonEventsSchema,
   SECTION_TONES,
   type PageContent,
@@ -159,11 +164,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_popup",
-    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up. auto_open makes it open by itself (after auto_delay_seconds, after scrolling auto_scroll_percent of the page, or on exit intent on computers), auto_repeat how often (once per visit by default); never again for someone who sent the form.',
+    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up; new_form true creates the usual opt-in form (name, email, phone) for it instead, like "Add a pop-up form" in the editor. auto_open makes it open by itself (after auto_delay_seconds, after scrolling auto_scroll_percent of the page, or on exit intent on computers), auto_repeat how often (once per visit by default); never again for someone who sent the form.',
     {
       ...subArg,
       page_id: z.uuid(),
       form_id: z.uuid().nullable().optional().describe("The form to open (create_form); null removes the pop-up"),
+      new_form: z.boolean().optional().describe("true: create the usual opt-in form (name, email, phone) as the pop-up, instead of form_id"),
       heading: z.string().max(200).nullable().optional().describe("The program's title"),
       subheading: z.string().max(500).nullable().optional().describe("Optional small text under the offer line; usually left empty"),
       image_url: z.string().max(1000).nullable().optional().describe("https link to the mega bundle or collage (transparent PNG); it shrinks so the pop-up fits a phone screen"),
@@ -175,15 +181,21 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       auto_scroll_percent: z.number().int().min(10).max(100).optional().describe("For scroll: how far down the page, in % (default 50)"),
       auto_repeat: z.enum(["visit", "week", "always"]).optional().describe("How often it opens by itself: once per visit (default), once a week, or every page view"),
     },
-    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer, auto_open, auto_delay_seconds, auto_scroll_percent, auto_repeat }) => {
+    async ({ sub_account_id, page_id, form_id, new_form, heading, subheading, image_url, kicker, price, offer, auto_open, auto_delay_seconds, auto_scroll_percent, auto_repeat }) => {
       const a = await ctx.account(sub_account_id);
       if (image_url && !cleanPopupImage(image_url)) throw new UserFacingError("image_url must be an https:// link to an image.");
       const popup = await ctx.as(async (tx) => {
-        const current = await getPage(tx, a.scope.subAccountId, page_id);
+        let current = await getPage(tx, a.scope.subAccountId, page_id);
         if (!current) throw new UserFacingError("No page with that id.");
         if (current.content.html !== undefined) throw new UserFacingError('This is an HTML page: give its buttons data-asr-popup="<form id>" with data-asr-popup-title, -image, -kicker and -price instead.');
-        const formId = form_id === undefined ? (current.content.popup?.formId ?? null) : form_id;
-        if (formId && !(await getForm(tx, a.scope.subAccountId, formId))) throw new UserFacingError("No form with that id in this account.");
+        let created: string | null = null;
+        if (new_form) {
+          if (form_id) throw new UserFacingError("Give form_id or new_form, not both.");
+          created = await addPopupForm(tx, a.scope, page_id);
+          current = (await getPage(tx, a.scope.subAccountId, page_id)) ?? current;
+        }
+        const formId = created ?? (form_id === undefined ? (current.content.popup?.formId ?? null) : form_id);
+        if (formId && !created && !(await getForm(tx, a.scope.subAccountId, formId))) throw new UserFacingError("No form with that id in this account.");
         const keep = <T,>(given: T | null | undefined, old: T | null | undefined) => (given === undefined ? (old ?? null) : given || null);
         const was = current.content.popup;
         const next = formId
@@ -455,12 +467,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_funnel_from_template",
-    "Create a funnel from a template (admins): its pages, popup form, automations, pipeline, linked webinar, custom values and setup checklist, all as drafts. Nothing sends until it's published (publish_funnel, or in the app). Returns the funnel's link.",
+    "Create a funnel from a template (admins): its pages, form, automations, pipeline, linked webinar, custom values and setup checklist, all as drafts. Nothing sends until it's published (publish_funnel, or in the app). Type lead_gen: an opt-in page with a name / email / phone form → a thank-you / download page for the lead magnet (settings.resourceLink), a pipeline, and a \"Lead form submitted\" automation that tags, adds the deal and emails the lead magnet (settings.sendResourceEmail, default true). Type blank (Start from scratch): no steps at all; add them with add_funnel_step (page_type, start). Returns the funnel's link.",
     {
       ...subArg,
       type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).describe("Funnel type (see list_funnel_types)"),
       name: z.string().min(1).max(80).describe("Funnel name, e.g. March masterclass"),
-      settings: funnelSettingsSchema.partial().optional().describe("Optional: eventStart (ISO date-time), timezone (default Asia/Kolkata), room (in_app | zoom | meet), joinLink, whatsappGroupLink, hostName, offerLink, price, whatsappChannel (qr | api | none)"),
+      settings: funnelSettingsSchema.partial().optional().describe("Optional: eventStart (ISO date-time), timezone (default Asia/Kolkata), room (in_app | zoom | meet), joinLink, whatsappGroupLink, hostName, offerLink, price, resourceLink and sendResourceEmail (lead_gen / lead_magnet), whatsappChannel (qr | api | none)"),
     },
     async ({ sub_account_id, type, name, settings }) => {
       const a = await ctx.account(sub_account_id);
@@ -473,7 +485,10 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         url: funnelUrl(a.scope.subAccountId, created.id),
         steps: f?.steps.map((s) => ({ name: s.name, kind: s.kind, pageId: s.pageId })),
         checklist: f?.checklist.map((c) => ({ item: c.label, done: c.done })),
-        next: "Finish the checklist: settings with update_funnel (date, links, product, calendar), copy marked [EDIT] in its automations (update_workflow) and pages, then publish_funnel. Or the user can do it at the funnel link.",
+        next:
+          type === "blank"
+            ? "Add the steps in order with add_funnel_step (page_type: optin, sales, order, upsell, thank_you, booking, webinar_registration, watch or custom; start: layout for a starter layout), edit the pages, then publish_funnel."
+            : "Finish the checklist: settings with update_funnel (date, links, product, calendar), copy marked [EDIT] in its automations (update_workflow) and pages, then publish_funnel. Or the user can do it at the funnel link.",
       };
     },
   );
@@ -692,6 +707,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           id: s.id,
           name: s.name,
           kind: s.kind,
+          pageType: s.kind === "page" ? funnelStepPageType(s.key) : null,
           pageId: s.pageId,
           slug: s.slug,
           url: s.url,
@@ -709,28 +725,39 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "add_funnel_step",
-    "Add a step to a funnel (admins), at a position (default: the end). Pass page_id to attach an existing page (a built page from create_page or an HTML page from create_website_page; it keeps its web address and can be in one funnel only), or name alone for a new blank draft page, or name + url for an outside link (https:// or {{funnel.offer_link}}). publish: true makes the page live. The funnel's forms send people to the step after their page. Typical flow: create_form → create_website_page with <form data-asr-form> → add_funnel_step (page_id, publish) → the page serves on the connected domain at /<slug>.",
+    "Add a step to a funnel (admins), at a position (default: the end). Pass page_id to attach an existing page (a built page from create_page or an HTML page from create_website_page; it keeps its web address and can be in one funnel only), or name (+ page_type) for a new draft page, or name + url for an outside link (https:// or {{funnel.offer_link}}). A new page starts as a heading only (start: blank), from the page type's starter layout (start: layout: e.g. an opt-in page gets a hero, bullets and a form section), or as a copy of one of the account's pages (start: copy + copy_page_id). publish: true makes the page live. The funnel's forms send people to the step after their page. Typical flow for a funnel started from scratch: create_funnel_from_template (type blank) → add_funnel_step (opt-in, layout) → add_funnel_step (thank-you) → edit the pages → publish_funnel.",
     {
       ...subArg,
       funnel_id: z.uuid(),
       page_id: z.uuid().optional().describe("An existing page to attach (list_pages / create_website_page)"),
-      name: z.string().min(1).max(80).optional().describe("Step name (default for page_id: the page's title)"),
+      name: z.string().min(1).max(80).optional().describe("Step name (default for page_id: the page's title; for a new page: the page type's name)"),
+      page_type: z.enum(FUNNEL_PAGE_TYPE_KEYS).optional().describe(`New or attached pages: what the page is for. ${FUNNEL_PAGE_TYPE_KEYS.map((k) => `${k} (${FUNNEL_PAGE_TYPES[k].label})`).join(", ")}. Default custom.`),
+      start: z.enum(["blank", "layout", "copy"]).optional().describe("New pages: blank (a heading only, the default), layout (the page type's starter layout) or copy (a copy of copy_page_id's draft)"),
+      copy_page_id: z.uuid().optional().describe("With start: copy, the account page to copy (list_pages)"),
       url: z.string().min(1).max(2000).optional().describe("Link steps only: https://… or {{funnel.offer_link}}"),
       position: z.number().int().min(1).optional().describe("1 = first; default: after the last step"),
       publish: z.boolean().default(false).describe("Make the step's page live now"),
     },
-    async ({ sub_account_id, funnel_id, page_id, name, url, position, publish }) => {
+    async ({ sub_account_id, funnel_id, page_id, name, page_type, start, copy_page_id, url, position, publish }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       if (page_id && url) throw new UserFacingError("Pass page_id or url, not both.");
-      if (!page_id && !name) throw new UserFacingError("Pass page_id (attach a page), or a name for a new page or link step.");
+      if (url && (page_type || start || copy_page_id)) throw new UserFacingError("page_type, start and copy_page_id are for page steps, not links.");
+      if (start === "copy" && !copy_page_id) throw new UserFacingError("Pass copy_page_id with start: copy.");
+      if (copy_page_id && start !== "copy") throw new UserFacingError("Pass start: copy with copy_page_id.");
+      const pageName = name ?? (page_type && !url ? FUNNEL_PAGE_TYPES[page_type].label : undefined);
+      if (!page_id && !pageName) throw new UserFacingError("Pass page_id (attach a page), a name or page_type for a new page, or a name + url for a link step.");
       const sub = a.scope.subAccountId;
       await ctx.as(async (tx) => {
         const f = await getFunnel(tx, sub, funnel_id);
         if (!f) throw new UserFacingError("No funnel with that id.");
         // addFunnelStep inserts after a step: position p goes after step p-1.
         const afterStepId = position === undefined || position > f.steps.length ? (f.steps.at(-1)?.id ?? null) : position === 1 ? null : f.steps[position - 2]!.id;
-        const input = page_id ? { kind: "existing_page" as const, pageId: page_id, name, afterStepId } : url ? { kind: "link" as const, name: name!, url, afterStepId } : { kind: "page" as const, name: name!, afterStepId };
+        const input = page_id
+          ? { kind: "existing_page" as const, pageId: page_id, name, pageType: page_type, afterStepId }
+          : url
+            ? { kind: "link" as const, name: pageName!, url, afterStepId }
+            : { kind: "page" as const, name: pageName!, pageType: page_type, start, copyPageId: copy_page_id ?? null, afterStepId };
         const added = await addFunnelStep(tx, a.scope, funnel_id, input);
         // At position 1 there's no step to go after: move it to the front.
         if (position === 1 && f.steps.length) await moveFunnelStep(tx, sub, funnel_id, added.id, 0);
@@ -741,21 +768,32 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "duplicate_funnel_step",
+    "Duplicate a funnel step (admins): a page step gets a new draft page with the same content and its own web address, placed right after the original as \"<name> (copy)\"; link and checkout steps are copied as they are. Step ids come from list_funnel_steps.",
+    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid().describe("The step to copy (list_funnel_steps → steps[].id)") },
+    async ({ sub_account_id, funnel_id, step_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      await ctx.as((tx) => duplicateFunnelStep(tx, a.scope, funnel_id, step_id));
+      return stepList(a.scope.subAccountId, funnel_id);
+    },
+  );
+
+  tool(
     "remove_funnel_step",
-    "Remove a step from a funnel (admins). The step's page itself stays (in Pages, still at its address). If forms or automations still point at the step's page, nothing is removed and they are returned as references: ask the user, then call again with force: true. A funnel keeps at least one step. Only when the user asks.",
-    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid(), force: z.boolean().default(false) },
+    "Remove a step from a funnel (admins). The step's page itself stays (in Pages, still at its address). If forms or automations still point at the step's page, nothing is removed and they are returned as references: ask the user, then call again with force: true. Template funnels keep at least one step; a funnel started from scratch (type blank) can be emptied. Only when the user asks.",
+    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid().describe("The step to remove (list_funnel_steps → steps[].id)"), force: z.boolean().default(false) },
     async ({ sub_account_id, funnel_id, step_id, force }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
-      const refs = await ctx.as(async (tx) => {
+      const res = await ctx.as(async (tx) => {
         const r = await funnelStepReferences(tx, sub, funnel_id, step_id);
-        if (r.length && !force) return r;
-        await removeFunnelStep(tx, sub, funnel_id, step_id, { force: true });
-        return null;
+        if (r.length && !force) return { refs: r, out: null };
+        return { refs: null, out: await removeFunnelStep(tx, sub, funnel_id, step_id, { force: true }) };
       });
-      if (refs) return { removed: false, references: refs, message: "Still in use by these forms or automations. Call again with force: true to remove the step anyway (the page stays)." };
-      return { removed: true, steps: await stepList(sub, funnel_id) };
+      if (res.refs) return { removed: false, references: res.refs, message: "Still in use by these forms or automations. Call again with force: true to remove the step anyway (the page stays)." };
+      return { removed: true, pageKept: res.out?.pageKept ?? null, steps: await stepList(sub, funnel_id) };
     },
     { destructive: true },
   );
