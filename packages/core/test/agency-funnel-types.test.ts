@@ -59,7 +59,7 @@ describe("funnel types per agency", () => {
     // The templates leave out the shared onboarding phase; built-ins that the funnel builder has map to it.
     expect(BUILTIN_FUNNEL_TYPES.every((x) => x.template.every((p) => !p.tasks.some((k) => "isOnboarding" in k)))).toBe(true);
     expect(list.types.find((x) => x.key === "cam")!.builderType).toBe("cam");
-    expect(list.types.find((x) => x.key === "paid_vsl_call")!.builderType).toBeNull();
+    expect(list.types.find((x) => x.key === "paid_vsl_call")!.builderType).toBe("paid_vsl_call");
   });
 
   it("only owners and admins change them; adding one copies the built-in list first and gets an agency_ key", async () => {
