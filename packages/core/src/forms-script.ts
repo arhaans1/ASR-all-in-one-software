@@ -235,7 +235,9 @@ w.addEventListener('message',function(e){
     if(m.type==='asr:navigate'&&typeof m.url==='string')go(m.url);
     return;
   }
-  if(e.origin!==O)return;
+  // Our form frames are on the app's origin; inside a sandboxed page (HTML pages on the app's addresses) they inherit the
+  // sandbox and post as "null". The frame check below (the message's window is a frame this script made) still applies.
+  if(e.origin!==O&&e.origin!=='null')return;
   for(var i=0;i<frames.length;i++){var fr=frames[i];if(fr.el.contentWindow!==e.source)continue;
     if(m.type==='asr:form:height'&&typeof m.height==='number'){fr.el.style.height=Math.max(60,Math.min(m.height,5000))+'px';
       var hex=/^#[0-9a-f]{3,8}$/i;
