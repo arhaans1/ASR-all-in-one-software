@@ -310,12 +310,16 @@ really watched for the set time → the booking calendar with qualifying questio
 - **Watch time** is counted in the browser only while it plays and is in view, sent every ~15 s to
   `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
   60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels
-  module; only the server writes). When it reaches the unlock time (the funnel's **Book button after**, the one
-  source of truth on a funnel's watch page; a section's own minutes count only on a watch page outside a funnel;
-  else 10 min; whole seconds: minutes may be decimal, `0.5` is 30 s, and the settings field also takes `m:ss`;
-  `update_paid_vsl_funnel`'s `book_after_minutes` and `player.unlock_minutes` both set it, and `get_paid_vsl_funnel`
-  returns it as `settings.bookAfterMinutes` and `watch.player.effectiveUnlockMinutes`) the button appears, a note is added to the contact and the unlock tag
+  module; only the server writes). When it reaches the unlock time the button appears, a note is added to the contact and the unlock tag
   (`fn-pvsl-watched`) starts W3 and moves the deal to Watched.
+- **The Book button's delay** has one stored value: the funnel's `bookAfterMinutes` (whole seconds; minutes may be
+  decimal, `0.5` is 30 s, and the field also takes `m:ss`; 10 min if unset). It's edited on the **watch page**: in the
+  page editor, the locked video section's settings ("Show the button after") read and write the funnel's value, save it
+  straight away (not with the page draft) and the live watch page uses it at once. Funnel → Settings only shows it, and
+  saving that form leaves it alone. MCP: `update_paid_vsl_funnel`'s `book_after_minutes` (and its alias
+  `player.unlock_minutes`) set it; `get_paid_vsl_funnel` returns it as `settings.bookAfterMinutes` and
+  `watch.player.effectiveUnlockMinutes`. A watch section's own `unlockMinutes` counts only on a page outside a funnel;
+  on a funnel's watch page it's cleared whenever the page is saved (`app.vsl_watch_page` ignores it there too).
 - **Owner preview**: admins get **Preview watch page** on the funnel page. It opens the signed-in draft preview
   (`/preview/<account>/<page>`, the person's own session and RLS), which plays the locked video with the funnel's
   video link and delay without paying. Watch time is counted in the browser only and nothing is saved. To check it

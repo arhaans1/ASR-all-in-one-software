@@ -19,6 +19,12 @@ import {
   previewPage,
   productFunnelLook,
   publishFunnel,
+  saveFunnelSettings,
+  savePageContent,
+  setFunnelBookDelay,
+  storedBookDelay,
+  watchPageBookDelay,
+  getPage,
   setFunnelLook,
   verifyPagePreviewToken,
   vslPreviewOf,
@@ -118,6 +124,36 @@ describe("the Book delay", () => {
     expect(vslPreviewOf(preview!.content, preview!.funnel)!.unlockSeconds).toBe(60);
     // Outside a funnel, the page's own number counts.
     expect(vslPreviewOf(preview!.content, null)!.unlockSeconds).toBe(900);
+  });
+});
+
+describe("the Book delay's one stored value", () => {
+  it("is the funnel's: the watch page's editor reads and writes it, page saves drop a section value, settings saves keep it", async () => {
+    const f = await funnel();
+    const watch = f.steps.find((s) => s.key === "watch")!.pageId!;
+    expect(await as((tx) => watchPageBookDelay(tx, subAccountId, watch))).toEqual({ funnelId, funnelName: "Paid VSL", minutes: 1 });
+    // The watch page's control saves to the funnel ("1:30" works too) and the live page uses it at once.
+    expect(await as((tx) => setFunnelBookDelay(tx, subAccountId, funnelId, 20))).toBe(20);
+    expect(await as((tx) => watchPageBookDelay(tx, subAccountId, watch))).toMatchObject({ minutes: 20 });
+    const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Ravi", email: "ravi@example.com" }).returning({ id: contacts.id });
+    expect(await openVslWatch(run, watch, { watch: vslWatchToken(watch, c!.id) })).toMatchObject({ unlockSeconds: 1200 });
+    expect(await as((tx) => setFunnelBookDelay(tx, subAccountId, funnelId, "1:30"))).toBe(1.5);
+    await expect(as((tx) => setFunnelBookDelay(tx, subAccountId, funnelId, 601))).rejects.toThrow("up to 600 minutes");
+    // A page save (the editor, MCP update_section) can't store a second number on a funnel's watch page.
+    const page = (await as((tx) => getPage(tx, subAccountId, watch)))!;
+    const withOwn = { ...page.content, sections: page.content.sections.map((x) => (x.type === "vsl_watch" ? { ...x, unlockMinutes: 15 } : x)) };
+    await as((tx) => savePageContent(tx, subAccountId, watch, withOwn));
+    const saved = (await as((tx) => getPage(tx, subAccountId, watch)))!;
+    expect(saved.content.sections.find((x) => x.type === "vsl_watch")).toMatchObject({ unlockMinutes: null });
+    expect(await as((tx) => watchPageBookDelay(tx, subAccountId, watch))).toMatchObject({ minutes: 1.5 });
+    // Pages that aren't funnel steps have no funnel value; the funnel's settings form leaves the delay as it is.
+    const [loose] = await t.admin.insert(pages).values({ agencyId, subAccountId, title: "Loose", slug: "loose-watch", content: { sections: [] } }).returning({ id: pages.id });
+    expect(await as((tx) => watchPageBookDelay(tx, subAccountId, loose!.id))).toBeNull();
+    const { bookAfterMinutes: _b, ...rest } = f.settings;
+    await as((tx) => saveFunnelSettings(tx, scope(), funnelId, { ...rest, hostName: "Yash" }));
+    expect((await funnel()).settings).toMatchObject({ bookAfterMinutes: 1.5, hostName: "Yash" });
+    expect([storedBookDelay({ bookAfterMinutes: 20 }), storedBookDelay({ bookAfterMinutes: "0.5" }), storedBookDelay({ bookAfterMinutes: "x" }), storedBookDelay({}), storedBookDelay(null)]).toEqual([20, 0.5, null, null, null]);
+    await as((tx) => setFunnelBookDelay(tx, subAccountId, funnelId, 1));
   });
 });
 

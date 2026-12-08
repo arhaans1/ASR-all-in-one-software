@@ -70,6 +70,34 @@ test("MCP: Paid VSL follow-ups: gateway warning and themed checkout, +91 pop-up,
   await mcp("update_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnelId, book_after_minutes: 1 });
   expect(JSON.stringify(await mcp("get_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnelId }))).toContain('"effectiveUnlockMinutes":1');
 
+  // The team edits it in one place: the watch page's video section, which saves to the funnel's value. Funnel → Settings
+  // only shows it (no second control), and MCP reads the same number.
+  await page.goto(`/s/${sub}/pages/${overview.watch.pageId}`);
+  const video = page.locator("div.group\\/section").filter({ has: page.getByText("Locked video (paid VSL)", { exact: true }) });
+  await video.getByRole("button", { name: "Links, images & items" }).click();
+  const sheet = page.getByRole("dialog", { name: "Locked video (paid VSL) settings" });
+  const delayField = sheet.getByRole("textbox", { name: "Show the button after (time watched)" });
+  await expect(delayField).toHaveValue("1");
+  await delayField.fill("20");
+  await expect(sheet.locator("[data-book-delay-state]")).toHaveText("Saved: 20 min");
+  await shot(page, "admin-1-watch-page-delay");
+  await page.keyboard.press("Escape");
+  expect(JSON.stringify(await mcp("get_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnelId }))).toContain('"effectiveUnlockMinutes":20');
+  await page.goto(`/s/${sub}/funnels/${funnelId}?tab=settings`);
+  await expect(page.locator("[data-book-delay-summary]")).toContainText("20 min");
+  await expect(page.getByLabel(/button after/)).toHaveCount(0);
+  // Saving the other settings leaves the delay alone.
+  await page.getByRole("textbox", { name: "Host name" }).fill("Yash");
+  await page.getByRole("button", { name: /^Save/ }).first().click();
+  await expect(page.getByText("Funnel settings saved.")).toBeVisible();
+  expect((await mcp("get_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnelId })).settings.bookAfterMinutes).toBe(20);
+  await page.goto(`/s/${sub}/pages/${overview.watch.pageId}`);
+  await video.getByRole("button", { name: "Links, images & items" }).click();
+  await expect(delayField).toHaveValue("20");
+  await delayField.fill("1");
+  await expect(sheet.locator("[data-book-delay-state]")).toHaveText("Saved: 1 min");
+  await page.keyboard.press("Escape");
+
   const productId = overview.payment.product.id as string;
   const landingPath = new URL(overview.landing.liveUrl).pathname;
   const watchPath = new URL(overview.watch.liveUrl).pathname;

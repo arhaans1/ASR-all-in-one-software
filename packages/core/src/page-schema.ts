@@ -162,7 +162,7 @@ export const vslWatchSection = z.object({
   heading: z.string().nullable(),
   subheading: z.string().nullable(),
   videoUrl: z.string().describe("YouTube (unlisted), Vimeo or .mp4 link"),
-  unlockMinutes: z.number().min(0).max(600).nullable().describe("Minutes; 0.5 is 30 seconds"),
+  unlockMinutes: z.number().min(0).max(600).nullable().describe("Minutes; 0.5 is 30 seconds. Only for a page outside a funnel: on a funnel's watch page it's cleared on save and the funnel's book_after_minutes applies (update_paid_vsl_funnel)"),
   ctaLabel: z.string(),
   ctaHref: href,
   /** Added to the contact when the button unlocks (starts "Tag added" automations). */

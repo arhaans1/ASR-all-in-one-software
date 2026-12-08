@@ -7,6 +7,7 @@ import { UserFacingError } from "./errors";
 import { formatWatchDelay, funnelMergeFields, funnelSettingsSchema, parseFunnelSettings, watchDelayMinutes } from "./funnel-settings";
 import { renderTemplate } from "./merge-fields";
 import { pageFunnelStep } from "./page-funnel-step";
+import { storedBookDelay } from "./page-book-delay";
 import { isHtmlPage, type PageContent } from "./page-schema";
 import { pageFormIds } from "./funnel-steps";
 import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
@@ -536,7 +537,7 @@ export function vslPreviewOf(content: PageContent, f: { name: string; settings: 
   const settings = parseFunnelSettings((f?.settings ?? {}) as Record<string, unknown>);
   const videoUrl = section.videoUrl.includes("{{") ? renderTemplate(section.videoUrl, { funnel: f ? funnelMergeFields(f.name, settings) : {} }) : section.videoUrl;
   // On a funnel's watch page the funnel's setting applies; the section's own value only outside a funnel.
-  const minutes = f ? settings.bookAfterMinutes : typeof section.unlockMinutes === "number" ? section.unlockMinutes : settings.bookAfterMinutes;
+  const minutes = (f ? storedBookDelay(f.settings) : null) ?? (typeof section.unlockMinutes === "number" ? section.unlockMinutes : settings.bookAfterMinutes);
   return {
     content: { ...content, sections: content.sections.map((s, i) => (i === at ? { ...section, videoUrl } : s)) },
     unlockSeconds: Math.min(36000, Math.max(0, Math.round(minutes * 60))),

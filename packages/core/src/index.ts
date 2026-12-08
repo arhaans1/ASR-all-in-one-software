@@ -220,6 +220,7 @@ export * from "./social-privacy";
 export * from "./two-factor";
 export * from "./billing-details";
 export * from "./page-preview-links";
+export * from "./page-book-delay";
 export * from "./documents";
 export * from "./payment-request";
 export * from "./document-ai";

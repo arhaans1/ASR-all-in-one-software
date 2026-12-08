@@ -311,6 +311,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 published={f.status === "published"}
                 calendars={calendars.map((c) => ({ id: c.id, name: c.name }))}
                 products={products.map((p) => ({ id: p.id, name: p.name }))}
+                watchPageId={f.type === "paid_vsl_call" ? (f.steps.find((st) => st.key === "watch")?.pageId ?? null) : null}
               />
             </CardBody>
           </Card>

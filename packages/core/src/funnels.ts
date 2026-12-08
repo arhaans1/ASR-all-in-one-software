@@ -478,6 +478,8 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
       headCode: input.headCode ?? prev.headCode,
       bodyCode: input.bodyCode ?? prev.bodyCode,
       autoEvents: input.autoEvents ? next.autoEvents : prev.autoEvents,
+      // The "Book your call" delay is edited on the watch page (docs/FUNNELS.md); a save that doesn't send it keeps it.
+      bookAfterMinutes: input.bookAfterMinutes === undefined ? prev.bookAfterMinutes : next.bookAfterMinutes,
     };
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };

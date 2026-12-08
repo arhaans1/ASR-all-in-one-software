@@ -2,6 +2,7 @@
 
 import {
   addPopupForm,
+  setFunnelBookDelay,
   AI_PROVIDERS,
   canManage,
   copySectionToPage,
@@ -111,6 +112,16 @@ export async function savePageAction(subAccountId: string, pageId: string, conte
     // The page's tracking code is saved from its own screen; the editor's copy may be stale.
     const { headCode: _h, bodyCode: _b, ...rest } = content;
     return asUser((tx) => savePageContent(tx, subAccountId, pageId, rest, { editedGlobals: editedGlobals.slice(0, 40) }));
+  });
+}
+
+/** The watch page's "Book your call" delay: stored once, as its funnel's setting (docs/FUNNELS.md). Live straight away. */
+export async function setFunnelBookDelayAction(subAccountId: string, funnelId: string, minutes: number | string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const saved = await asUser((tx) => setFunnelBookDelay(tx, subAccountId, funnelId, minutes));
+    revalidatePath(`/s/${subAccountId}/funnels/${funnelId}`);
+    return saved;
   });
 }
 
