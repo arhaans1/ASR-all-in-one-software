@@ -133,6 +133,8 @@ How it works:
   approval. Answers are audited.
 - AI connector: `create_course` lessons take `assignment: { prompt, required }` (null removes it).
 
+The AI connector lists answers and reviews them: `list_assignment_submissions`, `review_assignment` (docs/MCP-TOOLS.md).
+
 ## Completing with the video
 
 Course Settings → **Lessons with a video** (GHL's "complete the lesson when the video ends"):

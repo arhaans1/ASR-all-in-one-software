@@ -1,0 +1,71 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Community post and event tools, with the core database functions replaced: the module check, channel by name,
+// posting now or later, and events on the account's clock.
+vi.mock("server-only", () => ({}));
+const SUB = "11111111-2222-4333-8444-555555555555";
+const COM = "22222222-2222-4333-8444-555555555555";
+const CH = "33333333-2222-4333-8444-555555555555";
+const EVT = "44444444-2222-4333-8444-555555555555";
+const calls: unknown[][] = [];
+vi.mock("@asr/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...real,
+    getCommunity: async (_tx: unknown, _sub: string, id: string) => (id === COM ? { id: COM, name: "Smile Club", channels: [{ id: CH, name: "Announcements", teamOnly: true }] } : null),
+    listPosts: async () => [{ id: "p", channelId: CH, title: "Hi", body: "Hello", imageUrl: null, pinned: false, likeCount: 2, commentCount: 1, authorName: "Team", authorIsTeam: true, pollOptions: ["A", "B"], pollCounts: [3, 1], pollClosedAt: null, createdAt: new Date() }],
+    listScheduledPosts: async () => [{ id: "s", channelId: CH, title: null, body: "Later", publishAt: new Date("2026-12-20T04:30:00Z"), authorName: "Team" }],
+    accountTimeZone: async () => "Asia/Kolkata",
+    createTeamPost: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["post", community, input]), "new-post"),
+    scheduleTeamPost: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["schedule", community, input]), { id: "sched", publishAt: new Date("2026-12-20T04:30:00Z") }),
+    listCommunityEvents: async () => [{ id: EVT, title: "Live Q&A", description: null, startsAt: new Date("2026-12-21T13:30:00Z"), durationMinutes: 60, location: "https://meet.example/x", reminders: ["1h"] }],
+    saveCommunityEvent: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["event", community, input]), EVT),
+    deleteCommunityEvent: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteEvent", id]),
+  };
+});
+
+const { communityTools } = await import("../src/lib/mcp/tools-community");
+
+function setup(modules: string[] = ["community"]) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId: "u",
+    origin: "https://crm.example.test",
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    account: async () => ({ level: "admin", modules, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+  };
+  communityTools(tool, ctx as never);
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP community tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("lists posts with poll results, scheduled posts on the account's clock and channels", async () => {
+    const out = (await setup()("list_community_posts")({ community_id: COM })) as { posts: { poll: unknown }[]; scheduled: { publishAt: string }[]; channels: unknown[] };
+    expect(out.posts[0]!.poll).toEqual({ answers: ["A", "B"], votes: [3, 1], closed: false });
+    expect(out.scheduled[0]!.publishAt).toBe("2026-12-20T10:00");
+    expect(out.channels).toEqual([{ id: CH, name: "Announcements", teamOnly: true }]);
+    await expect(setup()("list_community_posts")({ community_id: CH })).rejects.toThrow(/No community/);
+    await expect(setup(["contacts"])("list_community_posts")({ community_id: COM })).rejects.toThrow(/isn't turned on/);
+  });
+
+  it("posts now or later, picking the channel by name", async () => {
+    await setup()("create_community_post")({ community_id: COM, channel: "announcements", body: "Welcome!", poll_answers: ["Yes", "No"] });
+    expect(calls[0]).toEqual(["post", COM, { channelId: CH, title: "", body: "Welcome!", imageUrl: null, pollOptions: "Yes\nNo" }]);
+    expect(await setup()("create_community_post")({ community_id: COM, channel: CH, body: "Soon", publish_at: "2026-12-20T10:00" })).toMatchObject({ scheduledId: "sched" });
+    expect(calls[1]).toEqual(["schedule", COM, expect.objectContaining({ channelId: CH, publishAt: "2026-12-20T10:00" })]);
+    await expect(setup()("create_community_post")({ community_id: COM, channel: "Wins", body: "x" })).rejects.toThrow(/No channel "Wins".*Announcements/);
+  });
+
+  it("lists and saves events on the account's clock", async () => {
+    const out = (await setup()("list_community_events")({ community_id: COM, when: "upcoming" })) as { events: { startsAt: string }[] };
+    expect(out.events[0]!.startsAt).toBe("2026-12-21T19:00");
+    await setup()("save_community_event")({ community_id: COM, title: "Live Q&A", starts_at: "2026-12-21T19:00", duration_minutes: 60, reminders: ["1d", "1h"] });
+    expect(calls[0]).toEqual(["event", COM, { id: undefined, title: "Live Q&A", description: "", startsAt: "2026-12-21T19:00", durationMinutes: 60, location: "", reminders: ["1d", "1h"], origin: "https://crm.example.test" }]);
+    await setup()("delete_community_event")({ event_id: EVT });
+    expect(calls[1]).toEqual(["deleteEvent", EVT]);
+  });
+});

@@ -6,13 +6,18 @@ import {
   checkTrigger,
   checkWorkflowSteps,
   createWorkflow,
+  deleteScoreRule,
   designBody,
   emailSteps,
   getEmailTemplate,
   getWorkflow,
   isHtmlDesign,
   listEmailTemplates,
+  listScoreRules,
   saveEmailTemplate,
+  saveScoreRule,
+  SCORE_EVENTS,
+  setScoreRuleOn,
   saveWorkflow,
   STEP_TYPES,
   stepReference,
@@ -21,6 +26,7 @@ import {
   visibleModules,
   workflowInboundInfo,
   type EmailDesign,
+  type ScoreEvent,
 } from "@asr/core";
 import { z } from "zod";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
@@ -269,4 +275,68 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
   // Earlier names, kept for apps that use them.
   tool("create_email_sequence", `${createDescription} (Same as create_workflow.)`, { ...subArg, name: z.string().min(1).max(120), ...sequenceArgs }, createRun);
   tool("update_email_sequence", `${updateDescription} (Same as update_workflow.)`, { ...subArg, workflow_id: z.uuid(), name: z.string().min(1).max(120).optional(), ...sequenceArgs }, updateRun);
+
+  // ── Lead scoring rules (docs/CONTACTS.md "Scoring rules"): each is an automation in the "Lead scoring" folder ──
+  const scoreEvents = Object.keys(SCORE_EVENTS) as [ScoreEvent, ...ScoreEvent[]];
+  const eventHelp = Object.entries(SCORE_EVENTS)
+    .map(([k, v]) => `${k} (${v.label}${v.ref ? `; ref: ${v.ref === "tag" ? "the tag, required" : `a ${v.ref} id or empty for any`}` : ""})`)
+    .join(", ");
+  const rulesUrl = (sub: string) => `${ctx.origin}/s/${sub}/automations/lead-scoring`;
+  /** Only rules: these tools never change or delete an ordinary automation. */
+  const assertRule = async (sub: string, ruleId: string) => {
+    const { rules } = await ctx.as((tx) => listScoreRules(tx, sub));
+    if (!rules.some((r) => r.id === ruleId)) throw new UserFacingError("No lead scoring rule with that id (list_lead_scoring_rules shows them; other automations change with update_workflow).");
+  };
+  tool(
+    "list_lead_scoring_rules",
+    "The account's lead scoring rules (\"when a contact does X, ± N points\"): event, ref (the form / calendar / product / page / link / webinar / course id or the tag; empty = any), points and on / off. Automations in the Lead scoring folder that were edited into something else are listed under other.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const { rules, other } = await ctx.as((tx) => listScoreRules(tx, a.scope.subAccountId));
+      return { rules: rules.map((r) => ({ ...r, on: r.status === "active" })), other, events: SCORE_EVENTS, url: rulesUrl(a.scope.subAccountId) };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "save_lead_scoring_rule",
+    `Add a lead scoring rule, or change one (rule_id). It's turned on straight away (admins with Automations only). Events: ${eventHelp}. Points: a whole number from -1000 to 1000, not 0 (negative takes points away). The lead score drives the "Lead score reached" trigger, If / else and contact filters.`,
+    {
+      ...subArg,
+      rule_id: z.uuid().optional().describe("The rule to change (from list_lead_scoring_rules); leave out to add one"),
+      event: z.enum(scoreEvents),
+      ref: z.string().max(60).optional().describe("The form / calendar / product / page / trigger link / webinar / course id, or the tag for tag_added; empty or left out = any"),
+      ref_label: z.string().max(80).optional().describe("What the ref is called (e.g. the form's name), used in the rule's name"),
+      points: z.number().int().min(-1000).max(1000),
+    },
+    async ({ sub_account_id, rule_id, event, ref, ref_label, points }) => {
+      const a = await editor(sub_account_id);
+      if (rule_id) await assertRule(a.scope.subAccountId, rule_id);
+      const id = await ctx.as((tx) => saveScoreRule(tx, a.scope, rule_id ?? null, { event, ref: ref ?? "", refLabel: ref_label ?? "", points }));
+      return { id, on: true, url: rulesUrl(a.scope.subAccountId) };
+    },
+  );
+  tool(
+    "set_lead_scoring_rule_status",
+    "Turn a lead scoring rule on or off (admins with Automations only). Off: it stops changing scores; points already given stay.",
+    { ...subArg, rule_id: z.uuid(), on: z.boolean() },
+    async ({ sub_account_id, rule_id, on }) => {
+      const a = await editor(sub_account_id);
+      await assertRule(a.scope.subAccountId, rule_id);
+      await ctx.as((tx) => setScoreRuleOn(tx, a.scope.subAccountId, rule_id, on));
+      return { ok: true, on };
+    },
+  );
+  tool(
+    "delete_lead_scoring_rule",
+    "Delete a lead scoring rule (admins with Automations only). Points it already gave stay on the contacts. Ask the user first.",
+    { ...subArg, rule_id: z.uuid() },
+    async ({ sub_account_id, rule_id }) => {
+      const a = await editor(sub_account_id);
+      await assertRule(a.scope.subAccountId, rule_id);
+      await ctx.as((tx) => deleteScoreRule(tx, a.scope.subAccountId, rule_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
 }
