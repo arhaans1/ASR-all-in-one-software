@@ -2,7 +2,7 @@ import { claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, ru
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
-import { purgePublicCache } from "@/lib/public-cache";
+import { purgePublicCache, warmAccountPages } from "@/lib/public-cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,7 +23,10 @@ async function tick(request: Request) {
   const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn);
   // Live pages whose content changed (database triggers queue their cache tags): refreshed first (docs/FUNNELS.md "Speed").
   const staleTags = await run((tx) => claimPublicCacheTags(tx)).catch((error) => (console.error("public cache claim failed", error instanceof Error ? error.message : "error"), [] as string[]));
-  if (staleTags.length) purgePublicCache(staleTags);
+  if (staleTags.length) {
+    purgePublicCache(staleTags);
+    warmAccountPages(staleTags.filter((t) => t.startsWith("site:")).map((t) => t.slice(5)));
+  }
   // Date reminders (birthdays, renewals…) enroll their contacts first, once a day per workflow.
   await runDateTriggers(run).catch((error) => console.error("date triggers failed", error));
   await runStaleDealTriggers(run).catch((error) => console.error("stale deal triggers failed", error));

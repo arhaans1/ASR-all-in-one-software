@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import Script from "next/script";
 import { PageRenderer } from "@/components/page/page-renderer";
 import { TrackerScript } from "@/components/tracker-script";
-import { isOwnClientDomain, requestHost } from "@/lib/hosts";
+import { onClientDomain } from "@/lib/cdn-internal";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import type { VslWatchClient } from "./vsl-watch";
@@ -42,7 +42,7 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
 async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null, cached: boolean) {
   const none: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
   // Cached copies are only ever served on the client's own domain (the proxy sends visits there for a host it found).
-  if (!cached && !(await isOwnClientDomain(requestHost(await headers()), subAccountId))) return none;
+  if (!cached && !onClientDomain(await headers(), subAccountId)) return none;
   const [t, paid] = await Promise.all([
     withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null),
     thankYou ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null) : null,

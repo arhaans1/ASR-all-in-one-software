@@ -1,4 +1,4 @@
-import { buildTrackingParts, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { buildTrackingParts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
 
 /**
  * A published website page (a whole HTML document) as visitors get it: the site's, funnel's and page's tracking (Meta
@@ -18,7 +18,7 @@ export function siteHtmlDocument(input: {
 }): string {
   const { page, tracking } = input;
   const html = page.content.html ?? "";
-  let withCode = injectTrackingIntoHtml(renderSiteHtml(html, page.id), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
+  let withCode = injectTrackingIntoHtml(speedUpHtml(renderSiteHtml(html, page.id)), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.

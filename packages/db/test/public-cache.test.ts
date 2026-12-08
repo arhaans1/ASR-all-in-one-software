@@ -75,4 +75,28 @@ describe("public cache tags", () => {
     const running = () => withAnon(t.admin, async (tx) => (await tx.execute<{ r: boolean }>(sql`select app.page_ab_running(${p!.id}::uuid) as r`))[0]!.r);
     expect(await running()).toBe(false);
   });
+
+  it("lists the live addresses to warm: verified domains and published pages only (app_service only)", async () => {
+    const other = (await t.admin.insert(subAccounts).values({ agencyId: agency, name: "Other client" }).returning())[0]!.id;
+    const [home] = await t.admin.insert(pages).values({ agencyId: agency, subAccountId: sub, title: "Landing", slug: "landing", content: { sections: [] }, publishedContent: { sections: [] }, publishedAt: new Date() }).returning();
+    await t.admin.insert(pages).values({ agencyId: agency, subAccountId: sub, title: "Draft", slug: "draft-only", content: { sections: [] } });
+    await t.admin.insert(pages).values({ agencyId: agency, subAccountId: other, title: "Theirs", slug: "theirs", content: { sections: [] }, publishedContent: { sections: [] }, publishedAt: new Date() });
+    await t.admin.insert(domains).values({ agencyId: agency, subAccountId: sub, hostname: "warm.example.com", status: "active", homePageId: home!.id });
+    await t.admin.insert(domains).values({ agencyId: agency, subAccountId: sub, hostname: "pending.example.com" });
+    await t.admin.insert(domains).values({ agencyId: agency, subAccountId: other, hostname: "other.example.com", status: "active" });
+    const targets = () =>
+      withService(t.admin, async (tx) =>
+        (await tx.execute<{ hostname: string; slug: string; home: boolean }>(sql`select * from app.public_warm_targets(array[${sub}]::uuid[], 50)`)).map((r) => `${r.hostname}/${r.home ? "" : r.slug}`).sort(),
+      );
+    const got = await targets();
+    expect(got).toContain("warm.example.com/");
+    expect(got.every((x) => x.startsWith("warm.example.com/"))).toBe(true);
+    expect(got).not.toContain("warm.example.com/draft-only");
+    const anon = withAnon(t.admin, (tx) => tx.execute(sql`select * from app.public_warm_targets(array[${sub}]::uuid[], 5)`)).then(
+      () => "ok",
+      () => "denied",
+    );
+    expect(await anon).toBe("denied");
+    await claim();
+  });
 });

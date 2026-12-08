@@ -3396,6 +3396,13 @@
       "when": 1796734741005,
       "tag": "0845_checkout_handoff",
       "breakpoints": true
+    },
+    {
+      "idx": 485,
+      "version": "7",
+      "when": 1796734801005,
+      "tag": "0846_public_warm_targets",
+      "breakpoints": true
     }
   ]
 }

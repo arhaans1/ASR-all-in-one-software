@@ -907,27 +907,49 @@ once the page is published:
 
 ## Speed (edge cache)
 
-Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't wait for a function to start or for
-the database. Files: `packages/core/src/public-cache.ts`, `apps/web/src/lib/public-cache.ts`, `apps/web/src/proxy.ts`,
-`apps/web/src/app/api/site-route/`, `apps/web/src/app/cdn/`, migration `0844_public_cache.sql`.
+Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't start a function or touch the database.
+Files: `apps/web/src/lib/edge-routes.ts` (the rewrites in `next.config.ts` and the proxy's matcher),
+`apps/web/src/app/cdn/` (cached copies), `packages/core/src/public-cache.ts`, `apps/web/src/lib/public-cache.ts`,
+`apps/web/src/lib/cdn-internal.ts`, `packages/core/src/html-speed.ts`, migrations `0844_public_cache.sql` and
+`0846_public_warm_targets.sql`.
 
-- **Which page an address shows:** the proxy (which runs at the visitor's nearest Vercel edge, not in Singapore) asks
-  `/api/site-route/<host>/<slug>` (`_` is the home page). That answer is itself cached at the edge (an hour, or until
-  purged): the client account, the page's slug, its kind (sections or website HTML), and whether it must be drawn per
-  visitor. Addresses it doesn't know (old addresses, redirects, robots.txt, 404s) fall back to the earlier per-request
-  lookups (`resolve_domain` and the rest).
-- **Cached copies:** the proxy rewrites to `/cdn/page/<host>/<slug>` (sections), `/cdn/html/<host>/<slug>` (website
-  pages) or, for pop-up and embedded forms, `/cdn/form/<id>/<popup|embed>/<style>`. These are static renders (ISR)
-  without the query string. Asking for `/cdn/…` directly is a 404, so a client's HTML is never served on the app's own
-  address. Booking pages refresh every minute (open times); everything else every hour at the latest.
-- **Drawn per visitor instead** (no cache): a running A/B test (`app.page_ab_running`), Paid VSL watch pages, thank-you
-  pages with `asr_ty`, and pages opened with `?v=`.
-- **The visitor's tracking** (UTMs, click ids, first page) can't be in a shared copy. The proxy puts it in a short-lived
-  cookie the page's tracker reads (`_asr_pv`, 2 minutes), and `forms.js` hands it to an embedded form after `#asr_trk=`
-  rather than in the query, so the form's address stays cacheable.
+- **No function for a plain visit:** a GET for `/` or `/<slug>` on a host that isn't one of the app's own addresses is
+  rewritten by Vercel's routing (`clientDomainRewrites`, before the proxy) to `/cdn/site/<host>/<slug>` (`_` is the
+  home page). That route is static (ISR): on a cache HIT the visitor gets the stored copy and nothing else runs. The
+  proxy's matcher skips those visits, so it never starts for them either.
+- **Still through the proxy** (each rule is listed in `NEEDS_PROXY`): visitors in an A/B test (cookie `_asr_ab`), a
+  thank-you page after paying (`?asr_ty=`), a paid video's watch link (`?v=`), Next's own navigation requests, form
+  posts (`next-action`), anyone signed in to the app, every other path (`/f/…`, `/pay/…`, `/robots.txt`…) and slugs that
+  aren't page slugs. Those keep the per-visit lookups.
+- **A cache MISS** renders the copy in one database transaction (`withAnon`): which account and page live at the address
+  (`resolve_domain`, the published page, its tracking, whether an A/B test runs). Old addresses and the domain's own
+  redirects get a small page that moves the browser on (it keeps the query and `#`); unknown addresses get the domain's
+  404 page. Sections pages are drawn by `/cdn/page/<host>/<slug>`, which only the server can ask for (header `x-asr-cdn`).
+- **A/B tests:** the cached copy of a page in a running test sets `_asr_ab` for that address and reloads once; from then
+  on that visitor goes through the proxy, which shows their own version (`page_ab_variant`). When the test ends, the
+  proxy clears the cookie and the visitor is back on the cached copy.
+- **The visitor's tracking** (UTMs, click ids, first page, the tracker's cookies) can't be in a shared copy. On a first
+  visit the page's tracker posts the address and referrer to `/api/track/visit` (same domain, 4 KB, rate limited), which
+  answers the visit's tracking fields and sets the first-party cookies, as the proxy does for visits it sees. Pages from
+  the proxy still get the short-lived `_asr_pv` cookie. `forms.js` hands the tracking to an embedded form after
+  `#asr_trk=`, not in the query, so the form's address stays cacheable.
 - **Refreshing:** cached copies carry the tags `site:<client account>` and `domain:<host>`. Database triggers on pages,
   funnels, forms, domains, tracking, custom values, calendars and the rest queue the tags in `app.public_cache_dirty`.
   The every-minute tick claims them (`app.public_cache_claim`) and purges them, so a change is live within about a
-  minute. Publishing or unpublishing in the app or through MCP purges the account at once.
+  minute. Publishing or unpublishing in the app or through MCP purges the account at once. Booking pages refresh every
+  minute (open times); everything else every hour at the latest.
+- **Warming:** after a purge (publishing, or the tick), the server waits two seconds and asks each live address of the
+  account once (`app.public_warm_targets`: verified domains and published pages, newest 40), so the first real visitor
+  gets a HIT. These requests run no page scripts, so they record no visits. `PUBLIC_CACHE_WARM=off` turns it off.
+- **Pages load faster as served** (the page's saved HTML isn't changed): Google Fonts stylesheets and `@import`s on
+  website pages become non-blocking preloads with `display=swap`, with a preconnect to Google's font servers, and the first
+  large image (not a logo or icon) gets `fetchpriority="high"` unless the page set its own priority or lazy loading.
+  Sections pages load their fonts the same non-blocking way.
+- **Timing headers:** every response from `/cdn/site` has `server-timing: render;dur=…;desc="cached copy made <time>"`
+  (the time the copy was made, so an old date means a HIT), alongside Vercel's `x-vercel-cache`. Pages drawn per visit
+  (`/site`) answer `x-asr-cache: BYPASS` and `server-timing` with the database and total time.
+- **On the client's own domain:** the proxy marks the visits it sends to `/site` and `/p` with the account
+  (`x-asr-client-domain`, with the server's key), so those routes know the page may run its tracking code without asking
+  the database again.
 - **Pop-up forms:** `forms.js` loads up to three of the page's pop-up forms out of sight once the page has loaded and
   is idle, and shows the loaded one when a button is clicked. A closed pop-up stays loaded unless it was submitted.

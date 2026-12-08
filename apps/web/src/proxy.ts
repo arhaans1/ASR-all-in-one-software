@@ -5,6 +5,8 @@ import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation
 import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
+import { AB_COOKIE } from "@/lib/edge-routes";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
@@ -143,7 +145,8 @@ const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
   // Edge-cached copies are only reached through the rewrites below (for a host the page was found on), never directly.
-  if (request.nextUrl.pathname.startsWith("/cdn/")) return new NextResponse("Not found", { status: 404 });
+  // (/cdn/site reads a built page's copy from /cdn/page with the server's own key.)
+  if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
   const isPublicApi = /^\/(api\/site-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
@@ -158,10 +161,16 @@ export async function proxy(request: NextRequest) {
       if (route?.subAccountId && route.kind && route.slug) {
         const visit = pageVisit(request, host);
         const read = request.method === "GET" || request.method === "HEAD";
-        if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams)) return cachedRewrite(request, `/cdn/${route.kind === "html" ? "html" : "page"}/${host}/${route.slug}`, visit);
+        if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams)) {
+          const res = cachedRewrite(request, `/cdn/${route.kind === "html" ? "html" : "page"}/${host}/${route.slug}`, visit);
+          // The page's split test ended: its visitors go back to the edge-cached copy without the proxy.
+          if (request.cookies.has(AB_COOKIE)) res.cookies.set(AB_COOKIE, "", { path, maxAge: 0 });
+          return res;
+        }
         // Rendered for this visitor: a split test, a thank-you page after paying, a paid video's watch link.
         const url = request.nextUrl.clone();
         url.pathname = route.kind === "html" ? `/site/${route.subAccountId}/${route.slug}` : `/p/${route.subAccountId}/${route.slug}`;
+        markClientDomain(visit.headers, route.subAccountId);
         return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
       }
     }
@@ -189,6 +198,7 @@ export async function proxy(request: NextRequest) {
         if (redirect) return NextResponse.redirect(redirectLocation(redirect.target, request.nextUrl.origin, request.nextUrl.search), redirect.permanent ? 301 : 302);
       }
       const visit = pageVisit(request, host);
+      markClientDomain(visit.headers, site.subAccountId);
       // Nothing here: the domain's own 404 page, if it has one (the page still answers 404).
       if (kind === null) {
         const notFound = (await domainSettingsFor(host))?.notFound;
@@ -274,6 +284,22 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+// The proxy skips a client domain's page visits (/ and /<page address>): the CDN rewrites those to the edge-cached
+// /cdn/site/<host>/<slug> itself (lib/edge-routes.ts), so a cached page runs no function at all. It still runs for every
+// other path, for the app's own top-level paths (lib/edge-routes.ts RESERVED_PATHS) and for page visits that need it: a
+// running split test, a thank-you page after paying, a watch link, React navigations and server actions, signed-in
+// people. Literal values only (Next reads them at build time); test/edge-routes.test.ts keeps them in step with the
+// rewrites, so every visit is handled by exactly one of the two.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|api/track/)(?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)[^/]+/.*)",
+    "/((?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)(?:account|admin|agency|api|auth|billing-details|book|cdn|certificate|chat|credit-note|data-deletion|doc|f|fe|invite|invoice|l|learn|login|oauth|p|pay|preview|privacy|prospect|rate|review|reviews|s|site|site-files|site-icon|support|templates|terms|u|w|workspaces|[^/]*[^a-z0-9/-][^/]*|[a-z0-9-]{65,}))",
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "_asr_ab" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "asr_ty" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "v" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "rsc" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "next-router-prefetch" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "next-action" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "cookie", value: ".*sb-[^=;]*-auth-token.*" }] },
+  ],
 };

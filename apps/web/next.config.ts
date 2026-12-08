@@ -1,5 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
+import { clientDomainRewrites } from "./src/lib/edge-routes";
 
 const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source; Next compiles them.
@@ -7,6 +8,10 @@ const nextConfig: NextConfig = {
   // Docs' PDF export (@asr/core doc-export): pdfkit reads its own files at run time, so it isn't bundled.
   serverExternalPackages: ["pdfmake", "pdfkit"],
   poweredByHeader: false,
+  // Clients' domains: page visits go to the edge-cached /cdn/site/<host>/<slug> without the proxy (src/lib/edge-routes.ts).
+  async rewrites() {
+    return { beforeFiles: clientDomainRewrites(process.env), afterFiles: [], fallback: [] };
+  },
   experimental: {
     // Logo (1 MB) and conversation attachment (10 MB) uploads go through server actions.
     serverActions: { bodySizeLimit: "11mb" },

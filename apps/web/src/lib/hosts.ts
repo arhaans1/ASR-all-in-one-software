@@ -19,17 +19,6 @@ export function requestHost(headers: Headers) {
 }
 
 /**
- * True when the request came in on this client account's own verified domain. Only there do pages
- * run the client's tracking code with a real origin: the app's own addresses (including agencies'
- * white-label app domains, which aren't client domains) carry signed-in sessions.
- */
-export async function isOwnClientDomain(host: string, subAccountId: string) {
-  if (isAppHost(host)) return false;
-  const site = await withAnon(getDatabase(), (tx) => resolveDomain(tx, host)).catch(() => null);
-  return site?.subAccountId === subAccountId;
-}
-
-/**
  * The client account whose verified domain this host is (null on the app's own addresses and unknown hosts).
  * Cached briefly per instance: the domain list rarely changes.
  */

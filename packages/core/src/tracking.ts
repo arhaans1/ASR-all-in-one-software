@@ -509,6 +509,12 @@ export const TRACK_EVENT_PATH = "/api/track/event";
 export const TRACK_VIEW_PATH = "/api/track/view";
 
 /**
+ * Where an edge-cached page (the same HTML for every visitor) gets this visit's tracking and the visitor's first-party
+ * cookies right after it loads (same origin; docs/FUNNELS.md "Speed (edge cache)").
+ */
+export const TRACK_VISIT_PATH = "/api/track/visit";
+
+/**
  * The tracker's JavaScript (without the <script> element), for React pages.
  *
  * `asrTracking.track(name, data, eventId)` fires the Pixel only (standard names with track, others with trackCustom) and
@@ -522,7 +528,7 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
   const token = typeof options.pageToken === "string" && /^[A-Za-z0-9._-]{10,120}$/.test(options.pageToken) ? options.pageToken : "";
   const names: Record<string, string> = {};
   for (const [d, n] of Object.entries(options.names ?? {})) if (/^[A-Za-z]{1,40}$/.test(d) && typeof n === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)) names[d] = n;
-  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE };
+  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, V: TRACK_VISIT_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE };
   const core =
     // A page from the edge cache has no visit inside: it's in the proxy's short-lived cookie. A form in a pop-up or embed
     // (forms.js) takes the page around it's tracking from #asr_trk: that's the visit that counts.
@@ -544,7 +550,11 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "var b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get()});" +
     "send(c.u,b);return e}};" +
     // A published page (it has a token) counts one view per load for funnel stats.
-    "if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}));";
+    "function view(){if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}))}" +
+    // An edge-cached page carries no visit (no proxy ran): the server sets this visit's cookies and sends its tracking back.
+    // Scripts that need it can wait for the 'asr:tracking' event; forms get their inputs filled again.
+    "if(!data.visitor_id&&!P&&c.V){try{fetch(c.V,{method:'POST',credentials:'same-origin',headers:{'content-type':'text/plain'},body:JSON.stringify({u:here(),r:d.referrer||''})})" +
+    ".then(function(r){return r.ok?r.json():null}).then(function(o){if(!o||!o.fields)return;put(o.fields);view();if(t.refill)t.refill();try{w.dispatchEvent(new Event('asr:tracking'))}catch(x){}}).catch(function(){})}catch(x){view()}}else view();";
   const fill = options.autofill
     ? "var keys=" + scriptJson(PAGE_KEYS) + ";" +
       "function ours(f){return (f.getAttribute('action')||'').indexOf('/api/forms/site/')>=0}" +
@@ -554,7 +564,7 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
       "function all(){for(var i=0;i<d.forms.length;i++)fill(d.forms[i],data)}" +
       "d.addEventListener('submit',function(e){var f=e.target;if(!f||f.tagName!=='FORM'||e.defaultPrevented)return;var v=t.get();if(!fill(f,v))return;" +
       "var el=f.querySelector('input[name=\"event_id\"]');t.lead('Lead',el&&el.value||v.event_id)},true);" +
-      "if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',all);else all();"
+      "t.refill=all;if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',all);else all();"
     : "";
   return `(function(w,d,data,c){${core}${fill}})(window,document,${scriptJson(data)},${scriptJson(cfg)});`;
 }
