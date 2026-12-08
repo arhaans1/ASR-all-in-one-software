@@ -95,7 +95,7 @@ the funnel, so only account admins can write):
   there, "not a fit" links, the funnel form it shows, automations whose messages link to it) and asks
   to confirm. The page itself is kept under Pages, so those links keep working. A template funnel's
   only step can't be removed; a funnel started from scratch can be emptied (it then shows "No steps yet").
-- **MCP** `remove_funnel_step` (admins): removes the step and keeps its page (same rules as above). When forms or automations still point
+- **MCP** `remove_funnel_step` (admins): removes the step and keeps its page. When forms or automations still point
   at the page it removes nothing and returns them as `references`; call again with `force: true` once the user agrees.
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
   with the steps and the old address that now redirects.

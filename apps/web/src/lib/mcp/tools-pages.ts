@@ -746,20 +746,19 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "remove_funnel_step",
-    "Remove a step from a funnel (admins). The step's page itself stays (in Pages, still at its address). If forms or automations still point at the step's page, nothing is removed and they are returned as references: ask the user, then call again with force: true. A funnel keeps at least one step. Only when the user asks.",
-    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid(), force: z.boolean().default(false) },
+    "Remove a step from a funnel (admins). The step's page itself stays (in Pages, still at its address). If forms or automations still point at the step's page, nothing is removed and they are returned as references: ask the user, then call again with force: true. Template funnels keep at least one step; a funnel started from scratch (type blank) can be emptied. Only when the user asks.",
+    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid().describe("The step to remove (list_funnel_steps → steps[].id)"), force: z.boolean().default(false) },
     async ({ sub_account_id, funnel_id, step_id, force }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
-      const refs = await ctx.as(async (tx) => {
+      const res = await ctx.as(async (tx) => {
         const r = await funnelStepReferences(tx, sub, funnel_id, step_id);
-        if (r.length && !force) return r;
-        await removeFunnelStep(tx, sub, funnel_id, step_id, { force: true });
-        return null;
+        if (r.length && !force) return { refs: r, out: null };
+        return { refs: null, out: await removeFunnelStep(tx, sub, funnel_id, step_id, { force: true }) };
       });
-      if (refs) return { removed: false, references: refs, message: "Still in use by these forms or automations. Call again with force: true to remove the step anyway (the page stays)." };
-      return { removed: true, steps: await stepList(sub, funnel_id) };
+      if (res.refs) return { removed: false, references: res.refs, message: "Still in use by these forms or automations. Call again with force: true to remove the step anyway (the page stays)." };
+      return { removed: true, pageKept: res.out?.pageKept ?? null, steps: await stepList(sub, funnel_id) };
     },
     { destructive: true },
   );
