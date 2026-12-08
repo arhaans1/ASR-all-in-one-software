@@ -7,7 +7,7 @@ const AGENCY = "aaaaaaaa-2222-4333-8444-555555555555";
 const SUB = "11111111-2222-4333-8444-555555555555";
 const OTHER = "99999999-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
-let sub = { id: SUB, name: "Acme", kind: "client", timezone: "Asia/Kolkata" };
+let sub = { id: SUB, name: "Acme", kind: "client", timezone: "Asia/Kolkata", management: "managed" };
 
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
@@ -15,9 +15,17 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     getAgencyAccess: async (_tx: unknown, _u: string, agencyId: string) => (agencyId === AGENCY ? { agency: { id: AGENCY, name: "Agency" }, role: "owner" } : null),
     listSubAccounts: async () => [sub],
-    updateSubAccount: async (_tx: unknown, id: string, input: { name: string; timezone: string; kind?: string }) => {
+    updateSubAccount: async (_tx: unknown, id: string, input: { name: string; timezone: string; kind?: string; management?: string }) => {
       calls.push(["update", id, input]);
-      sub = { ...sub, name: input.name, timezone: input.timezone, kind: input.kind ?? sub.kind };
+      sub = { ...sub, name: input.name, timezone: input.timezone, kind: input.kind ?? sub.kind, management: input.management ?? sub.management };
+    },
+    createSubAccount: async (_tx: unknown, input: Record<string, unknown>) => {
+      calls.push(["create", input]);
+      return SUB;
+    },
+    setFunnelTypeIfAllowed: async (_tx: unknown, _id: string, type?: string) => {
+      calls.push(["funnel", type]);
+      return type ?? null;
     },
     archiveSubAccount: async (_tx: unknown, id: string, confirm: string) => {
       calls.push(["archive", id, confirm]);
@@ -41,7 +49,7 @@ function setup(fixedSubAccountId?: string) {
 describe("MCP client account tools", () => {
   beforeEach(() => {
     calls.length = 0;
-    sub = { id: SUB, name: "Acme", kind: "client", timezone: "Asia/Kolkata" };
+    sub = { id: SUB, name: "Acme", kind: "client", timezone: "Asia/Kolkata", management: "managed" };
   });
 
   it("are agency scope only", () => {
@@ -52,10 +60,25 @@ describe("MCP client account tools", () => {
 
   it("edits only the fields given and keeps the rest", async () => {
     const t = setup();
-    expect(await t.run("update_client_account", { agency_id: AGENCY, sub_account_id: SUB, timezone: "Europe/London" })).toEqual({ id: SUB, name: "Acme", timezone: "Europe/London", kind: "client" });
-    expect(calls).toEqual([["update", SUB, { name: "Acme", timezone: "Europe/London", kind: undefined }]]);
+    expect(await t.run("update_client_account", { agency_id: AGENCY, sub_account_id: SUB, timezone: "Europe/London" })).toEqual({ id: SUB, name: "Acme", timezone: "Europe/London", kind: "client", management: "managed" });
+    expect(calls).toEqual([["update", SUB, { name: "Acme", timezone: "Europe/London", kind: undefined, management: undefined }]]);
     await expect(t.run("update_client_account", { agency_id: AGENCY, sub_account_id: OTHER, name: "X" })).rejects.toThrow(/isn't in this agency/);
     await expect(t.run("update_client_account", { agency_id: OTHER, sub_account_id: SUB, name: "X" })).rejects.toThrow(/not a member/);
+  });
+
+  it("changes who manages an account", async () => {
+    const t = setup();
+    expect(await t.run("update_client_account", { agency_id: AGENCY, sub_account_id: SUB, management: "self" })).toMatchObject({ id: SUB, management: "self" });
+    expect(calls).toEqual([["update", SUB, { name: "Acme", timezone: "Asia/Kolkata", kind: undefined, management: "self" }]]);
+  });
+
+  it("creates managed accounts with a funnel type and self-managed ones without", async () => {
+    const t = setup();
+    expect(await t.run("create_client_account", { agency_id: AGENCY, name: "Bakery", timezone: "Asia/Kolkata", management: "managed", funnel_type: "vsl_call" })).toEqual({ id: SUB, url: `https://crm.example.test/s/${SUB}`, management: "managed", funnel_type: "vsl_call" });
+    expect(calls).toEqual([["create", { agencyId: AGENCY, name: "Bakery", timezone: "Asia/Kolkata", management: "managed" }], ["funnel", "vsl_call"]]);
+    calls.length = 0;
+    expect(await t.run("create_client_account", { agency_id: AGENCY, name: "Solo", timezone: "Asia/Kolkata", management: "self", funnel_type: "vsl_call" })).toMatchObject({ management: "self", funnel_type: null });
+    expect(calls).toEqual([["create", { agencyId: AGENCY, name: "Solo", timezone: "Asia/Kolkata", management: "self" }]]);
   });
 
   it("deletes by archiving with the typed name, and restores", async () => {

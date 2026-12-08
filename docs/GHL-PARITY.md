@@ -86,6 +86,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
 | Links in messages | Payment link and calendar link buttons in the composer | A **Links** menu in the composer: payment (checkout), booking, form, page and webinar links, put in at the cursor (docs/CONVERSATIONS.md "Insert a link") |
+| Text2Pay | Send a payment request for any amount from the conversation | **Request payment** in the composer: what it's for, amount and GST make a one-line invoice for the contact, marked sent, with a pay-online link when a gateway is connected; its link goes into the reply (docs/CONVERSATIONS.md "Request a payment"); `request_payment` over MCP |
 | Email signature | Per-user email signature, added to emails from the inbox | Same: each person's own signature (Your account → Email signature), added under inbox emails with "Add my signature" (ticked by default, can be unticked per email) (docs/CONVERSATIONS.md "Email signature") |
 | Email campaigns | Audience by smart list or tags, resend to non-openers, A/B tests, campaign stats, test email | Same: a smart list and / or tags (with exclusions), "Resend to non-openers / non-clickers" as a new draft, A/B tests of two subject lines (and messages) on 10-50% of the audience with the winner by opens or clicks sent to the rest, sent / delivered / opened / clicked / bounced / unsubscribed per broadcast, and "Send test" to you or your team (docs/CONVERSATIONS.md "Broadcasts") |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox; office hours with an away message | Same (docs/CONVERSATIONS.md "Website chat widget"), with office hours on the account's clock, an away message and the button on the left or right ("Office hours"); no files on the public side |
@@ -222,3 +223,16 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Prospecting | Audit a prospect's website and send a branded report (SEO, listings, ads, reviews) | Website audit from the agency's Prospecting page: 25 checks across being found on Google, turning visitors into leads, ad tracking and trust, each miss with how to fix it, a score per area, saved for the team, printable or saved as PDF (docs/PROSPECTING.md). No paid listings or ads-spend data |
 | Custom menu links | Links in sub-account menus, per account or all, opened in a new tab or inside the app | Same, with `{{account.id}}` / `{{account.name}}` in the link and up / down ordering (docs/HIERARCHY.md "Custom menu links") |
 | Snapshots | Save an account's setup; load it into a new or existing sub-account | Templates: same, loading into new accounts (or by plan) and into existing ones as drafts, nothing in the account changed (docs/HIERARCHY.md "Templates"). Push updates: refresh a template from its account, then push it to accounts made from it; copies the account changed, switched-on automations and published funnels are left alone (docs/HIERARCHY.md "Pushing updates"). Share links: send a template to another agency, which imports a copy without secrets (docs/HIERARCHY.md "Share links") |
+
+## Payments and store extras (decided 8 Dec 2026)
+
+Arhaan's decision on the GHL extras list (items 105-121): everything stays in scope except the three below.
+
+| # | GoHighLevel | Decision |
+| --- | --- | --- |
+| 114 | Order form (a product's checkout placed on a funnel page) | In scope |
+| 115 | Product catalog / store | **Skipped by Arhaan** (not built; PR #469 closed) |
+| 116 | Digital downloads (files delivered after purchase) | **Skipped by Arhaan** (not built; PR #460 closed) |
+| 117 | Quantity on checkout | In scope |
+| 118 | Shipping address on checkout | **Skipped by Arhaan** (not built; PR #457 closed) |
+| 119 | Pay in full or in instalments on one checkout | In scope |

@@ -6,6 +6,7 @@ import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 export { buttonEventOf, cleanButtonEvents, EVERGREEN_MAX_MINUTES, evergreenMinutes, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
 export { SOCIAL_NETWORKS, SOCIAL_NETWORK_KEYS, type SocialNetwork } from "./social-networks";
+export { mapLinks } from "./page-links";
 
 /**
  * Pages are a list of typed sections that our components render (no drag-and-drop canvas).
@@ -208,16 +209,6 @@ export const mapSection = z.object({
   zoom: z.number().int().min(3).max(20).describe("15 shows the area, 17 the street, 12 the city"),
 });
 
-/** Google's public map embed and a directions link for an address (no key needed). Null without an address. */
-export function mapLinks(address: string, zoom: number): { embed: string; directions: string } | null {
-  const q = address.trim();
-  if (!q) return null;
-  const z = Math.min(20, Math.max(3, Math.round(zoom) || 15));
-  return {
-    embed: `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`,
-    directions: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`,
-  };
-}
 
 const menuLinks = (max: number) => z.array(z.object({ label: z.string(), href })).max(max);
 
