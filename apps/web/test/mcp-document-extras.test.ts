@@ -20,7 +20,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    getDocument: async (_tx: unknown, _s: string, id: string) => (id === DOC ? { id: DOC, status } : null),
+    getDocument: async (_tx: unknown, _s: string, id: string) => (id === DOC ? { id: DOC, status, client: { name: "Asha" }, placeOfSupply: "29" } : null),
     deleteDocument: rec("deleteDocument"),
     listDocumentSigners: async () => [{ id: SIGNER, contactId: CONTACT, name: "Ravi", email: "r@example.test", phone: null, signedAt: null, signerName: null, signature: null }],
     addDocumentSigner: rec("addDocumentSigner", SIGNER),
@@ -28,6 +28,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     sendToSigner: rec("sendToSigner", { link: "https://crm.example.test/doc/t", queued: { id: "m1" } }),
     deliverMessage: rec("deliverMessage", "sent"),
     removeDocumentPayment: rec("removeDocumentPayment"),
+    clearDocumentPayment: rec("clearDocumentPayment"),
+    refreshDocumentClient: rec("refreshDocumentClient"),
     signerLink: (origin: string, id: string) => `${origin}/doc/tok-${id}`,
   };
 });
@@ -87,5 +89,16 @@ describe("MCP document extras", () => {
   it("removes a recorded payment", async () => {
     await setup()("remove_document_payment")({ document_id: DOC, payment_id: OTHER });
     expect(called("removeDocumentPayment")[0]!.args.slice(1)).toEqual([SUB, DOC, OTHER]);
+  });
+
+  it("clears an old-style payment and refreshes the client, for this account's documents only", async () => {
+    await setup()("clear_document_payment")({ document_id: DOC });
+    expect(called("clearDocumentPayment")[0]!.args.slice(1)).toEqual([SUB, DOC]);
+    expect(await setup()("refresh_document_client")({ document_id: DOC })).toEqual({ ok: true, client: { name: "Asha" }, placeOfSupply: "29" });
+    expect(called("refreshDocumentClient")[0]!.args.slice(1)).toEqual([SUB, DOC]);
+    await expect(setup()("clear_document_payment")({ document_id: OTHER })).rejects.toThrow(/No document/);
+    await expect(setup()("refresh_document_client")({ document_id: OTHER })).rejects.toThrow(/No document/);
+    expect(called("clearDocumentPayment")).toHaveLength(1);
+    expect(called("refreshDocumentClient")).toHaveLength(1);
   });
 });

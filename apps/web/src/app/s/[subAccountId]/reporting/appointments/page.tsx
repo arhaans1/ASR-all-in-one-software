@@ -2,6 +2,7 @@ import { APPOINTMENT_DATES, APPOINTMENT_GROUPS, appointmentDate, appointmentGrou
 import Link from "next/link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
+import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -32,7 +33,7 @@ export default async function AppointmentReportPage({ params, searchParams }: { 
         title="Appointments"
         description="What happened to your bookings: who came, who didn't, and what was cancelled."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<RangeTabs base={base} days={days} query={`date=${date}&by=${group}`} />}
+        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={`date=${date}&by=${group}`} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <PillTabs label="Count by" tabs={(Object.keys(APPOINTMENT_DATES) as AppointmentDate[]).map((d) => ({ href: href({ date: d }), label: APPOINTMENT_DATES[d], on: d === date }))} />
