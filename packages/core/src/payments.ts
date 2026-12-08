@@ -142,6 +142,15 @@ export async function listPaymentAccounts(tx: UserTx, subAccountId: string) {
     .where(eq(paymentAccounts.subAccountId, subAccountId));
 }
 
+/** The order a product made for the person (e.g. a funnel's own product) picks its gateway in: the first one connected. */
+export const DEFAULT_GATEWAY_ORDER = ["razorpay", "payu", "cashfree", "instamojo", "stripe"] as const satisfies readonly ProviderKey[];
+
+/** The gateway for a new one-time product the app makes: the first connected in DEFAULT_GATEWAY_ORDER, else Razorpay. */
+export async function defaultOneTimeGateway(tx: UserTx, subAccountId: string): Promise<ProviderKey> {
+  const connected = new Set((await listPaymentAccounts(tx, subAccountId).catch(() => [])).map((a) => a.provider));
+  return DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p)) ?? "razorpay";
+}
+
 /** Checks the keys with the provider, then stores them encrypted (replacing any earlier ones). */
 export async function connectPaymentAccount(
   tx: UserTx,

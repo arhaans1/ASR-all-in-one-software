@@ -1,4 +1,4 @@
-import { appointments, calendars, contactNotes, contacts, formSubmissions, orders, pages, products, vslWatchProgress, withService, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
+import { appointments, calendars, contactNotes, contacts, formSubmissions, orders, pages, paymentAccounts, products, vslWatchProgress, withService, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
 import { and, eq } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -90,6 +90,7 @@ describe("the template", () => {
     expect(o.settings).toMatchObject({ price: "₹99", videoUrl: "https://youtu.be/dQw4w9WgXcQ", bookAfterMinutes: 2, calendarId: null });
     expect(o.payment.product).toMatchObject({ amount: 99, status: "archived" });
     expect(o.payment.razorpay).toEqual({ connected: false });
+    expect(o.payment.gateway).toEqual({ provider: "razorpay", name: "Razorpay", connected: false });
     expect(o.landing?.hero?.ctaLabel).toContain("Watch now");
     expect(o.landing?.popup).toMatchObject({ heading: expect.stringContaining("Watch the full video") });
     expect(o.form?.fields.map((x) => x.kind)).toEqual(expect.arrayContaining(["email"]));
@@ -124,6 +125,25 @@ describe("updatePaidVsl", () => {
     expect(o.form?.submitLabel).toBe("Pay ₹149 and watch");
     expect(o.watch?.player).toMatchObject({ unlockMinutes: 1, effectiveUnlockMinutes: 1, ctaLabel: "Book my call", lockedText: "Buy first" });
     expect(o.pipeline?.stages.find((s) => s.key === "watched")?.name).toBe("Watched VSL");
+  });
+
+  it("the product uses the connected gateway (PayU when it's the only one); gateway switches it, only to a connected one", async () => {
+    const sub2 = await as((tx) => createSubAccount(tx, { agencyId, name: "PayU Co" }));
+    const scope2 = { agencyId, subAccountId: sub2, userId: owner };
+    await t.admin.insert(paymentAccounts).values({ agencyId, subAccountId: sub2, provider: "payu", publicKey: "gtKFFx", encryptedSecret: "x", keyHint: "…Fx" });
+    const f2 = (await as((tx) => instantiateFunnelTemplate(tx, scope2, { type: "paid_vsl_call", name: "PayU VSL", settings: { price: "₹99" } }))).id;
+    const o = await as((tx) => paidVslOverview(tx, sub2, f2));
+    expect(o.payment.product).toMatchObject({ provider: "payu", currency: "INR", amount: 99 });
+    expect(o.payment.gateway).toEqual({ provider: "payu", name: "PayU", connected: true, mode: "test", keyHint: "…Fx", webhook: false });
+    await expect(as((tx) => updatePaidVsl(tx, scope2, f2, { gateway: "razorpay" }))).rejects.toThrow("Connect Razorpay first");
+    await t.admin.insert(paymentAccounts).values({ agencyId, subAccountId: sub2, provider: "razorpay", publicKey: "rzp_test_x", encryptedSecret: "x", keyHint: "…x" });
+    expect(await as((tx) => updatePaidVsl(tx, scope2, f2, { gateway: "razorpay" }))).toEqual({ changed: ["gateway"], live: false });
+    expect((await as((tx) => paidVslOverview(tx, sub2, f2))).payment.gateway).toMatchObject({ provider: "razorpay", connected: true });
+    await as((tx) => updatePaidVsl(tx, scope2, f2, { gateway: "payu" }));
+    expect((await as((tx) => paidVslOverview(tx, sub2, f2))).payment.product?.provider).toBe("payu");
+    // With both connected, a new funnel takes Razorpay first.
+    const f3 = (await as((tx) => instantiateFunnelTemplate(tx, scope2, { type: "paid_vsl_call", name: "Both VSL", settings: {} }))).id;
+    expect((await as((tx) => paidVslOverview(tx, sub2, f3))).payment.gateway.provider).toBe("razorpay");
   });
 
   it("keeps settings that aren't passed (video link, WhatsApp channel)", async () => {
