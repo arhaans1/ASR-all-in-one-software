@@ -23,6 +23,7 @@ import {
   describeReport,
   getCustomReport,
   listCustomReports,
+  setReportPinned,
   runCustomReport,
   saveCustomReport,
   teamShowRate,
@@ -604,6 +605,18 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       return { reports: list.map((r) => ({ id: r.id, name: r.name, shows: describeReport(r.definition), definition: r.definition, url: `${ctx.origin}/s/${sub}/reporting/custom/${r.id}` })) };
     },
     { readOnly: true },
+  );
+
+  tool(
+    "pin_custom_report",
+    "Show a saved custom report on your own Dashboard, or take it off (pinned false). Only for the connected person; others pin their own. Returns the report ids now on your dashboard.",
+    { ...subArg, report_id: z.uuid(), pinned: z.boolean().default(true) },
+    async ({ sub_account_id, report_id, pinned }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const pinnedIds = await ctx.as((tx) => setReportPinned(tx, a.scope.subAccountId, a.scope.userId, report_id, pinned));
+      return { pinned: pinnedIds.includes(report_id), dashboardReports: pinnedIds };
+    },
   );
 
   tool(
