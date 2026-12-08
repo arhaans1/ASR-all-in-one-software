@@ -42,6 +42,7 @@ import {
   setContactDnd,
   addNote,
   logCall,
+  setContactOwner,
   listCalls,
   CALL_OUTCOMES,
   bulkAddTag,
@@ -289,9 +290,16 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_contact",
-    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set. lead_score sets their lead score (a whole number; raising it can start \"Lead score reached\" automations).",
-    { ...subArg, contact_id: z.uuid(), ...contactFields, custom_fields: z.record(z.string().max(80), z.string().max(10_000)).optional(), lead_score: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional() },
-    async ({ sub_account_id, contact_id, custom_fields, lead_score, ...f }) => {
+    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set. lead_score sets their lead score (a whole number; raising it can start \"Lead score reached\" automations). owner_user_id sets the contact's owner (a user id from list_account_people, \"me\", or null for nobody).",
+    {
+      ...subArg,
+      contact_id: z.uuid(),
+      ...contactFields,
+      custom_fields: z.record(z.string().max(80), z.string().max(10_000)).optional(),
+      lead_score: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional(),
+      owner_user_id: z.union([z.uuid(), z.literal("me"), z.null()]).optional(),
+    },
+    async ({ sub_account_id, contact_id, custom_fields, lead_score, owner_user_id, ...f }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
@@ -315,6 +323,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
           await updateContactCustomFields(tx, sub, contact_id, { set: parsed.set, clear: parsed.clear });
         }
         if (lead_score !== undefined) await setLeadScore(tx, sub, contact_id, lead_score);
+        if (owner_user_id !== undefined) await setContactOwner(tx, sub, contact_id, owner_user_id === "me" ? a.scope.userId : owner_user_id);
         return { ok: true, url: contactUrl(sub, contact_id) };
       });
     },

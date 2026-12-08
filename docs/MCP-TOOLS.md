@@ -607,6 +607,8 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
 | `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
 
+`update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
+
 ## Roles and people's access
 
 Only this client account's own role templates (`place: "account"` in `list_roles`) are edited or deleted here; the

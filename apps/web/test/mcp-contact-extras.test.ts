@@ -33,10 +33,14 @@ vi.mock("@asr/core", async (importOriginal) => {
     getWorkflow: async (_tx: unknown, _s: string, id: string) => (id === WF ? { id: WF, name: "Welcome" } : null),
     bulkEnroll: rec("bulkEnroll", 1),
     assignManualAction: rec("assignManualAction"),
+    getContact: async (_tx: unknown, _s: string, id: string) => (id === C1 ? { id: C1, firstName: "Asha", lastName: null, email: null, phone: null, companyName: null, source: null, tags: [] } : null),
+    updateContact: rec("updateContact"),
+    setContactOwner: rec("setContactOwner"),
   };
 });
 
 const { contactExtraTools } = await import("../src/lib/mcp/tools-contact-extras");
+const { crmTools } = await import("../src/lib/mcp/tools-crm");
 
 function setup(modules = ["contacts", "automations"]) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
@@ -49,6 +53,7 @@ function setup(modules = ["contacts", "automations"]) {
     account: async () => ({ level: "admin", modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   contactExtraTools(tool, ctx as never);
+  crmTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
 }
 const called = (name: string) => calls.filter((c) => c.name === name);
@@ -95,6 +100,16 @@ describe("MCP contact extras", () => {
     expect(called("assignManualAction").map((c) => c.args.slice(1))).toEqual([
       [SUB, ACT, "u"],
       [SUB, ACT, null],
+    ]);
+  });
+
+  it("sets or clears a contact's owner with update_contact", async () => {
+    await setup()("update_contact")({ contact_id: C1, owner_user_id: "me" });
+    await setup()("update_contact")({ contact_id: C1, owner_user_id: null });
+    await setup()("update_contact")({ contact_id: C1, first_name: "Asha" });
+    expect(called("setContactOwner").map((c) => c.args.slice(1))).toEqual([
+      [SUB, C1, "u"],
+      [SUB, C1, null],
     ]);
   });
 });
