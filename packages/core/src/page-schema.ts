@@ -149,6 +149,11 @@ export const countdownSection = z.object({
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
+  onExpire: z
+    .enum(["text", "hide", "redirect"])
+    .optional()
+    .describe('When the time is up: "text" shows expiredText (the default), "hide" removes the whole section, "redirect" sends the visitor to expireHref'),
+  expireHref: z.string().optional().describe('With onExpire "redirect": a page path like "/offer-closed" or a full https:// URL'),
 });
 
 /** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */

@@ -6,7 +6,7 @@ import {
   Award, Calendar, Check, ChevronLeft, ChevronRight, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { BookingWidget, type BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
 import type { PageLook } from "@asr/core/form-theme";
@@ -176,6 +176,26 @@ function ReviewCards({ list, empty }: { list: NonNullable<PageReviews>["reviews"
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The countdown section; "Hide this section" takes the heading and button away too once the time is up. */
+function CountdownBlock({ s, editing }: { s: Extract<StoredSection, { type: "countdown" }>; editing: boolean }) {
+  const [hidden, setHidden] = useState(false);
+  const hide = useCallback(() => setHidden(true), []);
+  if (hidden && !editing) return null;
+  return (
+    <section className="py-14" data-countdown-section="">
+      <div className={cn(wrap, "max-w-3xl text-center")}>
+        <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
+        <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} onExpire={s.onExpire} expireHref={s.expireHref} onDone={hide} />
+        {s.ctaLabel !== null ? (
+          <div className="mt-8 flex justify-center">
+            <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -829,19 +849,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         </section>
       );
     case "countdown":
-      return (
-        <section className="py-14">
-          <div className={cn(wrap, "max-w-3xl text-center")}>
-            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} />
-            {s.ctaLabel !== null ? (
-              <div className="mt-8 flex justify-center">
-                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
-              </div>
-            ) : null}
-          </div>
-        </section>
-      );
+      return <CountdownBlock s={s} editing={editing} />;
     case "code":
       return <CodeBlock html={s.html} editing={editing} theme={theme} />;
     case "cta":

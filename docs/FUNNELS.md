@@ -510,6 +510,17 @@ coming back doesn't restart it; when it's over the Countdown shows its "time is 
 the editor the timer starts afresh each time. In the page's JSON (`update_page`, the AI page builder) it's
 `endsAt: "evergreen:<minutes>"`, e.g. `"evergreen:1440"` for 24 hours.
 
+### Countdown: when time is up
+
+The Countdown section's **When time is up** setting picks what happens once the time has passed: **Show a message**
+(the default, and what older countdowns do), **Hide this section** (heading, timer and button all go), or **Go to
+another page**: a page of the site (`/offer-closed`) or a full http(s) link, where visitors are sent as soon as the
+browser sees the time is up, including when they open the page after it ended. #anchors, the pop-up, `mailto:` and
+`tel:` links aren't followed (`countdownRedirect` in `packages/core/src/page-links.ts`). The editor keeps showing the
+message, with a note saying what the live page does. Works with evergreen timers too, so each visitor's own deadline
+can close the offer. In the page's JSON (`update_section`, `update_page`): `onExpire: "text" | "hide" | "redirect"` and
+`expireHref`.
+
 ## Pop-up triggers
 
 A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also

@@ -584,9 +584,25 @@ function SectionFields({
       <div className="space-y-5">
         <CountdownEnd value={section.endsAt} onChange={(v) => set("endsAt", v)} />
         <div>
-          <Label htmlFor={`expired-${section.id}`}>When time is up, show</Label>
-          <Input id={`expired-${section.id}`} value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
+          <Label htmlFor={`expire-action-${section.id}`}>When time is up</Label>
+          <Select id={`expire-action-${section.id}`} value={section.onExpire ?? "text"} onChange={(e) => set("onExpire", e.target.value)}>
+            <option value="text">Show a message</option>
+            <option value="hide">Hide this section</option>
+            <option value="redirect">Go to another page</option>
+          </Select>
         </div>
+        {(section.onExpire ?? "text") === "redirect" ? (
+          <div>
+            <Label htmlFor={`expire-href-${section.id}`}>Page to go to</Label>
+            <Input id={`expire-href-${section.id}`} placeholder="/offer-closed or https://…" value={section.expireHref ?? ""} onChange={(e) => set("expireHref", e.target.value)} />
+            <p className="mt-1 text-xs text-muted">A page of this site (like /offer-closed) or a full https:// link. Visitors who open the page after the time is up go straight there.</p>
+          </div>
+        ) : (
+          <div>
+            <Label htmlFor={`expired-${section.id}`}>{section.onExpire === "hide" ? "Message in the editor" : "When time is up, show"}</Label>
+            <Input id={`expired-${section.id}`} value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
+          </div>
+        )}
         <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
         {fieldsOf(withoutLink(s), set)}
       </div>
