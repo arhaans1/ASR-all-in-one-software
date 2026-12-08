@@ -2,6 +2,7 @@
 
 import { buttonEventOf, mapLinks, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
 import { pageFonts } from "@asr/core/fonts";
+import { cleanPageTokens, isDarkHex, pageTokenVars } from "@asr/core/page-tokens";
 import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
 import { SOCIAL_NETWORKS } from "@asr/core/social-networks";
 import {
@@ -60,8 +61,9 @@ function Button({ label, href, path, labelKey, variant = "primary" }: { label: s
   if (!label && !editing) return null;
   const onTrack = metaEvent && !editing ? () => trackClick(metaEvent) : undefined;
   const cls = cn(
-    "inline-flex items-center justify-center rounded-full px-6 py-3 text-sm font-semibold transition-transform hover:-translate-y-0.5",
-    variant === "primary" ? "bg-[var(--p)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
+    // Theme tokens (docs/FUNNELS.md "Funnel theme"): a gradient (--btn-bg) and the corner radius (--btn-r).
+    "inline-flex items-center justify-center rounded-[var(--btn-r,9999px)] px-6 py-3 text-sm font-semibold transition-transform hover:-translate-y-0.5",
+    variant === "primary" ? "bg-[var(--p)] [background-image:var(--btn-bg,none)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
   );
   const text = <T value={label} path={[...path, labelKey]} optional={variant === "ghost"} placeholder="Button text" />;
   // "#popup" opens the page's popup form; without one it goes to the last section instead.
@@ -846,7 +848,7 @@ function SectionBody({ s }: { s: StoredSection }) {
               <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
               <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
             </div>
-            <div className="rounded-3xl bg-current/[0.03] p-6 ring-1 ring-current/10 sm:p-8">
+            <div className="page-card rounded-3xl p-6 ring-1 ring-current/10 sm:p-8">
               <BookingBlock calendarId={s.calendarId} />
             </div>
           </div>
@@ -913,7 +915,7 @@ function SectionBody({ s }: { s: StoredSection }) {
             <div className="rounded-3xl bg-[var(--p)] px-6 py-16 text-center text-[var(--on-p)] sm:px-16">
               <T as="h2" value={s.heading} path={["heading"]} className={cn(h2, "text-balance")} />
               <T as="p" value={s.subheading} path={["subheading"]} optional className="mx-auto mt-4 max-w-xl text-lg opacity-85" />
-              <div className="mt-8 [&>*]:bg-[var(--on-p)] [&>*]:text-[var(--p)]">
+              <div className="mt-8 [&>*]:bg-[var(--on-p)] [&>*]:[background-image:none] [&>*]:text-[var(--p)]">
                 <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
               </div>
             </div>
@@ -953,7 +955,7 @@ function Toned({ tone, p, children }: { tone: SectionTone | undefined; p: string
     tone === "soft"
       ? { bg: `color-mix(in srgb, ${p} 8%, ${pageBg})`, text: theme.dark ? "#ffffff" : "#0b0b10", dark: theme.dark, vars: {} }
       : tone === "brand"
-        ? { bg: p, text: on, dark: on === "#ffffff", vars: { "--p": on, "--on-p": p, "--p-text": on } }
+        ? { bg: p, text: on, dark: on === "#ffffff", vars: { "--p": on, "--on-p": p, "--p-text": on, "--btn-bg": "none" } }
         : tone === "dark"
           ? { bg: "#0b0b10", text: "#ffffff", dark: true, vars: { "--p-text": on === "#ffffff" ? "#ffffff" : p } }
           : { bg: "#ffffff", text: "#0b0b10", dark: false, vars: { "--p-text": p } };
@@ -995,6 +997,8 @@ export function PageRenderer({
   const dark = content.theme.style === "dark";
   // Google fonts for headings and the rest (docs/FUNNELS.md "Page fonts"); unset keeps Modern / Classic.
   const fonts = pageFonts(content.theme);
+  // Theme tokens (docs/FUNNELS.md "Funnel theme"): background, text, cards, headings, button gradient and corners.
+  const tokens = cleanPageTokens(content.theme.tokens);
   const style = {
     "--p": p,
     "--on-p": onColor(p),
@@ -1002,16 +1006,23 @@ export function PageRenderer({
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
     ...(fonts.body ? { fontFamily: fonts.body } : {}),
     ...(fonts.heading ? { "--page-heading-font": fonts.heading } : {}),
+    ...pageTokenVars(p, tokens),
+    ...(tokens?.background ? { backgroundColor: tokens.background } : {}),
+    ...(tokens?.text ? { color: tokens.text } : {}),
   } as CSSProperties;
   // What a form with "Match page" on takes from this page (docs/FORMS.md "Design").
   const look: PageLook = {
     dark,
-    background: dark ? "#0b0b10" : "#ffffff",
-    text: dark ? "#ffffff" : "#0b0b10",
+    background: tokens?.surface ?? tokens?.background ?? (dark ? "#0b0b10" : "#ffffff"),
+    text: tokens?.text ?? (dark ? "#ffffff" : "#0b0b10"),
     buttonBg: p,
-    buttonText: onColor(p),
+    buttonText: tokens?.buttonText ?? onColor(p),
+    ...(tokens?.accent2 ? { buttonGradient: tokens.accent2 } : {}),
+    ...(tokens?.buttonRadius !== undefined ? { radius: tokens.buttonRadius } : {}),
+    ...(fonts.heading ? { headingFont: content.theme.headingFont!.trim() } : {}),
     ...(fonts.body ? { font: content.theme.bodyFont!.trim() } : content.theme.font === "serif" ? { font: "serif" } : {}),
   };
+  if (tokens?.surface ?? tokens?.background) look.dark = isDarkHex(look.background!);
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
     <VslContext.Provider value={vsl}>
@@ -1026,6 +1037,7 @@ export function PageRenderer({
         dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",
         content.theme.font === "serif" && !fonts.body && "font-serif",
         fonts.heading && "page-heading-font",
+        tokens?.heading && "page-heading-color",
       )}
     >
       {/* React puts these in <head> once each; display=swap shows text at once in the fallback font. */}

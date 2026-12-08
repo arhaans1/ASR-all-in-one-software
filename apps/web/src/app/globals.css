@@ -229,3 +229,14 @@ main[aria-busy="true"] {
 .page-heading-font :is(h1, h2, h3, h4) {
   font-family: var(--page-heading-font);
 }
+/* Theme tokens (docs/FUNNELS.md "Funnel theme"; page-tokens.ts sets the variables on the page). */
+.page-heading-color :is(h1, h2, h3, h4) {
+  color: var(--page-heading);
+}
+.page-heading-color [data-tone] :is(h1, h2, h3, h4) {
+  color: inherit;
+}
+.page-card {
+  background: var(--page-surface, color-mix(in srgb, currentColor 3%, transparent));
+  border-radius: var(--card-r, 1.5rem);
+}

@@ -21,6 +21,7 @@
     "./page-links": "./src/page-links.ts",
     "./social-networks": "./src/social-networks.ts",
     "./fonts": "./src/fonts.ts",
+    "./page-tokens": "./src/page-tokens.ts",
     "./ai-providers": "./src/ai-providers.ts",
     "./ai-gen/catalog": "./src/ai-gen/catalog.ts",
     "./media-client": "./src/media-client.ts",

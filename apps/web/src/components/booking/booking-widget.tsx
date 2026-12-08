@@ -54,6 +54,14 @@ function goTo(url: string) {
 }
 
 /** Pick a day and time, then enter details. Times are shown in the visitor's own time zone. */
+/**
+ * A filled button in the page's theme (docs/FUNNELS.md "Funnel theme"): the page's button gradient, text colour and
+ * corners when it sets them, otherwise the calendar's colour with white text.
+ */
+function buttonStyle(color: string): CSSProperties {
+  return { backgroundColor: color, backgroundImage: "var(--btn-bg, none)", color: "var(--btn-text, #fff)", borderRadius: "var(--btn-r, 0.75rem)" };
+}
+
 export function BookingWidget({
   calendar,
   preview = false,
@@ -99,7 +107,7 @@ export function BookingWidget({
         </p>
         {calendar.location ? <p className="text-sm opacity-70">{calendar.location}</p> : null}
         {meetingUrl ? (
-          <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+          <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={buttonStyle(color)}>
             <Video className="size-4" /> {/zoom\.us\//.test(meetingUrl ?? "") ? "Join Zoom meeting" : "Join with Google Meet"}
           </a>
         ) : null}
@@ -191,7 +199,7 @@ export function BookingWidget({
         </button>
         <p className="rounded-xl bg-current/[0.05] px-4 py-3 text-[15px] font-medium">{fullFmt.format(slot)}</p>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
-        <button type="button" onClick={move} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>
+        <button type="button" onClick={move} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={buttonStyle(color)}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : null} Move my booking here
         </button>
       </div>
@@ -227,7 +235,7 @@ export function BookingWidget({
         ))}
         <label className="block text-sm font-medium">Anything we should know?<textarea name="notes" rows={3} className={cn(inputCls, "mt-1.5")} /></label>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
-        <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>
+        <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={buttonStyle(color)}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : null} {calendar.price ? `Continue to payment · ${calendar.price}` : "Confirm booking"}
         </button>
         {calendar.price ? <p className="text-center text-xs opacity-60">Your time is held for 30 minutes while you pay. It&apos;s confirmed once the payment goes through.</p> : null}
@@ -256,7 +264,7 @@ export function BookingWidget({
             onClick={() => setDay(i)}
             aria-pressed={i === day}
             className={cn("shrink-0 rounded-xl border px-3 py-2 text-sm transition", i === day ? "border-transparent text-white" : "border-current/15 hover:border-current/40")}
-            style={i === day ? { backgroundColor: color } : undefined}
+            style={i === day ? buttonStyle(color) : undefined}
           >
             {dayFmt.format(slots[0]!)}
           </button>

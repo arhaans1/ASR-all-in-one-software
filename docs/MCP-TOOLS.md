@@ -234,8 +234,9 @@ without it; subscriptions and instalments need the webhook secret.
 Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md; types include `lead_gen`, an opt-in
 page with an inline form and a download page, and `blank`, "Start from scratch" with no steps); these finish them
 without the app. Steps: `list_funnel_steps`, `add_funnel_step` (`page_id`, or `name` / `page_type` with `start` blank,
-layout or copy + `copy_page_id`, or `name` + `url`), `update_funnel_step`, `duplicate_funnel_step` and
-`remove_funnel_step` (`force`).
+layout or copy + `copy_page_id`, or `name` + `url`), `update_funnel_step` (name, path, url, position, or `page_id`
+to put another page, such as an HTML page with `data-asr-popup` buttons, on a page step; `keep_address` default
+true), `duplicate_funnel_step` and `remove_funnel_step` (`force`).
 
 | Tool | What it does |
 |---|---|
@@ -313,7 +314,8 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
 | `set_page_seo` | `page_id`, optional `title`, `description`, `image_url` (https share image; null removes it) and `noindex` (hide from search engines and the sitemap). Omitted fields are kept; live once the page is published. |
 | `set_page_fonts` | `page_id`, optional `heading_font` and `body_font`: any Google font name (Poppins, DM Sans, Playfair Display…), loaded on the page; null or "" goes back to Modern / Classic. Omitted fields are kept; live once the page is published. Section pages only. |
-| `set_funnel_look` | `funnel_id`, optional `primary_color` (#rrggbb), `style` (light/dark), `font` (sans/serif), `heading_font`, `body_font` (Google font names; null or "" clears). Sets them on every section page of the funnel (admins; drafts until `publish_funnel`); HTML pages are skipped. With no fields it returns the current look. |
+| `set_funnel_look` | `funnel_id`, optional `primary_color` (#rrggbb), `style` (light/dark), `font` (sans/serif), `heading_font`, `body_font` (Google font names; null or "" clears), and theme tokens: `background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2` (gradient buttons), `button_text` (#rrggbb), `radius`, `button_radius` (0–40 px; 40 = pill); null clears one, `clear_tokens` clears all. Sets them on every section page of the funnel (admins; drafts until `publish_funnel`) and on the funnel's forms and pop-ups unless `apply_to_forms: false`; HTML pages are skipped. With no fields it returns the current look. Replies with `updatedPages`, `skippedHtmlPages`, `updatedForms` and the look. |
+| `get_funnel_look` | `funnel_id`: brand colour, light / dark, fonts and theme tokens, with how many section pages, HTML pages and forms share them. |
 | `set_site_settings` | `not_found_page_id` (one of the account's pages, shown with status 404 at missing addresses; null = the standard page) and `favicon_url` (https image, e.g. from `upload_media`; null removes it). Omitted fields are kept. |
 | `set_robots_txt` | `robots_txt` (empty = the default, allow everything); a `Sitemap:` line is added when the text has none. Returns what `/robots.txt` now serves. |
 

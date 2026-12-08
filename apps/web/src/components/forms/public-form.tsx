@@ -166,9 +166,11 @@ export function PublicForm({
   // The form's theme (docs/FORMS.md "Design") comes first so the custom CSS can still change anything.
   const look = themeOverride !== undefined ? themeOverride : hasFormTheme(form.settings.theme) ? resolveFormTheme(form.settings.theme, primary, pageLook) : null;
   const fontFamily = googleFontFamily(look?.font);
+  const headingFamily = googleFontFamily(look?.headingFont);
   const css = (
     <>
       {fontFamily ? <link rel="stylesheet" href={googleFontHref(fontFamily)} /> : null}
+      {headingFamily && headingFamily !== fontFamily ? <link rel="stylesheet" href={googleFontHref(headingFamily)} /> : null}
       {look ? <style data-asr-form-theme={form.id} dangerouslySetInnerHTML={{ __html: formThemeCss(form.id, look) }} /> : null}
       {form.settings.customCss ? <style data-asr-form-css={form.id} dangerouslySetInnerHTML={{ __html: safeFormCss(form.settings.customCss) }} /> : null}
     </>

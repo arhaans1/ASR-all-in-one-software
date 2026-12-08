@@ -36,6 +36,7 @@ import {
   renameFunnelStep,
   setFunnelStepPath,
   setFunnelStepUrl,
+  replaceFunnelStepPage,
   publishFunnelStepPage,
   publishFunnel,
   publishPage,
@@ -68,6 +69,7 @@ import {
 import { requireModuleAccess } from "./access";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
+import type { UserTx } from "@asr/db";
 
 /** The AI page shape, plus the optional heading / body fonts (docs/FUNNELS.md "Page fonts"). */
 const pageBody = aiPageSchema.omit({ title: true }).extend({ theme: storedThemeSchema });
@@ -639,9 +641,34 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
+  /** Theme token arguments (docs/FUNNELS.md "Funnel theme"): snake_case in MCP, null clears one. */
+  const tokenArgs = {
+    background: z.string().nullable().optional().describe("Page background, #rrggbb"),
+    surface: z.string().nullable().optional().describe("Cards, the booking box and the pop-up form's box, #rrggbb"),
+    text_color: z.string().nullable().optional().describe("Body text, #rrggbb"),
+    heading_color: z.string().nullable().optional().describe("Headings, #rrggbb"),
+    muted_color: z.string().nullable().optional().describe("Secondary text, #rrggbb"),
+    border_color: z.string().nullable().optional().describe("Lines and input borders, #rrggbb"),
+    accent_2: z.string().nullable().optional().describe("Gradient partner of primary_color: buttons become a gradient from primary_color to this, #rrggbb"),
+    button_text: z.string().nullable().optional().describe("Text on buttons, #rrggbb"),
+    radius: z.number().int().min(0).max(40).nullable().optional().describe("Corner radius of cards and boxes in px"),
+    button_radius: z.number().int().min(0).max(40).nullable().optional().describe("Corner radius of buttons and inputs in px (40 = pill)"),
+  };
+  type TokenArgs = { [K in keyof typeof tokenArgs]?: string | number | null };
+  const TOKEN_KEYS: Record<keyof typeof tokenArgs, string> = { background: "background", surface: "surface", text_color: "text", heading_color: "heading", muted_color: "muted", border_color: "border", accent_2: "accent2", button_text: "buttonText", radius: "radius", button_radius: "buttonRadius" };
+  const tokenPatch = (args: TokenArgs): Record<string, unknown> | undefined => {
+    const out: Record<string, unknown> = {};
+    for (const [k, key] of Object.entries(TOKEN_KEYS)) if (args[k as keyof TokenArgs] !== undefined) out[key] = args[k as keyof TokenArgs];
+    return Object.keys(out).length ? out : undefined;
+  };
+  const lookReply = async (tx: UserTx, sub: string, funnelId: string) => {
+    const look = await getFunnelLook(tx, sub, funnelId);
+    return { look: look.theme, sectionPages: look.sectionPages, htmlPages: look.htmlPages, forms: look.forms, url: funnelUrl(sub, funnelId) };
+  };
+
   tool(
     "set_funnel_look",
-    'Set the look of every section page in a funnel at once (admins): brand colour (#rrggbb), style (light or dark), font (sans = Modern, serif = Classic) and Google fonts for headings and text (heading_font, body_font; null or "" back to the default). Omitted fields are kept on each page. Changes the drafts; publish_funnel makes them live. Website (HTML) pages keep their own look. Call with no fields to read the current look (the first page\'s).',
+    'Set the look of every section page in a funnel at once (admins): brand colour (#rrggbb), style (light or dark), font (sans = Modern, serif = Classic), Google fonts for headings and text (heading_font, body_font; null or "" back to the default), and theme tokens to match a design such as the client\'s own HTML landing page: background, surface (cards, booking box, pop-up box), text_color, heading_color, muted_color, border_color, accent_2 (buttons become a gradient from primary_color to it), button_text, radius and button_radius (px). A token set to null is cleared; clear_tokens removes them all. The watch, booking and thank-you pages, the booking calendar on them and the funnel\'s forms (their pop-ups too, on HTML pages as well) take the look; apply_to_forms: false leaves the forms alone. Omitted fields are kept. Changes the drafts; publish_funnel makes them live. Website (HTML) pages keep their own design. Call with no fields to read the current look (or use get_funnel_look).',
     {
       ...subArg,
       funnel_id: z.uuid(),
@@ -650,23 +677,37 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       font: z.enum(["sans", "serif"]).optional(),
       heading_font: z.string().max(40).nullable().optional(),
       body_font: z.string().max(40).nullable().optional(),
+      ...tokenArgs,
+      clear_tokens: z.boolean().optional().describe("Remove every theme token from the funnel's pages"),
+      apply_to_forms: z.boolean().optional().describe("Also give the funnel's forms this look (default true)"),
     },
-    async ({ sub_account_id, funnel_id, primary_color, style, font, heading_font, body_font }) => {
+    async ({ sub_account_id, funnel_id, primary_color, style, font, heading_font, body_font, clear_tokens, apply_to_forms, ...rest }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
+      const tokens = clear_tokens ? null : tokenPatch(rest);
       return ctx.as(async (tx) => {
-        const changing = [primary_color, style, font, heading_font, body_font].some((v) => v !== undefined);
-        const result = changing ? await setFunnelLook(tx, sub, funnel_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font }) : null;
-        const look = await getFunnelLook(tx, sub, funnel_id);
-        return { ...(result ? { updatedPages: result.updated, skippedHtmlPages: result.skipped } : {}), look: look.theme, sectionPages: look.sectionPages, htmlPages: look.htmlPages, url: funnelUrl(sub, funnel_id) };
+        const changing = [primary_color, style, font, heading_font, body_font, tokens].some((v) => v !== undefined);
+        const result = changing ? await setFunnelLook(tx, sub, funnel_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font, tokens, forms: apply_to_forms }) : null;
+        return { ...(result ? { updatedPages: result.updated, skippedHtmlPages: result.skipped, updatedForms: result.forms } : {}), ...(await lookReply(tx, sub, funnel_id)) };
       });
     },
   );
 
   tool(
+    "get_funnel_look",
+    "A funnel's look: brand colour, light / dark, fonts and theme tokens (background, surface, text, heading, muted, border, accent2, buttonText, radius, buttonRadius), from its first section page, with how many section pages, HTML pages and forms share it. set_funnel_look changes it.",
+    { ...subArg, funnel_id: z.uuid() },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as((tx) => lookReply(tx, sub, funnel_id));
+    },
+  );
+
+  tool(
     "update_funnel_step",
-    "Change one funnel step (admins): rename it, change a page step's web address (the old address keeps working with a 308 redirect, and the funnel's forms follow), set a link or checkout step's link (https:// or a {{funnel.*}} field such as {{funnel.offer_link}}), or move it (position 1 = first). Forms always send people to the next step after their page. Step ids come from get_funnel.",
+    "Change one funnel step (admins): rename it, change a page step's web address (the old address keeps working with a 308 redirect, and the funnel's forms follow), set a link or checkout step's link (https:// or a {{funnel.*}} field such as {{funnel.offer_link}}), move it (position 1 = first), or put another page of the account on a page step with page_id (e.g. a website (HTML) page from create_website_page as the landing step: the step keeps its role, and with keep_address (default) the page takes over the step's web address and domain home page, the old page moving to <address>-old). The reply lists the funnel forms the old page showed; on an HTML page, buttons with data-asr-popup=\"<form id>\" open that form as a pop-up in the funnel's look (set_funnel_look) and send people to the next step. Forms always send people to the next step after their page. Step ids come from get_funnel.",
     {
       ...subArg,
       funnel_id: z.uuid(),
@@ -675,14 +716,18 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       path: z.string().min(1).max(64).optional().describe("Page steps: the new web address, e.g. thank-you (lowercase letters, numbers and dashes)"),
       url: z.string().min(1).max(2000).optional().describe("Link and checkout steps: https://… or {{funnel.offer_link}}"),
       position: z.number().int().min(1).optional().describe("Move the step to this position (1 = first)"),
+      page_id: z.uuid().optional().describe("Page steps: show this page of the account instead (list_pages); it can't be another funnel's step"),
+      keep_address: z.boolean().optional().describe("With page_id: the new page takes over the step's web address and domain home page (default true)"),
     },
-    async ({ sub_account_id, funnel_id, step_id, name, path, url, position }) => {
+    async ({ sub_account_id, funnel_id, step_id, name, path, url, position, page_id, keep_address }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
-      if (name === undefined && path === undefined && url === undefined && position === undefined) throw new UserFacingError("Pass at least one of name, path, url or position.");
+      if (name === undefined && path === undefined && url === undefined && position === undefined && page_id === undefined) throw new UserFacingError("Pass at least one of name, path, url, position or page_id.");
       const sub = a.scope.subAccountId;
       let previousPath: string | undefined;
+      let replaced: Awaited<ReturnType<typeof replaceFunnelStepPage>> | undefined;
       await ctx.as(async (tx) => {
+        if (page_id !== undefined) replaced = await replaceFunnelStepPage(tx, sub, funnel_id, step_id, page_id, { keepAddress: keep_address });
         if (name !== undefined) await renameFunnelStep(tx, sub, funnel_id, step_id, name);
         if (path !== undefined) previousPath = (await setFunnelStepPath(tx, sub, funnel_id, step_id, path)).previous;
         if (url !== undefined) await setFunnelStepUrl(tx, sub, funnel_id, step_id, url);
@@ -692,6 +737,17 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       return {
         steps: f?.steps.map((s, i) => ({ position: i + 1, id: s.id, name: s.name, kind: s.kind, slug: s.slug, url: s.url, liveUrl: s.slug ? urls(sub).live(s.slug) : null })),
         ...(previousPath ? { redirect: `${urls(sub).live(previousPath)} now sends visitors to the new address (308).` } : {}),
+        ...(replaced
+          ? {
+              replaced: {
+                pageId: replaced.pageId,
+                slug: replaced.slug,
+                previousPageId: replaced.previousPageId,
+                previousSlug: replaced.previousSlug,
+                forms: replaced.forms.map((f) => ({ ...f, ...(f.shownOnNewPage ? {} : { hint: `Add data-asr-popup="${f.formId}" to the new page's buttons to open this form as a pop-up.` }) })),
+              },
+            }
+          : {}),
         url: funnelUrl(sub, funnel_id),
       };
     },

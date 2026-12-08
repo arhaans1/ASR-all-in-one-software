@@ -423,7 +423,46 @@ const pageFont = z
  * `bodyFont` for everything else, each any Google font. Unset or "" keeps the Modern / Classic `font`.
  * docs/FUNNELS.md "Page fonts".
  */
-export const storedThemeSchema = themeSchema.extend({ headingFont: pageFont.optional(), bodyFont: pageFont.optional() });
+const tokenColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #1f2937");
+const tokenRadius = z.number().int().min(0).max(40);
+
+/**
+ * A page's theme tokens (docs/FUNNELS.md "Funnel theme"; page-tokens.ts renders them): background, cards, text,
+ * headings, secondary text, lines, the brand colour's gradient partner for buttons, button text and corner radii.
+ * Every one optional; unset keeps the page's usual look.
+ */
+export const pageTokensSchema = z
+  .object({
+    background: tokenColor,
+    surface: tokenColor,
+    text: tokenColor,
+    heading: tokenColor,
+    muted: tokenColor,
+    border: tokenColor,
+    accent2: tokenColor,
+    buttonText: tokenColor,
+    radius: tokenRadius,
+    buttonRadius: tokenRadius,
+  })
+  .partial();
+
+/** Changes to a page's tokens: a value sets it, null clears it, a missing key keeps it. */
+export const pageTokensPatchSchema = z
+  .object({
+    background: tokenColor.nullable(),
+    surface: tokenColor.nullable(),
+    text: tokenColor.nullable(),
+    heading: tokenColor.nullable(),
+    muted: tokenColor.nullable(),
+    border: tokenColor.nullable(),
+    accent2: tokenColor.nullable(),
+    buttonText: tokenColor.nullable(),
+    radius: tokenRadius.nullable(),
+    buttonRadius: tokenRadius.nullable(),
+  })
+  .partial();
+
+export const storedThemeSchema = themeSchema.extend({ headingFont: pageFont.optional(), bodyFont: pageFont.optional(), tokens: pageTokensSchema.optional() });
 export type PageTheme = z.infer<typeof storedThemeSchema>;
 
 export { pageFonts } from "./fonts";
@@ -557,7 +596,7 @@ export function readPageContent(value: unknown): { content: PageContent; issues:
     const r = schema.safeParse(v);
     return r.success ? r.data : undefined;
   };
-  const theme = pick(themeSchema, raw.theme);
+  const theme = pick(storedThemeSchema, raw.theme) ?? pick(themeSchema, raw.theme);
   if (!theme) issues.push("The page's colours and font couldn't be read, so the defaults are used.");
   const seo = pick(storedSeoSchema, raw.seo);
   if (!seo && raw.seo !== undefined) issues.push("The page's search settings couldn't be read, so they were cleared.");

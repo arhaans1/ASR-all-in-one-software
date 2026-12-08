@@ -7,7 +7,8 @@ import { UserFacingError } from "./errors";
 import { formatWatchDelay, funnelMergeFields, funnelSettingsSchema, parseFunnelSettings, watchDelayMinutes } from "./funnel-settings";
 import { renderTemplate } from "./merge-fields";
 import { pageFunnelStep } from "./page-funnel-step";
-import type { PageContent } from "./page-schema";
+import { isHtmlPage, type PageContent } from "./page-schema";
+import { pageFormIds } from "./funnel-steps";
 import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
 import { getForm, saveForm } from "./forms";
 import { getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
@@ -62,6 +63,14 @@ function readReminders(steps: WorkflowStep[]) {
   return out;
 }
 
+/** A website (HTML) landing page has no hero or page pop-up to change: its own HTML says it. */
+async function refuseHtmlLanding(tx: UserTx, subAccountId: string, pageId: string) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (page && isHtmlPage(page.content)) {
+    throw new UserFacingError("The landing page is a website (HTML) page: change its copy with update_website_page, and the pop-up's header with data-asr-popup-title / data-asr-popup-price on its buttons (or the form's own pop-up header).");
+  }
+}
+
 /** Everything a Paid VSL funnel is made of, in one read. */
 export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId: string) {
   const f = await loadPaidVsl(tx, subAccountId, funnelId);
@@ -98,7 +107,12 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
       gateway: { provider, name: PAYMENT_PROVIDERS[provider] ?? provider, ...(gw ? { connected: true, mode: gw.testMode ? "test" : "live", keyHint: gw.keyHint, webhook: gw.hasWebhookSecret } : { connected: false }) },
       razorpay: rzp ? { connected: true, mode: rzp.testMode ? "test" : "live", keyHint: rzp.keyHint, webhook: rzp.hasWebhookSecret } : { connected: false },
     },
-    landing: landing ? { pageId: landing.pageId, slug: landing.slug, hero: hero ? { heading: hero.heading ?? null, subheading: hero.subheading ?? null, ctaLabel: hero.ctaLabel ?? null } : null, popup: landingPage?.content.popup ?? null } : null,
+    landing: landing
+      ? landingPage && isHtmlPage(landingPage.content)
+        ? // A website (HTML) page on the landing step (replace_funnel_step_page): its buttons open the pop-up form with data-asr-popup.
+          { pageId: landing.pageId, slug: landing.slug, kind: "html" as const, hero: null, popup: formId ? { formId, wired: pageFormIds(landingPage.content).includes(formId.toLowerCase()) } : null }
+        : { pageId: landing.pageId, slug: landing.slug, kind: "sections" as const, hero: hero ? { heading: hero.heading ?? null, subheading: hero.subheading ?? null, ctaLabel: hero.ctaLabel ?? null } : null, popup: landingPage?.content.popup ?? null }
+      : null,
     form: form ? { id: form.id, status: form.status, fields: form.fields.map((x) => ({ id: x.id, kind: x.kind, label: x.label, required: x.required })), submitLabel: form.settings.submitLabel, successMessage: form.settings.successMessage } : null,
     watch: watch
       ? {
@@ -208,6 +222,7 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
   if (input.landing && Object.keys(input.landing).length) {
     const pageId = stepPage(f, "sales")?.pageId;
     if (!pageId) throw new UserFacingError("The funnel's landing page no longer exists.");
+    await refuseHtmlLanding(tx, sub, pageId);
     await editSections(tx, sub, pageId, live, (c) => {
       let done = false;
       const sections = sectionsOf(c).map((s) => {
@@ -225,6 +240,7 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
   if (pop && (pop.heading !== undefined || pop.subheading !== undefined)) {
     const pageId = stepPage(f, "sales")?.pageId;
     if (!pageId) throw new UserFacingError("The funnel's landing page no longer exists.");
+    await refuseHtmlLanding(tx, sub, pageId);
     await editSections(tx, sub, pageId, live, (c) => {
       const was = c.popup as { formId?: string } | null | undefined;
       if (!was?.formId) throw new UserFacingError("The landing page's pop-up form was removed; set it again with set_page_popup.");

@@ -97,10 +97,14 @@ const THEME_FIELDS = {
   buttonBg: color,
   buttonText: color,
   buttonBorder: color,
+  /** A second button colour: the button becomes a gradient from buttonBg to it. */
+  buttonGradient: color,
   /** "none", or a box-shadow of lengths and colours. */
   buttonShadow: shadow,
   /** A Google font name ("Poppins"); empty for the default font. */
   font,
+  /** A Google font for the pop-up's title and the form's headings; empty for the form's font. */
+  headingFont: font,
   /** Corner radius in px for inputs and the button (0–40). */
   radius: z.number().int().min(0).max(40),
 };
@@ -121,8 +125,10 @@ export const formThemeSchema = z.object({
   buttonBg: color.optional().catch(undefined),
   buttonText: color.optional().catch(undefined),
   buttonBorder: color.optional().catch(undefined),
+  buttonGradient: color.optional().catch(undefined),
   buttonShadow: shadow.optional().catch(undefined),
   font: font.optional().catch(undefined),
+  headingFont: font.optional().catch(undefined),
   radius: THEME_FIELDS.radius.optional().catch(undefined),
 });
 export type FormTheme = z.infer<typeof formThemeSchema>;
@@ -148,7 +154,9 @@ export type PageLook = {
   buttonBg?: string;
   buttonText?: string;
   buttonBorder?: string;
+  buttonGradient?: string;
   buttonShadow?: string;
+  headingFont?: string;
   radius?: number;
   dark?: boolean;
 };
@@ -195,8 +203,11 @@ export type ResolvedFormTheme = {
   buttonBg: string;
   buttonText: string;
   buttonBorder: string | null;
+  /** Second button colour (a gradient from buttonBg), or null for a plain button. */
+  buttonGradient: string | null;
   buttonShadow: string | null;
   font: string | null;
+  headingFont: string | null;
   radius: number | null;
 };
 
@@ -251,8 +262,10 @@ export function resolveFormTheme(theme: Partial<FormTheme> | null | undefined, p
     buttonBg,
     buttonText: t.buttonText ?? (t.buttonBg ? textOn(buttonBg) : (look.buttonText ?? textOn(buttonBg))),
     buttonBorder: t.buttonBorder ?? look.buttonBorder ?? null,
+    buttonGradient: t.buttonGradient ?? (t.buttonBg ? null : (look.buttonGradient ?? null)),
     buttonShadow: t.buttonShadow ?? look.buttonShadow ?? null,
     font: t.font ? t.font : (look.font ?? null),
+    headingFont: t.headingFont ? t.headingFont : (look.headingFont ?? null),
     radius: t.radius ?? look.radius ?? null,
   };
 }
@@ -277,6 +290,7 @@ export function formThemeCss(formId: string, r: ResolvedFormTheme): string {
     `${root} .asr-input::placeholder{color:${r.inputText};opacity:.45}`,
     `${root} .asr-input option{color:#0b0b10;background:#fff}`,
     `${root} .asr-back{${radius}border-color:${r.inputBorder}}`,
+    ...(r.headingFont ? [`${root} :is(h1,h2,h3,legend){font-family:${fontStack(r.headingFont)}}`] : []),
   ];
   return lines.join("\n");
 }
@@ -284,6 +298,7 @@ export function formThemeCss(formId: string, r: ResolvedFormTheme): string {
 /** Inline style for the submit / next button. */
 export function formButtonStyle(r: ResolvedFormTheme): Record<string, string> {
   const s: Record<string, string> = { backgroundColor: r.buttonBg, color: r.buttonText };
+  if (r.buttonGradient && r.buttonBg !== "transparent") s.backgroundImage = `linear-gradient(120deg, ${r.buttonBg}, ${r.buttonGradient})`;
   if (r.buttonBorder) s.border = `2px solid ${r.buttonBorder}`;
   if (r.buttonShadow) s.boxShadow = r.buttonShadow;
   if (r.radius !== null) s.borderRadius = `${r.radius}px`;

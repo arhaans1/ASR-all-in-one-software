@@ -137,6 +137,12 @@ An address ending in `#popup:FORM_ID` opens it when the page loads.
   line yourself. Empty attributes fall back to the form's own Pop-up header (docs/FORMS.md). The image shrinks so the
   whole pop-up fits the screen without scrolling (375px phones and 1366×768 laptops included).
 - `data-asr-popup-width="640px"` changes the width (520px by default).
+- The box takes the form's look: background, text colour, font, heading font and corners. On a funnel step, set the
+  funnel's look (`set_funnel_look` with theme tokens) and the funnel's forms get colours, fonts, gradient button and
+  corners that match the page (docs/FUNNELS.md "Funnel theme").
+- On the app's own addresses HTML pages run sandboxed, so the form frames inside them post their messages with origin
+  `"null"`. forms.js accepts those only from a frame it made itself; that's what lets the box fit its height, take the
+  form's look and move on to the next step there (before, those messages were dropped).
 - Multi-step forms, lead validation, the one-question-per-screen layout and the form's own CSS all work in the pop-up.
 - The pop-up carries the page's tracking into the form: the latest and first ad visit (utm_source, utm_medium,
   utm_campaign, utm_term, utm_content, fbclid, gclid…), `fbc` / `fbp`, the landing page and the first referrer.
