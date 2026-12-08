@@ -182,6 +182,7 @@ export * from "./team-workspace";
 export * from "./funnel-settings";
 export * from "./funnels";
 export * from "./funnel-steps";
+export * from "./funnel-look";
 export * from "./form-stats";
 export * from "./global-sections";
 export * from "./funnel-stats";
