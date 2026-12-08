@@ -5,7 +5,7 @@ area: docs
 position: 280
 ---
 
-Docs is a simple document editor inside the client account. Write strategy notes, scripts, copy or SOPs, paste from
+Docs is a simple document editor inside the client account (spreadsheets are in [Sheets](/help/sheets), on the same menu item). Write strategy notes, scripts, copy or SOPs, paste from
 Google Docs or Word, import Word files and Google Docs, comment and mention teammates, and download as Word or PDF. AI
 apps connected to the account can create and update docs too.
 
@@ -18,9 +18,9 @@ The **Docs** module must be on the account's plan.
 
 | Permission | What it allows | Who has it |
 | --- | --- | --- |
-| Open docs (`docs.view`) | Read docs, see version history, comment | Every agency role, account owners and admins, and team members given Docs |
-| Write and edit docs (`docs.edit`) | Create, import, edit, name and restore versions, turn comments on or off | Same as above |
-| Delete docs (`docs.delete`, sensitive) | Move docs to the bin, restore them, delete forever, delete anyone's comments | Agency owners, admins and managers, account owners and admins; others only if given it |
+| Open docs and sheets (`docs.view`) | Read docs, see version history, comment | Every agency role, account owners and admins, and team members given Docs |
+| Write and edit docs and sheets (`docs.edit`) | Create, import, edit, name and restore versions, turn comments on or off | Same as above |
+| Delete docs and sheets (`docs.delete`, sensitive) | Move docs to the bin, restore them, delete forever, delete anyone's comments | Agency owners, admins and managers, account owners and admins; others only if given it |
 
 People who can only view see the doc without the formatting bar, marked **View only**. Clients use Docs in their own
 account with the same permissions.
