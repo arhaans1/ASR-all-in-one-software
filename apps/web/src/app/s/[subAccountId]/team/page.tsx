@@ -1,7 +1,7 @@
-import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, MODULES, myRoleRank, oneByOne } from "@asr/core";
+import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, listTeams, MODULES, myRoleRank, oneByOne, type AccountTeam } from "@asr/core";
 import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
-import { KeyRound, Users } from "lucide-react";
+import { KeyRound, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { InviteRoleFields } from "@/components/permissions/invite-role-fields";
@@ -10,7 +10,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
 import { Avatar, Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
-import { inviteSubAccountMemberAction, removeSubAccountMemberAction } from "../../../team-actions";
+import { deleteTeamAction, inviteSubAccountMemberAction, removeSubAccountMemberAction, saveTeamAction } from "../../../team-actions";
 
 export const metadata = { title: "Team" };
 
@@ -23,6 +23,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
         () => listSubAccountTeam(tx, subAccountId),
         () => listSubAccountAccess(tx, subAccountId),
         () => isPlatformOwner(tx),
+        () => listTeams(tx, subAccountId),
       ),
     ),
   );
@@ -33,7 +34,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
     return <ReadOnlyTeam subAccountId={subAccountId} name={ctx.subAccount.name} agencyName={ctx.agency.name} me={ctx.userId} />;
   }
 
-  const [[team, access, platformOwner], [invites, accountRoles, agencyRoles, superadmin, rank]] = await Promise.all([
+  const [[team, access, platformOwner, teams], [invites, accountRoles, agencyRoles, superadmin, rank]] = await Promise.all([
     own(),
     asUser((tx) =>
       oneByOne(
@@ -169,6 +170,12 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
         </Card>
       ) : null}
       <PendingInvites invites={invites} path={`/s/${subAccountId}/team`} canManage />
+      <TeamsCard
+        subAccountId={subAccountId}
+        teams={teams}
+        people={access.map((a) => ({ userId: a.userId, name: a.name, email: a.email, dataScope: a.dataScope }))}
+        canEdit={platformOwner || ctx.permissions.includes("users.manage_users")}
+      />
     </>
   );
 }
@@ -184,9 +191,93 @@ function AccessSummary({ access }: { access: { roleName: string; dataScope: stri
   );
 }
 
+type Person = { userId: string; name: string; email: string | null; dataScope: string };
+
+/**
+ * Teams inside the account, for the "team" data scope: someone limited to team records sees the records of everyone
+ * on their teams (docs/HIERARCHY.md "Teams"). Only people with access to the account can be picked.
+ */
+function TeamsCard({ subAccountId, teams, people, canEdit }: { subAccountId: string; teams: AccountTeam[]; people: Person[]; canEdit: boolean }) {
+  const teamScoped = people.filter((p) => p.dataScope === "team");
+  const form = (t: AccountTeam | null) => (
+    <FormDialog
+      trigger={t ? "Edit" : "New team"}
+      triggerVariant={t ? "secondary" : "primary"}
+      triggerSize="sm"
+      triggerLabel={t ? `Edit ${t.name}` : undefined}
+      title={t ? `Edit ${t.name}` : "New team"}
+      description="People limited to team records see the contacts, deals, conversations and appointments of everyone on their teams."
+      action={saveTeamAction.bind(null, subAccountId, t?.id ?? null)}
+      submitLabel={t ? "Save team" : "Add team"}
+    >
+      <Field label="Name" name="name" required maxLength={80} defaultValue={t?.name ?? ""} placeholder="e.g. Sales" />
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium text-ink">People on this team</legend>
+        {people.length === 0 ? (
+          <p className="mt-1 text-xs text-muted">Invite people to the account first.</p>
+        ) : (
+          <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
+            {people.map((p) => (
+              <label key={p.userId} className="flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" name="memberIds" value={p.userId} defaultChecked={!!t?.members.some((m) => m.userId === p.userId)} className="size-4 accent-brand" />
+                <span className="truncate">{p.name}</span>
+                {p.email && p.email !== p.name ? <span className="truncate text-xs text-muted">{p.email}</span> : null}
+              </label>
+            ))}
+          </div>
+        )}
+      </fieldset>
+    </FormDialog>
+  );
+  return (
+    <Card className="mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
+        <div>
+          <p className="text-sm font-semibold text-ink">Teams</p>
+          <p className="text-xs text-muted">
+            For people whose access is &ldquo;Team records only&rdquo;: they see the records of everyone on their teams.
+            {teamScoped.length ? ` ${teamScoped.length} ${teamScoped.length === 1 ? "person is" : "people are"} limited to team records.` : ""}
+          </p>
+        </div>
+        {canEdit ? form(null) : null}
+      </div>
+      {teams.length === 0 ? (
+        <div className="flex items-center gap-3 px-5 py-4 text-sm text-muted">
+          <UsersRound className="size-4 shrink-0" aria-hidden />
+          No teams yet. Someone limited to team records sees only their own records until they&apos;re on a team.
+        </div>
+      ) : (
+        <ul className="divide-y divide-line">
+          {teams.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-ink">{t.name}</p>
+                <p className="truncate text-xs text-muted">{t.members.length ? t.members.map((m) => m.name).join(", ") : "Nobody on it yet"}</p>
+              </div>
+              {canEdit ? (
+                <div className="flex items-center gap-2">
+                  {form(t)}
+                  <ConfirmDialog
+                    trigger="Delete"
+                    title={`Delete the ${t.name} team?`}
+                    description="Nobody loses access to the account. People limited to team records stop seeing this team's records."
+                    action={deleteTeamAction.bind(null, subAccountId, t.id)}
+                    confirmLabel="Delete team"
+                    successMessage="Team deleted."
+                  />
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 /** The team as a non-admin with "See the team" sees it: names, emails and roles, nothing to change. */
 async function ReadOnlyTeam({ subAccountId, name, agencyName, me }: { subAccountId: string; name: string; agencyName: string; me: string }) {
-  const team = await asUser((tx) => listSubAccountTeam(tx, subAccountId));
+  const [team, teams] = await asUser((tx) => oneByOne(() => listSubAccountTeam(tx, subAccountId), () => listTeams(tx, subAccountId)));
   return (
     <>
       <PageHeader title="Team" description={`People at ${name} who can sign in. ${agencyName}'s agency team always has access. Only admins can change the team.`} />
@@ -218,6 +309,7 @@ async function ReadOnlyTeam({ subAccountId, name, agencyName, me }: { subAccount
           </ul>
         </Card>
       )}
+      {teams.length ? <TeamsCard subAccountId={subAccountId} teams={teams} people={[]} canEdit={false} /> : null}
     </>
   );
 }

@@ -15,6 +15,7 @@ export * from "./custom-objects";
 export * from "./opportunities";
 export * from "./deal-bulk";
 export * from "./team";
+export * from "./teams";
 export * from "./branding";
 export * from "./menu-links";
 export * from "./pipelines";

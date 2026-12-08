@@ -624,6 +624,9 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
 | `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
 | `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+| `list_teams` | The account's teams and who is on each (for the `team` data scope). |
+| `save_team` | Creates a team (`name`) or changes one (`team_id`): its name and, with `member_ids`, exactly who is on it (people who work in the account). |
+| `delete_team` | Deletes a team; nobody loses access to the account. |
 
 ## Documents: drafts, signers and payments
 
