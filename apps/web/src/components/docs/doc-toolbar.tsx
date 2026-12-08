@@ -25,11 +25,13 @@ import {
   Table2,
   Underline,
   Undo2,
+  Upload,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, cn, Input } from "@/components/ui";
 import { DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { insertImageFiles, type UploadDocImage } from "./doc-images";
 
 function Tool({ label, active, disabled, onClick, children }: { label: string; active?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
@@ -62,7 +64,8 @@ const STYLES = [
 ] as const;
 
 /** The formatting bar above a doc (sticky while scrolling). */
-export function DocToolbar({ editor, canPickMedia, onComment }: { editor: Editor; canPickMedia: boolean; onComment?: () => void }) {
+export function DocToolbar({ editor, canPickMedia, uploadImage, onComment }: { editor: Editor; canPickMedia: boolean; uploadImage: UploadDocImage; onComment?: () => void }) {
+  const fileInput = useRef<HTMLInputElement>(null);
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -270,6 +273,26 @@ export function DocToolbar({ editor, canPickMedia, onComment }: { editor: Editor
           <Button size="sm" type="submit">
             {panel === "link" ? "Apply" : "Insert"}
           </Button>
+          {panel === "image" ? (
+            <>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                multiple
+                hidden
+                aria-label="Image file"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (files.length && insertImageFiles(editor, uploadImage, files)) setPanel(null);
+                }}
+              />
+              <Button size="sm" variant="secondary" type="button" onClick={() => fileInput.current?.click()}>
+                <Upload /> Upload
+              </Button>
+            </>
+          ) : null}
           {panel === "image" && canPickMedia ? <MediaPicker onPick={(url) => insertImage(url)} /> : null}
           <Button size="sm" variant="ghost" type="button" onClick={() => (setPanel(null), editor.commands.focus())}>
             Cancel

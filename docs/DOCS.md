@@ -38,14 +38,15 @@ formatting bar ("View only"). Clients use Docs in their own client account with 
 
 Migrations: `0800_docs.sql` (tables), `0801_docs_fns.sql` (catalog keys, feature, RLS, triggers),
 `0802_doc_comments.sql` (comments, `edited_at`, `allow_comments`), `0803_doc_comments_fns.sql` (comments' RLS and
-functions), `0804_docs_storage.sql` (the `docs` Storage bucket and its rules).
+functions), `0804_docs_storage.sql` (the `docs` Storage bucket and its rules), `0805_doc_images.sql` (the
+`doc-images` Storage bucket and its rules).
 
 ## Editor
 
 `<DocEditor subAccountId doc canEdit canPickMedia comments />` (`apps/web/src/components/docs/doc-editor.tsx`), on TipTap:
 headings 1–4, bold, italic, underline, strikethrough, highlight, links, alignment, bulleted / numbered lists,
-checklists, tables (add / remove rows and columns, header row, merge), images (link, media library, or pasted /
-dropped up to 1 MB), quotes, code blocks, dividers, undo / redo, Markdown shortcuts (`# `, `- `, `[ ] `, `> `,
+checklists, tables (add / remove rows and columns, header row, merge), images (link, media library, upload, or pasted /
+dropped up to 10 MB, see "Images"), quotes, code blocks, dividers, undo / redo, Markdown shortcuts (`# `, `- `, `[ ] `, `> `,
 ` ``` `). Pasting from Google Docs or Word keeps headings, bold / italic / underline, lists, links and tables
 (Word's Office markup and Google's `docs-internal-guid` wrapper are dropped).
 
@@ -55,6 +56,13 @@ dropped up to 1 MB), quotes, code blocks, dividers, undo / redo, Markdown shortc
 - **Print / PDF**: the browser's print, with print styles that show only the page.
 - Pages: `/s/<id>/docs` (list, search, bin), `/s/<id>/docs/<docId>` (editor), `/s/<id>/docs/<docId>/history`
   (versions: preview, name, restore).
+- **Images**: uploaded, pasted and dropped images are stored in the public Storage bucket `doc-images`, in the doc's
+  folder (`<account>/<doc>/<random>.webp`, migration 0805), and the doc keeps only their link. `uploadDocImageAction`
+  re-encodes each one first (`prepareDocImage` in `packages/core/src/doc-images.ts`: WebP, animated GIFs stay animated,
+  turned upright, at most 2000 px wide, camera and location metadata dropped; anything but PNG / JPEG / GIF / WebP is
+  refused), then uploads it as the person (storage rules: `docs.edit` adds, `docs.view` lists, `docs.delete` removes).
+  Like the media library, a link works for anyone who has it; the random name is what keeps it private. "Delete
+  forever" removes the doc's images (every version's). Images already inside older docs (`data:`) still show.
 - Embedding (Library): load the doc with `getDoc(tx, subAccountId, docId)` under `asUser`, work out `docAccess(ctx)`
   (`apps/web/src/lib/docs.ts`) and render `<DocEditor>` (pass `comments` from `listDocComments` and
   `docMentionCandidates` for the comments panel, as `docs/[docId]/page.tsx` does); create docs with `createDoc(tx, scope, { title, content,
@@ -153,5 +161,6 @@ highlighted text. Underline has no Markdown form and reads back as plain text.
 
 ## Coming next
 
-- Library folders by path (`folder_path`) once the Library's folders are in production; images uploaded to Storage
-  instead of inline.
+- Library folders by path (`folder_path`) once the Library's folders are in production.
+- Images from Word imports and the MCP (`create_doc` / `update_doc` with `data:` images) into the `doc-images` bucket
+  too; they're still kept inside the doc.
