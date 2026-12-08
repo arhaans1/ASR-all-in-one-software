@@ -1,4 +1,4 @@
-import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, listTeams, MODULES, myRoleRank, oneByOne, type AccountTeam } from "@asr/core";
+import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, listTeams, listAccountPeople, MODULES, myRoleRank, oneByOne, type AccountTeam } from "@asr/core";
 import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
 import { KeyRound, Users, UsersRound } from "lucide-react";
@@ -34,7 +34,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
     return <ReadOnlyTeam subAccountId={subAccountId} name={ctx.subAccount.name} agencyName={ctx.agency.name} me={ctx.userId} />;
   }
 
-  const [[team, access, platformOwner, teams], [invites, accountRoles, agencyRoles, superadmin, rank]] = await Promise.all([
+  const [[team, access, platformOwner, teams], [invites, accountRoles, agencyRoles, superadmin, rank, accountPeople]] = await Promise.all([
     own(),
     asUser((tx) =>
       oneByOne(
@@ -45,6 +45,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
         async () => (await listRoles(tx, ctx.agency.id)).filter((r) => r.level === "agency"),
         () => listAgencySuperadminKeys(tx, ctx.agency.id),
         () => myRoleRank(tx, ctx.agency.id, subAccountId, ctx.userId),
+        () => listAccountPeople(tx, ctx.agency.id, subAccountId),
       ),
     ),
   ]);
@@ -173,7 +174,8 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
       <TeamsCard
         subAccountId={subAccountId}
         teams={teams}
-        people={access.map((a) => ({ userId: a.userId, name: a.name, email: a.email, dataScope: a.dataScope }))}
+        people={accountPeople}
+        teamScoped={access.filter((a) => a.dataScope === "team").length}
         canEdit={platformOwner || ctx.permissions.includes("users.manage_users")}
       />
     </>
@@ -191,14 +193,13 @@ function AccessSummary({ access }: { access: { roleName: string; dataScope: stri
   );
 }
 
-type Person = { userId: string; name: string; email: string | null; dataScope: string };
+type Person = { userId: string; name: string };
 
 /**
  * Teams inside the account, for the "team" data scope: someone limited to team records sees the records of everyone
  * on their teams (docs/HIERARCHY.md "Teams"). Only people with access to the account can be picked.
  */
-function TeamsCard({ subAccountId, teams, people, canEdit }: { subAccountId: string; teams: AccountTeam[]; people: Person[]; canEdit: boolean }) {
-  const teamScoped = people.filter((p) => p.dataScope === "team");
+function TeamsCard({ subAccountId, teams, people, teamScoped, canEdit }: { subAccountId: string; teams: AccountTeam[]; people: Person[]; teamScoped: number; canEdit: boolean }) {
   const form = (t: AccountTeam | null) => (
     <FormDialog
       trigger={t ? "Edit" : "New team"}
@@ -221,7 +222,6 @@ function TeamsCard({ subAccountId, teams, people, canEdit }: { subAccountId: str
               <label key={p.userId} className="flex items-center gap-2 text-sm text-ink">
                 <input type="checkbox" name="memberIds" value={p.userId} defaultChecked={!!t?.members.some((m) => m.userId === p.userId)} className="size-4 accent-brand" />
                 <span className="truncate">{p.name}</span>
-                {p.email && p.email !== p.name ? <span className="truncate text-xs text-muted">{p.email}</span> : null}
               </label>
             ))}
           </div>
@@ -236,7 +236,7 @@ function TeamsCard({ subAccountId, teams, people, canEdit }: { subAccountId: str
           <p className="text-sm font-semibold text-ink">Teams</p>
           <p className="text-xs text-muted">
             For people whose access is &ldquo;Team records only&rdquo;: they see the records of everyone on their teams.
-            {teamScoped.length ? ` ${teamScoped.length} ${teamScoped.length === 1 ? "person is" : "people are"} limited to team records.` : ""}
+            {teamScoped ? ` ${teamScoped} ${teamScoped === 1 ? "person is" : "people are"} limited to team records.` : ""}
           </p>
         </div>
         {canEdit ? form(null) : null}
@@ -309,7 +309,7 @@ async function ReadOnlyTeam({ subAccountId, name, agencyName, me }: { subAccount
           </ul>
         </Card>
       )}
-      {teams.length ? <TeamsCard subAccountId={subAccountId} teams={teams} people={[]} canEdit={false} /> : null}
+      {teams.length ? <TeamsCard subAccountId={subAccountId} teams={teams} people={[]} teamScoped={0} canEdit={false} /> : null}
     </>
   );
 }
