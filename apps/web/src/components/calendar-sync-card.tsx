@@ -1,8 +1,9 @@
 import { SYNC_PROVIDERS, type getCalendarConnection, type SyncProvider } from "@asr/core";
-import { CalendarSync } from "lucide-react";
+import { CALENDAR_LOGOS } from "./brand-logos";
+import { ConnectButton } from "./connect-button";
 import { disconnectCalendarSyncAction } from "@/app/s/[subAccountId]/calendars/actions";
 import { ActionForm, SubmitButton } from "./action-form";
-import { Badge, ButtonLink, Card, CardBody, CardHeader } from "./ui";
+import { Badge, Card, CardBody, CardHeader } from "./ui";
 import { zoneTime } from "@/lib/zone-time";
 
 type Conn = Awaited<ReturnType<typeof getCalendarConnection>>;
@@ -21,7 +22,7 @@ export function CalendarSyncCard({ subAccountId, calendarId, connection, availab
         {connection ? (
           <>
             <p className="text-ink">
-              <CalendarSync className="mr-1.5 inline size-4 text-muted" />
+              {(() => { const L = CALENDAR_LOGOS[connection.provider as SyncProvider]; return <L className="mr-1.5 inline size-4 align-[-2px]" />; })()}
               {SYNC_PROVIDERS[connection.provider as SyncProvider]} · <span className="font-medium">{connection.accountEmail}</span>
             </p>
             <p className="text-muted">{connection.lastSyncedAt ? `Last synced ${zoneTime(connection.lastSyncedAt, timeZone)}` : "Not synced yet."}</p>
@@ -33,9 +34,9 @@ export function CalendarSyncCard({ subAccountId, calendarId, connection, availab
         ) : available.length ? (
           <div className="flex flex-wrap gap-2">
             {available.map((p) => (
-              <ButtonLink key={p} href={`/api/calendar-oauth/${p}/start?calendar=${calendarId}&sub=${subAccountId}`} variant="secondary" size="sm" prefetch={false}>
+              <ConnectButton key={p} href={`/api/calendar-oauth/${p}/start?calendar=${calendarId}&sub=${subAccountId}`} brand={p} provider={SYNC_PROVIDERS[p]} size="sm">
                 Connect {SYNC_PROVIDERS[p]}
-              </ButtonLink>
+              </ConnectButton>
             ))}
           </div>
         ) : (

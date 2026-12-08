@@ -288,7 +288,7 @@ describe("projects", () => {
     await expect(as(owner, (tx) => launchProject(tx, scope))).rejects.toThrow("Pick the client's funnel type first.");
     expect(await as(owner, (tx) => setFunnelTypeIfAllowed(tx, sub, "Webinar"))).toBe("free_webinar"); // old spelling
     expect(await as(owner, (tx) => getFunnelType(tx, sub))).toBe("free_webinar");
-    await expect(as(owner, (tx) => setFunnelType(tx, sub, "funnel"))).rejects.toThrow("Pick a funnel type.");
+    await expect(as(owner, (tx) => setFunnelType(tx, sub, "funnel"))).rejects.toThrow("Pick one of the agency's funnel types.");
     const id = await as(owner, (tx) => launchProject(tx, scope, { operatorId: owner }));
     let p = (await as(owner, (tx) => getProject(tx, sub, id)))!;
     expect(p).toMatchObject({ name: "Free Webinar Funnel", status: "onboarding", funnelType: "free_webinar", operatorName: "owner" });
@@ -336,7 +336,7 @@ describe("onboarding settings", () => {
     const { eq } = await import("drizzle-orm");
     await as(owner, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc" }));
     let [a] = await t.admin.select().from(agencies).where(eq(agencies.id, agencyId));
-    expect(onboardingSettings(a!.branding)).toEqual({ metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc" });
+    expect(onboardingSettings(a!.branding)).toEqual({ metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc", metaInstructions: null, metaVideoUrl: null });
     await as(owner, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "", welcomeVideoUrl: "https://youtu.be/abc" }));
     [a] = await t.admin.select().from(agencies).where(eq(agencies.id, agencyId));
     expect(onboardingSettings(a!.branding).metaBusinessId).toBeNull();

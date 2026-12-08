@@ -1,4 +1,4 @@
-import { formatMoney, getPublicDocument } from "@asr/core";
+import { formatMoney, getPublicDocument, getSignerDocument, type PublicDocument } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -17,13 +17,17 @@ export const metadata: Metadata = { title: "Document", robots: { index: false, f
  */
 export default async function DocumentPage({ params }: { params: Promise<{ token: string }> }) {
   const token = decodeURIComponent((await params).token);
+  // Another signer's own link ("s.<id>.<signature>"): the same document, signed on their own line.
+  if (token.startsWith("s.")) return <SignerPage token={token} />;
   const doc = await withService(getDatabase(), (tx) => getPublicDocument(tx, token));
   if (!doc) notFound();
   const rec = doc.recurring && doc.recurring.error === undefined ? doc.recurring : null;
   // The schedule's next part ("Part 2 of 3" or its label), for the Pay button.
   const nextIndex = doc.schedule?.findIndex((p) => p.left > 0) ?? -1;
   const nextPart = nextIndex >= 0 ? doc.schedule![nextIndex]!.label || `part ${nextIndex + 1} of ${doc.schedule!.length}` : null;
-  const canRespond = doc.kind !== "invoice" && (doc.status === "sent" || doc.status === "viewed");
+  const out = doc.kind !== "invoice" && (doc.status === "sent" || doc.status === "viewed");
+  // With more signers, the client signs once and the document waits for the others.
+  const canRespond = out && !doc.signing?.clientSigned;
   return (
     <main data-light-page="" className="min-h-dvh bg-neutral-100 py-6 text-neutral-900 sm:py-10 print:bg-white print:py-0">
       <div className="mx-auto max-w-3xl space-y-4 px-4 sm:px-0 print:px-0">
@@ -38,7 +42,14 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
               requiresSignature={doc.requiresSignature}
               defaultName={doc.client.name ?? ""}
               pricing={{ lines: doc.lines, gstMode: doc.gstMode, sellerState: doc.seller.stateCode, placeOfSupply: doc.placeOfSupply, currency: doc.currency }}
+              fields={doc.fields ?? []}
             />
+          </div>
+        ) : null}
+        {out && doc.signing?.clientSigned ? (
+          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5 print:hidden" role="status">
+            <h2 className="text-lg font-semibold">You&apos;ve signed. Thank you!</h2>
+            <p className="mt-1 text-sm text-neutral-600">It&apos;s complete once {waitingFor(doc).join(", ")} {waitingFor(doc).length === 1 ? "has" : "have"} signed too.</p>
           </div>
         ) : null}
         {rec ? (
@@ -67,6 +78,51 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
             />
           </div>
         ) : null}
+        <div className="flex justify-end print:hidden">
+          <PrintButton />
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/** Who still has to sign a document that's out with several signers. */
+function waitingFor(doc: PublicDocument) {
+  const s = doc.signing;
+  if (!s) return [];
+  return [...s.signers.filter((x) => !x.signedAt).map((x) => x.name), ...(s.countersign && !s.countersignedAt ? [doc.business] : [])];
+}
+
+/** Everyone who still has to sign, the client included. */
+const stillToSign = (doc: PublicDocument) => [...(doc.signing?.clientSigned ? [] : [doc.client.name || "the client"]), ...waitingFor(doc)];
+
+async function SignerPage({ token }: { token: string }) {
+  const page = await withService(getDatabase(), (tx) => getSignerDocument(tx, token));
+  if (!page) notFound();
+  const { doc, signer } = page;
+  return (
+    <main data-light-page="" className="min-h-dvh bg-neutral-100 py-6 text-neutral-900 sm:py-10 print:bg-white print:py-0">
+      <div className="mx-auto max-w-3xl space-y-4 px-4 sm:px-0 print:px-0">
+        <div className="overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 print:rounded-none print:shadow-none print:ring-0">
+          <DocumentView doc={doc} />
+        </div>
+        <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5 print:hidden">
+          {signer.signedAt ? (
+            <div role="status">
+              <h2 className="text-lg font-semibold">You&apos;ve signed. Thank you!</h2>
+              <p className="mt-1 text-sm text-neutral-600">{doc.status === "signed" || doc.status === "accepted" ? "Everyone has signed." : `It's complete once ${stillToSign(doc).join(", ")} ${stillToSign(doc).length === 1 ? "has" : "have"} signed too.`}</p>
+            </div>
+          ) : signer.waitingForClient && signer.canSign ? (
+            <div role="status">
+              <h2 className="text-lg font-semibold">Not ready to sign yet</h2>
+              <p className="mt-1 text-sm text-neutral-600">{doc.client.name || "The client"} picks their items first. Open this link again once they have.</p>
+            </div>
+          ) : signer.canSign ? (
+            <RespondForm token={token} kind={doc.kind} requiresSignature defaultName={signer.name} signer />
+          ) : (
+            <p className="text-sm text-neutral-600">{doc.status === "declined" ? "This document was declined, so it can't be signed now." : "This document can't be signed now."}</p>
+          )}
+        </div>
         <div className="flex justify-end print:hidden">
           <PrintButton />
         </div>

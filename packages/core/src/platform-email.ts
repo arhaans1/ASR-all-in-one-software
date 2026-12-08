@@ -9,7 +9,7 @@ import { layoutFromPlain } from "./email-layout";
 export const DEFAULT_EMAIL_FROM = "ASR Media Pro <noreply@asrmediapro.com>";
 
 /** fromName replaces the sender's display name (an agency's name on white-label emails); the address stays ours. */
-export type PlatformEmail = { to: string; subject: string; text: string; html?: string; replyTo?: string; fromName?: string };
+export type PlatformEmail = { to: string; subject: string; text: string; html?: string; replyTo?: string; fromName?: string; headers?: Record<string, string> };
 
 /** EMAIL_FROM (or the default) with another display name, cleaned so it can't break the header. */
 export function platformFrom(fromName?: string): string {
@@ -36,6 +36,7 @@ export async function sendPlatformEmail(m: PlatformEmail, f: typeof fetch = fetc
       text: m.text,
       html: m.html ?? layoutFromPlain({ subject: m.subject, body: m.text, brandName: m.fromName || "ASR Media Pro", reason: "You're receiving this notice from ASR Media Pro." }).html,
       ...(m.replyTo ? { reply_to: m.replyTo } : {}),
+      ...(m.headers && Object.keys(m.headers).length ? { headers: m.headers } : {}),
     }),
   });
   const body = (await res.json().catch(() => ({}))) as { id?: string; message?: string };

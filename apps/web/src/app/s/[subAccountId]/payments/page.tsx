@@ -35,6 +35,7 @@ import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import {
   cancelSubscriptionAction,
+  pauseSubscriptionAction,
   changePlanAction,
   connectAccountAction,
   createCouponAction,
@@ -50,6 +51,7 @@ import {
   setProductSalesRoleAction,
   setProductStockAction,
   setProductStatusAction,
+  duplicateProductAction,
   setPlanGroupAction,
   setProductAccessAction,
 } from "./actions";
@@ -351,6 +353,9 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             planGroup: setPlanGroupAction.bind(null, subAccountId, p.id),
                           }}
                         />
+                        <ActionForm action={duplicateProductAction.bind(null, subAccountId, p.id)}>
+                          <SubmitButton variant="ghost" size="sm" aria-label={`Duplicate ${p.name}`}>Duplicate</SubmitButton>
+                        </ActionForm>
                         <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
                           <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
                         </ActionForm>
@@ -448,12 +453,17 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     </td>
                     <td className={table.td}>
                       {x.paidCount}{x.totalCount ? ` of ${x.totalCount}` : ""}
-                      {x.currentPeriodEnd && live ? (
+                      {x.currentPeriodEnd && live && !x.pausedAt ? (
                         <span className="block text-xs text-muted">{x.cancelAtPeriodEnd ? "Ends" : "Next"} {zoneTime(x.currentPeriodEnd, ctx.subAccount.timezone, DAY)}</span>
                       ) : null}
                     </td>
                     <td className={table.td}>
-                      {x.status === "active" && x.paidCount === 0 && x.trialEndsAt ? (
+                      {x.status === "active" && x.pausedAt ? (
+                        <span data-subscription-paused="">
+                          <Badge tone="warning">Paused</Badge>
+                          <span className="block text-xs text-muted">Since {zoneTime(x.pausedAt, ctx.subAccount.timezone, DAY)}</span>
+                        </span>
+                      ) : x.status === "active" && x.paidCount === 0 && x.trialEndsAt ? (
                         <Badge tone="neutral">Free trial</Badge>
                       ) : (
                         <Badge tone={SUB_TONE[x.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[x.status as "active"] ?? x.status}</Badge>
@@ -486,6 +496,29 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                               </option>
                             ))}
                           </SelectField>
+                        </FormDialog>
+                      ) : null}
+                      {canCancel && x.status === "active" && x.billing === "subscription" && x.pausedAt ? (
+                        <FormDialog
+                          trigger="Resume"
+                          triggerVariant="ghost"
+                          title={`Resume ${who}'s subscription`}
+                          description={`${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider} starts charging again from the next billing date.`}
+                          action={pauseSubscriptionAction.bind(null, subAccountId, x.id, false)}
+                          submitLabel="Resume"
+                        >
+                          <p className="text-xs text-muted">Nothing is charged for the time it was paused.</p>
+                        </FormDialog>
+                      ) : canCancel && x.status === "active" && x.billing === "subscription" && !x.cancelAtPeriodEnd && !x.changeProductId && !(x.paidCount === 0 && x.trialEndsAt) ? (
+                        <FormDialog
+                          trigger="Pause"
+                          triggerVariant="ghost"
+                          title={`Pause ${who}'s subscription`}
+                          description={`${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider} takes no payments until you resume it. ${x.provider === "stripe" ? "Invoices due while it's paused are voided." : "Razorpay can't pause subscriptions paid by UPI AutoPay; it says so if this is one."}`}
+                          action={pauseSubscriptionAction.bind(null, subAccountId, x.id, true)}
+                          submitLabel="Pause"
+                        >
+                          <p className="text-xs text-muted">Course and community access from this product stays while it&apos;s paused. The buyer sees &quot;Paused&quot; in My account.</p>
                         </FormDialog>
                       ) : null}
                       {canCancel && live && !(x.cancelAtPeriodEnd && x.status !== "pending") ? (

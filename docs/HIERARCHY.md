@@ -184,9 +184,18 @@ appointments, so dashboards and reports are filtered too. A record is in scope f
 |---|---|
 | `all` | Everything |
 | `assigned` | Records whose people include the user: a contact's owner (`contacts.owner_user_id`, which now defaults to whoever creates it) and assignees (`contact_assignees`); a deal's owner; a conversation's or appointment's assignee. A record also follows its contact's people. |
-| `team` | Records whose people include someone on one of the user's teams (`teams`, `team_members`; there's no teams UI yet) |
+| `team` | Their own records, and records whose people include someone on one of the user's teams (`teams`, `team_members`; see "Teams" below) |
 
 Adding a record needs only the module.
+
+### Teams
+
+A client account's teams are set up on its **Team** page (the Teams card) or with MCP `list_teams` / `save_team` /
+`delete_team`. Anyone who can change the account's team (`users.manage_users`) adds, renames and deletes teams and
+picks who is on them; people with "See the team" (`users.view`) see them. Only people who work in the account (on its
+own team or the agency's, `app.can_host_for`) can be put on a team; the `team_members_write` policy checks that too
+(migration 0635). Teams only matter for people whose records setting is "Team records only": until they're on a team,
+they see just their own records. Deleting a team takes nobody's access away.
 
 Round robin bookings give the lead to the booked team member: they're added to the contact's people
 (`contact_assignees`, role `round_robin`). Depending on the calendar's "Assign the lead" setting,
@@ -308,6 +317,8 @@ account, its jobs skip that account and the work waits until it's turned back on
 | Social planner | Scheduled posts wait |
 
 Checkout for client plans comes with onboarding (phase 4).
+
+The AI connector covers client plans too (docs/MCP-TOOLS.md "Client plans and features"), through the same functions.
 
 ## Phase 4: onboarding
 
@@ -435,11 +446,35 @@ existed have no copies on record; load the template into them once to start.
 
 `snapshot_copies` is read by people who manage the agency's templates (RLS); only the template functions write it.
 
+### Share links
+
+GoHighLevel's snapshot share links: one agency hands a template to another agency.
+
+- **Share** on a template (people with `snapshots.manage`, `app.share_snapshot`) turns on a link,
+  `/templates/shared/<token>` (a random 64-character token stored as `snapshots.share_token`; agency members can read
+  it, as they can the template itself). **New link** makes another and the old one stops working; **Stop sharing**
+  turns it off. Deleting the template stops the link too.
+- Opening the link (signed in; signed-out visitors sign in first) shows the template's name, description, what's in
+  it and the sharing agency's name (`app.snapshot_share_info`, granted to `authenticated` only, nothing else of the
+  template). **Import template** copies it into one of the person's agencies where they have `snapshots.manage`
+  (`app.import_shared_snapshot`); Templates → **Import from a link** does the same with a pasted link.
+- The copy is the template as it is when imported; later refreshes of the original don't reach it. It's listed as
+  "Imported from <template> · <agency>" (`imported_from`), has no source account (so no Refresh), and loads, starts
+  accounts and pushes like any template. A name the agency already uses gets " (shared)", then a number.
+- Left out of the copy (`app.snapshot_scrub_secrets`): webhook steps' signing secrets, custom webhook header values and
+  custom values' values (keys and names stay, values empty for the importer to fill in). The original accounts' and
+  agency's ids are replaced with the nil id; ids of things the template didn't copy (calendars, products, people)
+  stay and point at nothing in the importer's accounts, so re-pick them before switching automations on.
+
+The AI connector covers templates too (docs/MCP-TOOLS.md "Agency templates"): list, create, load, refresh, push, share,
+import from a link and delete, through the same functions.
+
 **v1 gaps:**
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
   WhatsApp message templates and assigned users.
-- There's no per-account brand kit yet: the agency's branding applies to all its accounts.
+- Each account has its own brand kit (docs/BRAND-KIT.md), but templates don't copy it yet; public booking, webinar,
+  checkout and portal pages still use the agency's colour.
 - Invite links use the agency's own app domain once it's live (see "White-label app domain" in ARCHITECTURE.md), otherwise `APP_URL`. Invites sent after a checkout still use `APP_URL`.
 
 ## Phase 5: support grants, log in as, audit
@@ -586,6 +621,9 @@ all accounts and the ones listing an account they can open, never another client
 agency and only accepts that agency's own client accounts. The sub-account access query
 (`getSubAccountAccess`) returns the account's links with everything else, so the menu costs no extra round trip.
 
+The AI connector manages them too: `list_menu_links`, `save_menu_link`, `move_menu_link`, `delete_menu_link`
+(docs/MCP-TOOLS.md "Email signature and agency menu links").
+
 ## Deleting an agency or client account
 
 Deleting never removes data straight away. It archives the place, which can be restored for 30 days
@@ -597,7 +635,8 @@ Deleting never removes data straight away. It archives the place, which can be r
   or by the platform owner during an owner visit (`app.can_agency_on`). They do this from the card's "…" menu,
   from the account's Settings, or with the MCP tools `delete_client_account` / `restore_client_account`.
   Name and time zone need `settings.edit` in the account. Changing its kind (client ↔ internal) also needs
-  `sub_accounts.create` (`app.update_sub_account`).
+  `sub_accounts.create` (`app.update_sub_account`), and so does changing who manages it (managed by the agency ↔
+  self-managed by the client, `app.set_sub_account_management`; docs/ONBOARDING-REVAMP.md §6).
 - **Typed-name confirm.** Both archive functions compare the typed text with the exact name. The UI asks for it,
   and so does the database.
 - **Blocks.** An internal workspace that sells client plans (`app.workspace_sells_plans`: an active product with a
@@ -629,6 +668,7 @@ Deleting never removes data straight away. It archives the place, which can be r
 | `agency_superadmin_keys` | Super-admin-only keys the platform owner switched on per agency |
 | `platform_admins.role` | Platform owner / admin / support (existing table, new column; existing rows are owners) |
 | `sub_accounts.kind`, `sub_accounts.status` | client or internal; active or suspended |
+| `sub_accounts.management` | managed (by the agency, the default) or self (self-managed by the client) |
 | `profiles.kind` | staff or customer |
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |

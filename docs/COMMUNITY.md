@@ -65,6 +65,73 @@ redirect to the Community tab or the group. The shared pieces are in `_ui/` (`Po
 3. `/pay/return` confirms the payment with the provider first (that grants the course, which grants
    its group), then sends the member to `back?paid=1`, which shows "Payment received".
 
+## Scheduled posts
+
+The team can write a post now and have it go live later (GHL's scheduled community posts). In a space's Feed, open
+**Post later** under the post box and pick the date and time on the account's clock; **Post as team** then saves it
+instead of posting.
+
+- It waits in `community_scheduled_posts` (migrations 0601 / 0602), which only the team sees: the Community module,
+  like posts. Members see nothing until its time, so none of the portal's functions change.
+- The jobs tick (every minute) turns each due one into a normal team post by its author, with its title, image and
+  poll (`app.community_publish_due`, for the jobs runner only). Bells, mentions and feeds pick it up from then.
+- While the account's Community feature is locked or hidden, scheduled posts wait, and post once it's back on
+  (docs/HIERARCHY.md). Event reminders wait too.
+- The Feed lists them under **Scheduled**, soonest first, with **Move** (a new time), **Post now** (posts it at once,
+  as you) and **Delete**. Authors manage their own; admins and moderators manage anyone's.
+- A time has to be at least a minute ahead and within a year.
+- Scheduling doesn't email anyone. To email it, use **Email members** on the post once it's live.
+
+Since 0603, posts, comments, likes and poll votes must belong to the same account as their community (or post). Before
+that, the database only checked the account written on the row.
+
+## Joining groups
+
+A group without a course can let portal members in by themselves (GHL / Skool "membership questions"). In the group's
+Settings → **Joining**, pick who can join:
+
+- **Only people you add, or who buy it** (the default, as before).
+- **Any member: they join with one click.** The locked group in the portal's Groups shows **Join group**.
+- **Any member can ask; you approve.** Up to 3 questions (one per line, each under 200 characters); the portal shows
+  them with **Ask to join**, and every answer is needed (up to 1000 characters). While it waits they see "Request
+  sent" with **Cancel my request**. The group's Members tab lists **Asking to join (N)** with the answers, and admins
+  and moderators **Approve** (`app.community_approve_join`: they become a member, source `join`) or **Decline** (they
+  can ask again).
+
+Details:
+
+- "Members" here means people signed in to the portal, so with access to at least one published course or group.
+- Someone the team removed from the group can't come back this way (they see the usual locked page).
+- With joining on, the join panel replaces the group's Pay buttons in the portal.
+- A course's group comes with the course, so it can't be opened; tying a group to a course closes it again and
+  clears waiting requests. The main community already includes everyone with access.
+- Requests live in `community_join_requests` (migrations 0606 / 0607), written only by the portal's server functions
+  (`app.student_join_info`, `app.student_join_group`, `app.student_cancel_join`, all `app_service`). The team reads them
+  under RLS (the Community module) and declines with a delete under RLS (admins and moderators). The questions are
+  saved with each request, so later edits don't change what someone answered.
+
+## Post approval
+
+A community or group can check members' posts before anyone sees them (GHL / Skool "post approval"). Turn on
+**Check members' posts before they go up** in the space's Settings (admins). Each space has its own switch.
+
+- A member's new post then waits in `community_pending_posts` (migrations 0604 / 0605) instead of going up. The portal
+  says "Sent. The team checks posts here first…", shows a note under the post box, and lists the member's own waiting
+  posts above the feed as **Waiting for approval**, each with **Delete**. Nobody else in the portal sees them.
+- The team's Feed shows **Waiting for approval (N)**, oldest first. Admins and moderators (`community.moderate`)
+  **Approve** (`app.community_approve_post`: it goes up as the member's post, dated when it's approved, so it lands at
+  the top) or **Decline** (deleted; the member isn't told). A member's image goes with a declined or deleted post.
+- Only approved posts are real posts, so feeds, points, mentions and the bell are unchanged: they see a post only
+  once it's approved.
+- Approving fails, with a note to decline instead, when the member can't post there any more (they lost access, or
+  the channel is team only now).
+- Comments and the team's own posts aren't checked. A member can have up to 20 posts waiting per space.
+- Turning it off lets new posts straight through; posts already waiting stay until someone approves or declines them.
+- Writes come only from the portal's server functions (`app.community_submit_post`, `app.student_pending_posts`,
+  `app.community_delete_own_pending`, all `app_service`); the older `app.community_create_post` refuses in a space
+  that checks posts. The team reads pending posts under RLS (the Community module) and declines them as a delete
+  under RLS (admins and moderators); nobody signed in can add or change them.
+
 ## Polls
 
 A team post can carry a poll (GHL Communities' polls): open **Add a poll** under the post box and type 2 to 6 answers,
@@ -199,7 +266,8 @@ module, nobody writes it directly). The tick calls `app.community_event_reminder
 - **Community page:** the main community and every group, plus **Recent activity**: the latest 15
   posts and comments across every space (`recentCommunityActivity`), each linking to its post, with
   Delete for admins.
-- **A group's Feed:** post as the team (optionally **"Also email it to members"**), and on each post Pin,
+- **A group's Feed:** post as the team now or later ("Scheduled posts" above; optionally **"Also email it to members"**),
+  approve or decline members' waiting posts ("Post approval" above), and on each post Pin,
   Delete and, for the team's own posts, **Email members**. Posts that went out show "Emailed".
 - **Images on team posts:** a team post can carry one image, picked from the media library (**Library**)
   or pasted as an `https://` link, with a preview before posting. It shows under the text in the team
@@ -223,7 +291,8 @@ module, nobody writes it directly). The tick calls `app.community_event_reminder
 
 - **A group's Settings:** details and visibility, the course link (groups), **Who gets access** (the
   products that give it directly, which admins can remove or add, and products that give it through
-  its course), channels, and Delete group.
+  its course), channels (deleting one deletes its posts, scheduled posts and waiting posts with it; the confirm says so),
+  and Delete group.
 - **Payments → a product's Access:** what buying it gives: a course (which brings its group) and/or a
   community or group (`setProductAccess`; only this account's courses and communities). The product
   list shows "Gives: …". A product gives at most one community or group directly; changes apply to new
@@ -237,6 +306,12 @@ skipping unsubscribed contacts and the plan's email limits all apply). The subje
 goes to `app.community_audience(community)`: the main community's members (`portal_members`), or a
 group's active members and its course's students, who have an email address, haven't unsubscribed and
 haven't turned announcement emails off. `community_posts.broadcast_id` records the broadcast.
+
+The AI connector can read and write team posts (now or scheduled), pin posts, manage events and members, read and
+write comments (`get_community_post`, `comment_on_community_post`, `delete_community_comment`), and approve or decline
+members' waiting posts and join requests (`list_community_waiting`, `decide_community_post`, `decide_join_request`; a
+waiting post with a picture is declined in the app so the picture is removed too): docs/MCP-TOOLS.md "Community posts
+and events".
 
 ## Database functions (portal, `withService` after the signed session)
 

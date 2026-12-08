@@ -88,7 +88,7 @@ async function resolveImportMedia(tx: UserTx, subAccountId: string, entries: str
   for (const e of entries) {
     const path = libraryPath(e);
     if (path) {
-      found.set(e, rows.some((r) => r.path === path) ? { path } : { problem: `"${e}" isn't in this account's media library.` });
+      found.set(e, rows.some((r) => r.path === path) ? { path } : { problem: `"${e}" isn't in this account's Library.` });
       continue;
     }
     const same = rows.filter((r) => r.name === e);
@@ -96,7 +96,7 @@ async function resolveImportMedia(tx: UserTx, subAccountId: string, entries: str
       e,
       same.length === 1
         ? { path: same[0]!.path }
-        : { problem: same.length ? `Several files in the media library are named "${e}". Use the file's link instead.` : `No file named "${e}" in the media library.` },
+        : { problem: same.length ? `Several files in the Library are named "${e}". Use the file's link instead.` : `No file named "${e}" in the Library.` },
     );
   }
   return found;

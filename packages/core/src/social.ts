@@ -273,7 +273,7 @@ function mapDbError(error: unknown): never {
 
 async function resolveMedia(tx: UserTx, subAccountId: string, paths: string[]): Promise<SocialMedia[]> {
   if (!paths.length) return [];
-  for (const p of paths) if (!p.startsWith(`${subAccountId}/`) || p.includes("..")) throw new UserFacingError("That file isn't in this account's media library.");
+  for (const p of paths) if (!p.startsWith(`${subAccountId}/`) || p.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
   const rows = await tx
     .select({ path: mediaAssets.path, mime: mediaAssets.mime, width: mediaAssets.width, height: mediaAssets.height })
     .from(mediaAssets)
@@ -281,7 +281,7 @@ async function resolveMedia(tx: UserTx, subAccountId: string, paths: string[]): 
   const byPath = new Map(rows.map((r) => [r.path, r]));
   return paths.map((p) => {
     const r = byPath.get(p);
-    if (!r) throw new UserFacingError("One of the files isn't in the media library any more. Pick it again.");
+    if (!r) throw new UserFacingError("One of the files isn't in the Library any more. Pick it again.");
     return { path: r.path, url: mediaPublicUrl(r.path), mime: r.mime, kind: isVideoMime(r.mime) ? "video" : "image", width: r.width, height: r.height };
   });
 }

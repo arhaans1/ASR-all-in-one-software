@@ -17,3 +17,5 @@ function pgCode(error: unknown): string | undefined {
 export const isUniqueViolation = (error: unknown) => pgCode(error) === "23505";
 export const isPermissionDenied = (error: unknown) => pgCode(error) === "42501";
 export const isForeignKeyViolation = (error: unknown) => pgCode(error) === "23503";
+/** True when the database error has this SQLSTATE (e.g. "22023" raised by a function's own check). */
+export const hasPgCode = (error: unknown, code: string) => pgCode(error) === code;

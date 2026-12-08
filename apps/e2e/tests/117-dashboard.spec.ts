@@ -14,7 +14,7 @@ test("dashboard: opens first, shows today's work, and remembers each person's la
 
   await page.goto(`/s/${subAccountId}`);
   await page.waitForURL(new RegExp(`/s/${subAccountId}/dashboard$`));
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Today in / })).toBeVisible();
   const tasks = page.locator("[data-dashboard-widget=tasks]");
   await expect(tasks.getByText("Call Meera about the quote")).toBeVisible();
   await expect(tasks.getByText(/1 overdue/)).toBeVisible();

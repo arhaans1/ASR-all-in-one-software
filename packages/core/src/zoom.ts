@@ -19,7 +19,20 @@ export const zoomConfigured = (env: Record<string, string | undefined> = process
 /** The id we give Composio for one of our users. */
 export const composioUserId = (userId: string) => `asr-${userId}`;
 
-export class ComposioError extends Error {}
+/**
+ * A Composio call that failed. `kind` says why, so the page can tell people something useful and logs name the fix:
+ * "key" (COMPOSIO_API_KEY rejected: it must be a project API key from the Composio dashboard), "config" (the Zoom
+ * auth config is missing or turned off), or "other".
+ */
+export class ComposioError extends Error {
+  constructor(
+    message: string,
+    readonly status = 0,
+    readonly kind: "key" | "config" | "other" = "other",
+  ) {
+    super(message);
+  }
+}
 
 async function composio<T>(method: "GET" | "POST" | "DELETE", path: string, body: unknown, f: Fetch): Promise<T> {
   const key = process.env.COMPOSIO_API_KEY;
@@ -38,22 +51,31 @@ async function composio<T>(method: "GET" | "POST" | "DELETE", path: string, body
   }
   if (!res.ok) {
     const msg = (json as { error?: { message?: string }; message?: string } | null)?.error?.message ?? (json as { message?: string } | null)?.message ?? `HTTP ${res.status}`;
-    throw new ComposioError(`Composio: ${String(msg).slice(0, 200)}`);
+    const kind = res.status === 401 || res.status === 403 || /api key/i.test(String(msg)) ? "key" : /auth[_ ]?config/i.test(String(msg)) ? "config" : "other";
+    throw new ComposioError(`Composio: ${String(msg).slice(0, 200)}`, res.status, kind);
   }
   return json as T;
 }
 
 let cachedAuthConfig: string | null = null;
-/** The Composio-managed Zoom auth config (from env, found, or created once). */
+/**
+ * The Composio-managed Zoom auth config (from env, found, or created once). Only an ENABLED one is used: a turned-off
+ * config makes every "Connect Zoom" fail.
+ */
 export async function zoomAuthConfigId(f: Fetch = fetch): Promise<string> {
   if (process.env.COMPOSIO_ZOOM_AUTH_CONFIG_ID) return process.env.COMPOSIO_ZOOM_AUTH_CONFIG_ID;
   if (cachedAuthConfig) return cachedAuthConfig;
-  const list = await composio<{ items?: { id: string }[] }>("GET", "/api/v3.1/auth_configs?toolkit_slug=zoom&is_composio_managed=true", undefined, f);
+  const list = await composio<{ items?: { id: string; status?: string; is_composio_managed?: boolean }[] }>("GET", "/api/v3.1/auth_configs?toolkit_slug=zoom&is_composio_managed=true", undefined, f);
   cachedAuthConfig =
-    list.items?.[0]?.id ??
+    list.items?.find((c) => (c.status ?? "ENABLED").toUpperCase() === "ENABLED" && c.is_composio_managed !== false)?.id ??
     (await composio<{ auth_config: { id: string } }>("POST", "/api/v3.1/auth_configs", { toolkit: { slug: "zoom" }, auth_config: { type: "use_composio_managed_auth" } }, f)).auth_config.id;
   return cachedAuthConfig;
 }
+/** Why "Connect Zoom" failed, for the page's message: "setup" (fix on our side) or "retry". */
+export function zoomFailureReason(error: unknown): "setup" | "retry" {
+  return error instanceof ComposioError && (error.kind === "key" || error.kind === "config") ? "setup" : "retry";
+}
+
 export const resetZoomAuthConfigCache = () => {
   cachedAuthConfig = null;
 };

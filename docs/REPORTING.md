@@ -5,6 +5,14 @@ numbers for the last 7, 30 or 90 days in the account's time zone: goals (docs/GO
 sales and where leads came from. Everything is read as the signed-in person (row-level security), so a module the
 person can't open counts as zero rather than failing.
 
+## Print or save as PDF
+
+Every report (the Reporting page, Attribution, Appointments, Pipeline, Conversations, Team, Emails, each custom
+report, a form's Analytics and the agency's Reports page) has **Print or save as PDF** at the top. It opens the browser's print dialog, where "Save as PDF" is one of the
+printers. The printed page shows the report alone: the app's menu and top bar, the button itself, the links to other
+reports and a custom report's Edit / Delete buttons are left off, and the chart colours are kept. The date range
+chosen at the top is printed with it.
+
 ## Dashboard
 
 Opening a client account (`/s/<account>`) lands on its **Dashboard** (`/s/<account>/dashboard`), GHL's home screen;
@@ -125,7 +133,8 @@ Stage history: each time a deal is added or its stage (or pipeline) changes, the
 pipeline only), the stage it went to, who moved it and when. Nobody writes or edits it by hand; it goes when the deal is
 deleted. Deals added before the history began count as entering their current stage when they were added. It reads as
 the signed-in person: the Opportunities module and their data scope (a person who sees only their own deals sees only
-those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`.
+those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`. MCP: `get_pipeline_report`
+(docs/MCP-TOOLS.md "Pipeline report").
 
 ## Conversations
 
@@ -149,5 +158,89 @@ inbox over the last 7, 30 or 90 days (GHL's conversation reporting).
 
 It reads as the signed-in person: without the Conversations module there is nothing to count. Code:
 `conversationReport` and `conversationTable` in `packages/core/src/conversation-report.ts`. MCP:
-`get_conversation_report` (docs/MCP-TOOLS.md "Conversation report").
+`get_conversation_report` (docs/MCP-TOOLS.md "Conversation and email reports").
 
+## Team
+
+**Reporting → Team report** (`/s/<account>/reporting/team`): what each team member did over the last 7, 30 or 90 days,
+in one table (GHL's agent reporting).
+
+| Column | Counts |
+|---|---|
+| Messages sent | messages they sent to contacts (not internal notes, "Send later" or cancelled messages) |
+| First replies / Median first reply | customers' messages that waited for an answer (as in the conversation report) whose first reply came from them, and the median time to it |
+| Appointments / Show rate | appointments assigned to them whose time falls in the range (up to the end of today), and showed ÷ (showed + no-show); hover for the counts |
+| Deals won / Won value / Deals lost | deals they own: won in the range (by the day won) with their value, and lost in the range (by when they last changed) |
+| Tasks done / Overdue now | tasks they marked done in the range, and open tasks assigned to them that are past due right now |
+
+- Everyone on the account's team gets a row, busiest first, zeros included. Messages, deals or tasks from people who
+  have since left are added up as **Former team members**.
+- The tiles: first replies (with the median), show rate, deals won (with their value) and tasks done (with how many are
+  overdue).
+- Columns follow the modules the signed-in person can see (Conversations, Calendars, Opportunities, Contacts); it
+  reads as them (row-level security), so a module they can't see counts nothing.
+- **Download CSV** exports the same range (show rate in %, median first reply in minutes, won value in rupees).
+
+Code: `teamReport` and `teamTable` in `packages/core/src/team-report.ts`. MCP: `get_team_report`
+(docs/MCP-TOOLS.md "Conversation and email reports").
+
+## Emails
+
+**Reporting → Emails report** (the links under the charts) opens the email report (`/s/<account>/reporting/emails`):
+every email the account sent in the last 7, 30 or 90 days (GHL's email reporting), from automations, broadcasts, the
+inbox and AI replies.
+
+| Column | Counts |
+|---|---|
+| Sent | emails that left, bounces included. Scheduled ("Send later") and cancelled ones aren't counted |
+| Delivered | accepted by the person's mail server (or opened, which proves it) |
+| Opened / Clicked | first opens and first clicks from the built-in email's tracking (docs/AMAZON_SES.md), with the rate out of delivered |
+| Bounced | the address doesn't exist or the mailbox refused it (the contact's email is marked bounced) |
+| Failed | never left: e.g. no sending domain, or the account's mail server refused it |
+| Unsubscribed | contacts who unsubscribed after this email and before the next one they got |
+
+- **Group by**: *Source* (the default: team members in the inbox, AI replies, sent from the mailbox, automations,
+  broadcasts and other), *Email* (each subject, with the automation it came from; the 50 most sent) or *Day* (in
+  the account's time zone).
+- The tiles cover the whole account: sent (and how many couldn't be sent), open rate, click rate, bounced (and
+  unsubscribed); the chart shows emails sent per day.
+- Emails sent from the client's own mailbox or SMTP server aren't tracked, so they show as sent only.
+- **Download CSV** exports the same range and grouping (rates in %).
+
+It reads as the signed-in person: without the Conversations module there is nothing to count. Code: `emailReport`
+and `emailTable` in `packages/core/src/email-report.ts`. MCP: `get_email_report` (docs/MCP-TOOLS.md "Conversation
+and email reports").
+
+## Custom reports
+
+Reporting → **Custom reports** (GoHighLevel's custom report builder): build a report, see it as you go, save it for
+the team.
+
+| Field | Choices |
+| --- | --- |
+| Data | Contacts (dated by when they were added), Deals (when added; won deals when won), Appointments (appointment time), Payments (when paid). Only the data whose module the person can open is offered |
+| Measure | How many; for deals their value, for payments the amount received less refunds |
+| Group by | Total only, day, week (from Monday) or month in the account's time zone, and per data: lead source, owner or tag (contacts: a contact with two tags is in both, the total counts it once); pipeline, stage, status or owner (deals); calendar, status or team member (appointments); product or payment provider (payments) |
+| Filters | Contacts: a tag. Deals: pipeline, status. Appointments: calendar, status. Payments: product |
+| Show as | Bar chart, table (with a total) or a single number |
+| Range | Last 7, 30 or 90 days, or 12 months |
+
+- The builder's fields are a plain form: each change redraws the preview, which is the report exactly as it would be
+  saved. Changing the data keeps what still fits and resets the rest.
+- Groups are the top 25 by value; the rest are added up as "Everything else" (not for tags).
+- A saved report stores only its definition (`custom_reports`, checked by `customReportSchema`); the numbers are
+  counted when it's opened, **as the viewer**: row-level security applies, so someone limited to their own contacts
+  counts only theirs, and someone without Opportunities sees no deals.
+- Everyone with Reporting sees the account's reports and saves their own; the person who made one, or an admin of the
+  account, edits or deletes it (`0815_custom_reports_fns.sql`). **Download CSV** on a report.
+- Code: `packages/core/src/custom-reports.ts`; pages under `apps/web/src/app/s/[subAccountId]/reporting/custom`.
+  MCP: `run_custom_report` (build, run, optionally save) and `list_custom_reports` (docs/MCP-TOOLS.md).
+  Tests: `packages/core/test/custom-reports.test.ts`, `packages/db/test/rls.test.ts` ("custom reports"), e2e
+  `187-custom-reports.spec.ts`.
+
+### On your dashboard
+
+**Show on my dashboard** on a saved report adds it to a **My reports** section under the Dashboard's widgets, for you
+only (your preferences, `dashboardReports`, up to 24 across your accounts; the Dashboard shows the ones of the account
+you're in). They're counted as you each time the Dashboard opens. **Remove from my dashboard** takes it off; a
+deleted report drops off by itself.

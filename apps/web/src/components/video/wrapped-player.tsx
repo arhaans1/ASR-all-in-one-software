@@ -80,17 +80,15 @@ export function WrappedPlayer({
   title,
   poster,
   startLabel,
+  startAt,
   onProgress,
   onEnded,
   onStart,
   onPlayingChange,
   isStream,
-  startAt,
   className,
 }: {
   url: string;
-  /** "locked" mode: where to start (seconds), e.g. where they left off. */
-  startAt?: number;
   /** A live stream (YouTube Live): no end guard, it keeps growing. */
   isStream?: boolean;
   mode?: PlayerMode;
@@ -99,8 +97,10 @@ export function WrappedPlayer({
   title?: string;
   poster?: string | null;
   startLabel?: string;
-  /** Called about every 5 s while playing, with the current position (seconds). */
-  onProgress?: (seconds: number) => void;
+  /** Where playback starts, in seconds: "free", where the viewer left off; "locked", the furthest they reached. */
+  startAt?: number;
+  /** Called about every 5 s while playing, with the current position and the video's length (seconds). */
+  onProgress?: (seconds: number, duration?: number) => void;
   onEnded?: () => void;
   /** Called when the viewer presses play the first time (joins). */
   onStart?: () => void;
@@ -109,8 +109,8 @@ export function WrappedPlayer({
   className?: string;
 }) {
   const id = youtubeId(url);
-  if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
-  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} onStart={onStart} onPlayingChange={onPlayingChange} isStream={isStream} startAt={startAt} className={className} />;
+  if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} startAt={startAt} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
+  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} startAt={startAt} onProgress={onProgress} onEnded={onEnded} onStart={onStart} onPlayingChange={onPlayingChange} isStream={isStream} className={className} />;
 }
 
 function YouTubeWrapped({
@@ -120,23 +120,23 @@ function YouTubeWrapped({
   title,
   poster,
   startLabel,
+  startAt = 0,
   onProgress,
   onEnded,
   onStart,
   onPlayingChange,
   isStream,
-  startAt = 0,
   className,
 }: {
   id: string;
   isStream?: boolean;
-  startAt?: number;
   mode: PlayerMode;
   liveOffset?: () => number;
   title?: string;
   poster?: string | null;
   startLabel?: string;
-  onProgress?: (s: number) => void;
+  startAt?: number;
+  onProgress?: (s: number, duration?: number) => void;
   onEnded?: () => void;
   onStart?: () => void;
   onPlayingChange?: (playing: boolean) => void;
@@ -233,7 +233,7 @@ function YouTubeWrapped({
       }
       if (playing && onProgress && Date.now() - lastProgress.current > 5000) {
         lastProgress.current = Date.now();
-        onProgress(t);
+        onProgress(t, d > 0 ? d : undefined);
       }
       if (live && started && liveOffset) {
         const want = liveOffset();
@@ -272,14 +272,15 @@ function YouTubeWrapped({
   const start = useCallback(() => {
     const p = player.current;
     if (!p) return;
-    setEnded(false);
     if (live && liveOffset) p.seekTo(Math.max(0, liveOffset()), true);
-    if (locked && !started && furthest.current > 1) p.seekTo(furthest.current, true);
+    else if (locked && !started && furthest.current > 1) p.seekTo(furthest.current, true);
+    else if (!started && startAt && startAt > 0) p.seekTo(startAt, true);
+    setEnded(false);
     p.unMute();
     p.playVideo();
     setStarted(true);
     onStart?.();
-  }, [live, locked, started, liveOffset, onStart]);
+  }, [live, locked, liveOffset, onStart, started, startAt]);
 
   const toggle = () => {
     const p = player.current;
@@ -449,6 +450,7 @@ function FallbackPlayer({
   mode,
   liveOffset,
   title,
+  startAt,
   onStart,
   onProgress,
   onEnded,
@@ -459,8 +461,9 @@ function FallbackPlayer({
   mode: PlayerMode;
   liveOffset?: () => number;
   title?: string;
+  startAt?: number;
   onStart?: () => void;
-  onProgress?: (s: number) => void;
+  onProgress?: (s: number, duration?: number) => void;
   onEnded?: () => void;
   onPlayingChange?: (playing: boolean) => void;
   className?: string;
@@ -501,6 +504,9 @@ function FallbackPlayer({
           onPlayingChange?.(true);
         }}
         onPause={() => onPlayingChange?.(false)}
+        onLoadedMetadata={(e) => {
+          if (mode !== "live" && startAt && startAt > 0 && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = startAt;
+        }}
         onEnded={() => {
           onPlayingChange?.(false);
           onEnded?.();
@@ -508,7 +514,8 @@ function FallbackPlayer({
         onTimeUpdate={(e) => {
           if (!onProgress || Date.now() - lastProgress.current < 5000) return;
           lastProgress.current = Date.now();
-          onProgress(e.currentTarget.currentTime);
+          const d = e.currentTarget.duration;
+          onProgress(e.currentTarget.currentTime, Number.isFinite(d) && d > 0 ? d : undefined);
         }}
         controls={mode !== "live"}
         controlsList="nodownload"

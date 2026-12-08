@@ -211,3 +211,14 @@ export function isOverdue(d: DueDoc, today = todayInIndia()) {
   const due = nextDueDate(d);
   return Boolean(due && due < today);
 }
+
+/** Fields the client fills in on a proposal, estimate or contract (docs/DOCUMENTS.md "Fields for the client"). */
+export const DOCUMENT_FIELD_TYPES = ["text", "long_text", "date", "number", "checkbox", "initials"] as const;
+export const DOCUMENT_FIELD_LABELS: Record<(typeof DOCUMENT_FIELD_TYPES)[number], string> = {
+  text: "Short answer",
+  long_text: "Long answer",
+  date: "Date",
+  number: "Number",
+  checkbox: "Box to tick",
+  initials: "Initials",
+};

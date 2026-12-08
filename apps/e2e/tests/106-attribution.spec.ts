@@ -25,7 +25,7 @@ test("Attribution report: first and last touch, grouping, CSV and lost reasons",
   await deal(ravi, "lost", "Too expensive");
 
   await page.goto(`/s/${subAccountId}/reporting`);
-  await page.getByRole("link", { name: "Attribution report" }).click();
+  await page.getByRole("navigation", { name: "Reports" }).getByRole("link", { name: "Attribution report" }).click();
   await expect(page).toHaveURL(/\/reporting\/attribution/);
 
   const row = (label: string) => page.locator(`[data-attribution-row="${label}"]`);

@@ -2,6 +2,7 @@ import "server-only";
 import {
   convertDocument,
   createDocument,
+  createPaymentRequest,
   createDocumentFromTemplate,
   createDocumentTemplate,
   createRecurringInvoice,
@@ -34,6 +35,11 @@ import { DOCUMENT_KINDS, DOCUMENT_STATUSES, PAYMENT_METHODS } from "@asr/core/do
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
+const fieldsArg = z
+  .array(z.object({ id: z.string().regex(/^[a-z0-9]{1,12}$/).optional().describe("Keep a field's id when changing it"), label: z.string().min(1).max(80), type: z.enum(["text", "long_text", "date", "number", "checkbox", "initials"]), required: z.boolean().default(false) }))
+  .max(20)
+  .optional()
+  .describe("Proposals, estimates and contracts: up to 20 fields the client fills in when they accept or sign (text, long_text, date, number, checkbox, initials). Replaces them all; the answers show on the document (fieldValues, by field id).");
 const lineArg = z.object({
   product_id: z.uuid().optional(),
   name: z.string().min(1).max(200),
@@ -126,6 +132,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Invoice due date, or 'valid until' for proposals and estimates"),
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
+      fields: fieldsArg,
       payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
       payment_schedule: z
         .array(z.object({ percent: z.number().positive().lt(100), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().max(60).optional() }))
@@ -134,7 +141,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
         .nullable()
         .optional()
         .describe("Invoices: split the total into 2-12 parts (percent of the total, adding up to 100, due dates in order). The client's Pay button pays the next part. null removes it."),
-      reminders: z.boolean().optional().describe("Invoices: send the account's payment reminders for this one (default true; the account turns reminders on in document settings)"),
+      reminders: z.boolean().optional().describe("Send the account's reminders for this one: payment reminders on invoices, reminders to sign on proposals, estimates and contracts (default true; the account turns them on in document settings)"),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -158,6 +165,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           dueDate: i.due_date,
           showBankDetails: i.show_bank_details,
           requiresSignature: i.requires_signature,
+          fields: i.fields,
           paymentLink: i.payment_link,
           paymentSchedule: i.payment_schedule === undefined ? undefined : i.payment_schedule && i.payment_schedule.map((x) => ({ percent: x.percent, dueDate: x.due_date, label: x.label ?? null })),
           reminders: i.reminders,
@@ -185,6 +193,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
+      fields: fieldsArg,
       payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
       payment_schedule: z
         .array(z.object({ percent: z.number().positive().lt(100), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().max(60).optional() }))
@@ -193,7 +202,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
         .nullable()
         .optional()
         .describe("Invoices: split the total into 2-12 parts (percent of the total, adding up to 100, due dates in order). The client's Pay button pays the next part. null removes it."),
-      reminders: z.boolean().optional().describe("Invoices: send the account's payment reminders for this one (default true; the account turns reminders on in document settings)"),
+      reminders: z.boolean().optional().describe("Send the account's reminders for this one: payment reminders on invoices, reminders to sign on proposals, estimates and contracts (default true; the account turns them on in document settings)"),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -211,6 +220,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           dueDate: i.due_date,
           showBankDetails: i.show_bank_details,
           requiresSignature: i.requires_signature,
+          fields: i.fields,
           paymentLink: i.payment_link,
           paymentSchedule: i.payment_schedule === undefined ? undefined : i.payment_schedule && i.payment_schedule.map((x) => ({ percent: x.percent, dueDate: x.due_date, label: x.label ?? null })),
           reminders: i.reminders,
@@ -229,6 +239,27 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       if (channel === "link") return { link: await ctx.as((tx) => publishDocument(tx, a.scope.subAccountId, document_id, ctx.origin)) };
       const { link, queued } = await ctx.as((tx) => sendDocument(tx, a.scope, document_id, { channel, origin: ctx.origin, message }));
       return { link, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
+    },
+  );
+
+  tool(
+    "request_payment",
+    "Request a payment from a contact for any amount, like Request payment in the inbox (GoHighLevel's Text2Pay): makes a one-line invoice, marks it sent and returns its link and a ready message. With a payment gateway connected the contact pays online; otherwise the invoice shows the bank details. Amount in rupees, before GST. With channel, also sends the message to the contact (ask the user first); without, share the link yourself.",
+    {
+      ...subArg,
+      contact_id: z.uuid(),
+      description: z.string().min(1).max(200).describe("What the payment is for; the invoice's line and title"),
+      amount: z.number().min(1).max(10_000_000).describe("Rupees, before GST"),
+      gst_rate: z.union([z.literal(0), z.literal(5), z.literal(12), z.literal(18), z.literal(28)]).default(0).describe("GST % added on top (needs your GSTIN in Business profile); 0 makes a non-GST invoice"),
+      channel: z.enum(SEND_CHANNELS).optional().describe("Send the message to the contact on this channel"),
+    },
+    async ({ sub_account_id, contact_id, description, amount, gst_rate, channel }) => {
+      const a = await ctx.account(sub_account_id);
+      const request = await ctx.as((tx) => createPaymentRequest(tx, a.scope, contact_id, { description, amount, gstRate: gst_rate }, ctx.origin));
+      const out = { documentId: request.documentId, number: request.number, total: request.total / 100, currency: request.currency, link: request.link, payOnline: request.online, message: request.message, url: url(a.scope.subAccountId, request.documentId) };
+      if (!channel) return out;
+      const { queued } = await ctx.as((tx) => sendDocument(tx, a.scope, request.documentId, { channel, origin: ctx.origin, message: request.message.replace(request.link, "{{link}}") }));
+      return { ...out, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
     },
   );
 
@@ -307,6 +338,9 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
         .array(z.number().int())
         .optional()
         .describe("Days from the due date to send reminders on: any of -7, -3, -1, 0, 1, 3, 7, 14, 30 (-3 is three days before, 0 the due date)"),
+      sign_reminders_enabled: z.boolean().optional().describe("Email whoever hasn't signed or accepted a proposal, estimate or contract yet"),
+      sign_reminder_every: z.number().int().min(1).max(14).optional().describe("Days between reminders to sign (the first that many days after it was sent)"),
+      sign_reminder_max: z.number().int().min(1).max(5).optional().describe("Reminders to sign per person at most"),
     },
     async ({ sub_account_id, ...i }) => {
       const a = await ctx.account(sub_account_id);
@@ -330,6 +364,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     show_bank_details: z.boolean().default(true),
     payment_link: z.boolean().default(false),
     requires_signature: z.boolean().optional().describe("Proposals and estimates; contracts always need one"),
+    fields: fieldsArg,
     due_days: z.number().int().min(0).max(365).nullable().optional().describe("Due date (or 'valid until') as days after the document's date; null for none. Not for contracts."),
     payment_schedule: z
       .array(z.object({ percent: z.number().positive().lt(100), days: z.number().int().min(0).max(365), label: z.string().max(60).optional() }))
@@ -352,6 +387,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     showBankDetails: i.show_bank_details,
     paymentLink: i.payment_link,
     requiresSignature: i.requires_signature,
+    fields: i.fields ?? [],
     dueDays: i.due_days ?? null,
     paymentSchedule: i.payment_schedule ? i.payment_schedule.map((x) => ({ percent: x.percent, days: x.days, label: x.label ?? null })) : null,
   });

@@ -1,0 +1,175 @@
+---
+title: Team, roles and permissions
+summary: Invite people to a client account, choose their role, which modules they can open and which records they see, fine-tune single permissions, keep your own role templates, remove people, and use Log in as to see the app as a team member.
+area: team
+position: 300
+---
+
+The **Team** page lists the people at this client account who can sign in, and lets admins decide exactly what each person can open. Find it under **Manage** › **Team** in the sidebar. Your agency's own team always has access to the account and doesn't need to be invited here.
+
+## Who can use it
+
+- **Admins of the account** (people who can change its settings, such as the Account owner and Account admin roles, and agency staff) can invite, change and remove people, and manage roles.
+- People with only the **See the team** permission see a read-only list: names, emails and roles. "Only admins can change the team."
+- Everyone else doesn't see the Team page.
+- **Log in as** needs the **Log in as a team member** permission, which is off until the platform owner switches it on for your agency. See "Log in as" below.
+
+## How access works
+
+Each person's access is made of four parts:
+
+1. **Role**: a set of permissions, such as Account admin or Team member. Picking a role fills in everything else, which you can still adjust.
+2. **Modules they can open**: Contacts, Opportunities, Conversations and so on. A module must be on for any of its other permissions to work.
+3. **Records they see**: **All records**, or **Only records assigned to them** (their own contacts, deals, conversations and appointments). This applies to admins too.
+4. **Exceptions**: single permissions you **Allow** or **Deny** for this one person, on top of their role. Deny always wins.
+
+What they can open is also limited by the account's plan: a module the plan has locked or hidden stays closed whatever their role says.
+
+### Built-in roles
+
+| Role | What it gives |
+| --- | --- |
+| **Account owner** | Everything in the account, including billing |
+| **Account admin** | Everything except billing. Admins can also invite people and change settings |
+| **Team member** | Only the Dashboard. Modules are added one by one |
+| **Client reviewer** | Project Studio (view, comment, approve), social posts to approve, and reports to read. No CRM |
+
+Your agency may also have its own roles (shown as **Agency roles**), and you can make roles for this account (**This account's roles**).
+
+### Permissions you can set
+
+Each module has an "open" permission plus finer ones. For example:
+
+- **Contacts**: Open contacts, Add contacts, Edit contacts, Delete contacts, Import contacts, Export contacts.
+- **Opportunities**: Open opportunities, Add deals, Edit and move deals, Delete deals.
+- **Conversations and broadcasts**: Open conversations, Send messages, Assign conversations, Send broadcasts.
+- **Calendars**: Open calendars, Book and move appointments, Create and change calendars.
+- **Pages, funnels and forms**: Open, Edit, Publish, Delete.
+- **Automations**: Open, Edit, Turn automations on and off.
+- **Payments**: Open payments, Products and payment settings, Refund payments.
+- **Settings**: Open settings; Change settings, custom fields and values; Connect integrations and keys; Billing.
+- **Users**: See the team; Invite and change team members; Log in as a team member.
+
+Permissions marked as **sensitive** (deleting, exporting, refunds, billing, integrations, managing the team) are off for team members unless you give them. A few permissions show a lock: only the platform owner can switch those on for your agency (for example custom code on pages, custom domains, unofficial WhatsApp (QR), and Log in as).
+
+## Invite someone
+
+1. On **Team**, click **Invite**.
+2. Enter their **Email**.
+3. Pick a **Role**. The list is grouped into **Built in**, **Agency roles** and **This account's roles**, and shows only roles no higher than your own. **Team member** is selected by default.
+4. Check **Records they see**.
+5. Under **Can open**, tick or untick modules. They're filled in from the role; untick a module to leave it out for this person, or tick one to add it.
+6. Click **Create invite link**.
+
+You see "Invitation emailed to [email]. You can also send them this link:" with the link to copy. If the email couldn't be sent, you still get the link to send yourself.
+
+They sign in (or sign up) **with the invited email** to join. The link is valid for 7 days.
+
+### Pending invitations
+
+Invitations not yet accepted are listed under **Pending invitations** with the role, modules and expiry date (or **Link expired**):
+
+- **Resend**: emails a fresh link (the old one stops working).
+- **Copy new link**: makes a fresh link to send yourself. "New link created; the old one no longer works."
+- **Cancel invite**: the link stops working. You can invite them again later.
+
+## Change someone's access
+
+1. Find the person on **Team**. Next to their name you see their role (or **Suspended**), "Assigned records only" if that applies, and how many exceptions they have.
+2. Click **Permissions**. A panel opens with their access.
+3. Change any of:
+   - **Role**: picking a role also fills in its records setting.
+   - **Records they see**.
+   - **Status**: **Active** or **Suspended (no access)**. Suspending keeps the person on the team but blocks their access.
+4. Click **Save role and scope**. You see "Access saved."
+5. Under **Permissions**, each module shows how many of its permissions are on (for example 4/6). The choice on the module's own row turns the whole module on or off for this person; expand the module (click its name) to set single permissions. Each has three choices:
+   - **Role (on)** / **Role (off)**: follow the role.
+   - **Allow**: on for this person, whatever the role says.
+   - **Deny**: off for this person.
+   Exceptions save as soon as you click.
+6. To give someone the same access as a colleague, use **Copy permissions from**, choose the person and click **Copy**. Their role, records setting and exceptions replace this person's.
+
+Rules you'll notice:
+
+- You can't change your own access.
+- You can't change someone whose role ranks above yours, or give a role above your own.
+- You can only **Allow** permissions you have yourself ("You can only give permissions you have").
+- Locked permissions can't be allowed until the platform owner switches them on for your agency.
+
+### Agency staff assigned to this account
+
+If your agency has assigned some of its staff to this account, they're listed under **Agency staff assigned to this account**. Their role is set on the agency's Team page, but you can fine-tune their access here with **Permissions**.
+
+## Remove someone
+
+1. Click **Remove** next to their name.
+2. Confirm. "They lose access to [account] straight away. You can invite them again later."
+
+You can't remove yourself, and you can't remove the account's only admin ("This is the account's only admin. Make someone else an admin before removing them.").
+
+## Roles for this account
+
+Click **Roles** on the Team page to manage role templates for this account, for example "Sales closer" (contacts, opportunities, conversations) or "Media buyer" (Meta Ads). Pick one when you invite someone or change their permissions.
+
+The page has three sections: **This account's roles**, **From your agency** and **Built in**. Each role shows how many permissions it has and how many people here have it.
+
+### Create a role
+
+1. Click **New role** (or **Clone** next to an existing role).
+2. Enter a **Name**, choose what to **Start from**, and optionally set **Records they see** (or leave **Same as the role it starts from**).
+3. Click **Create role**. "Role created. Choose its permissions."
+4. Tick the permissions the role should have, then click **Save role**.
+
+A new role never gets permissions you don't have yourself, and can't rank above your own role.
+
+### Edit or delete a role
+
+- Click **Edit** on one of this account's roles. Change the name, **Records they see** (or **Set per person**) and permissions, then **Save role**. If people have the role, you're asked to confirm: "Everyone with [role] gets these permissions straight away. Exceptions set for single people stay."
+- Built-in roles and roles from your agency show **View** instead: "Built-in roles can't be changed. Clone one to make your own." or "Your agency manages this role. Clone it to make your own version."
+- To delete a role, open it and click **Delete role**. If people have it, choose the role they **Move them to**. Deleting can't be undone.
+
+Roles marked **From agency** are copies your agency sends to every client account.
+
+## Log in as
+
+**Log in as** lets you see the app exactly as a team member sees it, which is useful for checking their access or helping them.
+
+- It needs the **Log in as a team member** permission. This is locked until the platform owner switches it on for your agency; then agency owners and admins have it, and it can be given to other people one at a time.
+- You can only log in as someone whose role ranks below yours, and who is on this account's team.
+
+To use it:
+
+1. On **Team**, click **Log in as** next to the person.
+2. The account opens as them. A banner at the top of every page reads "You are viewing as [name]. You can do only what they can, and every change is logged under your name too."
+3. Click **Exit** in the banner when you're done. You return to the Team page.
+
+The session ends by itself after one hour. Every change you make while logged in as someone shows in the [Activity log](/help/activity-log) as "[you] (logged in as [them])".
+
+## How it connects
+
+- The records setting decides what someone sees everywhere: the contacts list, deals, conversations, appointments, the Dashboard and reports.
+- People you invite get their own sign-in. Their personal settings (calendar, email signature, two-step sign-in) are in their user menu. See [Getting started](/help/getting-started).
+- Team members appear as owners and assignees for contacts, deals, tasks and appointments, and in round robin calendars. See [Contacts](/help/contacts) and [Calendars](/help/calendars).
+- Agencies manage their own staff and agency-wide roles separately. See [Agency team and roles](/help/agency-team-and-roles).
+
+## Use it from AI apps (MCP)
+
+- `list_team`: the account's team members and their access.
+- `list_roles`: roles you can give in this account (built in, agency and this account's own).
+- `create_role`: create a role template for this account (admins).
+- `invite_team_member`: invite someone with a role (admins).
+- `list_account_people`: everyone who can open the account (for owners and assignees).
+
+## Troubleshooting
+
+- **"Only admins can manage this team."**: you need to be an admin of the account.
+- **"You don't have permission to invite people here."**: you need the **Invite and change team members** permission.
+- **"Pick a role for this client account."**: choose a role from the list.
+- **"This invitation was sent to a different email address."**: the person must sign in with the exact email you invited. Invite their other email if needed.
+- **"This invitation link is no longer valid. Ask for a new one."**: the link expired (after 7 days), was replaced or was cancelled. Use **Resend** or **Copy new link**.
+- **"You can't remove yourself. Ask another admin to do it."**
+- **"You can't change this person's access."**: they rank above you, or it's your own access.
+- **"You can only log in as someone below your role"** or **"You can't log in as this person"**: pick someone whose role ranks below yours.
+- **"They're not on this account's team"**: Log in as works only for people on this account's team.
+- **I don't see Log in as**: the permission isn't switched on for you. Ask your agency.
+- **What about "Their team's records"?** Teams can't be set up in the app yet, so use **All records** or **Only records assigned to them**.

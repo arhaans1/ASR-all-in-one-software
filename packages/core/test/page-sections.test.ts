@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AI_SECTION_TYPES, aiSectionSchema, blankSection, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { AI_SECTION_TYPES, aiSectionSchema, blankSection, evergreenMinutes, timeLeft, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { countdownRedirect } from "../src/page-links";
 
 describe("gallery and logos sections", () => {
   it("have blank versions the editor can add, which pass the schema", () => {
@@ -54,6 +55,68 @@ describe("gallery and logos sections", () => {
     expect(sectionSchema.safeParse(many).success).toBe(false);
   });
 
+  it("announcement bar: blank version passes, sticky, no countdown, and isn't offered to the AI", () => {
+    const bar = sectionSchema.parse(blankSection("bar"));
+    expect(bar).toMatchObject({ type: "bar", endsAt: "", sticky: true, ctaHref: "#popup" });
+    expect(AI_SECTION_TYPES).not.toContain("bar");
+    expect(SECTION_LABELS.bar).toBe("Announcement bar");
+  });
+
+  it("image and text: blank version passes, the AI can write it, at most 8 lines", () => {
+    const split = sectionSchema.parse(blankSection("split"));
+    expect(split).toMatchObject({ type: "split", imageSide: "left", imageUrl: null, ctaLabel: null });
+    expect(AI_SECTION_TYPES).toContain("split");
+    expect(SECTION_LABELS.split).toBe("Image and text");
+    expect(aiSectionSchema.safeParse({ section: split }).success).toBe(true);
+    expect(sectionSchema.safeParse({ ...split, bullets: Array.from({ length: 9 }, (_, i) => ({ text: `L${i}` })) }).success).toBe(false);
+  });
+
+  it("progress bar and audio: blank versions pass, 0 to 100%, not offered to the AI", () => {
+    expect(sectionSchema.parse(blankSection("progress"))).toMatchObject({ type: "progress", percent: 50 });
+    expect(sectionSchema.parse(blankSection("audio"))).toMatchObject({ type: "audio", audioUrl: "" });
+    expect(sectionSchema.safeParse({ ...blankSection("progress"), percent: 101 }).success).toBe(false);
+    expect(sectionSchema.safeParse({ ...blankSection("progress"), percent: 33.5 }).success).toBe(false);
+    expect(AI_SECTION_TYPES).not.toContain("progress");
+    expect(AI_SECTION_TYPES).not.toContain("audio");
+    expect([SECTION_LABELS.progress, SECTION_LABELS.audio]).toEqual(["Progress bar", "Audio"]);
+  });
+
+  it("tabs, image slider and divider: blank versions pass; only tabs goes to the AI", () => {
+    const tabs = blankSection("tabs");
+    expect(sectionSchema.parse(tabs)).toMatchObject({ type: "tabs", items: [{ label: "Who it's for" }, { label: "What you get" }, { label: "How it works" }] });
+    expect(sectionSchema.safeParse({ ...tabs, items: Array.from({ length: 7 }, () => ({ label: "x", body: "y" })) }).success).toBe(false);
+    expect(sectionSchema.parse(blankSection("slider"))).toMatchObject({ type: "slider", autoplay: true, slides: [{ imageUrl: "" }, {}, {}] });
+    expect(sectionSchema.parse(blankSection("divider"))).toEqual({ type: "divider", style: "line", size: "md" });
+    expect(sectionSchema.safeParse({ type: "divider", style: "zigzag", size: "md" }).success).toBe(false);
+    expect(AI_SECTION_TYPES).toContain("tabs");
+    expect(AI_SECTION_TYPES).not.toContain("slider");
+    expect(AI_SECTION_TYPES).not.toContain("divider");
+    expect(aiSectionSchema.safeParse({ section: blankSection("tabs") }).success).toBe(true);
+    expect([SECTION_LABELS.tabs, SECTION_LABELS.slider, SECTION_LABELS.divider]).toEqual(["Tabs", "Image slider", "Divider / space"]);
+  });
+
+  it("evergreen countdowns: 'evergreen:<minutes>' up to 30 days, not a date", () => {
+    expect(evergreenMinutes("evergreen:90")).toBe(90);
+    expect(evergreenMinutes(" evergreen:1440 ")).toBe(1440);
+    expect(evergreenMinutes("evergreen:0")).toBeNull();
+    expect(evergreenMinutes("evergreen:43201")).toBeNull();
+    expect(evergreenMinutes("evergreen:-5")).toBeNull();
+    expect(evergreenMinutes("2026-03-14T19:00:00+05:30")).toBeNull();
+    // Not a date, so nothing counts down to it as one.
+    expect(timeLeft("evergreen:90")).toBeNull();
+    expect(sectionSchema.parse({ ...blankSection("countdown"), endsAt: "evergreen:90" })).toMatchObject({ endsAt: "evergreen:90" });
+  });
+
+  it("countdown 'when time is up': a message by default, hide, or go to a page of the site or an http(s) link", () => {
+    // Older countdowns (no onExpire) keep showing their message.
+    expect(sectionSchema.parse(blankSection("countdown"))).not.toHaveProperty("onExpire");
+    expect(sectionSchema.parse({ ...blankSection("countdown"), onExpire: "redirect", expireHref: "/offer-closed" })).toMatchObject({ onExpire: "redirect", expireHref: "/offer-closed" });
+    expect(sectionSchema.safeParse({ ...blankSection("countdown"), onExpire: "explode" }).success).toBe(false);
+    expect(countdownRedirect("/offer-closed")).toBe("/offer-closed");
+    expect(countdownRedirect("https://example.com/closed?x=1")).toBe("https://example.com/closed?x=1");
+    for (const bad of ["", undefined, null, "#popup", "#contact", "javascript:alert(1)", "//evil.example", "mailto:a@b.c", "tel:+911234"]) expect(countdownRedirect(bad)).toBeNull();
+  });
+
   it("map: Google's public embed and a directions link from the address, nothing without one", () => {
     expect(sectionSchema.parse(blankSection("map"))).toMatchObject({ type: "map", address: "", zoom: 15 });
     expect(mapLinks("  ", 15)).toBeNull();
@@ -82,5 +145,25 @@ describe("gallery and logos sections", () => {
     expect(sectionSchema.safeParse({ ...social, links: [{ network: "myspace", href: "https://myspace.com/x" }] }).success).toBe(false);
     expect(sectionSchema.safeParse({ ...social, links: Array.from({ length: 9 }, () => ({ network: "x", href: "https://x.com/a" })) }).success).toBe(false);
     expect(SOCIAL_NETWORKS.whatsapp.label).toBe("WhatsApp");
+  });
+});
+
+describe("order form (checkout) section", () => {
+  it("starts without a product, passes the schema and is never written by the AI", () => {
+    const s = blankSection("checkout");
+    expect(sectionSchema.parse(s)).toMatchObject({ type: "checkout", heading: "Get instant access", productId: null });
+    expect(SECTION_LABELS.checkout).toBe("Order form");
+    expect(AI_SECTION_TYPES).not.toContain("checkout");
+    expect(aiSectionSchema.safeParse({ ...s, productId: "p1" }).success).toBe(false);
+  });
+
+  it("keeps the chosen product when a page is read back", () => {
+    const content = parsePageContent({
+      title: "P",
+      theme: { primaryColor: "#123456", style: "light", font: "sans" },
+      seo: { title: "", description: "" },
+      sections: [{ id: "c", type: "checkout", heading: "Join today", subheading: null, productId: "11111111-2222-4333-8444-555555555555" }],
+    });
+    expect(content.sections[0]).toMatchObject({ type: "checkout", heading: "Join today", productId: "11111111-2222-4333-8444-555555555555" });
   });
 });

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The Paid VSL MCP tools with the core functions replaced: arguments are mapped from the tools' snake_case to the core
-// inputs, writes are admin-only, reads need the module turned on, and results carry live links. delete_funnel and
-// list_funnels' type filter (tools-pages) are covered here too. The core functions themselves are tested against a
+// inputs, writes are admin-only, reads need the module turned on, and results carry live links. list_funnels' type
+// filter (tools-pages) is covered here too; delete_funnel's delete_parts in mcp-page-manage.test.ts. The core functions themselves are tested against a
 // real database in packages/core/test/paid-vsl.test.ts.
 vi.mock("server-only", () => ({}));
 const SUB = "11111111-2222-4333-8444-555555555555";
@@ -34,7 +34,6 @@ vi.mock("@asr/core", async (importOriginal) => {
     paidVslLeads: async (_tx: unknown, _s: string, id: string, opts: unknown) => (calls.push(["leads", id, opts]), { total: 0, leads: [] }),
     paidVslPayments: async (_tx: unknown, _s: string, id: string, opts: unknown) => (calls.push(["payments", id, opts]), { productId: "x", payments: [] }),
     paidVslWatchProgress: async (_tx: unknown, _s: string, id: string, opts: unknown) => (calls.push(["watch", id, opts]), { watchers: [] }),
-    deleteFunnelWithParts: async (_tx: unknown, _s: string, id: string, opts: unknown) => (calls.push(["delete", id, opts]), { deleted: true, id }),
     listFunnels: async () => [
       { id: FUNNEL, name: "VSL", type: "paid_vsl_call", status: "draft" },
       { id: CAL, name: "Webinar", type: "free_webinar", status: "published" },
@@ -135,17 +134,14 @@ describe("Paid VSL MCP tools", () => {
 
   it("writes are admin-only; reads need the module turned on", async () => {
     const user = setup("user");
-    for (const n of ["create_paid_vsl_funnel", "update_paid_vsl_funnel", "set_paid_vsl_followup", "delete_funnel"]) await expect(user.run(n)({ name: "x", funnel_id: FUNNEL, price: "1" })).rejects.toThrow("Only admins can change funnels.");
+    for (const n of ["create_paid_vsl_funnel", "update_paid_vsl_funnel", "set_paid_vsl_followup"]) await expect(user.run(n)({ name: "x", funnel_id: FUNNEL, price: "1" })).rejects.toThrow("Only admins can change funnels.");
     await expect(setup("admin", []).run("get_paid_vsl_funnel")({ funnel_id: FUNNEL })).rejects.toThrow("isn't turned on for you");
     await expect(setup("admin", ["funnels"]).run("list_paid_vsl_payments")({ funnel_id: FUNNEL })).rejects.toThrow("isn't turned on for you");
     expect(calls).toEqual([]);
   });
 
-  it("delete_funnel is destructive and passes delete_parts; list_funnels filters by type", async () => {
+  it("list_funnels filters by type", async () => {
     const s = setup("admin");
-    expect(s.meta("delete_funnel")).toEqual({ destructive: true });
-    expect(await s.run("delete_funnel")({ funnel_id: FUNNEL, delete_parts: true })).toEqual({ deleted: true, id: FUNNEL });
-    expect(calls).toEqual([["delete", FUNNEL, { parts: true }]]);
     expect(await s.run("list_funnels")({ type: "paid_vsl_call" })).toEqual([{ id: FUNNEL, name: "VSL", type: "paid_vsl_call", status: "draft", url: `https://crm.example.test/s/${SUB}/funnels/${FUNNEL}` }]);
     expect(await s.run("list_funnels")({})).toHaveLength(2);
   });

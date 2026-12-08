@@ -15,7 +15,20 @@ import {
   appRoas,
   buildAdsReport,
   appointmentReport,
+  pipelineReport,
+  stageConversion,
+  teamReport,
+  customReportParams,
+  customReportSchema,
+  describeReport,
+  getCustomReport,
+  listCustomReports,
+  setReportPinned,
+  runCustomReport,
+  saveCustomReport,
+  teamShowRate,
   conversationReport,
+  emailReport,
   attributionReport,
   cancelRate,
   showRate,
@@ -43,6 +56,11 @@ import {
   updateCustomValue,
   UserFacingError,
   webinarAnalytics,
+  listPendingInvitations,
+  invitationForResend,
+  renewInvitation,
+  revokeInvitation,
+  removeSubAccountMember,
 } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -256,6 +274,75 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
+  // ── Pending invitations and removing people (Team page) ──
+  const pendingInvite = async (a: Awaited<ReturnType<typeof ctx.account>>, invitationId: string) => {
+    if (!canManage(a.level)) throw new UserFacingError("Only admins can manage this team.");
+    const inv = (await ctx.as((tx) => listPendingInvitations(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }))).find((i) => i.id === invitationId);
+    if (!inv) throw new UserFacingError("No pending invitation with that id in this client account. See list_team_invitations.");
+    return inv;
+  };
+
+  tool(
+    "list_team_invitations",
+    "Invitations to this client account's team that haven't been accepted yet (admins): email, when sent, when the link expires and whether it already has.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can see this team's invitations.");
+      const rows = await ctx.as((tx) => listPendingInvitations(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }));
+      return rows.map((r) => ({ id: r.id, email: r.email, sentAt: r.createdAt, expiresAt: r.expiresAt, expired: r.expired }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "resend_team_invitation",
+    "Email a pending invitation again with a fresh link (admins). The old link stops working; the new one is returned too.",
+    { ...subArg, invitation_id: z.uuid() },
+    async ({ sub_account_id, invitation_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await pendingInvite(a, invitation_id);
+      const { token, invite } = await ctx.as(async (tx) => {
+        const invite = await invitationForResend(tx, invitation_id);
+        return { invite, token: await renewInvitation(tx, invitation_id) };
+      });
+      const link = `${agencyAppOrigin(invite.agency.branding) ?? ctx.origin}/invite/${token}`;
+      let emailed = false;
+      try {
+        emailed = !!(await sendPlatformEmail(invitationEmail({ to: invite.email, link, teamName: invite.teamName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(invite.agency.name, invite.agency.branding) })));
+      } catch (error) {
+        console.error("invite email failed", error);
+      }
+      return { email: invite.email, emailed, link, expiresInDays: INVITE_VALID_DAYS };
+    },
+  );
+
+  tool(
+    "revoke_team_invitation",
+    "Cancel a pending invitation (admins); its link stops working.",
+    { ...subArg, invitation_id: z.uuid() },
+    async ({ sub_account_id, invitation_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await pendingInvite(a, invitation_id);
+      await ctx.as((tx) => revokeInvitation(tx, invitation_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "remove_team_member",
+    "Remove someone from this client account's team (admins). Not yourself, and not the account's only admin. Their contacts, deals and history stay. Ask the user first. Get user_id from list_team.",
+    { ...subArg, user_id: z.uuid() },
+    async ({ sub_account_id, user_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can manage this team.");
+      await ctx.as((tx) => removeSubAccountMember(tx, a.scope.subAccountId, user_id, a.scope.userId));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
   tool(
     "get_report",
     "Headline numbers for a client account over 7, 30 or 90 days: new leads, deals and value won, bookings, payments, messages, by day.",
@@ -299,6 +386,28 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "get_pipeline_report",
+    "How deals move through one of a client account's pipelines over 7, 30 or 90 days (GoHighLevel's stage conversion report): for each stage, the deals that reached it in the range and their value, how many moved on to a later stage or were won (conversion), the average days in the stage, and the open deals there now (money in rupees); plus deals won in the range. Defaults to the first pipeline; the answer lists them all.",
+    { ...subArg, pipeline_id: z.uuid().optional(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, pipeline_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => pipelineReport(tx, sub, reportDays(days), pipeline_id));
+      if (pipeline_id && r.pipelineId !== pipeline_id) throw new UserFacingError("No pipeline with that id (list_pipelines shows them).");
+      return {
+        ...r,
+        stages: r.stages.map((st) => {
+          const c = stageConversion(st);
+          return { ...st, conversion: c == null ? null : Math.round(c * 1000) / 1000 };
+        }),
+        url: `${ctx.origin}/s/${sub}/reporting/pipeline?days=${r.days}${r.pipelineId ? `&pipeline=${r.pipelineId}` : ""}`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
     "get_appointment_report",
     "A client account's appointments over 7, 30 or 90 days by what happened to them: upcoming, not marked yet (the time passed but nobody marked showed or no-show), showed, no-show and cancelled, with the show rate (showed ÷ showed + no-show) and cancel rate, grouped by calendar, team member or where they were booked from (booking page or the team). Unpaid holds of paid bookings aren't counted.",
     {
@@ -328,6 +437,107 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "run_custom_report",
+    "Builds and runs a custom report for a client account (GoHighLevel's custom reports), like Reporting → Custom reports: what to count (`source`: contacts, deals, appointments, payments), `measure` (count; or value for deals and payments, in paise), `group_by` (none, day, week, month; contacts: source, owner, tag; deals: pipeline, stage, status, owner; appointments: calendar, status, assigned; payments: product, provider), optional filters and `days` (7, 30, 90, 365). Counted as the connected person (their access applies). Set `save_as` to also save it for the team under that name. Or pass `report_id` to run a saved one.",
+    {
+      ...subArg,
+      report_id: z.string().uuid().optional(),
+      source: z.enum(["contacts", "deals", "appointments", "payments"]).optional(),
+      measure: z.enum(["count", "value"]).optional(),
+      group_by: z.enum(["none", "day", "week", "month", "source", "owner", "tag", "pipeline", "stage", "status", "calendar", "assigned", "product", "provider"]).optional(),
+      chart: z.enum(["bar", "table", "number"]).optional(),
+      days: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]).optional(),
+      filters: z
+        .object({
+          pipeline_id: z.string().uuid().optional(),
+          deal_status: z.enum(["open", "won", "lost", "abandoned"]).optional(),
+          calendar_id: z.string().uuid().optional(),
+          appointment_status: z.enum(["booked", "completed", "no_show", "cancelled", "pending_payment"]).optional(),
+          tag: z.string().max(100).optional(),
+          product_id: z.string().uuid().optional(),
+        })
+        .optional(),
+      save_as: z.string().max(120).optional(),
+    },
+    async ({ sub_account_id, report_id, source, measure, group_by, chart, days, filters, save_as }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const saved = report_id ? await ctx.as((tx) => getCustomReport(tx, sub, report_id)) : null;
+      if (report_id && !saved) throw new UserFacingError("No saved report with that id in this account.");
+      const definition = saved
+        ? saved.definition
+        : customReportSchema.parse({
+            source: source ?? "contacts",
+            measure,
+            groupBy: group_by,
+            chart,
+            days,
+            filters: filters
+              ? Object.fromEntries(
+                  Object.entries({ pipelineId: filters.pipeline_id, dealStatus: filters.deal_status, calendarId: filters.calendar_id, appointmentStatus: filters.appointment_status, tag: filters.tag, productId: filters.product_id }).filter(([, v]) => v !== undefined),
+                )
+              : undefined,
+          });
+      const r = await ctx.as((tx) => runCustomReport(tx, sub, definition));
+      const id = save_as && !saved ? await ctx.as((tx) => saveCustomReport(tx, a.scope, { name: save_as, definition })) : (saved?.id ?? null);
+      return {
+        title: describeReport(definition),
+        money: r.money,
+        rows: r.rows,
+        total: r.total,
+        truncated: r.truncated,
+        report_id: id,
+        url: id ? `${ctx.origin}/s/${sub}/reporting/custom/${id}` : `${ctx.origin}/s/${sub}/reporting/custom/new?${new URLSearchParams(customReportParams(definition))}`,
+      };
+    },
+  );
+
+  tool(
+    "list_custom_reports",
+    "The client account's saved custom reports (Reporting → Custom reports): id, name, what each shows and its definition. Run one with run_custom_report and report_id.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const list = await ctx.as((tx) => listCustomReports(tx, sub));
+      return { reports: list.map((r) => ({ id: r.id, name: r.name, shows: describeReport(r.definition), definition: r.definition, url: `${ctx.origin}/s/${sub}/reporting/custom/${r.id}` })) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "pin_custom_report",
+    "Show a saved custom report on your own Dashboard, or take it off (pinned false). Only for the connected person; others pin their own. Returns the report ids now on your dashboard.",
+    { ...subArg, report_id: z.uuid(), pinned: z.boolean().default(true) },
+    async ({ sub_account_id, report_id, pinned }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const pinnedIds = await ctx.as((tx) => setReportPinned(tx, a.scope.subAccountId, a.scope.userId, report_id, pinned));
+      return { pinned: pinnedIds.includes(report_id), dashboardReports: pinnedIds };
+    },
+  );
+
+  tool(
+    "get_team_report",
+    "What each team member of a client account did over 7, 30 or 90 days (GoHighLevel's agent reporting): messages sent, first replies to customers and the median time to them, appointments assigned to them with showed / no-show and the show rate, deals they own won (with value in rupees) or lost, tasks they finished, and open tasks assigned to them that are overdue now. Everyone on the account's team gets a row; people who left are added up as \"Former team members\". Modules the connected person can't see count nothing.",
+    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => teamReport(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, reportDays(days)));
+      const rate = <T extends Parameters<typeof teamShowRate>[0]>(x: T) => {
+        const s = teamShowRate(x);
+        return { ...x, showRate: s == null ? null : Math.round(s * 1000) / 1000 };
+      };
+      return { ...r, rows: r.rows.map(rate), totals: rate(r.totals), url: `${ctx.origin}/s/${sub}/reporting/team?days=${r.days}` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
     "get_conversation_report",
     "A client account's inbox over 7, 30 or 90 days: messages received and sent, conversations, how many of the contact's messages waited for a reply and got one, and the median time to the first reply, grouped by channel (email, WhatsApp, website chat, Facebook, Instagram) or by who sent (team member, AI replies, automations, broadcasts). Internal notes, scheduled and cancelled messages aren't counted.",
     {
@@ -341,6 +551,23 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const r = await ctx.as((tx) => conversationReport(tx, sub, reportDays(days), { group: group_by }));
       return { ...r, url: `${ctx.origin}/s/${sub}/reporting/conversations?days=${r.days}&by=${r.group}` };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "get_email_report",
+    "A client account's emails over 7, 30 or 90 days: sent (bounces included), delivered, opened, clicked, bounced, failed (never left) and unsubscribed (put down to the last email before it), grouped by source (team inbox, AI replies, own mailbox, automations, broadcasts and other), by email (subject, with the automation it came from) or by day; plus sent per day. Open and click rates are out of delivered. Emails from the client's own mailbox or mail server aren't tracked.",
+    {
+      ...subArg,
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      group_by: z.enum(["source", "email", "day"]).default("source"),
+    },
+    async ({ sub_account_id, days, group_by }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => emailReport(tx, sub, reportDays(days), { group: group_by }));
+      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/emails?days=${r.days}&by=${r.group}` };
     },
     { readOnly: true },
   );
