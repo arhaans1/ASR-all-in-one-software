@@ -26,6 +26,11 @@ const productShape = {
   redirect_url: z.string().max(500).nullable().optional().describe("https page buyers go to after paying, e.g. a funnel's thank-you page"),
   course_id: z.uuid().nullable().optional().describe("Buying gives this course (and its group)"),
   community_id: z.uuid().nullable().optional().describe("Buying gives this community or group"),
+  saas_plan_id: z
+    .uuid()
+    .nullable()
+    .optional()
+    .describe("Sells a client plan (list_client_plans): a paid checkout creates a client account on this plan. Only in the agency's own account, by people who manage client plans; null makes it a normal product"),
   gst_applicable: z.boolean().optional().describe("INR only"),
   gst_inclusive: z.boolean().optional().describe("The price includes GST"),
   hsn_sac: z.string().nullable().optional(),
@@ -95,6 +100,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       planGroup: p.planGroup,
       courseId: p.courseId,
       communityId: p.communityId,
+      saasPlanId: p.saasPlanId,
       redirectUrl: p.redirectUrl,
       gstApplicable: p.gstApplicable,
       gstInclusive: p.gstInclusive,
@@ -149,6 +155,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       redirectUrl: args.redirect_url !== undefined ? args.redirect_url : (p?.redirectUrl ?? null),
       courseId: args.course_id !== undefined ? args.course_id : (p?.courseId ?? null),
       communityId: args.community_id !== undefined ? args.community_id : (p?.communityId ?? null),
+      ...defined({ saasPlanId: args.saas_plan_id }),
       billing,
       ...(recurring
         ? {
@@ -162,7 +169,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
         : {}),
       ...defined({ gstApplicable: args.gst_applicable, gstInclusive: args.gst_inclusive, hsnSac: args.hsn_sac, salesRole: args.sales_role, stockLimit: args.stock_limit, showStockLeft: args.show_stock_left }),
     };
-    const id = p ? (await updateProduct(tx, sub, p.id, input), p.id) : await createProduct(tx, a.scope, input);
+    const id = await checked(async () => (p ? (await updateProduct(tx, sub, p.id, input), p.id) : await createProduct(tx, a.scope, input)));
     if (args.status && args.status !== (p?.status ?? "active")) await setProductStatus(tx, sub, id, args.status);
     await saveOffers(tx, sub, id, p, args);
     return id;
