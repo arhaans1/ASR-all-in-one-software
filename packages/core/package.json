@@ -39,6 +39,7 @@
     "./thumbnails": "./src/thumbnails.ts",
     "./form-schema": "./src/form-schema.ts",
     "./form-theme": "./src/form-theme.ts",
+    "./form-theme-look": "./src/form-theme-look.ts",
     "./popup-header": "./src/popup-header.ts",
     "./form-steps": "./src/form-steps.ts",
     "./form-signature": "./src/form-signature.ts",

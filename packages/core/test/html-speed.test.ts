@@ -29,7 +29,7 @@ describe("speedUpHtml", () => {
     const out = speedUpHtml(`<body><img src="/logo.png" width="120" height="40"><img src="/hero.jpg"><img src="/b.jpg"></body>`);
     expect(out).toContain('<img src="/logo.png" width="120" height="40">');
     expect(out).toContain('<img fetchpriority="high" src="/hero.jpg">');
-    expect(out).toContain('<img src="/b.jpg">');
+    expect(out).toContain('<img loading="lazy" decoding="async" src="/b.jpg">');
     const named = speedUpHtml(`<body><img class="site-logo" src="/l.webp"><img src="/hero.webp" alt="Founder"></body>`);
     expect(named).toContain('<img class="site-logo" src="/l.webp">');
     expect(named).toContain('<img fetchpriority="high" src="/hero.webp"');
@@ -37,6 +37,27 @@ describe("speedUpHtml", () => {
     expect(speedUpHtml(lazy)).toBe(lazy);
     const own = `<body><img src="/a.jpg"><img fetchpriority="high" src="/hero.jpg"></body>`;
     expect(speedUpHtml(own)).toBe(own);
+    // Below the page's own priority image, images load lazily; an explicit loading wins.
+    expect(speedUpHtml(`<body><img fetchpriority="high" src="/h.jpg"><img src="/c.jpg"><img loading="eager" src="/d.jpg"></body>`)).toBe(
+      `<body><img fetchpriority="high" src="/h.jpg"><img loading="lazy" decoding="async" src="/c.jpg"><img loading="eager" src="/d.jpg"></body>`,
+    );
+  });
+
+  it("offers resized copies of this project's storage images and leaves other images alone", () => {
+    const storage = "https://p.supabase.co/storage/v1/object/public/";
+    const src = `${storage}media/acc/hero.webp`;
+    const out = speedUpHtml(`<body><img src="${storage}media/hero.jpg"><img src="${src}" width="800"><img src="https://x.com/a.jpg"><img src="${storage}media/b.png" srcset="b 1x"><img class="logo" src="${storage}branding/l.png"></body>`, { storage });
+    // The hero and the logo keep their own files.
+    expect(out).toContain(`<img fetchpriority="high" src="${storage}media/hero.jpg">`);
+    expect(out).toContain(`<img loading="lazy" decoding="async" class="logo" src="${storage}branding/l.png">`);
+    const enc = encodeURIComponent(src);
+    expect(out).toContain(`srcset="/api/thumb?w=640&amp;src=${enc} 640w, /api/thumb?w=960&amp;src=${enc} 960w, /api/thumb?w=1280&amp;src=${enc} 1280w, /api/thumb?w=1920&amp;src=${enc} 1920w"`);
+    expect(out).toContain('sizes="(max-width: 800px) 100vw, 800px"');
+    expect(out).toContain('<img loading="lazy" decoding="async" src="https://x.com/a.jpg">');
+    expect(out).toContain(`<img loading="lazy" decoding="async" src="${storage}media/b.png" srcset="b 1x">`);
+    // Other buckets (private ones, docs) and other file kinds are not resized.
+    expect(speedUpHtml(`<body><img src="/h.jpg"><img src="${storage}library/a.jpg"><img src="${storage}media/a.gif"></body>`, { storage })).not.toContain("srcset");
+    expect(speedUpHtml(`<body><img src="/h.jpg"><img src="${src}"></body>`)).not.toContain("srcset");
   });
 
   it("changes nothing on a page without fonts or images", () => {

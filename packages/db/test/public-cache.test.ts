@@ -99,4 +99,23 @@ describe("public cache tags", () => {
     expect(await anon).toBe("denied");
     await claim();
   });
+
+  it("warms every live address after a deploy, once per deployment (app_service only)", async () => {
+    // The pages and domains from the test above: every account's live addresses, drafts and pending domains left out.
+    const all = await withService(t.admin, async (tx) =>
+      (await tx.execute<{ hostname: string; slug: string; home: boolean }>(sql`select * from app.public_warm_all(500)`)).map((r) => `${r.hostname}/${r.home ? "" : r.slug}`).sort(),
+    );
+    expect(all).toContain("warm.example.com/");
+    expect(all).toContain("other.example.com/theirs");
+    expect(all.some((x) => x.startsWith("pending.example.com") || x.endsWith("/draft-only"))).toBe(false);
+    const claimDeploy = (id: string) => withService(t.admin, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.deploy_warm_claim(${id}) as ok`))[0]!.ok);
+    expect(await claimDeploy("dpl_a")).toBe(true);
+    expect(await claimDeploy("dpl_a")).toBe(false);
+    expect(await claimDeploy("dpl_b")).toBe(true);
+    expect(await claimDeploy("dpl_b")).toBe(false);
+    const denied = (q: ReturnType<typeof sql>) => withAnon(t.admin, (tx) => tx.execute(q)).then(() => "ok", () => "denied");
+    expect(await denied(sql`select app.deploy_warm_claim('dpl_c')`)).toBe("denied");
+    expect(await denied(sql`select * from app.public_warm_all(5)`)).toBe("denied");
+    expect(await denied(sql`select * from app.deploy_warm`)).toBe("denied");
+  });
 });

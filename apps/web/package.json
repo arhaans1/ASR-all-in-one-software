@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/build-form-lite.mjs && next dev",
+    "build": "node scripts/build-form-lite.mjs --check && next build",
     "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "node scripts/build-form-lite.mjs && next typegen && tsc --noEmit",
+    "test": "node scripts/build-form-lite.mjs && vitest run"
   },
   "dependencies": {
     "@asr/core": "workspace:*",
@@ -65,6 +65,9 @@
     "@types/qrcode": "1.5.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "esbuild": "0.25.12",
+    "preact": "11.2.0",
+    "preact-render-to-string": "6.8.2",
     "tailwindcss": "^4.3.0",
     "typescript": "5.9.3",
     "vitest": "^5.0.0"

@@ -124,6 +124,10 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pdfmake", "pdfkit"],
   poweredByHeader: false,
   // Clients' domains: page visits go to the edge-cached /cdn/site/<host>/<slug> without the proxy (clientDomainRewrites above).
+  // The light form's script and phone data (scripts/build-form-lite.mjs): their names carry a hash of their content.
+  async headers() {
+    return [{ source: "/_asr/:path*", headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] }];
+  },
   async rewrites() {
     return { beforeFiles: clientDomainRewrites(process.env), afterFiles: [], fallback: [] };
   },

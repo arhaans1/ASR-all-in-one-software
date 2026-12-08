@@ -4,7 +4,9 @@ import { loadSharp } from "./lazy-modules";
  * Small previews of public images (the Library grid, the media picker) instead of the full files, which average over
  * half a megabyte. Made once per image and width by /api/thumb and kept by the CDN. docs/ARCHITECTURE.md "Speed".
  */
-export const THUMB_WIDTHS = [160, 320, 640] as const;
+export const THUMB_WIDTHS = [160, 320, 640, 960, 1280, 1920] as const;
+/** The sizes a published page's images are offered in (docs/FUNNELS.md "Speed"). */
+export const PAGE_IMAGE_WIDTHS = [640, 960, 1280, 1920] as const;
 export type ThumbWidth = (typeof THUMB_WIDTHS)[number];
 
 /** Public buckets whose images can be previewed (the private ones are read through signed links instead). */

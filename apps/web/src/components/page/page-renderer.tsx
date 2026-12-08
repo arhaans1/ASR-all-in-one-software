@@ -18,6 +18,7 @@ import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
 import type { PageLook } from "@asr/core/form-theme";
 import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
+import { thumbSrcSet } from "@/lib/thumb";
 import { SectionIdContext, T, useEditing } from "./editable";
 import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
 
@@ -106,7 +107,9 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
     ) : null;
   }
   // eslint-disable-next-line @next/next/no-img-element -- user-provided remote images
-  return <img src={safe} alt={alt} loading="lazy" className={cn("rounded-2xl object-cover", className)} />;
+  // Resized copies from /api/thumb when it's a storage image (none while editing, so a new upload shows at once).
+  const srcSet = editing ? undefined : thumbSrcSet(safe);
+  return <img src={safe} srcSet={srcSet} sizes={srcSet ? "(max-width: 1152px) 100vw, 1152px" : undefined} alt={alt} loading="lazy" decoding="async" className={cn("rounded-2xl object-cover", className)} />;
 }
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";

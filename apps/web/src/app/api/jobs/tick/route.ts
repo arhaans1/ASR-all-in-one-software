@@ -1,8 +1,9 @@
-import { claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, purgeOrphanFiles, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, purgeOrphanFiles, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
-import { purgePublicCache, warmAccountPages } from "@/lib/public-cache";
+import { deploymentId, kickDeployWarm, purgePublicCache, warmAccountPages } from "@/lib/public-cache";
+import { appUrl } from "@/lib/app-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,6 +28,9 @@ async function tick(request: Request) {
     purgePublicCache(staleTags);
     warmAccountPages(staleTags.filter((t) => t.startsWith("site:")).map((t) => t.slice(5)));
   }
+  // A new deployment starts with an empty edge cache: its first tick warms every live page (docs/FUNNELS.md "Speed").
+  const deployment = deploymentId();
+  if (deployment && (await run((tx) => claimDeployWarm(tx, deployment)).catch(() => false))) await kickDeployWarm(await appUrl());
   // Date reminders (birthdays, renewals…) enroll their contacts first, once a day per workflow.
   await runDateTriggers(run).catch((error) => console.error("date triggers failed", error));
   await runStaleDealTriggers(run).catch((error) => console.error("stale deal triggers failed", error));

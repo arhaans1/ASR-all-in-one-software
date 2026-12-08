@@ -912,8 +912,9 @@ once the page is published:
 Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't start a function or touch the database.
 Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the app's own files), the proxy's matcher,
 `apps/web/src/app/cdn/` (cached copies), `packages/core/src/public-cache.ts`, `apps/web/src/lib/public-cache.ts`,
-`apps/web/src/lib/cdn-internal.ts`, `packages/core/src/html-speed.ts`, migrations `0844_public_cache.sql` and
-`0846_public_warm_targets.sql`.
+`apps/web/src/lib/cdn-internal.ts`, `packages/core/src/html-speed.ts`, `apps/web/src/form-lite/` with
+`apps/web/scripts/build-form-lite.mjs` (the light form), migrations `0844_public_cache.sql`,
+`0846_public_warm_targets.sql` and `0847_deploy_warm.sql`.
 
 - **No function for a plain visit:** a GET for `/` or `/<slug>` on a host that isn't one of the app's own addresses is
   rewritten by Vercel's routing (`clientDomainRewrites`, before the proxy) to `/cdn/site/<host>/<slug>` (`_` is the
@@ -943,15 +944,36 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
 - **Warming:** after a purge (publishing, or the tick), the server waits two seconds and asks each live address of the
   account once (`app.public_warm_targets`: verified domains and published pages, newest 40), so the first real visitor
   gets a HIT. These requests run no page scripts, so they record no visits. `PUBLIC_CACHE_WARM=off` turns it off.
+  **After every deploy** too: a new deployment starts with an empty cache, so the first tick on it claims the deployment
+  (`app.deploy_warm_claim`, once per deployment id, whichever instance gets there first) and starts `/api/jobs/warm`
+  (CRON_SECRET), which asks every live address of every account once (`app.public_warm_all`, newest 500, six at a time,
+  within four and a half minutes).
 - **Pages load faster as served** (the page's saved HTML isn't changed): Google Fonts stylesheets and `@import`s on
   website pages become non-blocking preloads with `display=swap`, with a preconnect to Google's font servers, and the first
   large image (not a logo or icon) gets `fetchpriority="high"` unless the page set its own priority or lazy loading.
-  Sections pages load their fonts the same non-blocking way.
+  Images after it load lazily (`loading="lazy"`, unless the page chose). Images in the project's public storage
+  (`media`, `branding`) get a `srcset` of resized WebP copies from `/api/thumb` (640–1920 px, cached for a year:
+  file names change when an image does), on website and sections pages; not the hero (its copy would be made on the
+  first visit, delaying the largest paint), logos, icons or small images. Sections pages load their fonts the same
+  non-blocking way.
 - **Timing headers:** every response from `/cdn/site` has `server-timing: render;dur=…;desc="cached copy made <time>"`
   (the time the copy was made, so an old date means a HIT), alongside Vercel's `x-vercel-cache`. Pages drawn per visit
   (`/site`) answer `x-asr-cache: BYPASS` and `server-timing` with the database and total time.
 - **On the client's own domain:** the proxy marks the visits it sends to `/site` and `/p` with the account
   (`x-asr-client-domain`, with the server's key), so those routes know the page may run its tracking code without asking
   the database again.
-- **Pop-up forms:** `forms.js` loads up to three of the page's pop-up forms out of sight once the page has loaded and
-  is idle, and shows the loaded one when a button is clicked. A closed pop-up stays loaded unless it was submitted.
+- **Pop-up forms:** `forms.js` loads up to three of the page's pop-up forms out of sight on the visitor's first scroll,
+  tap, key or mouse move (or when they point at a pop-up button), else three seconds after the page loaded and then when
+  the browser is idle, so the form never competes with the page's own loading. It shows the loaded one when a button
+  is clicked (one that isn't loaded yet loads at once).
+- **The light form:** pop-ups and embeds (`/cdn/form/<form>/<popup|embed>/<look>`) aren't a Next.js page: the route
+  answers a small HTML document with the form already rendered (Preact, `renderToString`), the form's stylesheet inline
+  (Tailwind built from the form's own files only) and one script, `/_asr/form-lite.<hash>.js` (about 41 KB gzipped,
+  budget 50 KB, checked by `build-form-lite.mjs --check` in `next build` and by `test/form-lite.test.ts`), which takes
+  over that HTML. It's the same `PublicForm` the app uses, built with Preact instead of React, so every form feature
+  works the same. Phone numbers: countries and dial codes are built in; libphonenumber's metadata
+  (`/_asr/phone-meta.<hash>.json`, 19 KB gzipped) is fetched once the form shows, and until then numbers get a rough
+  length check (the server checks them again). Without a theme font, the form uses the device's sans-serif instead of
+  downloading the app's font. Files under `/_asr/` are cached for a year (their names carry a hash) and are never
+  rewritten or sent through the proxy. The outputs are built before `next dev`, `next build`, typecheck and tests, and
+  aren't committed. A closed pop-up stays loaded unless it was submitted.

@@ -55,20 +55,34 @@ export function warmAccountPages(subAccountIds: string[]) {
   }
 }
 
-/** Fetches each address once, a few at a time. Exported for the tests. */
-export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch) {
+/** Fetches each address once, a few at a time, within the time budget; answers how many it asked for. */
+export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch, options: { parallel?: number; budgetMs?: number } = {}) {
   const queue = [...urls];
+  const until = Date.now() + (options.budgetMs ?? 50_000);
+  let done = 0;
   const worker = async () => {
-    for (let url = queue.shift(); url; url = queue.shift()) {
+    for (let url = queue.shift(); url && Date.now() < until; url = queue.shift()) {
       try {
         const res = await fetcher(url, { headers: { "user-agent": "ASR-cache-warm/1.0", accept: "text/html" }, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(WARM_TIMEOUT_MS) });
         await res.body?.cancel();
       } catch {
         // A slow or failing page: the next visitor renders it, as without warming.
       }
+      done += 1;
     }
   };
-  await Promise.all(Array.from({ length: Math.min(WARM_PARALLEL, queue.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(options.parallel ?? WARM_PARALLEL, queue.length) }, worker));
+  return done;
 }
+
+/** Starts warming every live page (a new deployment's cache is empty); the warm route runs on its own. */
+export async function kickDeployWarm(origin: string) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return;
+  await fetch(`${origin}/api/jobs/warm`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(1500) }).catch(() => undefined);
+}
+
+/** This deployment's id (a new one on every deploy), or "" outside Vercel. */
+export const deploymentId = () => process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || "";
 
 export { domainCacheTag, siteCacheTag };
