@@ -21,6 +21,8 @@ export type IntakeField = {
 } & (
   | { kind: "text" | "email" | "tel" | "url" | "textarea" }
   | { kind: "select"; options: { value: string; label: string }[]; defaultValue?: string }
+  /** Several choices (an agency's own question): the answer is a list of option values. */
+  | { kind: "multiselect"; options: { value: string; label: string }[] }
   | { kind: "checkbox" }
   /** `examples` are placeholder rows: that many rows show from the start, each with its example (docs/ONBOARDING-REVAMP.md §3). */
   | { kind: "table"; columns: IntakeColumn[]; maxRows: number; examples?: Record<string, string>[] }
@@ -240,6 +242,8 @@ const fieldSchema = (f: IntakeField): z.ZodTypeAny | null => {
       return z.string().trim().max(8000);
     case "select":
       return z.enum(["", ...f.options.map((o) => o.value)] as [string, ...string[]]);
+    case "multiselect":
+      return z.array(z.enum(f.options.map((o) => o.value) as [string, ...string[]])).max(f.options.length).transform((v) => [...new Set(v)]);
     case "checkbox":
       return z.boolean();
     case "table": {
@@ -252,8 +256,8 @@ const fieldSchema = (f: IntakeField): z.ZodTypeAny | null => {
 };
 
 /** Checks one section's answers: known fields only, each the right type and length. Logins are dropped. */
-export function parseIntakeSection(sectionKey: string, values: unknown): Record<string, unknown> {
-  const section = INTAKE_SECTIONS.find((s) => s.key === sectionKey);
+export function parseIntakeSection(sectionKey: string, values: unknown, sections: readonly IntakeSection[] = INTAKE_SECTIONS): Record<string, unknown> {
+  const section = sections.find((s) => s.key === sectionKey);
   if (!section) throw new Error(`Unknown intake section: ${sectionKey}`);
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const f of section.fields) {
@@ -271,11 +275,20 @@ const valueOf = (answers: IntakeAnswers, section: IntakeSection, field: IntakeFi
   return v === undefined && field.kind === "select" ? field.defaultValue : v;
 };
 
-/** Whether a section applies to these answers (Section E only without a paid programme). */
-export function sectionShown(section: IntakeSection, answers: IntakeAnswers): boolean {
+/**
+ * Whether a section applies to these answers (Section E only without a paid programme). The question it depends on is
+ * looked up in the account's form, or in the built-in one when the agency left that section out (its default applies).
+ */
+export function sectionShown(section: IntakeSection, answers: IntakeAnswers, sections: readonly IntakeSection[] = INTAKE_SECTIONS): boolean {
   if (!section.showIf) return true;
-  const other = INTAKE_SECTIONS.find((s) => s.key === section.showIf!.section);
-  const field = other?.fields.find((f) => f.key === section.showIf!.field);
+  const find = (list: readonly IntakeSection[]) => {
+    const sec = list.find((s) => s.key === section.showIf!.section);
+    const field = sec?.fields.find((f) => f.key === section.showIf!.field);
+    return sec && field ? { sec, field } : null;
+  };
+  const found = find(sections) ?? find(INTAKE_SECTIONS);
+  const other = found?.sec;
+  const field = found?.field;
   const v = other && field ? valueOf(answers, other, field) : undefined;
   return section.showIf.equals.includes(String(v ?? ""));
 }
@@ -307,16 +320,17 @@ const fieldFilled = (answers: IntakeAnswers, section: IntakeSection, field: Inta
  * How much of each section that applies is answered, and the overall percent. Logins count once saved (`saved`).
  * The payment section counts two things: the gateway chosen, and the keys or the login shared (gatewayShared).
  */
-export function intakeProgress(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = []): { percent: number; sections: SectionProgress[] } {
+export function intakeProgress(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = [], form: readonly IntakeSection[] = INTAKE_SECTIONS): { percent: number; sections: SectionProgress[] } {
   const sections: SectionProgress[] = [];
   let answered = 0;
   let total = 0;
-  for (const s of INTAKE_SECTIONS) {
-    if (!sectionShown(s, answers)) continue;
+  for (const s of form) {
+    if (!sectionShown(s, answers, form)) continue;
     const counted = s.fields.filter((f) => f.counted && fieldShown(s, f, answers));
     let done = counted.filter((f) => fieldFilled(answers, s, f, saved)).length;
-    if (s.key === "payment") {
-      counted.push(s.fields.find((f) => f.kind === "gateway_secret")!);
+    const gateway = s.key === "payment" ? s.fields.find((f) => f.kind === "gateway_secret") : undefined;
+    if (gateway) {
+      counted.push(gateway);
       if (gatewayShared(answers, saved)) done += 1;
     }
     sections.push({ key: s.key, title: s.title, answered: done, total: counted.length, complete: done === counted.length });
@@ -345,8 +359,9 @@ export type IntakeUpload = { id: string; kind: IntakeUploadKind; name: string; u
 export const isIntakeUploadKind = (v: unknown): v is IntakeUploadKind => typeof v === "string" && v in INTAKE_UPLOADS;
 export type IntakeStepKey = (typeof INTAKE_STEP_KEYS)[number];
 
-/** The question sections that make up "fill in the worksheet" (access sections have their own steps). */
-const WORKSHEET_SECTIONS = ["contact", "business", "audience", "method", "positioning", "offer", "starting"];
+/** The access sections: each has its own onboarding step; every other section is part of "fill in the worksheet". */
+export const ACCESS_SECTIONS = ["domain", "payment", "meta"] as const;
+const isAccessSection = (key: string) => (ACCESS_SECTIONS as readonly string[]).includes(key);
 
 /**
  * Which of the client's onboarding steps the intake covers so far.
@@ -356,11 +371,11 @@ const WORKSHEET_SECTIONS = ["contact", "business", "audience", "method", "positi
  * - meta_access: they confirmed partner access.
  * - upload_logo / upload_images / upload_testimonials: at least one file of that kind added from the form.
  */
-export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean, uploaded: readonly IntakeUploadKind[] = []): IntakeStepKey[] {
-  const progress = intakeProgress(answers, saved);
+export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean, uploaded: readonly IntakeUploadKind[] = [], form: readonly IntakeSection[] = INTAKE_SECTIONS): IntakeStepKey[] {
+  const progress = intakeProgress(answers, saved, form);
   const complete = (key: string) => progress.sections.find((s) => s.key === key)?.complete ?? false;
   const done: IntakeStepKey[] = [];
-  if (submitted || progress.sections.filter((s) => WORKSHEET_SECTIONS.includes(s.key)).every((s) => s.complete)) done.push("fill_worksheet");
+  if (submitted || progress.sections.filter((s) => !isAccessSection(s.key)).every((s) => s.complete)) done.push("fill_worksheet");
   // With the login route the registrar login and password are counted questions, so "complete" includes them.
   if (complete("domain")) done.push("domain_access");
   if (gatewayShared(answers, saved)) done.push("payment_gateway");
@@ -376,11 +391,11 @@ export type IntakeAnswerItem = { key: string; label: string; value: string } | {
 export type IntakeSectionView = { key: string; title: string; answered: number; total: number; complete: boolean; items: IntakeAnswerItem[] };
 
 /** The answered questions of every section that applies, in form order, with labels (select values become their labels). */
-export function intakeAnswersView(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = []): IntakeSectionView[] {
-  const progress = intakeProgress(answers, saved);
+export function intakeAnswersView(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = [], form: readonly IntakeSection[] = INTAKE_SECTIONS): IntakeSectionView[] {
+  const progress = intakeProgress(answers, saved, form);
   const out: IntakeSectionView[] = [];
-  for (const s of INTAKE_SECTIONS) {
-    if (!sectionShown(s, answers)) continue;
+  for (const s of form) {
+    if (!sectionShown(s, answers, form)) continue;
     const p = progress.sections.find((x) => x.key === s.key);
     const items: IntakeAnswerItem[] = [];
     for (const f of s.fields) {
@@ -394,6 +409,7 @@ export function intakeAnswersView(answers: IntakeAnswers, saved: readonly Intake
       let value = "";
       if (f.kind === "checkbox") value = v === true ? "Yes" : "";
       else if (f.kind === "select") value = f.options.find((o) => o.value === v)?.label ?? "";
+      else if (f.kind === "multiselect") value = Array.isArray(v) ? f.options.filter((o) => v.includes(o.value)).map((o) => o.label).join(", ") : "";
       else if (typeof v === "string") value = v.trim();
       if (value) items.push({ key: f.key, label: f.label, value });
     }
