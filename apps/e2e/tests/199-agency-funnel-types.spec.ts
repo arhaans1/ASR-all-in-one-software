@@ -9,6 +9,8 @@ test("agency funnel types: add one with its tasks, archive a built-in, launch a 
   await page.goto(`/agency/${agencyId}/client-delivery`);
   await expect(page.getByText("Built-in list: your first change makes it your own copy")).toBeVisible();
   await expect(page.getByTestId("funnel-type-cam")).toBeVisible();
+  await expect(page.getByTestId("funnel-type-lead_gen")).toContainText("Lead generation");
+  await expect(page.getByTestId("funnel-type-blank")).toContainText("Start from scratch");
 
   // A new type with no tasks opens its editor.
   await page.getByRole("button", { name: "New funnel type" }).click();

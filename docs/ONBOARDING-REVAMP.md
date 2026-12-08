@@ -28,6 +28,8 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 | `long_form_call` | Long-form call booking | Long-form Call Booking Funnel |
 | `cam` | CAM | CAM Funnel |
 | `lead_magnet` | Lead magnet | Lead Magnet Funnel |
+| `lead_gen` | Lead generation | Lead Generation Funnel |
+| `blank` | Start from scratch | Custom Funnel |
 
 - `packages/core/src/project-templates.ts` holds the list and one task template per type. Every template starts with
   the same **Client Onboarding** phase, now only the seven things the intake collects: worksheet, logo, photos,
@@ -291,6 +293,10 @@ Built (PR 6, migrations 0506, 0507): funnel types and task templates.
   because every project gets the shared Client Onboarding phase first). Audited.
 - No rows means the built-in list (`BUILTIN_FUNNEL_TYPES` in `@asr/core/project-templates`), so existing agencies see no
   change. The first change (add, edit, archive, reorder) copies the built-in list into the agency's rows.
+- Built-in types added later (Lead generation and Start from scratch, migration 0636) reach agencies on the built-in list
+  at once. An agency with its own copy sees "Add Lead generation" / "Add Start from scratch" under its list
+  (`addBuiltinFunnelType`, MCP `add_builtin_agency_funnel_type`; `list_agency_funnel_types` returns `missingBuiltin`),
+  which adds the type at the end with its built-in key and template, or brings back an archived copy.
 - `app.set_funnel_type` accepts only the agency's live types (`app.funnel_type_ok`); an account keeps its current type
   if the agency later archives it. `app.funnel_type_name(sub)` gives the client's screens the type's name. The
   `funnel_type` checks on `sub_accounts` and `projects` are now a key pattern instead of a fixed list.
@@ -301,7 +307,7 @@ Built (PR 6, migrations 0506, 0507): funnel types and task templates.
   funnel type picker (new client account, Project overview, the agency's account cards and projects) lists the agency's
   live types.
 - MCP: `list_agency_funnel_types`, `get_agency_funnel_type`, `create_agency_funnel_type`, `update_agency_funnel_type`,
-  `archive_agency_funnel_type`, `reorder_agency_funnel_types`; `create_client_account`, `set_funnel_type` and
+  `archive_agency_funnel_type`, `reorder_agency_funnel_types`, `add_builtin_agency_funnel_type`; `create_client_account`, `set_funnel_type` and
   `launch_project` take any of the agency's keys.
 - Not yet (follow-up): per-task start offset and duration, default assignee role and "depends on". Phases carry the due
   offset for now.

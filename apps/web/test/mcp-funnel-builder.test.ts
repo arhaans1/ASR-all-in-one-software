@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // replaced: checks admin-only access, what's passed to core and the reply.
 vi.mock("server-only", () => ({}));
 const calls: unknown[] = [];
+let refs: { kind: string; id: string; name: string }[] = [];
 let steps: { id: string; key: string; name: string; kind: string; pageId: string | null; slug: string | null; url: string | null }[] = [];
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
@@ -12,6 +13,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     addFunnelStep: async (_tx: unknown, _scope: unknown, _f: string, input: unknown) => (calls.push(["add", input]), { id: "new", pageId: "p-new" }),
     duplicateFunnelStep: async (_tx: unknown, _scope: unknown, _f: string, id: string) => (calls.push(["duplicate", id]), { id: "copy" }),
     removeFunnelStep: async (_tx: unknown, _s: string, _f: string, id: string, opts: unknown) => (calls.push(["remove", id, opts]), { removed: id, pageKept: "p1" }),
+    funnelStepReferences: async (_tx: unknown, _s: string, _f: string, id: string) => (calls.push(["refs", id]), refs),
     moveFunnelStep: async (_tx: unknown, _s: string, _f: string, id: string, to: number) => (calls.push(["move", id, to]), []),
     publishFunnelStepPage: async (_tx: unknown, _s: string, _f: string, id: string) => void calls.push(["publish", id]),
     instantiateFunnelTemplate: async (_tx: unknown, _scope: unknown, input: { type: string; name: string }) => (calls.push(["create", input.type]), { id: "f-new", name: input.name }),
@@ -94,15 +96,19 @@ describe("MCP funnel builder tools", () => {
     expect(calls).toEqual([]);
   });
 
-  it("duplicate_funnel_step and remove_funnel_step (with force)", async () => {
+  it("duplicate_funnel_step and remove_funnel_step (references first, then force)", async () => {
     const t = setup("admin");
     await t("duplicate_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP });
-    const out = (await t("remove_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP, force: true })) as { removed: string; pageKept: string };
+    refs = [{ kind: "form", id: "f1", name: "Opt-in" }];
+    expect(await t("remove_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP })).toMatchObject({ removed: false, references: refs });
+    expect(await t("remove_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP, force: true })).toMatchObject({ removed: true });
+    refs = [];
     expect(calls).toEqual([
       ["duplicate", STEP],
+      ["refs", STEP],
+      ["refs", STEP],
       ["remove", STEP, { force: true }],
     ]);
-    expect(out).toMatchObject({ removed: STEP, pageKept: "p1" });
   });
 
   it("only admins can add, duplicate or remove steps", async () => {
