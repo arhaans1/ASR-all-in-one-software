@@ -1,6 +1,6 @@
 ---
 title: Support inbox and support team
-summary: Answer tickets from agencies and client accounts, add staff-only notes, assign tickets, set their status, and manage the support team.
+summary: Answer tickets and help chats from agencies and client accounts, add staff-only notes, assign them, set their status, and manage the support team.
 area: admin
 position: 35
 ---
@@ -21,7 +21,8 @@ access from the agency (see [Owner visits and support access](/help/admin-owner-
 - **Notifications** at the top list what's new for you: **New ticket** (sent to everyone on the team), **Customer
   replied** (to the person it's assigned to, or everyone while nobody has it) and **Assigned to you**. Opening a ticket
   clears its notices; **Mark all read** clears them all. Notices you haven't read after 2 minutes are also emailed to you.
-- Tabs: **Open** (waiting on us), **Waiting on customer**, **Solved** and **All**. Open and waiting show their counts.
+- Tabs: **Open** (waiting on us), **Waiting on customer**, **Solved**, **With the assistant** and **All**. Open and
+  waiting show their counts.
 - Filter by who it's **Assigned to** (Anyone, Me, Nobody, or a person), and search by words in the subject or a ticket
   number (for example `1042` or `#1042`). Click **Filter**.
 - Each row shows the subject and number (and **High priority** when the customer ticked urgent), who sent it and from
@@ -43,6 +44,21 @@ To leave something for the team only, tick **Note for staff only (not sent)** be
 **Note: staff only** label, are never emailed, and never shown to the customer. A note doesn't change the status.
 
 When the customer replies (in the app or by email), the ticket goes back to **Open**.
+
+## Help chats
+
+People ask the help assistant from **Ask for help** in their menu. While only the assistant is answering, the chat
+stays under **With the assistant**, and nobody is told. You can read those chats to see what people ask and which
+answers fell short (often a sign a help article needs work).
+
+When they click **Talk to a person**, the chat moves to **Open**, everyone on the team gets a **Chat needs a person**
+notice, and the row is marked **Chat**. Answer it like a ticket: your reply shows in their chat panel within a few
+seconds, and is emailed to them as well. If they click **Raise a ticket**, it becomes an ordinary ticket and they get the
+usual ticket emails.
+
+The assistant's answers show as **Assistant** with the guides it linked. It's paid for by the platform (the
+`SUPPORT_AI_API_KEY` setting) and answers up to 50 questions a day per person. Without the key, it lists the matching
+guides and offers a person.
 
 ## Status, priority and assignment
 
@@ -71,7 +87,7 @@ Everyone on the team can also open the super admin panel, so add only people you
 
 ## Use it from AI apps (MCP)
 
-- `list_support_inbox`: the inbox, with counts (status, assigned, search).
+- `list_support_inbox`: the inbox, with counts (status, assigned, search; `bot` for chats with the assistant).
 - `get_support_ticket`: one ticket with its messages and notes.
 - `reply_support_ticket`: reply to the customer (and set the status).
 - `add_support_note`: a note for staff only.

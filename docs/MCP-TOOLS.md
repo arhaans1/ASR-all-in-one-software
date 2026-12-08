@@ -237,6 +237,7 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 |---|---|
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
 | `duplicate_funnel` | `funnel_id`: a draft copy named "<name> (copy)" with its own pages (drafts at addresses based on the new name), forms (paused), automations (drafts), pipeline and webinar, every id and link swapped, like Duplicate in the app. Returns the copy's id, link and steps. |
+| `copy_funnel_to_account` | `funnel_id`, `target_sub_account_id` (another client account of the same agency; admin of both): the same copy as `duplicate_funnel`, made there, keeping the name and page addresses. The offer product, calendar and Meta dataset are cleared and checkout / upsell steps lose their product; `gaps` lists what to set again. Returns the copy's id, account, link and steps. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
 
 ## Page sections
@@ -389,7 +390,9 @@ in the database, as in the app.
 | Tool | What it does |
 |---|---|
 | `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
-| `list_support_tickets` | Tickets you can see (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
+| `ask_support` | Ask ASR's help assistant (`question`; a new chat needs `sub_account_id` or `agency_id`, the next questions `conversation_id`). Answers from the help articles: `answer`, `articles`, `confident`, `suggest_human`. Once a person has the chat it returns its `status` only (they answer in the app and by email). |
+| `request_human_support` | Hand a chat (`conversation_id`) to ASR's support team; `as_ticket` turns it into a ticket. |
+| `list_support_tickets` | Tickets you can see, and chats handed to a person (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
 | `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
 | `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
 | `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |

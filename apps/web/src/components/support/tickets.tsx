@@ -88,7 +88,20 @@ function authorLabel(m: SupportMessage, thread: SupportThread, viewer: Viewer, s
 }
 
 /** The conversation, oldest first. Staff notes are only ever loaded for staff (row-level security). */
-export function TicketMessages({ thread, messages, viewer, staffNames = new Map() }: { thread: SupportThread; messages: SupportMessage[]; viewer: Viewer; staffNames?: Map<string, string> }) {
+export function TicketMessages({
+  thread,
+  messages,
+  viewer,
+  staffNames = new Map(),
+  helpBase,
+}: {
+  thread: SupportThread;
+  messages: SupportMessage[];
+  viewer: Viewer;
+  staffNames?: Map<string, string>;
+  /** Where help articles open (`…/help` or `/admin/help/a`), for the guides the assistant linked. */
+  helpBase?: string;
+}) {
   return (
     <ol className="space-y-3" aria-label="Messages">
       {messages.map((m) => (
@@ -106,6 +119,16 @@ export function TicketMessages({ thread, messages, viewer, staffNames = new Map(
                 <span className="ml-auto">{formatWhen(m.createdAt)}</span>
               </div>
               <div className="text-sm whitespace-pre-wrap text-ink">{m.body}</div>
+              {helpBase && m.articleSlugs.length ? (
+                <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                  <span className="text-muted">Guides:</span>
+                  {m.articleSlugs.map((slug) => (
+                    <Link key={slug} href={`${helpBase}/${slug}`} className="text-brand hover:underline">
+                      {slug}
+                    </Link>
+                  ))}
+                </p>
+              ) : null}
             </Card>
           )}
         </li>

@@ -32,7 +32,7 @@ export default async function SupportThreadPage({ params }: { params: Promise<{ 
       <PageHeader title={thread.subject} description={`#${thread.number} · ${thread.kind === "chat" ? "Chat" : "Ticket"} · opened ${formatWhen(thread.createdAt)}`} actions={<StatusBadge status={thread.status} viewer="staff" />} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="space-y-4">
-          <TicketMessages thread={thread} messages={messages} viewer="staff" staffNames={names} />
+          <TicketMessages thread={thread} messages={messages} viewer="staff" staffNames={names} helpBase="/admin/help/a" />
           <Card className="p-4">
             <StaffReplyForm action={staffReplyAction.bind(null, thread.id)} />
           </Card>

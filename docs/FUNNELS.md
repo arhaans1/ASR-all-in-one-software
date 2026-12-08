@@ -115,6 +115,18 @@ A page's head / body code comes along only if the person may add custom code (`f
 funnel limit applies. All as the signed-in admin (RLS). Contacts, deals, submissions, stats and A/B tests stay with the
 original, which isn't changed.
 
+## Copying a funnel to another client account
+
+**Copy to account** in the funnel's header (admins; shown when the agency has another client account the person
+manages with Funnels turned on) or the MCP tool `copy_funnel_to_account` runs `copyFunnelToAccount` (funnels.ts): the
+same copy as Duplicate, made in the other account. It keeps the funnel's name, its forms' and automations' names and
+its page addresses (made unique there), and the copies' links point at the other account's pages. Only accounts of the
+same agency are offered, and the person must manage both (RLS checks every row written). Things that belong to the
+first account don't come along: the offer product, booking calendar and Meta dataset in the settings are cleared, and
+checkout / upsell steps lose their product; the toast (or `gaps` over MCP) says what to set again. The automations are
+drafts, so check their messages and sender (WhatsApp number, email domain) before publishing. Links to pages outside the
+funnel and custom values aren't changed. The plan's funnel limit applies in the other account.
+
 ## Publishing
 
 `publishFunnel` checks that the event time is set and in the future (and the Zoom or Meet link for
@@ -397,17 +409,6 @@ browser (Pixel) with the same event id, so Meta counts each once.
   when its trigger overlaps an automatic event; nothing is suppressed silently.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
 
-## Copying a section to another page
-
-Like GoHighLevel's copy and paste between pages: hover a section in the page editor and click **Copy to another
-page** (the clipboard button next to Duplicate). Pick one of the account's other section pages and **At the end** or
-**At the top**. The page's latest edits are saved first, then a copy of the section (with a new id) is added to the
-other page's **draft**, so nothing changes on its live page until it's published; the toast's **Open it** goes there.
-Website (HTML) pages aren't offered, and a page already at 40 sections is refused. The section keeps its settings, so
-a form or booking section points at the same form or calendar; a button that opens the page's popup form opens the
-other page's popup (set one up there if it has none). Over MCP: `copy_section` (`from_page_id`, `section_id`,
-`to_page_id`, optional `position`, 0 = top).
-
 ## Gallery, logos, map, header menu and footer sections
 
 Sections for pages built from sections (Pages → a page → **Add section**), like GoHighLevel's image gallery,
@@ -484,28 +485,6 @@ change, remove). The AI page builder can write and rewrite this section (with no
 
 The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
 `update_page`.
-
-## Tabs, image slider and dividers
-
-- **Tabs:** an optional heading and up to 6 tabs, each a label and its text ("Who it's for", "What you get", "How it
-  works"). Visitors click a tab, or use the arrow keys, Home and End once a tab has focus; screen readers hear real
-  tabs. The AI page builder can write this section.
-- **Image slider:** an optional heading and up to 12 pictures (link, description for screen readers, optional
-  caption), one at a time with previous and next arrows and a dot per picture. **Move to the next picture every 5 seconds**
-  turns on autoplay; it pauses while the pointer or keyboard focus is on the slider, and is off for visitors who ask
-  their device for less motion and inside the editor. Pictures without a link are left out of the live page. Not for
-  the AI builder (it needs real pictures).
-- **Divider / space:** **Show** a thin line, three dots or just space, with **Space** small, medium or large, to
-  separate sections. Not for the AI builder.
-
-## Reviews section
-
-**Reviews** shows the account's own reviews on the page: the newest ones the team chose to show in Reputation (**Show on
-website**), each allowed by the customer on their rating page (docs/REPUTATION.md "Reviews widget"). Settings: a
-heading and **How many reviews** (1 to 24). Cards have the stars, the customer's words, first name and last initial,
-and the month. The live page leaves the section out until there's a review to show (or while Reputation is off); the
-editor says what to do instead. Read signed out through `app.public_reviews` (`loadPageReviews` in
-`apps/web/src/lib/page-forms.ts`). Not for the AI builder (real customers' words only).
 
 ## Section backgrounds
 
