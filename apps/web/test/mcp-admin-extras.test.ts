@@ -36,6 +36,15 @@ vi.mock("@asr/core", async (importOriginal) => {
       if (canDelete) posts.delete(id);
       return canDelete ? "https://x.supabase.co/storage/v1/object/public/media/acc/community/a.webp" : null;
     },
+    listAuditLog: async (_tx: unknown, scope: unknown, opts: unknown) => {
+      calls.push({ name: "listAuditLog", args: [scope, opts] });
+      return [
+        { id: "e1", at: new Date("2026-12-01T10:00:00Z"), actorName: "Asha", impersonatorName: null, action: "update", entityType: "contacts", entityId: "c1", subAccountId: SUB, subAccountName: "Smile", label: "Ravi", changed: ["Phone"], summary: "updated contact" },
+        { id: "e2", at: new Date("2026-12-01T09:00:00Z"), actorName: "Ravi", impersonatorName: "Owner", action: "insert", entityType: "workflows", entityId: "w1", subAccountId: SUB, subAccountName: "Smile", label: null, changed: [], summary: "added automation" },
+      ];
+    },
+    getAgencyUsage: async () => ({ plan: "starter", counts: { subAccounts: 2, contacts: 900, seats: 4, pendingInvites: 1 }, metered: { whatsapp: 12 }, periodStart: new Date("2026-12-01T00:00:00Z") }),
+    emailUsageByAccount: async () => [{ subAccountId: SUB, name: "Smile", sent: 40 }, { subAccountId: "x", name: "Other", sent: 2 }],
     removeCommunityImage: async (url: unknown, s: string) => void calls.push({ name: "removeCommunityImage", args: [url, s] }),
   };
 });
@@ -99,5 +108,29 @@ describe("MCP admin extras", () => {
     canDelete = false;
     await expect(setup()("delete_community_post")({ post_id: POST })).rejects.toThrow(/can't delete this post/);
     expect(called("removeCommunityImage")).toHaveLength(1);
+  });
+
+  it("reads the activity log of an agency, an account or a contact, with the next page's cursor", async () => {
+    const out = (await setup()("get_activity_log")({ agency_id: AG, limit: 2 })) as { entries: Record<string, unknown>[]; nextBefore: string | null };
+    expect(called("listAuditLog")[0]!.args[0]).toEqual({ agencyId: AG });
+    expect(out.nextBefore).toBe("e2");
+    expect(out.entries[0]).toMatchObject({ who: "Asha", summary: "updated contact", item: "Ravi", changed: ["Phone"] });
+    expect(out.entries[1]).toMatchObject({ asSomeoneElse: { realPerson: "Owner" } });
+    await setup()("get_activity_log")({ contact_id: POST, action: "update", limit: 50 });
+    expect(called("listAuditLog")[1]!.args).toEqual([{ agencyId: AG, contactId: POST }, { limit: 50, before: undefined, actorUserId: undefined, action: "update", entityType: undefined }]);
+    expect(((await setup()("get_activity_log")({ limit: 50 })) as { nextBefore: unknown }).nextBefore).toBeNull();
+    expect(called("listAuditLog")[2]!.args[0]).toEqual({ agencyId: AG, subAccountId: SUB });
+    await expect(setup()("get_activity_log")({ agency_id: SUB, limit: 50 })).rejects.toThrow(/not a member/);
+  });
+
+  it("shows the plan's usage with built-in emails summed across accounts", async () => {
+    expect(await setup()("get_agency_usage")({ agency_id: AG })).toMatchObject({
+      plan: "Starter",
+      seats: { used: 5, pendingInvites: 1, limit: 15 },
+      contacts: { used: 900, limit: 25000 },
+      emails: { used: 42, limit: 25000 },
+      whatsapp: { used: 12, limit: 2000 },
+      aiRequests: { used: 0, limit: 2000 },
+    });
   });
 });

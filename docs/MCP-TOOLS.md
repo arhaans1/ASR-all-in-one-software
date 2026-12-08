@@ -676,3 +676,5 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `remove_agency_member` | Agency owners remove someone else from the agency team. |
 | `reorder_custom_fields` | Puts custom fields in the order of the keys given; other fields keep their places. |
 | `delete_community_post` | Deletes a community post with its comments and uploaded image (moderators or its writer). |
+| `get_activity_log` | Who changed what, newest first: the whole agency (`agency_id`), one client account (admins) or one contact's history; filters by person, action and item type, paged with `before`. |
+| `get_agency_usage` | The agency's plan and this month's use of it: client accounts, seats, contacts, built-in emails, WhatsApp and AI requests. |

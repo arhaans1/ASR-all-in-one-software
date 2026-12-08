@@ -1,10 +1,15 @@
 import "server-only";
 import {
+  canManage,
   deletePost,
+  emailUsageByAccount,
   getAgencyAccess,
+  getAgencyUsage,
   getPost,
   listAgencyTeam,
+  listAuditLog,
   listCustomFields,
+  planOf,
   removeAgencyMember,
   removeCommunityImage,
   reorderCustomFields,
@@ -93,5 +98,71 @@ export function adminExtraTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  tool(
+    "get_activity_log",
+    "Who changed what, newest first (the Activity page): with agency_id the whole agency, else one client account (admins), or one contact's history with contact_id. Filter by user_id, action (insert / update / delete) or entity_type (e.g. contacts, opportunities, workflows). For older entries pass the last entry's id as before.",
+    {
+      agency_id: z.uuid().optional(),
+      sub_account_id: z.uuid().optional(),
+      contact_id: z.uuid().optional(),
+      user_id: z.uuid().optional(),
+      action: z.enum(["insert", "update", "delete"]).optional(),
+      entity_type: z.string().regex(/^[a-z_]{1,60}$/).optional(),
+      before: z.uuid().optional(),
+      limit: z.number().int().min(1).max(200).default(50),
+    },
+    async ({ agency_id, sub_account_id, contact_id, user_id, action, entity_type, before, limit }) => {
+      let scope: { agencyId: string; subAccountId?: string; contactId?: string };
+      if (agency_id && !sub_account_id && !contact_id) {
+        if (!(await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agency_id)))) throw new UserFacingError("You're not a member of that agency.");
+        scope = { agencyId: agency_id };
+      } else {
+        const a = await ctx.account(sub_account_id);
+        if (!canManage(a.level)) throw new UserFacingError("Only admins can see the activity log.");
+        scope = contact_id ? { agencyId: a.scope.agencyId, contactId: contact_id } : { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId };
+      }
+      const rows = await ctx.as((tx) => listAuditLog(tx, scope, { limit, before, actorUserId: user_id, action, entityType: entity_type }));
+      return {
+        entries: rows.map((r) => ({
+          id: r.id,
+          at: r.at,
+          who: r.actorName,
+          asSomeoneElse: r.impersonatorName ? { realPerson: r.impersonatorName } : undefined,
+          summary: r.summary,
+          item: r.label,
+          changed: r.changed.length ? r.changed : undefined,
+          entityType: r.entityType,
+          entityId: r.entityId,
+          account: r.subAccountName,
+        })),
+        nextBefore: rows.length === limit ? rows.at(-1)!.id : null,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_agency_usage",
+    "The agency's plan and this month's usage against it (Plan & usage page): client accounts, team seats with pending invitations, contacts, built-in emails, WhatsApp messages and AI requests. A null limit is unlimited.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      if (!(await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agency_id)))) throw new UserFacingError("You're not a member of that agency.");
+      const [u, email] = await Promise.all([ctx.as((tx) => getAgencyUsage(tx, agency_id)), ctx.as((tx) => emailUsageByAccount(tx, { agencyId: agency_id }))]);
+      const plan = planOf(u.plan);
+      return {
+        plan: plan.label,
+        since: u.periodStart,
+        clientAccounts: { used: u.counts.subAccounts, limit: plan.subAccounts },
+        seats: { used: u.counts.seats + u.counts.pendingInvites, pendingInvites: u.counts.pendingInvites, limit: plan.seats },
+        contacts: { used: u.counts.contacts, limit: plan.contacts },
+        emails: { used: email.reduce((n, r) => n + r.sent, 0), limit: plan.email, note: "Built-in (Amazon SES) sends; a client's own mail server doesn't count" },
+        whatsapp: { used: u.metered.whatsapp ?? 0, limit: plan.whatsapp },
+        aiRequests: { used: u.metered.ai_requests ?? 0, limit: plan.ai_requests },
+        url: `${ctx.origin}/agency/${agency_id}/usage`,
+      };
+    },
+    { readOnly: true },
   );
 }
