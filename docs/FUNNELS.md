@@ -297,9 +297,12 @@ really watched for the set time → the booking calendar with qualifying questio
   and Stripe when the funnel is made, and **gateway** (`update_paid_vsl_funnel`, or the product's provider in
   Payments, or the funnel's Settings tab → **Payment gateway**) switches it to another connected one. PayU, Cashfree
   and Instamojo return through `/pay/return` like the others, so the thank-you reference and the paid automations
-  work the same (docs/PAYMENTS.md). While the product's gateway isn't connected, the funnel page shows a warning
-  (`funnelGatewayWarning`), the create dialog says to connect one, and `publishFunnel` still goes live but returns
-  the warning (shown after Publish, and as `warning` from MCP `publish_funnel`), since the checkout can't take payments.
+  work the same (docs/PAYMENTS.md). Connecting or removing a gateway, and publishing, move funnel products whose
+  gateway isn't connected to the first connected one (`alignFunnelProductGateways`), so connecting PayU later is
+  enough. While no gateway is connected, the funnel page shows a warning (`funnelGatewayWarning`), the create dialog
+  says to connect one, `publishFunnel` still goes live but returns the warning (shown after Publish, and as `warning`
+  from MCP `publish_funnel`), MCP `get_funnel` returns it as `paymentWarning` and `get_paid_vsl_funnel` as
+  `payment.warning`; the checkout itself says payments aren't set up yet and names no gateway.
 - **The watch page** has a "VSL watch" section. It opens only for a paid order for the funnel's product (from that
   reference) or the contact's own signed watch link (`?v=`, sent by W2 and available as `{{funnel.watch_link}}`).
   Anyone else sees the locked message. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
@@ -307,13 +310,20 @@ really watched for the set time → the booking calendar with qualifying questio
 - **Watch time** is counted in the browser only while it plays and is in view, sent every ~15 s to
   `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
   60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels
-  module; only the server writes). When it reaches the unlock time (the section's own minutes, else the funnel's
-  **Book button after**, else 10 min; whole seconds: minutes may be decimal, `0.5` is 30 s, and the settings field
-  also takes `m:ss`) the button appears, a note is added to the contact and the unlock tag
+  module; only the server writes). When it reaches the unlock time the button appears, a note is added to the contact and the unlock tag
   (`fn-pvsl-watched`) starts W3 and moves the deal to Watched.
+- **The Book button's delay** has one stored value: the funnel's `bookAfterMinutes` (whole seconds; minutes may be
+  decimal, `0.5` is 30 s, and the field also takes `m:ss`; 10 min if unset). It's edited on the **watch page**: in the
+  page editor, the locked video section's settings ("Show the button after") read and write the funnel's value, save it
+  straight away (not with the page draft) and the live watch page uses it at once. Funnel → Settings only shows it, and
+  saving that form leaves it alone. MCP: `update_paid_vsl_funnel`'s `book_after_minutes` (and its alias
+  `player.unlock_minutes`) set it; `get_paid_vsl_funnel` returns it as `settings.bookAfterMinutes` and
+  `watch.player.effectiveUnlockMinutes`. A watch section's own `unlockMinutes` counts only on a page outside a funnel;
+  on a funnel's watch page it's cleared whenever the page is saved (`app.vsl_watch_page` ignores it there too).
 - **Owner preview**: admins get **Preview watch page** on the funnel page. It opens the signed-in draft preview
   (`/preview/<account>/<page>`, the person's own session and RLS), which plays the locked video with the funnel's
-  video link and delay without paying. Watch time is counted in the browser only and nothing is saved.
+  video link and delay without paying. Watch time is counted in the browser only and nothing is saved. To check it
+  without signing in (or to send it to someone), use a signed preview link (below).
 - **Placeholder copy**: messages still marked `[EDIT]` are skipped by the automation runner (logged as not sent),
   however the automation was switched on, so placeholder text never reaches contacts.
 - **Booking**: the booking page uses the funnel's calendar; its booking questions are the qualifying questions.
@@ -322,6 +332,43 @@ really watched for the set time → the booking calendar with qualifying questio
   `set_paid_vsl_followup` (the abandoned-payment follow-up), `list_paid_vsl_leads`, `list_paid_vsl_payments`,
   `get_vsl_watch_progress`; `list_funnels` (type `paid_vsl_call`), `publish_funnel` and `delete_funnel` work as for
   every funnel.
+
+## Checkout on your domain
+
+A funnel's checkout looks and lives like the rest of the funnel:
+
+- **Same address.** Forms, the pop-up and the payment return keep the links stored on the app's address (made before
+  a domain is attached, and used in emails), but when the visitor is on the account's own verified domain, the
+  redirect is moved onto it as it's followed (`linkOnClientDomain`, `linkForRequest`): the form's submit and headless
+  submit replies, and `/pay/return`'s thank-you and offer redirects. `/pay/<product>` and the other shared paths are
+  served on every domain, and the account's own pages `/p/<account>/<slug>` become `/<slug>`. Anything else (other
+  sites, other accounts' pages, the app) is left alone, and nothing moves to a plain http address.
+- **Same look.** The checkout of a funnel's product (its own product, or the product it sells) takes the theme of the
+  funnel's first section page (`app.product_funnel_look`, trusted server step): brand colour, light / dark, fonts and
+  theme tokens, as `--ck-*` variables (`lib/checkout-look.ts`) read by the checkout card and form; buttons use the
+  gradient, button text and corners, and the card the surface and radius. Products outside a funnel keep the plain
+  checkout.
+- **The funnel's gateway.** "Secure payment by …" names the gateway the product uses (Razorpay, PayU, …), and only once
+  it is connected. Without one the checkout says payments aren't set up yet (`getPublicProduct`'s `unavailable`:
+  `no_gateway`, `inactive` or `no_webhook`), and MCP flags it (see Paid VSL call booking above).
+- **Phone country.** Its phone field starts on the account's country (docs/FORMS.md "Phone country").
+
+## Preview links
+
+`get_preview_link` (MCP) gives a signed link to a page's saved draft that opens without signing in or paying:
+`/preview/<account>/<page>?pt=<token>`. Use it for drafts and for steps that are locked for visitors, such as a Paid
+VSL watch page (the video plays, the Book button unlocks after the funnel's delay, nothing is saved). Give `page_id`,
+or `funnel_id` and `step` (key, name or id); a checkout step returns its public checkout. Links last 24 hours by
+default (`expires_hours`, at most 168).
+
+- The token names the page and its expiry, signed with a key only for these links (`page-preview-links.ts`), so it
+  opens that page of that account and nothing else; a person needs the funnels module to make one, and only for
+  pages they can read.
+- The page is read with `app.preview_page` (trusted server step) once the link checks out; the proxy lets `/preview`
+  through without a session only when the request carries `pt`. Website (HTML) pages are served as written at
+  `/preview/<account>/<page>/html` in the same sandbox as when published, without tracking. Both are `noindex`.
+- Expired or changed links show "This preview link has expired". Forms, bookings and order forms on a preview are
+  real, as in the signed-in preview.
 
 ## Tracking (Meta Pixel, Conversions API, head / body code)
 

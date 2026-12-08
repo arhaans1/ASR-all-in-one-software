@@ -1,4 +1,5 @@
 import { countryFromHeader } from "@asr/core/phone";
+import { formPhoneCountry } from "@/components/forms/hosted-form-view";
 import { headers } from "next/headers";
 import { getPublicForm } from "@asr/core";
 import { decodeFields } from "@asr/core/tracking";
@@ -38,7 +39,8 @@ export default async function HostedForm({ params, searchParams }: { params: Pro
       popup={embed && sp.asr_popup === "1"}
       style={typeof sp.asr_style === "string" ? sp.asr_style : null}
       parentTracking={parent && typeof sp.asr_trk === "string" ? decodeFields(sp.asr_trk) : undefined}
-      defaultCountry={countryFromHeader((await headers()).get("x-vercel-ip-country"))}
+      // The form's own country, else the client account's (its time zone), else the visitor's (docs/FORMS.md "Phone country").
+      defaultCountry={(await formPhoneCountry(form)) ?? countryFromHeader((await headers()).get("x-vercel-ip-country"))}
     />
   );
 }

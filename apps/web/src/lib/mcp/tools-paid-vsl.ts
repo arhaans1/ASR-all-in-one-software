@@ -103,7 +103,7 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
           heading: z.string().max(200).optional(),
           subheading: z.string().max(500).nullable().optional(),
           video_url: z.string().max(1000).nullable().optional().describe("null: use the funnel's video link"),
-          unlock_minutes: z.number().min(0).max(600).nullable().optional().describe("Minutes (0.5 = 30 s); null: use the funnel's book_after_minutes"),
+          unlock_minutes: z.number().min(0).max(600).nullable().optional().describe("Same as book_after_minutes (the funnel setting is the one source of truth for the Book button): a number sets it; the section keeps no value of its own"),
           cta_label: z.string().max(60).optional(),
           unlock_tag: z.string().max(50).nullable().optional().describe("Tag added when the button unlocks (starts the 'watched' automation); default fn-pvsl-watched"),
           locked_text: z.string().max(300).nullable().optional(),

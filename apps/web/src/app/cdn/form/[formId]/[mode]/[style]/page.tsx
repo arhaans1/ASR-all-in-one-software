@@ -3,7 +3,7 @@ import { getDatabase, withAnon } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { HostedFormView } from "@/components/forms/hosted-form-view";
+import { formPhoneCountry, HostedFormView } from "@/components/forms/hosted-form-view";
 import { tagPublicRender } from "@/lib/public-cache";
 
 // The edge-cached pop-up / embedded form (docs/FUNNELS.md "Speed"): the same for every visitor of a page.
@@ -33,5 +33,5 @@ export default async function CachedForm({ params }: { params: Params }) {
   const form = await load(p.formId);
   if (form) await tagPublicRender([siteCacheTag(form.subAccountId)], PUBLIC_PAGE_REVALIDATE);
   if (!form || (p.mode !== "popup" && p.mode !== "embed") || !/^(-|[A-Za-z0-9_-]{1,3000})$/.test(p.style)) notFound();
-  return <HostedFormView form={form} embed parent popup={p.mode === "popup"} style={p.style === "-" ? null : p.style} cached />;
+  return <HostedFormView form={form} embed parent popup={p.mode === "popup"} style={p.style === "-" ? null : p.style} defaultCountry={(await formPhoneCountry(form)) ?? undefined} cached />;
 }

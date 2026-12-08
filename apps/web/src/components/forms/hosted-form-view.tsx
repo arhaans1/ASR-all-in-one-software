@@ -1,11 +1,18 @@
-import type { CountryCode } from "@asr/core/phone";
+import { isCountryCode, type CountryCode } from "@asr/core/phone";
 import { decodePageLook, fontStack, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
-import type { PublicForm as PublicFormData, TrackingValues } from "@asr/core";
+import { accountPhoneCountry, type PublicForm as PublicFormData, type TrackingValues } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { EmbedHeight } from "@/components/forms/embed-height";
 import { PublicForm } from "@/components/forms/public-form";
 import { TrackerScript } from "@/components/tracker-script";
 import { cn } from "@/components/ui/cn";
 import { toClientForm } from "@/lib/page-forms";
+
+/** The form's own phone country, else the client account's (its time zone); null leaves it to the visitor's. */
+export async function formPhoneCountry(form: PublicFormData): Promise<CountryCode | null> {
+  if (isCountryCode(form.settings.phoneCountry)) return form.settings.phoneCountry as CountryCode;
+  return (await accountPhoneCountry((fn) => withService(getDatabase(), fn), form.subAccountId)) ?? null;
+}
 
 /** The header above a pop-up form uses the form's font; without a theme font, a sans-serif like the form's own. */
 const POPUP_DEFAULT_FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';

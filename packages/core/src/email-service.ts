@@ -584,6 +584,9 @@ async function subAccountLogoUrl(tx: UserTx, subAccountId: string): Promise<stri
   return fromTable ?? null;
 }
 
+/** Collapses runs of spaces, tabs and line breaks into one space. */
+export const oneLine = (v: string) => v.replace(/\s+/g, " ").trim();
+
 export type EmailResult = { ok: true; providerId: string | null; via: EmailProvider; from: string } | { ok: false; error: string };
 
 /** Sends one email for a sub-account with its chosen service. Never throws for delivery problems. */
@@ -592,6 +595,9 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   if (!s) return { ok: false, error: "Account not found" };
   if (s.suppressed) return { ok: false, error: "Not sent: this address bounced before or marked your emails as spam." };
 
+  // Names are shown on one line: a stored "Yash  Get Paid Clients" (two spaces) reads as one space.
+  s.business_name = oneLine(s.business_name);
+  s.from_name = s.from_name == null ? null : oneLine(s.from_name) || null;
   const subject = m.subject || (m.test ? `Test email from ${s.business_name}` : "");
   const copies = await sendableCopies(tx, m);
   let body = m.body;

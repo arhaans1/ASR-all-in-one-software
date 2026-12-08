@@ -87,7 +87,8 @@ export async function createFunnelAction(subAccountId: string, input: { type: st
   }, "createFunnel");
 }
 
-export async function saveFunnelSettingsAction(subAccountId: string, funnelId: string, settings: FunnelSettings): Promise<DataResult<null>> {
+/** Saves the settings form. Without bookAfterMinutes the "Book your call" delay is kept (it's edited on the watch page). */
+export async function saveFunnelSettingsAction(subAccountId: string, funnelId: string, settings: Omit<FunnelSettings, "bookAfterMinutes"> & { bookAfterMinutes?: number }): Promise<DataResult<null>> {
   return runDataAction(async () => {
     const scope = await adminScope(subAccountId);
     await asUser((tx) => saveFunnelSettings(tx, scope, funnelId, settings));

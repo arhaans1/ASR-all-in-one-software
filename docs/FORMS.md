@@ -430,6 +430,15 @@ and font (or the page's, with Match page), so the pop-up box is one colour with 
 (from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
 
+## Phone country
+
+Phone fields start on a country the visitor can change. In order: the form's own **phone country** (`phoneCountry`,
+two letters, MCP `create_form` / `update_form` `phone_country`; null clears it), else the client account's country
+from its time zone (`countryFromTimeZone`: Asia/Kolkata → India; `accountPhoneCountry` reads it with
+`app.account_time_zones`), else the visitor's country from the hosting header, else India. This applies to the hosted
+form and pop-ups (`/f/<form>`, also inside forms.js), forms on pages, the checkout's phone field, and the booking
+page (the calendar's time zone). Zones that name no country (UTC) fall through to the visitor's.
+
 ## QR codes
 
 Share links have a **QR code** button: a form's link (Share card), funnel pages (next to Copy), published website

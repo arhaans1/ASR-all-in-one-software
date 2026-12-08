@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, productChoices, siteFormPath, visibleModules, type BrandKit, type GlobalSection } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
@@ -78,11 +78,14 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   const formList = choices.formList;
   const calendarList = canCalendars ? choices.calendarList : [];
   const productList = choices.productList;
-  const [forms, calendars, checkouts, reviews] = await Promise.all([
+  // A funnel's watch page: its "Book your call" delay is the funnel's one stored value.
+  const hasWatch = page.content.sections.some((s) => s.type === "vsl_watch");
+  const [forms, calendars, checkouts, reviews, bookDelay] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
     loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
     loadPageCheckouts(subAccountId, page.content, productList.map((p) => p.id)),
     loadPageReviews(subAccountId, page.content, true),
+    hasWatch ? asUser((tx) => watchPageBookDelay(tx, subAccountId, page.id)) : Promise.resolve(null),
   ]);
 
   return (
@@ -115,6 +118,7 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         checkouts={checkouts}
         productOptions={productList}
         brandColors={choices.kit?.colors ?? []}
+        bookDelay={bookDelay}
         globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
       />
     </>

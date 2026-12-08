@@ -24,6 +24,10 @@ import {
   getFunnel,
   getForm,
   getPage,
+  pagePreviewPath,
+  pagePreviewToken,
+  PREVIEW_LINK_DEFAULT_HOURS,
+  PREVIEW_LINK_MAX_HOURS,
   cleanPopupImage,
   copyFunnelToAccount,
   copySectionToPage,
@@ -40,6 +44,7 @@ import {
   replaceFunnelStepPage,
   publishFunnelStepPage,
   publishFunnel,
+  funnelGatewayWarning,
   publishPage,
   saveFunnelSettings,
   setFunnelChecklistItem,
@@ -578,11 +583,15 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     { readOnly: true },
   );
 
-  tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist.", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
+  tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist. paymentWarning is set when its checkout can't take payments yet (no payment gateway connected, or not the product's).", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
     const a = await ctx.account(sub_account_id);
-    const f = await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, funnel_id));
+    const [f, paymentWarning] = await ctx.as(async (tx) => {
+      const f = await getFunnel(tx, a.scope.subAccountId, funnel_id);
+      return [f, f ? await funnelGatewayWarning(tx, a.scope.subAccountId, f.assets.productId || f.settings.offerProductId).catch(() => null) : null] as const;
+    });
     if (!f) throw new UserFacingError("No funnel with that id.");
     return {
+      paymentWarning,
       id: f.id,
       name: f.name,
       type: f.type,
@@ -598,6 +607,49 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       url: funnelUrl(a.scope.subAccountId, f.id),
     };
   }, { readOnly: true });
+
+  tool(
+    "get_preview_link",
+    "A signed link that opens a page's saved draft without signing in or paying (docs/FUNNELS.md \"Preview links\"): drafts, and funnel steps locked for visitors, e.g. a Paid VSL watch page (its video plays here and the Book button unlocks after the funnel's book_after_minutes, nothing is saved). Give page_id, or funnel_id with step (the step's key such as watch / booking, its name or its id). Works for section pages and website (HTML) pages. The link expires after expires_hours (default 24, at most 168). A checkout step returns its checkout link (already public). Anyone with the link can see the draft until it expires: share it only with people who should.",
+    {
+      ...subArg,
+      page_id: z.uuid().optional(),
+      funnel_id: z.uuid().optional(),
+      step: z.string().min(1).max(120).optional().describe("With funnel_id: the step's key (landing, sales, watch, booking, confirmation, …), name or id"),
+      expires_hours: z.number().int().min(1).max(PREVIEW_LINK_MAX_HOURS).optional().describe(`Hours the link works (default ${PREVIEW_LINK_DEFAULT_HOURS})`),
+    },
+    async ({ sub_account_id, page_id, funnel_id, step, expires_hours }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const sub = a.scope.subAccountId;
+      let pageId = page_id ?? null;
+      if (!pageId) {
+        if (!funnel_id || !step) throw new UserFacingError("Give page_id, or funnel_id with step.");
+        const f = await ctx.as((tx) => getFunnel(tx, sub, funnel_id));
+        if (!f) throw new UserFacingError("No funnel with that id.");
+        const want = step.trim().toLowerCase();
+        const s = f.steps.find((x) => x.id === want || x.key.toLowerCase() === want) ?? f.steps.find((x) => x.name.trim().toLowerCase() === want);
+        if (!s) throw new UserFacingError(`No step "${step}" in this funnel. Its steps: ${f.steps.map((x) => x.key).join(", ")}.`);
+        if (!s.pageId) {
+          const productId = f.assets.productId || f.settings.offerProductId;
+          if (s.kind === "checkout" && productId) return { kind: "checkout", step: s.key, url: `${ctx.origin}/pay/${productId}`, note: "The checkout is public: no preview link is needed." };
+          throw new UserFacingError("That step has no page to preview.");
+        }
+        pageId = s.pageId;
+      }
+      // Read as the person (RLS): only pages they can see get a link.
+      const page = await ctx.as((tx) => getPage(tx, sub, pageId!));
+      if (!page) throw new UserFacingError("No page with that id.");
+      const { token, expiresAt } = pagePreviewToken(page.id, expires_hours ?? PREVIEW_LINK_DEFAULT_HOURS);
+      return {
+        kind: page.content.html !== undefined ? "html" : "sections",
+        page: { id: page.id, title: page.title, published: page.publishedAt !== null },
+        url: `${ctx.origin}${pagePreviewPath(sub, page.id, token)}`,
+        expiresAt: expiresAt.toISOString(),
+      };
+    },
+    { readOnly: true },
+  );
 
   tool(
     "update_funnel",
