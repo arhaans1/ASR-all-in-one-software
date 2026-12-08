@@ -1,0 +1,1 @@
+ALTER TABLE "workflows" ADD COLUMN "send_window" jsonb;

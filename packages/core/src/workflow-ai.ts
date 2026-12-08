@@ -136,6 +136,14 @@ function normaliseSteps(raw: unknown, known: Set<string>): unknown[] {
     }
     if (step.type === "if_else") {
       step.yes = Array.isArray(step.yes) ? step.yes.map(fix) : [];
+      step.branches = Array.isArray(step.branches)
+        ? step.branches.map((b: unknown, k: number) => {
+            const br = b && typeof b === "object" ? { ...(b as Record<string, unknown>) } : {};
+            if (typeof br.id !== "string" || !br.id.trim() || used.has(br.id)) br.id = `${String(step.id)}_b${k + 1}`;
+            used.add(br.id as string);
+            return { ...br, steps: Array.isArray(br.steps) ? br.steps.map(fix) : [] };
+          })
+        : [];
       step.no = Array.isArray(step.no) ? step.no.map(fix) : [];
     }
     return step;

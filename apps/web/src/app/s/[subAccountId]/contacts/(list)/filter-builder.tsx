@@ -67,6 +67,7 @@ export function FilterBuilder({
   fields,
   people,
   pipelines,
+  objects = [],
   subAccountId,
 }: {
   base: string;
@@ -79,6 +80,8 @@ export function FilterBuilder({
   people: Option[];
   /** Pipelines and their stages (empty without the Opportunities module: no deal filter). */
   pipelines: { id: string; name: string; stages: { id: string; name: string }[] }[];
+  /** The account's custom objects (docs/CONTACTS.md "Custom objects"): filter by a linked record. */
+  objects?: { id: string; name: string; primaryLabel: string; fields: { key: string; label: string }[] }[];
   /** Shows "Find with AI" at the top of the dialog. */
   subAccountId?: string;
 }) {
@@ -220,6 +223,48 @@ export function FilterBuilder({
                         </option>
                       ))}
                     </Select>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {objects.length ? (
+            <div>
+              <p className="mb-1.5 text-sm font-medium text-ink">Custom object records</p>
+              <div className="grid gap-2 sm:grid-cols-4">
+                <Select
+                  aria-label="Custom object"
+                  value={f.record?.objectId ?? ""}
+                  onChange={(e) => set("record", e.target.value ? { objectId: e.target.value, none: f.record?.none } : undefined)}
+                >
+                  <option value="">Any (records or not)</option>
+                  {objects.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </Select>
+                {f.record ? (
+                  <>
+                    <Select aria-label="Has a record" value={f.record.none ? "none" : "has"} onChange={(e) => set("record", { ...f.record!, none: e.target.value === "none" || undefined })}>
+                      <option value="has">Has a record</option>
+                      <option value="none">Has no record</option>
+                    </Select>
+                    <Select aria-label="Record field" value={f.record.key ?? ""} onChange={(e) => set("record", { ...f.record!, key: e.target.value || undefined })}>
+                      <option value="">Any record</option>
+                      {(() => {
+                        const o = objects.find((x) => x.id === f.record?.objectId);
+                        return o ? [{ key: "$name", label: o.primaryLabel }, ...o.fields].map((fd) => (
+                          <option key={fd.key} value={fd.key}>
+                            Where {fd.label} is…
+                          </option>
+                        )) : null;
+                      })()}
+                    </Select>
+                    {f.record.key ? (
+                      <Input aria-label="Record field value" value={f.record.value ?? ""} maxLength={200} placeholder="Value" onChange={(e) => set("record", { ...f.record!, value: e.target.value || undefined })} />
+                    ) : null}
                   </>
                 ) : null}
               </div>

@@ -4,6 +4,7 @@ import {
   addFunnelStep,
   canManage,
   deleteFunnel,
+  duplicateFunnel,
   funnelStepReferences,
   moveFunnelStep,
   publishFunnelStepPage,
@@ -31,6 +32,18 @@ async function adminScope(subAccountId: string) {
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) throw new UserFacingError("Only admins can create and change funnels.");
   return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+}
+
+/** "Duplicate" on a funnel (docs/FUNNELS.md "Duplicating a funnel"): a draft copy with its own pages, forms and automations; opens it. */
+export async function duplicateFunnelAction(subAccountId: string, funnelId: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const scope = await adminScope(subAccountId);
+    id = (await asUser((tx) => duplicateFunnel(tx, scope, funnelId))).id;
+    revalidatePath(base(subAccountId));
+  });
+  if (state?.error) return state;
+  redirect(`${base(subAccountId)}/${id}`);
 }
 
 export async function createFunnelAction(subAccountId: string, input: { type: string; name: string; settings: Partial<FunnelSettings> }): Promise<DataResult<string>> {

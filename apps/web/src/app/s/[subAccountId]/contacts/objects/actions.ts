@@ -7,16 +7,25 @@ import {
   deleteObjectRecord,
   getCustomObject,
   getObjectRecord,
+  importObjectRecords,
+  linkableObjectRecords,
+  linkedObjectRecords,
   linkRecordContacts,
+  linkRecordTo,
   objectFieldDefs,
   setCustomObjectFields,
   unlinkRecordContact,
+  unlinkRecordFrom,
   updateCustomObject,
   updateObjectRecord,
   UserFacingError,
   type ObjectFieldInput,
+  type ObjectImportResult,
+  type ObjectImportRow,
+  type RecordLinkKind,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { redirect } from "next/navigation";
 import { rawCustomValues } from "@/components/custom-field-input";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -142,4 +151,67 @@ export async function unlinkRecordContactAction(subAccountId: string, recordId: 
   });
   if (result?.ok) refresh(subAccountId);
   return result;
+}
+
+const linkKind = z.enum(["deal", "company"]);
+/** Deals live under Opportunities: refresh the board too. */
+const refreshLinks = (subAccountId: string, kind: RecordLinkKind) => {
+  refresh(subAccountId);
+  if (kind === "deal") revalidatePath(`/s/${subAccountId}/opportunities`);
+};
+
+/** From a record's page: link one deal or company. From a deal or company: link one record (`recordId` in the form). */
+export async function linkRecordToAction(subAccountId: string, kind: RecordLinkKind, recordId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  const k = linkKind.parse(kind);
+  const result = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    const record = recordId ?? formText(form, "recordId");
+    const target = formText(form, "targetId");
+    await asUser((tx) => linkRecordTo(tx, { agencyId: ctx.agency.id, subAccountId }, record, k, [target]));
+  });
+  if (result?.ok) refreshLinks(subAccountId, k);
+  return result;
+}
+
+export async function unlinkRecordFromAction(subAccountId: string, recordId: string, kind: RecordLinkKind, targetId: string): Promise<ActionState> {
+  const k = linkKind.parse(kind);
+  const result = await runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    await asUser((tx) => unlinkRecordFrom(tx, subAccountId, recordId, k, targetId));
+  });
+  if (result?.ok) refreshLinks(subAccountId, k);
+  return result;
+}
+
+export type LinkedRecords = {
+  records: { id: string; name: string; objectId: string; objectName: string }[];
+  choices: { id: string; name: string; pluralName: string }[];
+  canEdit: boolean;
+};
+
+/** For the deal panel on the board (a client component): the deal's records and the ones it can be linked to. */
+export async function dealRecordsAction(subAccountId: string, dealId: string): Promise<LinkedRecords | null> {
+  try {
+    const ctx = await requireModule(subAccountId, "contacts");
+    const canEdit = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit");
+    return await asUser(async (tx) => ({
+      records: await linkedObjectRecords(tx, subAccountId, "deal", dealId),
+      choices: canEdit ? await linkableObjectRecords(tx, subAccountId, "deal", dealId) : [],
+      canEdit,
+    }));
+  } catch {
+    // No Contacts module (or the deal is gone): the panel shows nothing.
+    return null;
+  }
+}
+
+/** Import records from CSV rows parsed in the browser. */
+export async function importRecordsAction(subAccountId: string, objectId: string, rows: ObjectImportRow[]): Promise<{ error?: string; result?: ObjectImportResult }> {
+  let result: ObjectImportResult | undefined;
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    result = await asUser((tx) => importObjectRecords(tx, { agencyId: ctx.agency.id, subAccountId }, objectId, rows));
+  });
+  if (state?.ok) refresh(subAccountId);
+  return { error: state?.error, result };
 }

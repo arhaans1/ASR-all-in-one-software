@@ -1,4 +1,4 @@
-import { contactNotes, contacts, opportunities, profiles, type UserTx } from "@asr/db";
+import { contactNotes, contacts, customObjectRecordContacts, customObjectRecords, opportunities, profiles, type UserTx } from "@asr/db";
 import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
@@ -130,6 +130,19 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
     if (d.status) conds.push(sql`o.status = ${d.status}`);
     const exists = sql`exists (select 1 from ${opportunities} o where ${sql.join(conds, sql` and `)})`;
     filters.push(d.none ? sql`not ${exists}` : exists);
+  }
+  if (opts.record) {
+    // Records the person can see (row-level security: Contacts module); a field condition needs both key and value.
+    const r = opts.record;
+    const conds: SQL[] = [sql`l.contact_id = ${contacts.id}`, sql`cr.object_id = ${r.objectId}`];
+    if (r.key && r.value) {
+      if (r.key === "$name") conds.push(sql`lower(btrim(cr.name)) = lower(${r.value})`);
+      else
+        conds.push(sql`(lower(btrim(cr.values ->> ${r.key})) = lower(${r.value}) or (jsonb_typeof(cr.values -> ${r.key}) = 'array'
+          and exists (select 1 from jsonb_array_elements_text(cr.values -> ${r.key}) e where lower(e) = lower(${r.value}))))`);
+    }
+    const exists = sql`exists (select 1 from ${customObjectRecordContacts} l join ${customObjectRecords} cr on cr.id = l.record_id where ${sql.join(conds, sql` and `)})`;
+    filters.push(r.none ? sql`not ${exists}` : exists);
   }
   for (const c of opts.fields ?? []) {
     const v = fieldValue(c.key);

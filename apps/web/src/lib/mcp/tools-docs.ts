@@ -12,6 +12,9 @@ import {
   docToDocx,
   docToPdf,
   docsStorageAsServer,
+  docImagePath,
+  storeInlineDocImages,
+  type DocsServerStorage,
   downloadDocFile,
   downloadPublicFile,
   serverStorageConfigured,
@@ -38,6 +41,7 @@ import {
   UserFacingError,
   type DocFormat,
 } from "@asr/core";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { docAccess } from "@/lib/docs";
 import { requireModuleAccess } from "./access";
@@ -51,7 +55,7 @@ const docIdArg = z.uuid().describe("Doc id from list_docs or create_doc");
  * as an editable doc (Markdown or HTML), read docs back as Markdown, and update or append to them. Runs as the person
  * (row-level security: docs.view reads, docs.edit writes, docs.delete bins), and the audit trigger logs it.
  */
-type Deps = { storage?: () => ReturnType<typeof docsStorageAsServer> | null; download?: typeof downloadPublicFile };
+type Deps = { storage?: () => DocsServerStorage | null; download?: typeof downloadPublicFile };
 
 export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
   const storage = deps.storage ?? (() => (serverStorageConfigured() ? docsStorageAsServer() : null));
@@ -64,6 +68,25 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
     return a;
   }
   const url = (sub: string, id: string) => `${ctx.origin}/s/${sub}/docs/${id}`;
+
+  // Files are stored with the server key (no Supabase session here) only after the bucket's own insert rule (docs.edit)
+  // passed for the person (CLAUDE.md); the doc itself is written as the person.
+  async function fileStorage(sub: string): Promise<DocsServerStorage | null> {
+    const s = storage();
+    if (!s) return null;
+    if (!(await ctx.as((tx) => canAddDocFiles(tx, sub)))) throw new UserFacingError("You can read docs in this client account but not write them.");
+    return s;
+  }
+  /** Images inside the content (data: links) go to the doc's folder of the doc-images bucket. */
+  async function storeImages(sub: string, docId: string, html: string): Promise<{ html: string; paths: string[]; s: DocsServerStorage | null }> {
+    if (!/<img\b[^>]*\ssrc="data:/i.test(html)) return { html, paths: [], s: null };
+    const s = await fileStorage(sub);
+    if (!s) return { html, paths: [], s: null };
+    return { ...(await storeInlineDocImages(html, sub, docId, (path, data) => s.putImage(path, data))), s };
+  }
+  async function undoImages(stored: { paths: string[]; s: DocsServerStorage | null }) {
+    if (stored.s && stored.paths.length) await stored.s.removeImages(stored.paths);
+  }
 
   async function out(sub: string, id: string, format: DocFormat | "none" = "markdown") {
     const d = await ctx.as((tx) => getDoc(tx, sub, id));
@@ -141,7 +164,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "create_doc",
-    "Create an editable doc from Markdown (default), HTML or plain text, e.g. landing page copy, a proposal or meeting notes. Headings, bold/italic, lists, - [ ] checklists, tables, links, images (https), quotes, code and dividers are kept; anything else is dropped. Without a title, the first heading names it. If a doc with exactly this title already exists (and isn't in the bin), its content is replaced instead (a version of the old content is kept; created: false), unless on_existing is \"new\". Returns the doc's id and link.",
+    "Create an editable doc from Markdown (default), HTML or plain text, e.g. landing page copy, a proposal or meeting notes. Headings, bold/italic, lists, - [ ] checklists, tables, links, images (https, or PNG/JPEG/GIF/WebP data: images, which are stored as image files), quotes, code and dividers are kept; anything else is dropped. Without a title, the first heading names it. If a doc with exactly this title already exists (and isn't in the bin), its content is replaced instead (a version of the old content is kept; created: false), unless on_existing is \"new\". Returns the doc's id and link.",
     {
       ...subArg,
       title: z.string().max(200).optional(),
@@ -156,19 +179,27 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       const sub = a.scope.subAccountId;
       const fmt = format ?? "markdown";
       const wanted = title?.trim() ? cleanDocTitle(title) : null;
-      const result = await ctx.as(async (tx) => {
-        if (wanted && on_existing !== "new") {
-          const same = (await listDocs(tx, sub, { query: wanted, limit: 200 })).find((d) => d.title === wanted && (folder_id === undefined || d.folderId === folder_id));
+      const same =
+        wanted && on_existing !== "new"
+          ? await ctx.as(async (tx) => (await listDocs(tx, sub, { query: wanted, limit: 200 })).find((d) => d.title === wanted && (folder_id === undefined || d.folderId === folder_id)))
+          : undefined;
+      const id = same?.id ?? randomUUID();
+      const stored = await storeImages(sub, id, docContentToHtml(content, fmt));
+      try {
+        await ctx.as(async (tx) => {
           if (same) {
-            await saveDoc(tx, a.scope, same.id, { html: docContentToHtml(content, fmt) });
+            await saveDoc(tx, a.scope, same.id, { html: stored.html });
             await reanchorDocComments(tx, sub, same.id);
-            return { id: same.id, created: false };
+            return;
           }
-        }
-        const made = await createDoc(tx, a.scope, { title: wanted, content, format: fmt, folderId: folder_id ?? null, libraryFolder: library_folder ?? null });
-        return { id: made.id, created: true };
-      });
-      return { created: result.created, ...(await out(sub, result.id, "none")) };
+          const body = stored.paths.length ? { content: stored.html, format: "html" as const, source: fmt === "markdown" ? ("markdown" as const) : fmt === "html" ? ("html" as const) : undefined } : { content, format: fmt };
+          await createDoc(tx, a.scope, { id, title: wanted, ...body, folderId: folder_id ?? null, libraryFolder: library_folder ?? null });
+        });
+      } catch (e) {
+        await undoImages(stored);
+        throw e;
+      }
+      return { created: !same, ...(await out(sub, id, "none")) };
     },
   );
 
@@ -190,21 +221,31 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       if (!!link === !!base64) throw new UserFacingError("Pass either url or base64.");
       const got = link ? await downloadDocFile(link, deps.download) : { data: decodeBase64File(base64!), name: "", source: "docx" as const };
       const name = (file_name?.trim() || got.name || "Document.docx").replace(/[\u0000-\u001f]/g, "").slice(0, 200);
-      const converted = await convertDocx(got.data);
-      // The Word file is stored with the server key (no Supabase session here) only after the docs bucket's own insert
-      // rule (docs.edit) passed for the person; the doc itself is created as the person.
-      const s = storage();
+      // The Word file and its images are stored with the server key, after the bucket rule passed (fileStorage).
+      const s = await fileStorage(sub);
+      const docId = randomUUID();
+      const imagePaths: string[] = [];
+      const storeImage = s
+        ? async (webp: Buffer) => {
+            const path = docImagePath(sub, docId);
+            const link = await s.putImage(path, webp);
+            imagePaths.push(path);
+            return link;
+          }
+        : undefined;
       let original: { path: string; name: string } | null = null;
-      if (s) {
-        if (!(await ctx.as((tx) => canAddDocFiles(tx, sub)))) throw new UserFacingError("You can read docs in this client account but not write them.");
-        original = { path: docOriginalPath(sub, name), name };
-        await s.put(original.path, got.data);
-      }
       let made: { id: string; comments: number };
+      let converted: Awaited<ReturnType<typeof convertDocx>>;
       try {
-        made = await ctx.as((tx) => createImportedDoc(tx, a.scope, converted, { title, fileName: name, source: got.source, folderId: folder_id ?? null, libraryFolder: library_folder ?? null, original }));
+        converted = await convertDocx(got.data, { storeImage });
+        if (s) {
+          original = { path: docOriginalPath(sub, name), name };
+          await s.put(original.path, got.data);
+        }
+        made = await ctx.as((tx) => createImportedDoc(tx, a.scope, converted, { id: docId, title, fileName: name, source: got.source, folderId: folder_id ?? null, libraryFolder: library_folder ?? null, original }));
       } catch (e) {
         if (original) await s!.remove(original.path);
+        if (imagePaths.length) await s!.removeImages(imagePaths);
         throw e;
       }
       return {
@@ -218,7 +259,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "update_doc",
-    "Change a doc: a new title and/or content (Markdown by default, or HTML / text). mode replace (default) swaps the whole body; append adds the content at the end; prepend at the start. Pass base_revision (from get_doc) to refuse the change if someone edited the doc since you read it. A version of the doc is kept in its history. Comments stay: open ones whose quoted text is still in the doc keep their highlight.",
+    "Change a doc: a new title and/or content (Markdown by default, or HTML / text). mode replace (default) swaps the whole body; append adds the content at the end; prepend at the start. Pass base_revision (from get_doc) to refuse the change if someone edited the doc since you read it. data: images in the content are stored as image files. A version of the doc is kept in its history. Comments stay: open ones whose quoted text is still in the doc keep their highlight.",
     {
       ...subArg,
       doc_id: docIdArg,
@@ -233,20 +274,30 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       const sub = a.scope.subAccountId;
       if (title === undefined && content === undefined) throw new UserFacingError("Pass a new title, content, or both.");
       const fmt = format ?? "markdown";
-      await ctx.as(async (tx) => {
-        if (base_revision !== undefined) {
-          const d = await getDoc(tx, sub, doc_id);
-          if (d && d.revision !== base_revision) throw new UserFacingError(`Someone changed this doc since revision ${base_revision} (it's at ${d.revision} now). Read it again with get_doc.`);
-        }
-        if (content !== undefined && (mode === "append" || mode === "prepend")) {
-          await appendToDoc(tx, a.scope, doc_id, content, fmt, mode === "append" ? "end" : "start");
-          if (title !== undefined) await saveDoc(tx, a.scope, doc_id, { title });
-        } else {
-          await saveDoc(tx, a.scope, doc_id, { title, html: content !== undefined ? docContentToHtml(content, fmt) : undefined, baseRevision: base_revision });
-        }
-        // Markdown and text have no comment highlights: open comments whose text is still there get theirs back.
-        if (content !== undefined) await reanchorDocComments(tx, sub, doc_id);
-      });
+      const html = content !== undefined ? docContentToHtml(content, fmt) : undefined;
+      // Images go to the doc's own folder, so only once it's known to be in this account.
+      const hasImages = html !== undefined && /<img\b[^>]*\ssrc="data:/i.test(html);
+      if (hasImages && !(await ctx.as((tx) => getDoc(tx, sub, doc_id)))) throw new UserFacingError("No doc with that id in this client account.");
+      const stored = hasImages ? await storeImages(sub, doc_id, html) : { html, paths: [], s: null };
+      try {
+        await ctx.as(async (tx) => {
+          if (base_revision !== undefined) {
+            const d = await getDoc(tx, sub, doc_id);
+            if (d && d.revision !== base_revision) throw new UserFacingError(`Someone changed this doc since revision ${base_revision} (it's at ${d.revision} now). Read it again with get_doc.`);
+          }
+          if (stored.html !== undefined && (mode === "append" || mode === "prepend")) {
+            await appendToDoc(tx, a.scope, doc_id, stored.html, "html", mode === "append" ? "end" : "start");
+            if (title !== undefined) await saveDoc(tx, a.scope, doc_id, { title });
+          } else {
+            await saveDoc(tx, a.scope, doc_id, { title, html: stored.html, baseRevision: base_revision });
+          }
+          // Markdown and text have no comment highlights: open comments whose text is still there get theirs back.
+          if (content !== undefined) await reanchorDocComments(tx, sub, doc_id);
+        });
+      } catch (e) {
+        await undoImages(stored);
+        throw e;
+      }
       return out(sub, doc_id, "none");
     },
   );
@@ -260,8 +311,11 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       const sub = a.scope.subAccountId;
       if (forever) {
         const { originalPath } = await ctx.as((tx) => deleteDocForever(tx, sub, doc_id));
-        // The imported Word file goes too (server key, after the person's own delete went through: CLAUDE.md).
-        if (originalPath) await storage()?.remove(originalPath);
+        // The imported Word file and the doc's images go too (server key, after the person's own delete went through:
+        // CLAUDE.md).
+        const s = storage();
+        if (originalPath) await s?.remove(originalPath);
+        await s?.removeDocImages(sub, doc_id).catch((e: unknown) => console.error("doc images cleanup failed", e));
         return { deleted: true, id: doc_id };
       }
       await ctx.as((tx) => setDocBinned(tx, a.scope, doc_id, true));
