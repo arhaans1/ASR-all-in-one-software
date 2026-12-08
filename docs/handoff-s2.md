@@ -313,6 +313,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #500 | MCP: community settings | `set_community_settings` (`setPostApproval`, `setJoinSettings` keeping the saved questions or mode, `setMemberChat` for the main community), `close_community_poll`, `delete_community` (checked before and after) in tools-community. No migration. Test mcp-community-settings |
 | #500 | MCP: project and custom object details, mark read | New `tools-edits.ts`: `update_project` (merged with `getProject`, status kept), `update_custom_object` (by id or key). `update_conversation` `mark_read` (`markConversationRead`). No migration. Test mcp-edit-tools |
 | (next PR) | MCP: more deletes and pins | `delete_team_task` (tools-projects; the task must be on that board), `delete_website_audit` (tools-prospecting; this agency's audits), `pin_custom_report` (tools-more; `setReportPinned` for the connected person). No migration. Test mcp-small-tools |
+| (next PR) | MCP: agency settings | `get_agency_settings`, `update_agency_settings` (tools-settings; owners only, merged with the saved values through `updateAgencySettings` / `updateOnboardingSettings`). No migration. Test mcp-settings-tools |
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 

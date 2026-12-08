@@ -660,3 +660,10 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `delete_team_task` | Deletes a task from a team board you can edit (yours by default). |
 | `delete_website_audit` | Deletes a saved website audit of this agency (who ran it, or an admin); its report link stops working. |
 | `pin_custom_report` | Shows a saved custom report on your own Dashboard (`pinned: false` takes it off). |
+
+## Agency settings
+
+| Tool | What it does |
+|---|---|
+| `get_agency_settings` | The agency's name, brand colour, logo, Meta Business ID and onboarding welcome video. |
+| `update_agency_settings` | Agency owners change the name, brand colour (dark enough for white text), Meta Business ID or welcome video (`""` removes those two); the rest stays. |
