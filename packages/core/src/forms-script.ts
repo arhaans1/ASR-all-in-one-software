@@ -247,11 +247,12 @@ w.addEventListener('message',function(e){
       var hex=/^#[0-9a-f]{3,8}$/i;
       if(fr.box&&hex.test(String(m.background)))fr.box.style.background=m.background;
       if(fr.box&&hex.test(String(m.text)))fr.box.style.color=m.text;
-      if(fr.box&&typeof m.font==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.font))fr.box.style.fontFamily=m.font;
+      if(fr.hd&&m.popup&&typeof m.popup==='object'){fr.dflt=m.popup;var h=hmerge(fr.given||{},m.popup),j=JSON.stringify(h);if(j!==fr.hj){fr.h=h;fr.hj=j}}
+      // The header's fonts: the page's own copy, or this site's (webfont() names the stack to put first).
+      var fa=fr.box?webfont(m.fontHref,fr):'',ha=fr.box?webfont(m.headingFontHref,fr):'';
+      if(fr.box&&typeof m.font==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.font))fr.box.style.fontFamily=fa+m.font;
       if(fr.box&&typeof m.radius==='number'&&m.radius>=0&&m.radius<=40)fr.box.style.borderRadius=Math.round(m.radius)+'px';
-      if(fr.hd){var hf=typeof m.headingFont==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.headingFont)?m.headingFont:'';if(hf!==(fr.hf||'')){fr.hf=hf;paint(fr)}}
-      if(fr.hd&&m.popup&&typeof m.popup==='object'){fr.dflt=m.popup;var h=hmerge(fr.given||{},m.popup),j=JSON.stringify(h);if(j!==fr.hj){fr.h=h;fr.hj=j;paint(fr)}}
-      if(fr.box){webfont(m.fontHref,fr);webfont(m.headingFontHref,fr)}
+      if(fr.hd){var hf=typeof m.headingFont==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.headingFont)?ha+m.headingFont:'',hk=JSON.stringify(fr.h||{});if(hf!==(fr.hf||'')||hk!==fr.hp){fr.hf=hf;fr.hp=hk;paint(fr)}}
       if(fr.box)fit(fr);}
     if(m.type==='asr:form:close'&&open&&open.frame===fr.el)close();
     if(m.type==='asr:form:submitted'){
@@ -273,13 +274,19 @@ function hlines(h){var t=sx(h.title,120),im=himg(h.image),p=hprice(h.price),of=s
 function hattrs(from,opt){var a=function(n){return from&&from.getAttribute?from.getAttribute(n):null},o={};
   var t=opt.title!=null?opt.title:opt.heading!=null?opt.heading:a('data-asr-popup-title')!=null?a('data-asr-popup-title'):a('data-asr-popup-heading');if(typeof t==='string')o.title=t;
   for(var i=1;i<HK.length;i++){var v=opt[HK[i]]!=null?opt[HK[i]]:a('data-asr-popup-'+HK[i]);if(typeof v==='string')o[HK[i]]=v}return o}
-// The header's Google font: the page's own when it already has that family (self-hosted pages carry every basic Latin
-// letter), else a stylesheet from this site cut to Latin letters plus the header's other characters (/api/font/css).
-function webfont(h,fr){if(typeof h!=='string'||!/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(h)||fonts[h])return;fonts[h]=1;
-  var fam='',has=0,x={},t='',hh=fr.h||{};try{fam=decodeURIComponent(h.split('family=')[1].split(/[:&;]/)[0]).replace(/\\+/g,' ')}catch(e){}
-  try{d.fonts.forEach(function(f){if(f.family.replace(/["']/g,'')===fam)has=1})}catch(e){}if(has)return;
+// The header's Google font, without Google and without pulling more of the page's own font files than it already
+// has: if the page has that family in an upright style that's loaded (or loading), the header uses it. Otherwise a
+// stylesheet from this site (/api/font/css) cut to basic Latin plus the header's other characters: one small file.
+// When the page has the family only in other styles (say italic), that copy gets its own name ("<family> asr"), so the
+// page's text never switches to it. Returns the family to put first in the header's font stack ('' for none).
+function webfont(h,fr){if(typeof h!=='string'||!/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(h))return '';if(h in fonts)return fonts[h];
+  var fam='',seen=0,up=0,x={},t='',hh=fr.h||{};try{fam=decodeURIComponent(h.split('family=')[1].split(/[:&;]/)[0]).replace(/\\+/g,' ')}catch(e){}
+  if(!/^[\\w -]{1,80}$/.test(fam))return fonts[h]='';
+  try{d.fonts.forEach(function(f){if(f.family.replace(/["']/g,'')!==fam)return;seen=1;if(f.style==='normal'&&f.status!=='unloaded'&&f.status!=='error')up=1})}catch(e){}
+  if(up)return fonts[h]='';
   for(var i=0;i<HK.length;i++){var v=HK[i]!=='image'&&typeof hh[HK[i]]==='string'?hh[HK[i]]:'';for(var c=0;c<v.length&&t.length<200;c++){var ch=v.charAt(c);if(ch>'~'&&!x[ch]){x[ch]=1;t+=ch}}}
-  var lk=d.createElement('link');lk.rel='stylesheet';lk.href=O+'/api/font/css?h='+encodeURIComponent(h)+(t?'&t='+encodeURIComponent(t.split('').sort().join('')):'');d.head.appendChild(lk)}
+  var lk=d.createElement('link');lk.rel='stylesheet';lk.href=O+'/api/font/css?h='+encodeURIComponent(h)+(t?'&t='+encodeURIComponent(t.split('').sort().join('')):'')+(seen?'&as=1':'');d.head.appendChild(lk);
+  return fonts[h]=seen?'"'+fam+' asr", ':''}
 function hset(o,k){return o&&typeof o[k]==='string'&&(o[k]!==''||k==='kicker')}
 function hmerge(given,dflt){var h={};for(var i=0;i<HK.length;i++){var k=HK[i];if(hset(given,k))h[k]=given[k];else if(hset(dflt,k))h[k]=dflt[k]}return h}
 function gap(){return (w.innerWidth||800)<480?8:16}
@@ -289,12 +296,12 @@ function paint(fr){var hd=fr.hd,L=hlines(fr.h||{});hd.textContent='';
   if(!L){hd.style.display='none';fr.box.style.paddingTop='30px';return}
   hd.style.cssText='display:block;text-align:center;margin:0 0 10px';fr.box.style.paddingTop='14px';
   var add=function(tag,txt,css){var e=d.createElement(tag);e.textContent=txt;e.style.cssText=css;hd.appendChild(e);return e};
-  if(L.title){var tl=add('h2',L.title,'margin:0 30px 8px;font-family:inherit;font-weight:700;font-size:clamp(19px,5vw,24px);line-height:1.25;color:inherit');if(fr.hf)tl.style.fontFamily=fr.hf}
+  if(L.title){var tl=add('h2',L.title,'margin:0 30px 8px;font-family:inherit;font-style:normal;text-transform:none;letter-spacing:normal;font-weight:700;font-size:clamp(19px,5vw,24px);line-height:1.25;color:inherit');if(fr.hf)tl.style.fontFamily=fr.hf}
   if(L.image){var im=d.createElement('img');im.src=L.image;im.alt=L.title||'';im.setAttribute('data-asr-popup-image','');
     im.style.cssText='display:block;margin:0 auto 6px;max-width:100%;width:auto;height:auto;max-height:220px;object-fit:contain;background:transparent;border:0';
     im.onload=function(){fit(fr)};hd.appendChild(im)}
-  if(L.kicker)add('p',L.kicker,'margin:4px 0 2px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.75');
-  if(L.offer)add('p',L.offer,'margin:0;font-weight:700;font-size:clamp(16px,4.4vw,19px);line-height:1.3');
+  if(L.kicker)add('p',L.kicker,'margin:4px 0 2px;font-family:inherit;font-style:normal;font-weight:400;line-height:1.4;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.75');
+  if(L.offer)add('p',L.offer,'margin:0;font-family:inherit;font-style:normal;letter-spacing:normal;text-transform:none;font-weight:700;font-size:clamp(16px,4.4vw,19px);line-height:1.3');
   fit(fr)}
 w.addEventListener('resize',function(){if(open&&open.fr){var g=gap();open.wrap.style.padding=g+'px';open.fr.box.style.maxHeight='calc(100vh - '+2*g+'px)';fit(open.fr)}});
 function close(){

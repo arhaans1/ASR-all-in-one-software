@@ -89,6 +89,30 @@ describe("light form (docs/FUNNELS.md \"Speed\")", () => {
     expect(json.theme.dark).toBe(true);
     expect(json.defaultCountry).toBe("IN");
   });
+
+  it("adds no Google Fonts link of its own: the theme fonts come with the document (self-hosted by the route)", () => {
+    const form = {
+      id: "6c0a3f7e-2b8d-4f7e-9a51-6e1f2a3b4c5e",
+      name: "Guide",
+      status: "active",
+      fields: DEFAULT_FIELDS,
+      settings: { ...DEFAULT_FORM_SETTINGS, theme: { font: "Poppins", headingFont: "Fraunces" } },
+      updatedAt: new Date(),
+      subAccountId: "00000000-0000-4000-8000-000000000001",
+      businessName: "Acme",
+      branding: { primaryColor: "#123456" },
+      customDefs: [],
+    } as unknown as PublicForm;
+    const html = liteFormDocument(form, true, null, "IN");
+    const head = html.slice(0, html.indexOf("</head>"));
+    const body = html.slice(html.indexOf("<body"));
+    // In the head for the route to replace with this site's copies; never in the form itself (the script keeps it out too).
+    expect(head).toContain("family=Poppins");
+    expect(head).toContain("family=Fraunces");
+    // (forms.js gets the stylesheet's address in the data, to draw the pop-up header: webfont() in forms-script.ts.)
+    expect(body).not.toMatch(/<link[^>]*fonts\.googleapis\.com/);
+    expect(body).toContain("data-asr-form-theme");
+  });
 });
 
 afterAll(() => vi.unstubAllGlobals());

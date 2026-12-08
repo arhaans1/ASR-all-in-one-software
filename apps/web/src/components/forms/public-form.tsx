@@ -4,6 +4,7 @@ import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/cor
 import type { FormField, FormLayout } from "@asr/core/form-schema";
 import type { PopupHeader } from "@asr/core/popup-header";
 import { googleFontFamily, googleFontHref } from "@asr/core/fonts";
+import { FormFontLinks } from "./font-links";
 import type { FormTheme } from "@asr/core/form-theme";
 import { formButtonStyle, formThemeCss, hasFormTheme, resolveFormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme-look";
 import { CheckCircle2, Loader2, Star } from "lucide-react";
@@ -74,6 +75,7 @@ export function PublicForm({
 }) {
   // Phone fields default to the visitor's country (from the hosting header), else India.
   // (or the form's / client account's country when the page passes one: docs/FORMS.md "Phone country").
+  const fontLinks = useContext(FormFontLinks);
   const formCountry = isCountryCode(form.settings.phoneCountry) ? (form.settings.phoneCountry!.toUpperCase() as CountryCode) : undefined;
   const [country, setCountry] = useVisitorCountry(defaultCountry ?? formCountry, !preview && form.fields.some((f) => f.kind === "phone"));
   const [values, setValues] = useState<FormValues>(() => {
@@ -176,8 +178,8 @@ export function PublicForm({
   const headingFamily = googleFontFamily(look?.headingFont);
   const css = (
     <>
-      {fontFamily ? <link rel="stylesheet" href={googleFontHref(fontFamily)} /> : null}
-      {headingFamily && headingFamily !== fontFamily ? <link rel="stylesheet" href={googleFontHref(headingFamily)} /> : null}
+      {fontLinks && fontFamily ? <link rel="stylesheet" href={googleFontHref(fontFamily)} /> : null}
+      {fontLinks && headingFamily && headingFamily !== fontFamily ? <link rel="stylesheet" href={googleFontHref(headingFamily)} /> : null}
       {look ? <style data-asr-form-theme={form.id} dangerouslySetInnerHTML={{ __html: formThemeCss(form.id, look) }} /> : null}
       {form.settings.customCss ? <style data-asr-form-css={form.id} dangerouslySetInnerHTML={{ __html: safeFormCss(form.settings.customCss) }} /> : null}
     </>

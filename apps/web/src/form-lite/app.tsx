@@ -1,6 +1,7 @@
 import type { CountryCode } from "@asr/core/phone";
 import type { ResolvedFormTheme } from "@asr/core/form-theme-look";
 import { EmbedHeight } from "@/components/forms/embed-height";
+import { FormFontLinks } from "@/components/forms/font-links";
 import { PublicForm, type PublicFormData } from "@/components/forms/public-form";
 
 /**
@@ -17,10 +18,11 @@ export type LiteFormData = {
 };
 
 export function LiteForm({ data }: { data: LiteFormData }) {
+  // The form's fonts come with the document, from this site (the /cdn/form route): no Google <link> of its own.
   return (
-    <>
+    <FormFontLinks.Provider value={false}>
       <EmbedHeight {...data.embed} />
       <PublicForm form={data.form} color={data.color} defaultCountry={data.defaultCountry} parent theme={data.theme} />
-    </>
+    </FormFontLinks.Provider>
   );
 }

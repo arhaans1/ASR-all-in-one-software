@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 process.env.APP_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 vi.mock("server-only", () => ({}));
 vi.mock("@asr/db", async (importOriginal) => ({ ...(await importOriginal<typeof import("@asr/db")>()), getDatabase: () => null, withAnon: async () => null, withService: async () => null }));
-vi.mock("@/lib/page-forms", () => ({ loadPageForms: async () => ({}), loadPageCalendars: async () => ({}), loadPageReviews: async () => null }));
+const pageForms = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+vi.mock("@/lib/page-forms", () => ({ loadPageForms: async () => pageForms.value, loadPageCalendars: async () => ({}), loadPageReviews: async () => null }));
 
 const { isLightPage, litePageDocument } = await import("@/lib/page-lite-document");
 const { PAGE_LITE_CSS, PAGE_LITE_SCRIPT, PAGE_LITE_SIZES } = await import("@/page-lite/generated");
@@ -21,7 +22,10 @@ const text = [
   { type: "text", heading: "Before the call", body: "Bring notes", id: "d82ea6e0" },
 ];
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  pageForms.value = {};
+});
 
 describe("light section pages (docs/FUNNELS.md \"Speed\")", () => {
   it("stays within the size budget", () => {
@@ -62,6 +66,26 @@ describe("light section pages (docs/FUNNELS.md \"Speed\")", () => {
     const data = JSON.parse(/<script id="asr-page-data" type="application\/json">([\s\S]*?)<\/script>/.exec(doc)![1]!);
     expect(data).toMatchObject({ data: { businessName: "Biz <Co>", content: { sections: text } }, dynamic: [] });
     expect(doc).not.toContain("/forms.js");
+  });
+
+  it("serves a form's own theme font from this site too, and the form adds no Google link", async () => {
+    const formId = "6f1b2a3c-0000-4000-8000-0000000000aa";
+    const { DEFAULT_FIELDS, DEFAULT_FORM_SETTINGS } = await import("@asr/core");
+    pageForms.value = {
+      [formId]: { id: formId, name: "Guide", status: "active", fields: DEFAULT_FIELDS, settings: { ...DEFAULT_FORM_SETTINGS, theme: { font: "Poppins", headingFont: "DM Sans" } }, businessName: "Biz", branding: { primaryColor: null }, customDefs: [] },
+    };
+    const google = vi.fn(async (url: string) => {
+      const family = new URL(url).searchParams.get("family")!.split(":")[0]!;
+      return new Response(`@font-face {\n  font-family: '${family}';\n  font-style: normal;\n  src: url(https://fonts.gstatic.com/l/font?kit=${family.length}&v=v1) format('woff2');\n}\n`);
+    });
+    vi.stubGlobal("fetch", google);
+    const doc = await litePageDocument({ subAccountId: "9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9", page: page([...text, { type: "form", formId, heading: "Get it", id: "ef012345" }]), clientDomain: false, cached: true });
+    const families = google.mock.calls.map((c) => new URL(c[0]).searchParams.get("family")!.split(":")[0]);
+    // Poppins (the form's own) is added; DM Sans is already the page's.
+    expect(families.filter((f) => f === "Poppins")).toHaveLength(1);
+    expect(families.filter((f) => f === "DM Sans")).toHaveLength(1);
+    expect(doc).toContain("font-family: 'Poppins'");
+    expect(doc).not.toContain("fonts.googleapis.com");
   });
 
   it("uses the app's font without page fonts, Google's stylesheet if it can't be cut, the forms script and noindex", async () => {

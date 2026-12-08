@@ -1,6 +1,6 @@
 import "server-only";
 import { buildTrackingParts, pageEventToken, publishedPageTracking, thankYouPixelEvent, usesFormsScript, type BrowserPixelEvent, type PublishedPage, type TrackingValues } from "@asr/core";
-import { pageFonts } from "@asr/core/fonts";
+import { googleFontFamily, googleFontHref, pageFonts } from "@asr/core/fonts";
 import { LATIN_LETTERS, pageCharacters, selfHostedFonts } from "@asr/core/html-fonts";
 import { trackerCode } from "@asr/core/tracking";
 import { getDatabase, withAnon, withService } from "@asr/db";
@@ -59,7 +59,11 @@ export async function litePageDocument(input: {
 
   // Fonts: the page's own (docs/FUNNELS.md "Page fonts"), else the app's Geist (a serif page uses the device's serif).
   const theme = pageFonts(content.theme);
-  const hrefs = [...theme.hrefs, ...(!theme.body && content.theme.font !== "serif" ? [GEIST] : [])];
+  // Forms with fonts of their own (a theme font that isn't the page's) get theirs here too: forms add no Google link.
+  const pageFamilies = new Set([content.theme.bodyFont, content.theme.headingFont].map((f) => googleFontFamily(f)).filter(Boolean));
+  const formFamilies = Object.values(forms ?? {}).flatMap((f) => [f?.settings.theme?.font, f?.settings.theme?.headingFont].map((v) => googleFontFamily(v)));
+  const formHrefs = [...new Set(formFamilies.filter((f): f is string => !!f && !pageFamilies.has(f)))].map(googleFontHref);
+  const hrefs = [...theme.hrefs, ...(!theme.body && content.theme.font !== "serif" ? [GEIST] : []), ...formHrefs];
   const fonts = hrefs.length ? await selfHostedFonts(hrefs, mergeChars(pageCharacters(`<body>${rendered.html}</body>`), LATIN_LETTERS)) : null;
   const fontTags = fonts
     ? `${fonts.preload ? `<link rel="preload" as="font" type="font/woff2" href="${esc(fonts.preload)}" crossorigin>` : ""}<style data-asr-fonts>${fonts.css}</style>`
