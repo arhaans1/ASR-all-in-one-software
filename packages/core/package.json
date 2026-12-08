@@ -17,9 +17,13 @@
     "./page-schema": "./src/page-schema.ts",
     "./doc-format": "./src/doc-format.ts",
     "./page-links": "./src/page-links.ts",
+    "./social-networks": "./src/social-networks.ts",
+    "./fonts": "./src/fonts.ts",
     "./ai-providers": "./src/ai-providers.ts",
     "./ai-gen/catalog": "./src/ai-gen/catalog.ts",
     "./media-client": "./src/media-client.ts",
+    "./library-client": "./src/library-client.ts",
+    "./delivery-starter": "./src/delivery-starter.ts",
     "./social-client": "./src/social-client.ts",
     "./meta-ads-launch-spec": "./src/meta-ads-launch-spec.ts",
     "./domains": "./src/domains.ts",
@@ -68,6 +72,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "kb:build": "node scripts/build-kb.mjs",
     "test": "vitest run"
   },
   "dependencies": {

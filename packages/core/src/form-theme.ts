@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { cleanFont, fontStack, googleFontFamily, googleFontHref, isFontName } from "./fonts";
+
+export { cleanFont, fontStack, googleFontFamily, googleFontHref, isFontName };
 
 /**
  * Browser-safe: a form's look (docs/FORMS.md "Design"). Stored in `forms.settings.theme`. Every value is checked here,
@@ -34,12 +37,6 @@ export const FORM_FONTS = [
 ] as const;
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-/** A Google font family name (also any installed font): letters, digits and spaces. */
-const FONT_NAME = /^[A-Za-z][A-Za-z0-9 ]{0,39}$/;
-/** Families that are never fetched from Google (built into the browser or generic). */
-const SYSTEM_FONTS = new Set(
-  ["sans-serif", "serif", "monospace", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace", "cursive", "fantasy", "arial", "helvetica", "helvetica neue", "times", "times new roman", "georgia", "verdana", "tahoma", "trebuchet ms", "segoe ui", "-apple-system", "blinkmacsystemfont", "roboto flex", "apple color emoji", "segoe ui emoji", "inherit"].map((s) => s.toLowerCase()),
-);
 
 export function isThemeColor(v: unknown): v is string {
   return typeof v === "string" && (HEX.test(v) || v === "transparent");
@@ -80,37 +77,6 @@ export function cleanShadow(v: unknown): string | null {
   return parts.join(", ");
 }
 
-/** A font: a family name (fetched from Google Fonts unless it's a system font), or a short family list from a page. */
-export function cleanFont(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  const families = v
-    .split(",")
-    .map((f) => f.trim().replace(/^["']|["']$/g, "").trim())
-    .filter(Boolean)
-    .slice(0, 4);
-  if (!families.length || !families.every((f) => FONT_NAME.test(f) || SYSTEM_FONTS.has(f.toLowerCase()))) return null;
-  return families.join(", ");
-}
-
-/** The family to fetch from Google Fonts for a font value, or null (system fonts and generic names aren't fetched). */
-export function googleFontFamily(font: string | null | undefined): string | null {
-  const first = font?.split(",")[0]?.trim();
-  if (!first || SYSTEM_FONTS.has(first.toLowerCase()) || !FONT_NAME.test(first)) return null;
-  return first;
-}
-
-export function googleFontHref(family: string): string {
-  return `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}:wght@400;500;600;700&display=swap`;
-}
-
-/** CSS for a font value: quoted families plus a generic fallback. */
-export function fontStack(font: string): string {
-  const families = font.split(",").map((f) => f.trim());
-  const serif = /serif|playfair|merriweather|lora|baskerville|georgia|times/i.test(families[0] ?? "") && !/sans/i.test(families[0] ?? "");
-  const quoted = families.map((f) => (SYSTEM_FONTS.has(f.toLowerCase()) ? f : `"${f}"`));
-  if (!families.some((f) => /^(sans-serif|serif|monospace|system-ui)$/i.test(f))) quoted.push(serif ? "serif" : "sans-serif");
-  return quoted.join(", ");
-}
 
 const shadow = z.string().transform((v, ctx) => cleanShadow(v) ?? (ctx.addIssue({ code: "custom", message: "Use a shadow like 0 4px 12px #00000033, or none" }), z.NEVER));
 const font = z.string().transform((v, ctx) => (v.trim() === "" ? "" : (cleanFont(v) ?? (ctx.addIssue({ code: "custom", message: "Use a Google font name like Poppins" }), z.NEVER))));

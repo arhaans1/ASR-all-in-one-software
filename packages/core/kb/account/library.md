@@ -1,0 +1,165 @@
+---
+title: Library (files and folders)
+summary: The account's Drive-style file area for images, videos and documents, with folder tabs, a folder tree, uploads, preview, move, rename and archive, plus the agency's fixed folder structure for managed accounts.
+area: library
+position: 270
+---
+
+The Library is the client account's shared file space, laid out like Google Drive. It holds brand assets, ads, funnel
+images, videos and documents (PDF, Word, PowerPoint and Excel). Images made by Project Studio and files the client
+uploads during onboarding are filed here too, and every image picker in the app (pages, emails, courses, social posts,
+ads) reads from it.
+
+Open it from **Library** in the left menu, or the **Library** tab on the account's **Dashboard**. Both show the same
+Library.
+
+## Who can use it
+
+You can open the Library if you have any of these in the account:
+
+- the **Library** permission ("Open the Library", `media.view`): account owners and admins, and agency owners, admins,
+  managers and staff have it;
+- one of the modules that use images: **Project Studio**, **Pages & websites**, **Conversations**, **Automations**,
+  **Social planner** or **Meta Ads**;
+- the **Client onboarding** module (so clients can see and add their files).
+
+Inside the Library everyone with access can view, upload and manage their own folders. The agency's fixed folders have
+extra rules (below). The plan can hide the Library for an account.
+
+Other Library permissions in the catalog are "Upload to the Library" (`media.upload`) and "Delete from the Library"
+(`media.delete`, sensitive).
+
+## How it is laid out
+
+- **Top tabs** are the top-level folders.
+- Clicking a tab shows its inner folders as a **tree on the left** (folders can go up to 12 levels deep).
+- On the right you see the current folder's sub-folders and files, with breadcrumbs and a **Grid** / **List** switch
+  (your choice is remembered on this device).
+- **Unfiled** appears as a tab only while there are files that aren't in a folder yet.
+- **Archived** shows files you deleted, so you can bring them back.
+
+## Fixed folders for managed accounts
+
+When your agency manages the account, it gets the agency's **Library folder template** when the account is created.
+Your agency sets this up under Agency settings → **Client delivery** → **Library folders** (see
+[Client delivery](/help/client-delivery)). A typical structure is:
+
+| Tab | Inner folders |
+| --- | --- |
+| 01 Ads | Image Ads, Video Ads, Ad Copy |
+| 02 Client Assets | Logos, Coach Images, Testimonials, Case Studies |
+| 03 Funnel | one folder per funnel (made when the funnel is made) |
+| 04 Community Assets | LMS Banners, Product Boxes |
+| 05 Strategy and Copy | |
+| 06 Low Ticket Course | Modules, Bonuses |
+| 07 High Ticket Sales Training | |
+| 08 Nurture | |
+| 09 Onboarding | plus a read-only **Onboarding responses** item showing the client's onboarding answers |
+
+Your agency's template may differ. Rules for fixed folders:
+
+- They show a lock ("A fixed folder from the agency") and can't be deleted or moved.
+- Only agency people can rename them or hide them. **Hide from the client** keeps the folder and its files but stops it
+  showing for the client's people; **Show to the client** brings it back.
+- The agency can add missing template folders to existing accounts later ("Apply to existing accounts"). It never
+  removes or renames folders.
+
+### Files are filed automatically
+
+New files go into the matching folder by type. For example, a logo goes to Logos, coach photos to Coach Images,
+testimonials to Testimonials, product mockups to Product Boxes, LMS banners to LMS Banners, image ads to Image Ads,
+email images to Nurture, and other funnel images to that funnel's folder under 03 Funnel. Anything with no matching
+folder shows under **Unfiled**.
+
+## Create and manage folders
+
+1. To add a top-level tab, use **New top-level folder** (the **Tab** button). To add a folder inside the open folder,
+   click **New folder**.
+2. Enter the **Folder name** and save. Names must be unique within the same parent ("There's already a folder with that
+   name here.").
+3. Use a folder's menu to **Rename**, **Move** it (to another folder or **Top level (its own tab)**), or **Delete
+   folder**.
+
+You can only delete a folder when it is empty, so nothing is lost by accident.
+
+## Upload files
+
+1. Open the folder (or Unfiled).
+2. Click **Upload**, or drag files onto the page ("Drop files here or press Upload"). You can add several at once.
+
+Allowed files and limits:
+
+| Type | Formats | Max size |
+| --- | --- | --- |
+| Images | PNG, JPEG, WebP, GIF | 15 MB |
+| Videos | MP4, MOV | 50 MB |
+| Documents | PDF, Word (DOCX), PowerPoint (PPTX, PPT), Excel (XLSX) | 50 MB |
+
+- Files with macros (DOCM, PPTM, XLSM, or a document containing macros) are refused.
+- Each document is checked after upload; a file that isn't really what its name says is removed again.
+- Images and videos get public links, because pages, emails and posts use them. Documents are private and open
+  through short-lived links only for people with Library access.
+
+## Work with files
+
+Each file has a menu with:
+
+- **Preview**: view it in the app.
+- **Download**.
+- **Rename** (**File name**).
+- **Move** to another folder (**Move to**, shown as "Tab › Folder › Sub-folder", or **No folder** for Unfiled).
+- **Delete**: archives the file ("File deleted. Find it under Archived."). Open **Archived** and click **Restore** to
+  bring it back. Nothing is permanently deleted from here.
+
+The page header's **Generate images** button (if you have Project Studio) opens [Project Studio](/help/project-studio).
+
+## Google Drive
+
+There is no "import from Google Drive" button in the Library itself today. To bring files in:
+
+- download them from Drive and upload them here, or
+- use an AI app connected with the MCP connector: `upload_library_file` and `upload_media` accept public Google Drive
+  share links ("Anyone with the link") and Dropbox links.
+
+Google Docs can be imported into [Docs](/help/docs), and Google Docs, Sheets and Slides into Project Studio drafts.
+
+## How it connects
+
+- **Onboarding**: the client's logo, photos and testimonials land in Logos, Coach Images and Testimonials. See
+  [Client onboarding and projects](/help/client-onboarding-and-projects).
+- **Project Studio**: mockups, LMS banners and image ads are saved here.
+- **Pages, emails, courses, social posts and Meta ads**: every image picker has a **Library** button.
+- **Funnels**: making a funnel makes its folder under the funnels tab.
+
+## Use it from AI apps (MCP)
+
+Folders are addressed by path from the top tab, for example `05 Strategy and Copy/Landing page copy`.
+
+- `list_library`: every folder (fixed ones marked) and the Unfiled count, or one folder's folders and files, or the
+  archived files.
+- `create_library_folder`: make a folder by path (missing parents too).
+- `update_library_folder`: rename, move or hide a folder (fixed folders: only agency people, and they can't move).
+- `delete_library_folder`: delete an empty custom folder.
+- `upload_library_file`: upload documents, images or videos into a folder, from a public link or base64.
+- `upload_media`: add images and videos (optionally into a folder) and get their public links.
+- `get_library_file`: a file's details and a link (documents: a private link for 10 minutes).
+- `move_library_files`, `rename_library_file`, `delete_library_file` (archive, or restore).
+- For agencies: `get_client_delivery`, `start_client_delivery`, `set_library_template` and `apply_library_template`
+  manage the folder template.
+
+## Troubleshooting
+
+- **"Use an image, an MP4 / MOV video, or a PDF, Word (DOCX), PowerPoint (PPTX, PPT) or Excel (XLSX) file."** That file
+  type isn't supported. Convert it (for example save a .doc as .docx).
+- **"Files with macros can't be added. Save it without macros and try again."** Save a copy without macros.
+- **"Images can be up to 15 MB."** or **"Documents can be up to 50 MB."** Make the file smaller.
+- **"The file didn't upload. Check your connection and try again."** or **"The file didn't arrive. Please upload it
+  again."** Try the upload again.
+- **"This is one of the agency's fixed folders, so it can't be deleted."** Fixed folders stay. Agency people can hide it
+  from the client instead.
+- **"You can't delete that folder."** Empty the folder first, or ask whoever can change it.
+- **"Folder paths can be up to 12 levels deep."** Use a shallower structure.
+- **A folder the agency sees is missing for the client.** It may be hidden from the client. Agency people can use
+  **Show to the client**.
+- **I can't find the Library.** You need one of the modules listed above or the Library permission. Ask an account
+  admin.

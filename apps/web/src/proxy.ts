@@ -25,6 +25,8 @@ const OPEN_PATHS = new Set([
   // The email countdown timer's picture: public, made only from its link (no account data).
   "/api/email/countdown",
   "/api/auth/send-email",
+  // Replies to support emails, received by Resend (Standard Webhooks signature).
+  "/api/support/inbound",
   // Meta: the social planner's webhook (verify token + X-Hub-Signature-256), and the data deletion and
   // deauthorize callbacks (Meta's signed_request). /api/social/meta/start and /callback need the session.
   "/api/social/meta/webhook",

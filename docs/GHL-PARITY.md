@@ -86,6 +86,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
 | Links in messages | Payment link and calendar link buttons in the composer | A **Links** menu in the composer: payment (checkout), booking, form, page and webinar links, put in at the cursor (docs/CONVERSATIONS.md "Insert a link") |
+| Text2Pay | Send a payment request for any amount from the conversation | **Request payment** in the composer: what it's for, amount and GST make a one-line invoice for the contact, marked sent, with a pay-online link when a gateway is connected; its link goes into the reply (docs/CONVERSATIONS.md "Request a payment"); `request_payment` over MCP |
 | Email signature | Per-user email signature, added to emails from the inbox | Same: each person's own signature (Your account → Email signature), added under inbox emails with "Add my signature" (ticked by default, can be unticked per email) (docs/CONVERSATIONS.md "Email signature") |
 | Email campaigns | Audience by smart list or tags, resend to non-openers, A/B tests, campaign stats, test email | Same: a smart list and / or tags (with exclusions), "Resend to non-openers / non-clickers" as a new draft, A/B tests of two subject lines (and messages) on 10-50% of the audience with the winner by opens or clicks sent to the rest, sent / delivered / opened / clicked / bounced / unsubscribed per broadcast, and "Send test" to you or your team (docs/CONVERSATIONS.md "Broadcasts") |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox; office hours with an away message | Same (docs/CONVERSATIONS.md "Website chat widget"), with office hours on the account's clock, an away message and the button on the left or right ("Office hours"); no files on the public side |
@@ -151,13 +152,14 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Global sections | Save a section as global; edits apply on every page that uses it | Same: **Make global** on a section, add it to other pages from Add section, change it on any page (drafts at once, live pages on publish), **Detach**, rename and delete (pages keep their copies) (docs/FUNNELS.md "Global sections") |
 | Pop-up timing | Pop-ups that open after a delay, on scroll or on exit intent, with how often | Same for the page's pop-up form: after N seconds, after scrolling N%, or on exit intent (computers); once per visit, once a week or every view; never again after it was sent (docs/FUNNELS.md "Pop-up triggers") |
 | Announcement bar | A sticky top bar with a message, countdown and button | "Announcement bar" page section: one line, optional one-line countdown (hidden once over), optional button, sticky by default; can be a global section (docs/FUNNELS.md "Announcement bar") |
-| Evergreen countdown | Countdown timers that start for each visitor | Countdown section and announcement bar: "A set time from each visitor's first visit" (1 minute to 30 days), kept in their browser; or a fixed date and time (docs/FUNNELS.md "Evergreen countdowns") |
+| Evergreen countdown | Countdown timers that start for each visitor | Countdown section and announcement bar: "A set time from each visitor's first visit" (1 minute to 30 days), kept in their browser; or a fixed date and time; when time is up: show a message, hide the section or go to another page (docs/FUNNELS.md "Evergreen countdowns") |
 | Image feature | A picture beside text, bullets and a button | "Image and text" page section: picture left or right, heading, paragraph, up to 8 ticked lines, optional button; the AI builder can write it (docs/FUNNELS.md "Image and text section") |
 | Device visibility | Hide an element on mobile or desktop | Every page section: **Show on** phones and computers, phones only or computers only; marked in the editor (docs/FUNNELS.md "Show on phones or computers") |
 | Section backgrounds | A background colour per section | Every page section: **Background** (page, light brand tint, brand colour, dark, white); text, buttons, header and matching forms follow it (docs/FUNNELS.md "Section backgrounds") |
 | Progress bar and audio | Progress bar and audio player elements | "Progress bar" section (text and a bar filled 0 to 100%) and "Audio" section (a player for an https audio file link) (docs/FUNNELS.md "Progress bar and audio sections") |
 | Process, team and social icons | Steps, team and social icon elements | Steps section ("How it works", numbered), Team section (photo, name, role, bio) and Social links section (up to 8 networks as coloured buttons) (docs/FUNNELS.md "Steps, team and social links sections") |
 | Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
+| Page fonts | Typography: Google fonts for headings and text | **Google fonts** in the page editor: any Google font for headings and for text, buttons and matching forms; Modern / Classic when empty; MCP `set_page_fonts` (docs/FUNNELS.md "Page fonts") |
 | Tabs, image slider and divider | Tabs, image carousel/slider and divider elements | Tabs section (up to 6, keyboard friendly; the AI builder can write it), Image slider section (arrows, dots, optional autoplay that pauses on hover) and Divider / space section (line, dots or space; three sizes) (docs/FUNNELS.md "Tabs, image slider and dividers") |
 
 ## Everyday tools
@@ -192,6 +194,20 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Test workflow | Run a workflow on a test contact, skipping waits | Same: **Test** in the builder runs it as saved for a contact you pick, even as a draft or paused, with the waits skipped and every step really done; MCP `test_workflow` (docs/AUTOMATIONS-MCP.md "Test run") |
 | Manual actions | Workflow "Manual action" (call / SMS) steps: a queue the team works through; the workflow waits until each is completed or skipped | Same for calls, WhatsApp messages, emails and anything else: the **Manual action** step (given to the owner, a teammate or anyone) waits in **Contacts → Manual actions** with Call / WhatsApp / Email / Conversation buttons; **Mark done** or **Skip** with a note and the run carries on at once; MCP `list_manual_actions` / `finish_manual_action` (docs/AUTOMATIONS-MCP.md "Manual actions") |
 | Workflow AI builder | Describe an automation; AI builds the workflow | **Build with AI** on the Automations page: the account's own AI writes the trigger, steps and exit goals from a description using the account's forms, calendars, products, courses and pipelines; checked like MCP `create_workflow` and saved as a draft (docs/AUTOMATIONS-MCP.md "Build with AI") |
+
+## Funnel and checkout extras (items 105-121)
+
+Arhaan's decision, 8 Dec 2026: everything in 105-121 stays in scope except three items, which are **skipped by Arhaan** and
+won't be built (their PRs were closed).
+
+| # | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| 114 | Order form: a product's checkout inside a funnel page | In scope: **Order form** page section (PR #461) |
+| 115 | Product catalog / store | **Skipped by Arhaan** (8 Dec 2026) |
+| 116 | Digital downloads delivered after purchase | **Skipped by Arhaan** (8 Dec 2026); course and community access cover digital delivery |
+| 117 | Quantity on the order form | In scope: buyers pick how many of a one-time product (PR #493) |
+| 118 | Shipping address on the order form | **Skipped by Arhaan** (8 Dec 2026) |
+| 119 | Pay in full or in instalments on one checkout | In scope, approved: two prices per product, the buyer picks (PR #455). A failed instalment or renewal pauses access until it's paid, with a pay link by email (docs/PAYMENTS.md) |
 
 ## Reporting
 

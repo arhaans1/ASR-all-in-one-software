@@ -1,0 +1,100 @@
+"use server";
+
+import {
+  applyLibraryTemplate,
+  archiveAgencyFunnelType,
+  createAgencyFunnelType,
+  DELIVERY_STARTERS,
+  reorderAgencyFunnelTypes,
+  saveLibraryTemplate,
+  startAgencyDelivery,
+  updateAgencyFunnelType,
+  UserFacingError,
+  type AgencyFunnelType,
+  type DeliveryStarter,
+  type FunnelTypePhase,
+  type LibraryTemplateFolder,
+} from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { asUser, requireAgency } from "@/lib/session";
+
+/** Client delivery (docs/ONBOARDING-REVAMP.md §9). RLS lets only `client_delivery.manage` write; this checks first for a clear message. */
+async function manager(agencyId: string) {
+  const ctx = await requireAgency(agencyId);
+  if (!ctx.permissions.includes("client_delivery.manage")) throw new UserFacingError("Only agency owners and admins can change client delivery.");
+  return ctx;
+}
+
+const page = (agencyId: string) => `/agency/${agencyId}/client-delivery`;
+
+export async function startDeliveryAction(agencyId: string, starter: DeliveryStarter | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    if (starter && !(starter in DELIVERY_STARTERS)) throw new UserFacingError("Unknown starter.");
+    await asUser((tx) => startAgencyDelivery(tx, agencyId, starter));
+    revalidatePath(page(agencyId));
+    return null;
+  }, "startDelivery");
+}
+
+export async function saveLibraryTemplateAction(agencyId: string, folders: LibraryTemplateFolder[]): Promise<DataResult<LibraryTemplateFolder[]>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    const saved = await asUser((tx) => saveLibraryTemplate(tx, agencyId, folders));
+    revalidatePath(page(agencyId));
+    return saved;
+  }, "saveLibraryTemplate");
+}
+
+export async function applyLibraryTemplateAction(agencyId: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    return asUser((tx) => applyLibraryTemplate(tx, agencyId));
+  }, "applyLibraryTemplate");
+}
+
+// ── Funnel types and task templates ─────────────────────────────────────────────────────────────────────────────
+
+/** "New funnel type": opens its template editor. */
+export async function createFunnelTypeAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let key = "";
+  const state = await runAction(async () => {
+    await manager(agencyId);
+    const t = await asUser((tx) =>
+      createAgencyFunnelType(tx, agencyId, { name: formText(form, "name"), projectName: formText(form, "projectName") || undefined, copyFrom: formText(form, "copyFrom") || undefined }),
+    );
+    key = t.key;
+  });
+  if (state?.error) return state;
+  revalidatePath(page(agencyId));
+  redirect(`${page(agencyId)}/funnel-types/${key}`);
+}
+
+export async function saveFunnelTypeAction(agencyId: string, key: string, patch: { name: string; projectName: string; builderType: string | null; template: FunnelTypePhase[] }): Promise<DataResult<AgencyFunnelType>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    const saved = await asUser((tx) => updateAgencyFunnelType(tx, agencyId, key, patch));
+    revalidatePath(page(agencyId));
+    return saved;
+  }, "saveFunnelType");
+}
+
+export async function archiveFunnelTypeAction(agencyId: string, key: string, archived: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    await asUser((tx) => archiveAgencyFunnelType(tx, agencyId, key, archived));
+    revalidatePath(page(agencyId));
+    return null;
+  }, "archiveFunnelType");
+}
+
+export async function reorderFunnelTypesAction(agencyId: string, keys: string[]): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await manager(agencyId);
+    await asUser((tx) => reorderAgencyFunnelTypes(tx, agencyId, keys));
+    revalidatePath(page(agencyId));
+    return null;
+  }, "reorderFunnelTypes");
+}

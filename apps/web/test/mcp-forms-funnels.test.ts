@@ -29,6 +29,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     idleFormAutomations: async () => idleRows,
     getPage: async () => pageRow,
     savePageContent: async (_tx: unknown, _s: string, id: string, content: unknown) => void calls.push(["save_page", id, content]),
+    setPageFonts: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["fonts", id, input]), { primaryColor: "#123456", headingFont: input.headingFont ?? undefined }),
     listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
     getBoard: async (_tx: unknown, _s: string, pipelineId: string) => (calls.push(["board", pipelineId]), [{ id: `${pipelineId}-s1`, name: "New", total: 0, opportunities: [] }]),
   };
@@ -232,6 +233,22 @@ describe("MCP create_custom_field and forms", () => {
     expect((calls[0] as [string, string, Record<string, unknown>])[2].popup).toBeNull();
     pageRow = { id: PAGE, content: { html: "<html></html>" } };
     await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, heading: "x" })).rejects.toThrow(/data-asr-popup-title/);
+    pageRow = null;
+  });
+
+  it("set_page_fonts passes the fonts on; update_page keeps fonts its theme leaves out", async () => {
+    const out = await setup("admin")("set_page_fonts")({ sub_account_id: SUB, page_id: PAGE, heading_font: "Playfair Display", body_font: null });
+    expect(calls[0]).toEqual(["fonts", PAGE, { headingFont: "Playfair Display", bodyFont: null }]);
+    expect(out).toMatchObject({ ok: true, headingFont: "Playfair Display", bodyFont: null });
+    calls.length = 0;
+    pageRow = { id: PAGE, content: { theme: { primaryColor: "#000000", style: "light", font: "sans", headingFont: "Montserrat", bodyFont: "Lato" }, seo: { title: "", description: "" }, sections: [] } };
+    const theme = { primaryColor: "#123456", style: "dark", font: "serif" };
+    await setup("admin")("update_page")({ sub_account_id: SUB, page_id: PAGE, page: { theme, seo: { title: "T", description: "" }, sections: [] } });
+    expect((calls[0] as [string, string, { theme: unknown }])[2].theme).toEqual({ ...theme, headingFont: "Montserrat", bodyFont: "Lato" });
+    calls.length = 0;
+    // Given ones win; "" clears.
+    await setup("admin")("update_page")({ sub_account_id: SUB, page_id: PAGE, page: { theme: { ...theme, headingFont: "Poppins", bodyFont: "" }, seo: { title: "T", description: "" }, sections: [] } });
+    expect((calls[0] as [string, string, { theme: unknown }])[2].theme).toEqual({ ...theme, headingFont: "Poppins" });
     pageRow = null;
   });
 

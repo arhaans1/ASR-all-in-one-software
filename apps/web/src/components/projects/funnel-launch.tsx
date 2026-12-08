@@ -1,4 +1,4 @@
-import { FUNNEL_TYPES, funnelProjectName, templateTaskCount, type FunnelType } from "@asr/core/project-templates";
+import type { FunnelTypeChoice } from "@asr/core/project-templates";
 import { Rocket } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Checkbox, SelectField } from "@/components/ui";
@@ -6,11 +6,16 @@ import type { ActionState } from "@/lib/actions";
 
 type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
 
+
+/** The live types, plus the current one if the agency has archived it since (so the picker still shows it). */
+export const funnelChoices = (types: FunnelTypeChoice[], current: string | null) => types.filter((t) => !t.archived || t.key === current);
+
 /**
  * The client's funnel type and, before there's a project, "Launch project" (docs/ONBOARDING-REVAMP.md): the project is
  * named after the type and gets its tasks. With a project, changing the type can rebuild its board.
  */
-export function FunnelLaunchCard({ funnelType, hasProject, onSave, onLaunch }: { funnelType: FunnelType | null; hasProject: boolean; onSave: Action; onLaunch?: Action }) {
+export function FunnelLaunchCard({ types, funnelType, hasProject, onSave, onLaunch }: { types: FunnelTypeChoice[]; funnelType: string | null; hasProject: boolean; onSave: Action; onLaunch?: Action }) {
+  const current = types.find((t) => t.key === funnelType) ?? null;
   return (
     <Card data-testid="funnel-launch">
       <CardHeader
@@ -21,9 +26,9 @@ export function FunnelLaunchCard({ funnelType, hasProject, onSave, onLaunch }: {
         <ActionForm action={onSave} className="flex flex-wrap items-end gap-3" successMessage="Funnel type saved.">
           <SelectField label="Funnel type" name="funnelType" defaultValue={funnelType ?? ""} className="min-w-56 flex-1">
             <option value="">Not decided yet</option>
-            {FUNNEL_TYPES.map((f) => (
-              <option key={f.value} value={f.value}>
-                {f.label} ({templateTaskCount(f.value)} tasks)
+            {funnelChoices(types, funnelType).map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.name} ({f.taskCount} tasks){f.archived ? " (archived)" : ""}
               </option>
             ))}
           </SelectField>
@@ -31,10 +36,10 @@ export function FunnelLaunchCard({ funnelType, hasProject, onSave, onLaunch }: {
           <SubmitButton variant="secondary">Save</SubmitButton>
         </ActionForm>
         {!hasProject && onLaunch ? (
-          funnelType ? (
+          current ? (
             <ActionForm action={onLaunch}>
               <SubmitButton>
-                <Rocket className="size-4" /> Launch {funnelProjectName(funnelType)}
+                <Rocket className="size-4" /> Launch {current.projectName}
               </SubmitButton>
             </ActionForm>
           ) : (

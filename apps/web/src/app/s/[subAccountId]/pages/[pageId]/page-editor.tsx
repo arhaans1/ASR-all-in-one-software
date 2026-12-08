@@ -1,5 +1,6 @@
 "use client";
 
+import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
   ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2 } from "lucide-react";
@@ -48,6 +49,8 @@ export function PageEditor({
   calendars,
   reviews,
   calendarOptions,
+  checkouts = {},
+  productOptions = [],
   brandColors = [],
   globals: initialGlobals = [],
 }: {
@@ -64,6 +67,9 @@ export function PageEditor({
   calendars: Record<string, BookingCalendarData>;
   reviews: PageReviews;
   calendarOptions: { id: string; name: string }[];
+  /** "Order form" sections: each product's checkout, rendered on the server, and the products to choose from. */
+  checkouts?: Record<string, ReactNode>;
+  productOptions?: { id: string; name: string }[];
   /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
   brandColors?: string[];
   /** The account's global sections (docs/FUNNELS.md "Global sections"). */
@@ -335,6 +341,41 @@ export function PageEditor({
           <option value="sans">Modern font</option>
           <option value="serif">Classic font</option>
         </Select>
+        <Dialog
+          trigger={
+            <Button type="button" size="sm" variant="secondary" className="h-8 text-xs">
+              {content.theme.headingFont || content.theme.bodyFont ? [content.theme.headingFont, content.theme.bodyFont].filter(Boolean).join(" / ") : "Google fonts"}
+            </Button>
+          }
+          title="Page fonts"
+          description="Any Google font (fonts.google.com), loaded on the page. Leave a box empty to use the Modern or Classic font."
+        >
+          <div className="space-y-3">
+            {(["headingFont", "bodyFont"] as const).map((key) => (
+              <div key={key}>
+                <Label htmlFor={`page-${key}`}>{key === "headingFont" ? "Headings" : "Text, buttons and forms"}</Label>
+                <Input
+                  id={`page-${key}`}
+                  list="page-font-list"
+                  value={content.theme[key] ?? ""}
+                  placeholder={key === "headingFont" ? "e.g. Playfair Display" : "e.g. Poppins"}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 40);
+                    const theme = { ...content.theme };
+                    if (v.trim()) theme[key] = v;
+                    else delete theme[key];
+                    change({ ...content, theme });
+                  }}
+                />
+              </div>
+            ))}
+            <datalist id="page-font-list">
+              {FORM_FONTS.map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
+          </div>
+        </Dialog>
         <div className="ml-auto flex items-center gap-2">
           <a
             href={`/preview/${subAccountId}/${pageId}`}
@@ -410,12 +451,12 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} reviews={reviews} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} />
         </EditContext.Provider>
       </div>
 
       <Sheet open={settingsSection !== undefined} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsSection ? `${SECTION_LABELS[settingsSection.type]} settings` : ""} description="Links, images, layout and list items.">
-        {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} calendarOptions={calendarOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
+        {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} calendarOptions={calendarOptions} productOptions={productOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
       </Sheet>
 
       <Dialog
