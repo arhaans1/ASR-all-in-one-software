@@ -24,6 +24,7 @@ import {
   setFunnelBookDelay,
   storedBookDelay,
   watchPageBookDelay,
+  getFunnelLook,
   getPage,
   setFunnelLook,
   verifyPagePreviewToken,
@@ -91,9 +92,17 @@ describe("the checkout", () => {
     expect(await run((tx) => getPublicProduct(tx, productId))).toMatchObject({ ready: false, unavailable: "no_gateway" });
     await t.admin.update(products).set({ status: "archived" }).where(eq(products.id, productId));
     expect(await run((tx) => getPublicProduct(tx, productId))).toMatchObject({ ready: false, unavailable: "inactive" });
-    await as((tx) => setFunnelLook(tx, subAccountId, funnelId, { primaryColor: "#b2f64d", style: "dark", tokens: { background: "#0c1118", buttonRadius: 12 } }));
+    // Like Yash's funnel: the first step is the client's own HTML landing page, live, whose stored theme is the default.
+    const landing = f.steps.find((s) => s.pageId)!;
+    expect(landing.key).not.toBe("watch");
+    const [lp] = await t.admin.select({ content: pages.content }).from(pages).where(eq(pages.id, landing.pageId!));
+    const html = { ...(lp!.content as object), html: "<!doctype html><h1>Landing</h1>", theme: { primaryColor: "#4f46e5", style: "light", font: "sans" } };
+    await t.admin.update(pages).set({ content: html, publishedContent: html }).where(eq(pages.id, landing.pageId!));
+    await as((tx) => setFunnelLook(tx, subAccountId, funnelId, { primaryColor: "#b2f64d", style: "dark", bodyFont: "DM Sans", tokens: { background: "#0c1118", buttonRadius: 12 } }));
+    // The checkout takes the funnel's look (what get_funnel_look shows: its section pages' drafts), never the HTML page's.
     const look = await run((tx) => productFunnelLook(tx, productId));
-    expect(look).toMatchObject({ primaryColor: "#b2f64d", style: "dark", tokens: { background: "#0c1118", buttonRadius: 12 } });
+    expect(look).toMatchObject({ primaryColor: "#b2f64d", style: "dark", bodyFont: "DM Sans", tokens: { background: "#0c1118", buttonRadius: 12 } });
+    expect((await as((tx) => getFunnelLook(tx, subAccountId, funnelId))).theme).toMatchObject({ primaryColor: look!.primaryColor, tokens: look!.tokens });
     // Products outside a funnel keep the plain checkout.
     const [other] = await t.admin.insert(products).values({ agencyId, subAccountId, name: "Other", amount: 100, currency: "INR", provider: "razorpay" }).returning({ id: products.id });
     expect(await run((tx) => productFunnelLook(tx, other!.id))).toBeNull();

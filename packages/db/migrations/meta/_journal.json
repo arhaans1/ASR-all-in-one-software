@@ -3382,6 +3382,13 @@
       "when": 1796734621005,
       "tag": "0645_funnel_checkout_look",
       "breakpoints": true
+    },
+    {
+      "idx": 483,
+      "version": "7",
+      "when": 1796740957151,
+      "tag": "0646_funnel_checkout_look_sections",
+      "breakpoints": true
     }
   ]
 }
