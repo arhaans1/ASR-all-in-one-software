@@ -55,6 +55,16 @@ import {
   updateCustomValue,
   UserFacingError,
   webinarAnalytics,
+  listPendingInvitations,
+  invitationForResend,
+  renewInvitation,
+  revokeInvitation,
+  removeSubAccountMember,
+  getWebinar,
+  createWebinar,
+  updateWebinar,
+  deleteWebinar,
+  webinarMoments,
 } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -99,6 +109,101 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.account(sub_account_id);
     return ctx.as((tx) => listRegistrations(tx, webinar_id));
   }, { readOnly: true });
+
+  const webinarOut = (sub: string, w: { id: string; title: string; kind: string; status: string; startsAt: Date | null; dailyTimes: string[]; timezone: string }) => ({
+    id: w.id,
+    title: w.title,
+    kind: w.kind,
+    status: w.status,
+    startsAt: w.startsAt,
+    dailyTimes: w.dailyTimes,
+    timezone: w.timezone,
+    url: `${ctx.origin}/s/${sub}/webinars/${w.id}`,
+    registrationUrl: `${ctx.origin}/w/${w.id}`,
+  });
+
+  tool(
+    "create_webinar",
+    "Create a webinar as a draft (evergreen, sessions at 11:00 and 19:00 by default). Then set it up with update_webinar: kind, video or join link, times, and publish.",
+    { ...subArg, title: z.string().trim().min(1).max(200) },
+    async ({ sub_account_id, title }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const w = await ctx.as(async (tx) => getWebinar(tx, sub, await createWebinar(tx, a.scope, title)));
+      if (!w) throw new UserFacingError("The webinar wasn't created.");
+      return webinarOut(sub, w);
+    },
+  );
+
+  tool(
+    "update_webinar",
+    "Change a webinar's main settings; only what you pass changes (the room, timed moments, schedule extras and reminder texts stay as set in the app). " +
+      "Evergreen webinars need daily_times (HH:MM in the webinar's time zone); live ones need starts_at. Publishing needs video_url, or join_url (Zoom / Meet) for a live one. registrationUrl is the public sign-up page.",
+    {
+      ...subArg,
+      webinar_id: z.uuid(),
+      title: z.string().trim().min(1).max(200).optional(),
+      description: z.string().max(3000).optional(),
+      kind: z.enum(["live", "evergreen"]).optional(),
+      status: z.enum(["draft", "published"]).optional(),
+      video_url: z.string().max(2000).optional().describe("https link of the recording or stream (YouTube, Vimeo, an .mp4); empty clears it"),
+      join_url: z.string().max(2000).optional().describe("Live on Zoom / Meet: the link people are sent to; empty clears it"),
+      duration_minutes: z.number().int().min(5).max(600).optional(),
+      timezone: z.string().min(1).max(64).optional().describe("IANA zone, e.g. Asia/Kolkata"),
+      starts_at: z.iso.datetime({ offset: true }).optional().describe("Live session start, e.g. 2026-12-20T19:00:00+05:30"),
+      daily_times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).max(12).optional().describe("Evergreen session times each day"),
+      replay_hours: z.number().int().min(0).max(720).optional().describe("How long the replay stays open after a session (0: no replay)"),
+      tags: z.array(z.string().trim().min(1).max(50)).max(20).optional().describe("Tags given to people who register"),
+      password: z.string().max(100).optional().describe("Room password (4+ characters); empty removes it"),
+    },
+    async ({ sub_account_id, webinar_id, title, description, kind, status, video_url, join_url, duration_minutes, timezone, starts_at, daily_times, replay_hours, tags, password }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const w = await ctx.as(async (tx) => {
+        const cur = await getWebinar(tx, sub, webinar_id);
+        if (!cur) throw new UserFacingError("No webinar with that id in this client account.");
+        await updateWebinar(tx, sub, webinar_id, {
+          title: title ?? cur.title,
+          description: description ?? cur.description ?? "",
+          kind: kind ?? (cur.kind as "live" | "evergreen"),
+          status: status ?? (cur.status as "draft" | "published"),
+          videoUrl: video_url ?? cur.videoUrl ?? "",
+          joinUrl: join_url ?? cur.joinUrl ?? "",
+          durationMinutes: duration_minutes ?? cur.durationMinutes,
+          timezone: timezone ?? cur.timezone,
+          startsAt: starts_at ?? cur.startsAt?.toISOString() ?? null,
+          dailyTimes: daily_times ?? cur.dailyTimes,
+          schedule: (cur.schedule ?? undefined) as never,
+          room: (cur.room ?? undefined) as never,
+          // Keeps an offer saved the old way (one offer at a minute) as a timed moment, as the app's editor does.
+          interactions: webinarMoments(cur as never),
+          passwordMode: password === undefined ? "keep" : password.trim() ? "set" : "clear",
+          password: password ?? "",
+          replayHours: replay_hours ?? cur.replayHours,
+          tags: tags ?? cur.tags,
+          pitchAtSeconds: cur.pitchAtSeconds,
+        });
+        return getWebinar(tx, sub, webinar_id);
+      });
+      return webinarOut(sub, w!);
+    },
+  );
+
+  tool(
+    "delete_webinar",
+    "Delete a webinar with its registrations for good. Ask the user first.",
+    { ...subArg, webinar_id: z.uuid() },
+    async ({ sub_account_id, webinar_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        if (!(await getWebinar(tx, sub, webinar_id))) throw new UserFacingError("No webinar with that id in this client account.");
+        await deleteWebinar(tx, sub, webinar_id);
+      });
+      return { ok: true };
+    },
+    { destructive: true },
+  );
 
   // ── Payments ──
   tool("list_products", "Products with prices and checkout links.", { ...subArg }, async ({ sub_account_id }) => {
@@ -266,6 +371,75 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       }
       return { invited: email, roleId: role_id, dataScope: scope, emailed, link, expiresInDays: INVITE_VALID_DAYS };
     },
+  );
+
+  // ── Pending invitations and removing people (Team page) ──
+  const pendingInvite = async (a: Awaited<ReturnType<typeof ctx.account>>, invitationId: string) => {
+    if (!canManage(a.level)) throw new UserFacingError("Only admins can manage this team.");
+    const inv = (await ctx.as((tx) => listPendingInvitations(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }))).find((i) => i.id === invitationId);
+    if (!inv) throw new UserFacingError("No pending invitation with that id in this client account. See list_team_invitations.");
+    return inv;
+  };
+
+  tool(
+    "list_team_invitations",
+    "Invitations to this client account's team that haven't been accepted yet (admins): email, when sent, when the link expires and whether it already has.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can see this team's invitations.");
+      const rows = await ctx.as((tx) => listPendingInvitations(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }));
+      return rows.map((r) => ({ id: r.id, email: r.email, sentAt: r.createdAt, expiresAt: r.expiresAt, expired: r.expired }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "resend_team_invitation",
+    "Email a pending invitation again with a fresh link (admins). The old link stops working; the new one is returned too.",
+    { ...subArg, invitation_id: z.uuid() },
+    async ({ sub_account_id, invitation_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await pendingInvite(a, invitation_id);
+      const { token, invite } = await ctx.as(async (tx) => {
+        const invite = await invitationForResend(tx, invitation_id);
+        return { invite, token: await renewInvitation(tx, invitation_id) };
+      });
+      const link = `${agencyAppOrigin(invite.agency.branding) ?? ctx.origin}/invite/${token}`;
+      let emailed = false;
+      try {
+        emailed = !!(await sendPlatformEmail(invitationEmail({ to: invite.email, link, teamName: invite.teamName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(invite.agency.name, invite.agency.branding) })));
+      } catch (error) {
+        console.error("invite email failed", error);
+      }
+      return { email: invite.email, emailed, link, expiresInDays: INVITE_VALID_DAYS };
+    },
+  );
+
+  tool(
+    "revoke_team_invitation",
+    "Cancel a pending invitation (admins); its link stops working.",
+    { ...subArg, invitation_id: z.uuid() },
+    async ({ sub_account_id, invitation_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await pendingInvite(a, invitation_id);
+      await ctx.as((tx) => revokeInvitation(tx, invitation_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "remove_team_member",
+    "Remove someone from this client account's team (admins). Not yourself, and not the account's only admin. Their contacts, deals and history stay. Ask the user first. Get user_id from list_team.",
+    { ...subArg, user_id: z.uuid() },
+    async ({ sub_account_id, user_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can manage this team.");
+      await ctx.as((tx) => removeSubAccountMember(tx, a.scope.subAccountId, user_id, a.scope.userId));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 
   tool(

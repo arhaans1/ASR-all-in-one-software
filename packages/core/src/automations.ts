@@ -326,6 +326,16 @@ export async function workflowProgress(tx: UserTx, workflowId: string) {
   return { perStep: Object.fromEntries(perStep.map((r) => [r.step, r.count])) as Record<number, number>, totals: Object.fromEntries(totals.map((r) => [r.status, r.count])) as Record<string, number>, recent };
 }
 
+/** One run of a workflow in this account (null when it isn't there or the person can't see it). */
+export async function getEnrollment(tx: UserTx, subAccountId: string, enrollmentId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(enrollmentId)) return null;
+  const [row] = await tx
+    .select({ id: workflowEnrollments.id, workflowId: workflowEnrollments.workflowId, contactId: workflowEnrollments.contactId, status: workflowEnrollments.status })
+    .from(workflowEnrollments)
+    .where(and(eq(workflowEnrollments.subAccountId, subAccountId), eq(workflowEnrollments.id, enrollmentId)));
+  return row ?? null;
+}
+
 export async function cancelEnrollment(tx: UserTx, enrollmentId: string) {
   try {
     await tx.execute(sql`select app.cancel_enrollment(${enrollmentId})`);

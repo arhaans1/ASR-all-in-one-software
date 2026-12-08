@@ -1,19 +1,26 @@
 "use client";
 
-import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import { mapLinks, pageFonts, SOCIAL_NETWORKS, type PageContent, type SectionTone, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, mapLinks, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
+import { pageFonts } from "@asr/core/fonts";
+import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
+import { SOCIAL_NETWORKS } from "@asr/core/social-networks";
 import {
   Award, Calendar, Check, ChevronLeft, ChevronRight, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { BookingWidget, type BookingCalendarData } from "../booking/booking-widget";
+import type { BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
 import type { PageLook } from "@asr/core/form-theme";
-import { PublicForm, type PublicFormData } from "../forms/public-form";
+import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
 import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
+
+// Forms and booking pull in the phone library and zod; load them only on pages that have one (still server-rendered).
+const BookingWidget = dynamic(() => import("../booking/booking-widget").then((m) => m.BookingWidget));
+const PublicForm = dynamic(() => import("../forms/public-form").then((m) => m.PublicForm));
 
 const ICON: Record<string, LucideIcon> = {
   check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
