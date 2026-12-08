@@ -1,6 +1,7 @@
 "use client";
 
 import { buttonEventOf, mapLinks, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
+import { pageFonts } from "@asr/core/fonts";
 import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
 import { SOCIAL_NETWORKS } from "@asr/core/social-networks";
 import {
@@ -8,7 +9,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
 import type { PageLook } from "@asr/core/form-theme";
@@ -182,6 +183,26 @@ function ReviewCards({ list, empty }: { list: NonNullable<PageReviews>["reviews"
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The countdown section; "Hide this section" takes the heading and button away too once the time is up. */
+function CountdownBlock({ s, editing }: { s: Extract<StoredSection, { type: "countdown" }>; editing: boolean }) {
+  const [hidden, setHidden] = useState(false);
+  const hide = useCallback(() => setHidden(true), []);
+  if (hidden && !editing) return null;
+  return (
+    <section className="py-14" data-countdown-section="">
+      <div className={cn(wrap, "max-w-3xl text-center")}>
+        <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
+        <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} onExpire={s.onExpire} expireHref={s.expireHref} onDone={hide} />
+        {s.ctaLabel !== null ? (
+          <div className="mt-8 flex justify-center">
+            <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -877,19 +898,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         </section>
       );
     case "countdown":
-      return (
-        <section className="py-14">
-          <div className={cn(wrap, "max-w-3xl text-center")}>
-            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} />
-            {s.ctaLabel !== null ? (
-              <div className="mt-8 flex justify-center">
-                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
-              </div>
-            ) : null}
-          </div>
-        </section>
-      );
+      return <CountdownBlock s={s} editing={editing} />;
     case "code":
       return <CodeBlock html={s.html} editing={editing} theme={theme} />;
     case "cta":
@@ -962,11 +971,15 @@ export function PageRenderer({
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
+  // Google fonts for headings and the rest (docs/FUNNELS.md "Page fonts"); unset keeps Modern / Classic.
+  const fonts = pageFonts(content.theme);
   const style = {
     "--p": p,
     "--on-p": onColor(p),
     // On dark pages a dark brand colour is hard to read as text; use white there.
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
+    ...(fonts.body ? { fontFamily: fonts.body } : {}),
+    ...(fonts.heading ? { "--page-heading-font": fonts.heading } : {}),
   } as CSSProperties;
   // What a form with "Match page" on takes from this page (docs/FORMS.md "Design").
   const look: PageLook = {
@@ -975,7 +988,7 @@ export function PageRenderer({
     text: dark ? "#ffffff" : "#0b0b10",
     buttonBg: p,
     buttonText: onColor(p),
-    ...(content.theme.font === "serif" ? { font: "serif" } : {}),
+    ...(fonts.body ? { font: content.theme.bodyFont!.trim() } : content.theme.font === "serif" ? { font: "serif" } : {}),
   };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
@@ -988,9 +1001,14 @@ export function PageRenderer({
       className={cn(
         "min-h-full antialiased",
         dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",
-        content.theme.font === "serif" && "font-serif",
+        content.theme.font === "serif" && !fonts.body && "font-serif",
+        fonts.heading && "page-heading-font",
       )}
     >
+      {/* React puts these in <head> once each; display=swap shows text at once in the fallback font. */}
+      {fonts.hrefs.map((href) => (
+        <link key={href} rel="stylesheet" href={href} precedence="default" />
+      ))}
       {content.sections.map((s, i) => {
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
         // and "#contact" goes to the last section (the usual call to action).

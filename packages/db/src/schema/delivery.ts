@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles } from "./tenancy";
 
 /** One folder of an agency's Library folder template (docs/ONBOARDING-REVAMP.md §9). */
@@ -35,4 +35,56 @@ export const agencyDelivery = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("agency_delivery_library_folders_check", sql`jsonb_typeof(${t.libraryFolders}) = 'array'`)],
+);
+
+/** A task in an agency's funnel type template (docs/ONBOARDING-REVAMP.md §9). */
+export type FunnelTemplateTask = {
+  name: string;
+  owner: "team" | "client";
+  /** A step the client approves (the approval due dates count from it). */
+  isApproval?: boolean;
+  /** Kept from the starter so features that look a task up by key keep working ("record_vsl", "approve_copy"). */
+  taskKey?: string;
+};
+
+/** A phase of an agency's funnel type template. The shared Client Onboarding phase isn't part of it. */
+export type FunnelTemplatePhase = {
+  name: string;
+  /** Due this many days after onboarding is complete or after the client's approval. */
+  dueAfter?: "onboarding" | "approval";
+  dueDays?: number;
+  tasks: FunnelTemplateTask[];
+};
+
+/**
+ * An agency's own funnel types and their task templates (docs/ONBOARDING-REVAMP.md §9). Until an agency has any rows it
+ * uses the built-in list (packages/core/src/project-templates.ts); "Customise" copies that list here. Types copied
+ * from it keep the built-in keys (accounts and projects hold them); types the agency adds get "agency_<slug>" keys.
+ * Keys never change (renaming changes the name only), and types are archived, not deleted.
+ */
+export const agencyFunnelTypes = pgTable(
+  "agency_funnel_types",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    /** The launched project's name, e.g. "VSL Call Booking Funnel". */
+    projectName: text("project_name").notNull(),
+    /** The funnel builder's type for "Create funnel" (packages/core/src/funnel-settings.ts FUNNEL_KINDS), if any. */
+    builderType: text("builder_type"),
+    template: jsonb("template").$type<FunnelTemplatePhase[]>().notNull().default(sql`'[]'::jsonb`),
+    position: integer("position").notNull().default(0),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("agency_funnel_types_agency_key").on(t.agencyId, t.key),
+    check("agency_funnel_types_key_check", sql`${t.key} ~ '^[a-z][a-z0-9_]{1,63}$'`),
+    check("agency_funnel_types_template_check", sql`jsonb_typeof(${t.template}) = 'array'`),
+  ],
 );

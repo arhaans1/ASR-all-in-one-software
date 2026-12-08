@@ -39,6 +39,8 @@ import {
   saveHtmlPage,
   savePageContent,
   setPageSeo,
+  setPageFonts,
+  storedThemeSchema,
   sectionSchema,
   SECTION_LABELS,
   unpublishPage,
@@ -51,7 +53,8 @@ import { requireModuleAccess } from "./access";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-const pageBody = aiPageSchema.omit({ title: true });
+/** The AI page shape, plus the optional heading / body fonts (docs/FUNNELS.md "Page fonts"). */
+const pageBody = aiPageSchema.omit({ title: true }).extend({ theme: storedThemeSchema });
 
 /** Pages & funnels: build pages from typed sections, then publish. */
 export function pageTools(tool: ToolFn, ctx: McpCtx) {
@@ -132,7 +135,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     const page = await ctx.as((tx) => getPage(tx, a.scope.subAccountId, page_id));
     if (!page) throw new UserFacingError("No page with that id.");
     if (page.content.html !== undefined) return { id: page.id, title: page.title, slug: page.slug, kind: "html", html: page.content.html, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
-    return { id: page.id, title: page.title, slug: page.slug, kind: "sections", content: page.content, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
+    // contentIssues: parts of the stored content that couldn't be read and are left out (the next save drops them).
+    return { id: page.id, title: page.title, slug: page.slug, kind: "sections", content: page.content, ...(page.contentIssues.length ? { contentIssues: page.contentIssues } : {}), editorUrl: urls(a.scope.subAccountId).editor(page.id) };
   }, { readOnly: true });
 
   tool("create_page", "Create a draft page from sections. Returns its id and a link for the user to review and publish.", { ...subArg, title: z.string().min(1).max(120).describe("Internal page name"), page: pageBody }, async ({ sub_account_id, title, page }) => {
@@ -213,7 +217,11 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const current = await getPage(tx, a.scope.subAccountId, page_id);
       if (current?.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
       // The share image and "hide from search engines" (set_page_seo) are kept.
-      await savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: { ...current?.content.seo, ...page.seo }, sections: withIds(page.sections), popup: current?.content.popup ?? null });
+      // Fonts left out of the theme are kept (set_page_fonts or "" clears them).
+      const fonts = { headingFont: current?.content.theme.headingFont, bodyFont: current?.content.theme.bodyFont };
+      const theme = { ...Object.fromEntries(Object.entries(fonts).filter(([, v]) => v)), ...page.theme };
+      for (const k of ["headingFont", "bodyFont"] as const) if (!theme[k]) delete theme[k];
+      await savePageContent(tx, a.scope.subAccountId, page_id, { theme, seo: { ...current?.content.seo, ...page.seo }, sections: withIds(page.sections), popup: current?.content.popup ?? null });
     });
     return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
   });
@@ -233,6 +241,22 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const seo = await ctx.as((tx) => setPageSeo(tx, a.scope.subAccountId, page_id, { title, description, image: image_url, noindex }));
       return { ok: true, seo, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
+    },
+  );
+
+  tool(
+    "set_page_fonts",
+    'Set a section page\'s fonts (GHL\'s typography): heading_font for headings, body_font for text, buttons and forms that match the page. Any Google font name (e.g. Poppins, DM Sans, Playfair Display, Montserrat), loaded on the page automatically; null or "" goes back to the page\'s Modern / Classic font. Omitted fields are kept. Publish the page to make it live. Not for website (HTML) pages.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      heading_font: z.string().max(40).nullable().optional(),
+      body_font: z.string().max(40).nullable().optional(),
+    },
+    async ({ sub_account_id, page_id, heading_font, body_font }) => {
+      const a = await ctx.account(sub_account_id);
+      const theme = await ctx.as((tx) => setPageFonts(tx, a.scope.subAccountId, page_id, { headingFont: heading_font, bodyFont: body_font }));
+      return { ok: true, headingFont: theme.headingFont ?? null, bodyFont: theme.bodyFont ?? null, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
     },
   );
 

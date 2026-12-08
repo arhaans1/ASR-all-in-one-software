@@ -88,6 +88,15 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   return (
     <>
       {header}
+      {page.contentIssues.length > 0 && (
+        <div role="alert" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          <p className="font-medium">Part of this page couldn&apos;t be read.</p>
+          <ul className="mt-1 list-disc pl-5">
+            {page.contentIssues.map((issue) => <li key={issue}>{issue}</li>)}
+          </ul>
+          <p className="mt-1">Your next change saves the page without those parts.</p>
+        </div>
+      )}
       <PageEditor
         key={page.updatedAt.toISOString()}
         subAccountId={subAccountId}

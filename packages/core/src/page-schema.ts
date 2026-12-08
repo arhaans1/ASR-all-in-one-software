@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFontName } from "./fonts";
 import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
@@ -158,6 +159,11 @@ export const countdownSection = z.object({
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
+  onExpire: z
+    .enum(["text", "hide", "redirect"])
+    .optional()
+    .describe('When the time is up: "text" shows expiredText (the default), "hide" removes the whole section, "redirect" sends the visitor to expireHref'),
+  expireHref: z.string().optional().describe('With onExpire "redirect": a page path like "/offer-closed" or a full https:// URL'),
 });
 
 /** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */
@@ -383,6 +389,24 @@ export const themeSchema = z.object({
   font: z.enum(["sans", "serif"]),
 });
 
+/** A page font: one family name (Google fonts are loaded on the page), or "" for the page's Modern / Classic font. */
+const pageFont = z
+  .string()
+  .trim()
+  .max(40)
+  .refine((v) => v === "" || isFontName(v), "Use a Google font name like Poppins")
+  .describe('A Google font name, e.g. Poppins, DM Sans or Playfair Display; "" for the default');
+
+/**
+ * The stored theme: the AI's theme plus optional fonts (GHL's typography settings): `headingFont` for headings,
+ * `bodyFont` for everything else, each any Google font. Unset or "" keeps the Modern / Classic `font`.
+ * docs/FUNNELS.md "Page fonts".
+ */
+export const storedThemeSchema = themeSchema.extend({ headingFont: pageFont.optional(), bodyFont: pageFont.optional() });
+export type PageTheme = z.infer<typeof storedThemeSchema>;
+
+export { pageFonts } from "./fonts";
+
 const seoSchema = z.object({ title: z.string(), description: z.string() });
 
 /**
@@ -452,7 +476,7 @@ export const popupSchema = z.object({
 export type PagePopup = z.infer<typeof popupSchema>;
 
 export type PageContent = {
-  theme: z.infer<typeof themeSchema>;
+  theme: PageTheme;
   seo: z.infer<typeof storedSeoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
@@ -475,17 +499,15 @@ export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeo
 /** The most sections one page can have. */
 export const MAX_PAGE_SECTIONS = 40;
 
+const storedSectionSchema = z.intersection(
+  sectionSchema,
+  z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), tone: z.enum(SECTION_TONES).optional() }),
+);
+
 export const pageContentSchema = z.object({
-  theme: themeSchema,
+  theme: storedThemeSchema,
   seo: storedSeoSchema,
-  sections: z
-    .array(
-      z.intersection(
-        sectionSchema,
-        z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), tone: z.enum(SECTION_TONES).optional() }),
-      ),
-    )
-    .max(MAX_PAGE_SECTIONS),
+  sections: z.array(storedSectionSchema).max(MAX_PAGE_SECTIONS),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),
@@ -494,6 +516,60 @@ export const pageContentSchema = z.object({
 
 export function parsePageContent(value: unknown): PageContent {
   return pageContentSchema.parse(value) as PageContent;
+}
+
+const FALLBACK_THEME = { primaryColor: "#4f46e5", style: "light", font: "sans" } as const;
+
+/**
+ * Reads stored page content that may not match the schema (seeded as `{}`, or saved before a section's shape
+ * changed), keeping every part that is valid: an unreadable theme or SEO falls back to defaults, and sections that
+ * don't parse are left out. `issues` says what was left out or replaced (empty when the content was valid), so the
+ * editor can say so; the next save writes the readable version. Used where people open a page to edit it, so one bad
+ * section never locks them out of the whole page.
+ */
+export function readPageContent(value: unknown): { content: PageContent; issues: string[] } {
+  const strict = pageContentSchema.safeParse(value);
+  if (strict.success) return { content: strict.data as PageContent, issues: [] };
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const issues: string[] = [];
+  const pick = <T,>(schema: z.ZodType<T>, v: unknown): T | undefined => {
+    const r = schema.safeParse(v);
+    return r.success ? r.data : undefined;
+  };
+  const theme = pick(themeSchema, raw.theme);
+  if (!theme) issues.push("The page's colours and font couldn't be read, so the defaults are used.");
+  const seo = pick(storedSeoSchema, raw.seo);
+  if (!seo && raw.seo !== undefined) issues.push("The page's search settings couldn't be read, so they were cleared.");
+  const sections: z.infer<typeof storedSectionSchema>[] = [];
+  const seen = new Set<string>();
+  let dropped = 0;
+  for (const item of Array.isArray(raw.sections) ? raw.sections : []) {
+    const section = pick(storedSectionSchema, item);
+    if (!section || seen.has(section.id) || sections.length >= MAX_PAGE_SECTIONS) {
+      dropped++;
+      continue;
+    }
+    seen.add(section.id);
+    sections.push(section);
+  }
+  if (dropped) issues.push(`${dropped} section${dropped === 1 ? "" : "s"} couldn't be read and ${dropped === 1 ? "was" : "were"} left out.`);
+  const content: Record<string, unknown> = { theme: theme ?? { ...FALLBACK_THEME }, seo: seo ?? { title: "", description: "" }, sections };
+  for (const [key, schema, label] of [
+    ["popup", popupSchema.nullable(), "pop-up"],
+    ["html", pageHtmlSchema, "HTML"],
+    ["headCode", trackingCodeSchema, "head code"],
+    ["bodyCode", trackingCodeSchema, "body code"],
+  ] as const) {
+    if (raw[key] === undefined) continue;
+    const v = pick(schema as z.ZodType<unknown>, raw[key]);
+    if (v === undefined) issues.push(`The page's ${label} couldn't be read and was left out.`);
+    else content[key] = v;
+  }
+  const result = pageContentSchema.safeParse(content);
+  // Every part was checked on its own, so this only fails if a rule spans parts; then start from a blank page.
+  if (!result.success) return { content: { theme: { ...FALLBACK_THEME }, seo: { title: "", description: "" }, sections: [] } as PageContent, issues: ["The page's content couldn't be read, so it opens blank."] };
+  if (!issues.length) issues.push("Part of the page couldn't be read and was left out.");
+  return { content: result.data as PageContent, issues };
 }
 
 /** A blank section of a type, for "add section" without AI. */
