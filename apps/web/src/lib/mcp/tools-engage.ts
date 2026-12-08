@@ -11,6 +11,8 @@ import {
   setConversationStarred,
   APPOINTMENT_STATUSES,
   bookAppointment,
+  pushAppointment,
+  rescheduleAppointment,
   createSnippet,
   deleteSnippet,
   fillSnippet,
@@ -66,6 +68,15 @@ import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
 /** Calendars and bookings, conversations, automations, forms and broadcasts. */
 export function engageTools(tool: ToolFn, ctx: McpCtx) {
+  /** Pushes an appointment's change to the connected Google / Outlook calendar (trusted step, as the app's actions do). Never fails the tool. */
+  const syncAppointment = async (appointmentId: string, moved = false): Promise<string> => {
+    try {
+      return await ctx.service((tx) => pushAppointment(tx, appointmentId, fetch, moved ? { moved: true } : {}));
+    } catch {
+      return "failed";
+    }
+  };
+
   // ── Calendars ──
   tool("list_calendars", "Booking calendars (also usable on pages as a booking section).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
@@ -152,7 +163,19 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, appointment_id, status }) => {
       const a = await ctx.account(sub_account_id);
       await ctx.as((tx) => setAppointmentStatus(tx, a.scope.subAccountId, appointment_id, status));
-      return { ok: true };
+      // Keep the connected Google / Outlook calendar in step, as the app does (adds or removes the event).
+      return { ok: true, calendar_sync: await syncAppointment(appointment_id) };
+    },
+  );
+
+  tool(
+    "reschedule_appointment",
+    "Move a booked appointment to another time (same length). Like the team's Move in the app: not held to the booking hours or notice period, but a time that clashes with another booking on the calendar is refused. Reminders go out again for the new time, a note is added to the contact, and the connected Google / Outlook event (and Zoom meeting) moves too. Get the id from list_appointments.",
+    { ...subArg, appointment_id: z.uuid(), starts_at: z.iso.datetime({ offset: true }).describe("New start, e.g. 2026-12-10T15:30:00+05:30") },
+    async ({ sub_account_id, appointment_id, starts_at }) => {
+      const a = await ctx.account(sub_account_id);
+      const { moved } = await ctx.as((tx) => rescheduleAppointment(tx, { subAccountId: a.scope.subAccountId, userId: a.scope.userId }, appointment_id, new Date(starts_at)));
+      return { moved, calendar_sync: moved ? await syncAppointment(appointment_id, true) : "unchanged" };
     },
   );
 

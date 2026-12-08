@@ -28,6 +28,14 @@ vi.mock("@asr/core", async (importOriginal) => {
     contactActivity: async (_tx: unknown, _sub: string, _id: string, opts: unknown) => (
       calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" }]
     ),
+    listCustomFields: async () => [{ id: "f1", key: "budget", label: "Budget", type: "number", options: [] }],
+    listCustomFieldGroups: async () => [{ id: "g1", object: "contact", name: "Money", position: 0, kind: "custom", systemKey: null }],
+    createCustomField: async (_tx: unknown, _scope: unknown, input: { label: string }) => (calls.push(["createField", input.label]), "f1"),
+    createCustomFieldGroup: async (_tx: unknown, _scope: unknown, input: { name: string }) => (calls.push(["createGroup", input.name]), "g2"),
+    renameCustomFieldGroup: async (_tx: unknown, _sub: string, id: string, name: string) => void calls.push(["renameGroup", id, name]),
+    moveCustomFieldGroup: async (_tx: unknown, _sub: string, _o: string, id: string, dir: string) => void calls.push(["moveGroup", id, dir]),
+    deleteCustomFieldGroup: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteGroup", id]),
+    moveCustomFields: async (_tx: unknown, _sub: string, ids: string[], group: string | null) => void calls.push(["moveFields", ids, group]),
     mergeContacts: async (_tx: unknown, keep: string, ids: string[]) => (calls.push(["merge", keep, ids]), ids.length),
     tagUses: async () => [{ kind: "automation", id: "w", name: "Welcome" }],
     renameTag: async (_tx: unknown, sub: string, from: string, to: string) => (calls.push(["renameTag", sub, from, to]), { contacts: 3, uses: 1 }),
@@ -174,5 +182,25 @@ describe("MCP contact activity", () => {
     expect(out.items[0]!.url).toBe(`https://crm.example.test/s/${SUB}/conversations?c=x`);
     expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 10 }]);
     await expect(setup()("get_contact_activity")({ contact_id: CHAT, limit: 10 })).rejects.toThrow(/No contact/);
+  });
+});
+
+describe("MCP custom field groups", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("adds, renames, moves and deletes groups, and moves fields by key", async () => {
+    expect(await setup()("save_custom_field_group")({ object: "contact", name: "Clinic" })).toEqual({ id: "g2" });
+    await setup()("save_custom_field_group")({ object: "contact", group_id: "g1", name: "Billing", move: "up" });
+    await expect(setup()("save_custom_field_group")({ object: "contact" })).rejects.toThrow(/Give a name/);
+    await setup()("delete_custom_field_group")({ group_id: "g1" });
+    await setup()("move_custom_fields")({ object: "contact", field_keys: ["budget"], group_id: null });
+    await expect(setup()("move_custom_fields")({ object: "contact", field_keys: ["nope"], group_id: "g1" })).rejects.toThrow(/No contact field with the key "nope"/);
+    expect(calls).toEqual([["createGroup", "Clinic"], ["renameGroup", "g1", "Billing"], ["moveGroup", "g1", "up"], ["deleteGroup", "g1"], ["moveFields", ["f1"], null]]);
+  });
+
+  it("create_custom_field puts a new field under a group by name, making it if needed", async () => {
+    await setup()("create_custom_field")({ object: "contact", label: "Chairs", type: "number", group: "money" }).catch(() => undefined);
+    await setup()("create_custom_field")({ object: "contact", label: "Rooms", type: "number", group: "Clinic" }).catch(() => undefined);
+    expect(calls.filter((c) => c[0] !== "createField")).toEqual([["moveFields", ["f1"], "g1"], ["createGroup", "Clinic"], ["moveFields", ["f1"], "g2"]]);
   });
 });
