@@ -132,7 +132,9 @@ Settings: `price` (in rupees, e.g. 699; per period for subscriptions, per instal
 connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e.g. a funnel's thank-you page),
 `course_id`, `community_id`, `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
 be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
-checkout), `status` (archived stops new sales).
+checkout),
+`quantity_max` (one-time products: buyers pick 1 to N, 2-100, on the checkout; `list_orders` rows carry `quantity`),
+`status` (archived stops new sales).
 
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.

@@ -1,7 +1,7 @@
 "use client";
 
-import { Loader2, Lock, Tag } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { Loader2, Lock, Minus, Plus, Tag } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PhoneInput } from "@/components/forms/phone-input";
 import { openRazorpayCheckout, type RazorpayOptions } from "@/lib/razorpay-checkout";
 import { browserTracking } from "@/lib/tracker-client";
@@ -9,7 +9,7 @@ import { browserTracking } from "@/lib/tracker-client";
 const inputCls = "mt-1.5 w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--cp)] focus:ring-2 focus:ring-[var(--cp)]/25";
 
 export type CheckoutBump = { name: string; amount: number; headline: string | null; description: string | null };
-type Quote = { subtotal: number; bumpAmount: number; discount: number; amount: number; currency: string; couponCode: string | null; couponError: string | null; tax?: number };
+type Quote = { subtotal: number; bumpAmount: number; discount: number; amount: number; currency: string; couponCode: string | null; couponError: string | null; tax?: number; quantity?: number };
 
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(amount / 100);
 
@@ -30,6 +30,7 @@ export function CheckoutForm({
   quoteOnLoad = false,
   back,
   prefill,
+  quantityMax = null,
 }: {
   productId: string;
   amount: number;
@@ -47,6 +48,8 @@ export function CheckoutForm({
   back?: string;
   /** The signed-in member's details; the email is fixed so access goes to their account. */
   prefill?: { name: string; email: string };
+  /** The buyer chooses how many, up to this (docs/PAYMENTS.md "Quantity"; null: always 1). */
+  quantityMax?: number | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,11 +59,15 @@ export function CheckoutForm({
   const [applied, setApplied] = useState(""); // the code the current quote used
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoting, setQuoting] = useState(false);
+  const maxQty = quantityMax && quantityMax > 1 ? quantityMax : 1;
+  const [qty, setQty] = useState(1);
+  const qtyRef = useRef(1);
+  const requoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const getQuote = async (nextBump: boolean, code: string) => {
     setQuoting(true);
     try {
-      const res = await fetch(`/api/pay/${productId}/quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bump: nextBump, coupon: code }) });
+      const res = await fetch(`/api/pay/${productId}/quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bump: nextBump, coupon: code, quantity: qtyRef.current }) });
       const body = (await res.json().catch(() => ({}))) as Quote & { error?: string };
       if (res.ok) {
         setQuote(body);
@@ -82,7 +89,17 @@ export function CheckoutForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const total = quote ? quote.amount : amount + (withBump && bump ? bump.amount : 0);
+  /** The quantity changed: the total is worked out here, and asked again from the server when a coupon or GST is in it. */
+  const changeQty = (next: number) => {
+    const n = Math.min(Math.max(1, next), maxQty);
+    qtyRef.current = n;
+    setQty(n);
+    if (!quote) return;
+    if (requoteTimer.current) clearTimeout(requoteTimer.current);
+    requoteTimer.current = setTimeout(() => void getQuote(withBump, applied), 400);
+  };
+
+  const total = quote && (quote.quantity ?? 1) === qty ? quote.amount : amount * qty + (withBump && bump ? bump.amount : 0);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -93,7 +110,7 @@ export function CheckoutForm({
       const res = await fetch(`/api/pay/${productId}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied, back, tracking: browserTracking() }),
+        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), quantity: qty, bump: withBump, coupon: applied, back, tracking: browserTracking() }),
       });
       const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
       if (res.ok && body.razorpay && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
@@ -121,6 +138,28 @@ export function CheckoutForm({
         <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
       )}
       <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} />
+
+      {maxQty > 1 ? (
+        <div data-quantity className="flex items-center justify-between gap-3">
+          <span className="text-sm font-medium" id="co-qty-label">Quantity</span>
+          <div className="flex items-center rounded-xl border border-black/15 bg-white" role="group" aria-labelledby="co-qty-label">
+            <button type="button" aria-label="One less" disabled={qty <= 1} onClick={() => changeQty(qty - 1)} className="grid size-10 place-items-center rounded-l-xl disabled:opacity-30">
+              <Minus className="size-4" />
+            </button>
+            <input
+              aria-label="Quantity"
+              name="quantity"
+              inputMode="numeric"
+              value={qty}
+              onChange={(e) => changeQty(Number(e.target.value.replace(/\D/g, "")) || 1)}
+              className="w-12 border-x border-black/15 py-2 text-center text-[15px] outline-none"
+            />
+            <button type="button" aria-label="One more" disabled={qty >= maxQty} onClick={() => changeQty(qty + 1)} className="grid size-10 place-items-center rounded-r-xl disabled:opacity-30">
+              <Plus className="size-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {bump ? (
         <label className="flex cursor-pointer gap-3 rounded-xl border-2 border-dashed p-4" style={{ borderColor: color, backgroundColor: `${color}0d` }}>
@@ -177,7 +216,7 @@ export function CheckoutForm({
         )
       ) : null}
 
-      {quote && (quote.discount > 0 || quote.bumpAmount > 0 || (quote.tax ?? 0) > 0) ? (
+      {quote && (quote.quantity ?? 1) === qty && (quote.discount > 0 || quote.bumpAmount > 0 || (quote.tax ?? 0) > 0) ? (
         <dl className="space-y-1 rounded-xl bg-black/[0.03] p-4 text-sm">
           <div className="flex justify-between"><dt className="text-black/60">Subtotal</dt><dd>{money(quote.subtotal, quote.currency)}</dd></div>
           {quote.discount > 0 ? <div className="flex justify-between text-green-700"><dt>Coupon {quote.couponCode}</dt><dd>−{money(quote.discount, quote.currency)}</dd></div> : null}

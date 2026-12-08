@@ -3172,6 +3172,20 @@
       "when": 1796690975674,
       "tag": "0448_payment_options_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 453,
+      "version": "7",
+      "when": 1796691266646,
+      "tag": "0451_checkout_quantity",
+      "breakpoints": true
+    },
+    {
+      "idx": 454,
+      "version": "7",
+      "when": 1796691276559,
+      "tag": "0452_checkout_quantity_fns",
+      "breakpoints": true
     }
   ]
 }

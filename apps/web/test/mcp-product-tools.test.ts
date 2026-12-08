@@ -14,6 +14,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     successMessage: input.successMessage, redirectUrl: input.redirectUrl, courseId: input.courseId, communityId: input.communityId, status: "active",
     billing: input.billing, billingInterval: input.billingInterval ?? null, billingIntervalCount: input.billingIntervalCount ?? null, instalmentCount: input.instalmentCount ?? null,
     trialDays: input.trialDays ?? null, planGroup: input.planGroup ?? null, gstApplicable: input.gstApplicable ?? false, gstInclusive: input.gstInclusive ?? false,
+    quantityMax: input.quantityMax ?? null,
   });
   return {
     ...real,
@@ -63,6 +64,12 @@ describe("MCP product tools", () => {
       courseId: COURSE, communityId: null, billing: "one_time", gstApplicable: true, gstInclusive: true,
     }]]);
     expect(out).toMatchObject({ created: true, id: "p-new", price: 699, currency: "INR", checkoutUrl: "https://crm.example.test/pay/p-new", adminUrl: `https://crm.example.test/s/${SUB}/payments` });
+  });
+
+  it("lets buyers choose a quantity when quantity_max is passed", async () => {
+    const out = await setup("admin")("create_product")({ name: "Honey jar", price: 250, quantity_max: 5 });
+    expect(calls[0]![1]).toMatchObject({ quantityMax: 5 });
+    expect(out).toMatchObject({ quantityMax: 5 });
   });
 
   it("creates a monthly subscription with a trial and a plan group", async () => {

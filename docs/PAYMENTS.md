@@ -110,6 +110,23 @@ Sell a product a set number of times, like seats in a cohort or limited copies (
     a sold-out bump, and `get_offer` skips a sold-out offer.
   - MCP: `stock_limit` and `show_stock_left` on `create_product` / `update_product`.
 
+## Quantity
+
+For products people buy several of (jars, tickets, seats for a team; GHL's order form quantity): the buyer picks how many.
+
+- On a one-time product's row, **Stock** → **Most a buyer can choose per order** (2 to 100; empty means one each).
+  Subscriptions and instalment plans always sell one.
+- The checkout shows a − / + picker. The price, GST and a percentage coupon are worked out on the total
+  (price × quantity); a fixed coupon comes off once. The order bump is still one.
+- With limited stock the picker stops at what's left, and the server refuses more than is left ("Sorry, only N left.")
+  or more than the product allows, before the payment link is made.
+- The order keeps `quantity`; its amount is the total. Payments shows "× N" on Orders, the invoice line reads
+  "Name × N", and limited stock counts each order's quantity.
+- Data: `products.quantity_max` (null, or 2-100 on one-time products) and `orders.quantity` (1-100, default 1).
+  - `app.price_checkout` and `app.create_checkout_order` take the quantity; `app.product_quantity_max` is server only
+    (withService).
+  - MCP: `quantity_max` on `create_product` / `update_product`; `list_orders` rows carry `quantity`.
+
 ## Payment options
 
 Let buyers pick how to pay on one checkout, e.g. "Pay in full ₹9,999" or "3 monthly payments of ₹3,499" (GHL's price
