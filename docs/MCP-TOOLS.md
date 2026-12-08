@@ -244,6 +244,7 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 |---|---|
 | `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. A domain already in this account is returned and checked again (`created: false`). |
 | `verify_domain` | `domain_id` or `hostname`: checks now. `status` active means DNS is in place; `ssl` active means HTTPS answers. |
+| `remove_domain` | `domain_id` or `hostname` (admins): disconnects the domain and releases it at the host; its redirects, robots.txt and site settings go with it, and pages stay at their app links. Only when the user clearly asks. |
 | `attach_domain` | What opens at the root: `home_page_id` (null clears it) or `funnel_id` (its first page). Other published pages open at `https://<domain>/<slug>`. |
 | `list_domains` | Every connected domain with its status and the records still needed. |
 | `list_redirects` | `domain_id` or `hostname`: its URL redirects (`hiddenByPage` marks one a published page at the same address overrides), its own robots.txt, what `/robots.txt` serves, and the sitemap link. |
@@ -333,6 +334,25 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 |---|---|
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
+
+## Pages and funnels: details, copies, code, deleting and split tests
+
+The rest of what the page and funnel editors do. Needs the Funnels module; deleting a funnel is admin-only. Page ids come from `list_pages`, funnel ids from `list_funnels`.
+
+| Tool | What it does |
+|---|---|
+| `update_page_details` | `page_id`, `title` and/or `slug` (lowercase letters, numbers and dashes), like Page details in the editor; a live page moves at once. A funnel step's address is refused here: use `update_funnel_step`, which keeps the old address working (308). |
+| `duplicate_page` | `page_id`: a draft copy, "<title> (copy)" at "<address>-copy", with its sections or HTML, SEO and popup form; its tracking code only for people with the custom code permission. Returns the copy's id and links. |
+| `delete_page` | `page_id`: deletes it for good. When it was a funnel step, `note` says which step is left without a page (attach another with `add_funnel_step` or remove the step). |
+| `set_page_code` | `page_id`, `head_code` and/or `body_code` (only what's passed changes, `""` removes it): the page's own code after the site's and funnel's. Needs "Custom JS/CSS on pages". Live after `publish_page`. |
+| `delete_funnel` | `funnel_id` (admins): deletes the funnel record. Its pages, forms, automations, pipeline and webinar stay; `kept` lists the pages, forms and automations so they can be deleted or reused. |
+| `set_form_status` | `form_id`, `status` `active` or `paused`: a paused form stays on its pages but takes no new submissions. |
+| `duplicate_form` | `form_id`: a copy with the same fields, settings and actions, "<name> (copy)". Returns its id, editor link and public link. |
+| `delete_form` | `form_id`: deletes the form and its submissions for good (contacts it created stay). Pages showing it show nothing there. |
+| `list_ab_tests` | `page_id`: the page's split tests, running first, with `results` per version (visitors, opt-ins, bookings, buyers, revenue) and `verdict` (conversion rates, `lift`, `confidence`, `winner` once both have 100 visitors and 95% confidence). |
+| `start_ab_test` | `page_id` and either `variant_page_id` (another page of the same kind) or `copy: true` (a draft copy as B: edit and publish it; until then everyone sees A); `split_percent` (share that sees B, default 50) and `goal` `opt_in` (default), `booking` or `purchase`. One running test per page. |
+| `update_ab_test` | `page_id`, `test_id`, `split_percent` and/or `goal` of the running test. Visitors already split keep their version. |
+| `end_ab_test` | `page_id`, `test_id`, `winner` `a`, `b` or `none`; `promote_b` with winner `b` copies B's design into page A (draft, and live when B is live), which keeps its address, funnel step and code. |
 | `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |
 | `run_custom_report` | Builds and runs a custom report (docs/REPORTING.md "Custom reports"): `source` contacts / deals / appointments / payments, `measure` count or value (deals, payments; paise), `group_by` (none, day, week, month, or per source: source, owner, tag; pipeline, stage, status, owner; calendar, status, assigned; product, provider), `filters` (`pipeline_id`, `deal_status`, `calendar_id`, `appointment_status`, `tag`, `product_id`), `days` 7 / 30 / 90 / 365, `chart`. `save_as` saves it for the team; `report_id` runs a saved one. Counted as the connected person. Returns `title`, `rows` (`label`, `value`), `total`, `report_id` and `url`. |
 | `list_custom_reports` | The account's saved custom reports: `id`, `name`, `shows` (in words), `definition`, `url`. |

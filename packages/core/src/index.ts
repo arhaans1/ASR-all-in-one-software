@@ -33,6 +33,7 @@ export * from "./page-ai";
 export * from "./brand-kit";
 export * from "./page-schema";
 export * from "./pages";
+export * from "./page-funnel-step";
 export * from "./api-tokens";
 export * from "./domains";
 export * from "./site-redirects";
