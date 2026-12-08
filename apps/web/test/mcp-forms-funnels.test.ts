@@ -28,7 +28,15 @@ vi.mock("@asr/core", async (importOriginal) => {
     getForm: async () => form,
     idleFormAutomations: async () => idleRows,
     getPage: async () => pageRow,
+    addPopupForm: async (_tx: unknown, _scope: unknown, id: string) => {
+      calls.push(["add_popup_form", id]);
+      pageRow = { ...(pageRow as object), content: { ...(pageRow as { content: object }).content, popup: { formId: "form-new", heading: "Reserve your spot", subheading: "Enter your details below." } } };
+      return "form-new";
+    },
     savePageContent: async (_tx: unknown, _s: string, id: string, content: unknown) => void calls.push(["save_page", id, content]),
+    setFunnelLook: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["look", id, input]), { updated: 3, skipped: 1 }),
+    getFunnelLook: async () => ({ theme: { primaryColor: "#aa3366", style: "dark", font: "sans", headingFont: "Poppins" }, sectionPages: 3, htmlPages: 1 }),
+    setPageFonts: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["fonts", id, input]), { primaryColor: "#123456", headingFont: input.headingFont ?? undefined }),
     listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
     getBoard: async (_tx: unknown, _s: string, pipelineId: string) => (calls.push(["board", pipelineId]), [{ id: `${pipelineId}-s1`, name: "New", total: 0, opportunities: [] }]),
   };
@@ -88,7 +96,7 @@ describe("MCP add_funnel_step", () => {
     await tool({ funnel_id: FUNNEL, name: "Welcome", position: 1, publish: false });
     await tool({ funnel_id: FUNNEL, name: "Group", url: "{{funnel.whatsapp_group_link}}", publish: false });
     expect(calls).toEqual([
-      ["add", { kind: "page", name: "Welcome", afterStepId: null }],
+      ["add", { kind: "page", name: "Welcome", copyPageId: null, afterStepId: null }],
       ["move", "new", 0],
       ["add", { kind: "link", name: "Group", url: "{{funnel.whatsapp_group_link}}", afterStepId: "s2" }],
     ]);
@@ -230,9 +238,45 @@ describe("MCP create_custom_field and forms", () => {
     calls.length = 0;
     await setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, form_id: null });
     expect((calls[0] as [string, string, Record<string, unknown>])[2].popup).toBeNull();
+    // new_form creates the usual opt-in form for the pop-up, then applies the header fields given.
+    calls.length = 0;
+    pageRow = { id: PAGE, content: { theme: {}, seo: {}, sections: [] } };
+    const made = (await setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, new_form: true, heading: "Hair Growth Blueprint" })) as { popup: { formId: string } };
+    expect(calls[0]).toEqual(["add_popup_form", PAGE]);
+    expect(made.popup).toMatchObject({ formId: "form-new", heading: "Hair Growth Blueprint", subheading: "Enter your details below." });
+    await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, new_form: true, form_id: "44444444-2222-4333-8444-555555555555" })).rejects.toThrow(/not both/);
     pageRow = { id: PAGE, content: { html: "<html></html>" } };
     await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, heading: "x" })).rejects.toThrow(/data-asr-popup-title/);
+    await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, new_form: true })).rejects.toThrow(/data-asr-popup-title/);
     pageRow = null;
+  });
+
+  it("set_page_fonts passes the fonts on; update_page keeps fonts its theme leaves out", async () => {
+    const out = await setup("admin")("set_page_fonts")({ sub_account_id: SUB, page_id: PAGE, heading_font: "Playfair Display", body_font: null });
+    expect(calls[0]).toEqual(["fonts", PAGE, { headingFont: "Playfair Display", bodyFont: null }]);
+    expect(out).toMatchObject({ ok: true, headingFont: "Playfair Display", bodyFont: null });
+    calls.length = 0;
+    pageRow = { id: PAGE, content: { theme: { primaryColor: "#000000", style: "light", font: "sans", headingFont: "Montserrat", bodyFont: "Lato" }, seo: { title: "", description: "" }, sections: [] } };
+    const theme = { primaryColor: "#123456", style: "dark", font: "serif" };
+    await setup("admin")("update_page")({ sub_account_id: SUB, page_id: PAGE, page: { theme, seo: { title: "T", description: "" }, sections: [] } });
+    expect((calls[0] as [string, string, { theme: unknown }])[2].theme).toEqual({ ...theme, headingFont: "Montserrat", bodyFont: "Lato" });
+    calls.length = 0;
+    // Given ones win; "" clears.
+    await setup("admin")("update_page")({ sub_account_id: SUB, page_id: PAGE, page: { theme: { ...theme, headingFont: "Poppins", bodyFont: "" }, seo: { title: "T", description: "" }, sections: [] } });
+    expect((calls[0] as [string, string, { theme: unknown }])[2].theme).toEqual({ ...theme, headingFont: "Poppins" });
+    pageRow = null;
+  });
+
+  it("set_funnel_look sets every page's look (admins), and reads it with no fields", async () => {
+    const out = await setup("admin")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL, primary_color: "#AA3366", style: "dark", heading_font: "Poppins", body_font: null });
+    expect(calls).toEqual([["look", FUNNEL, { primaryColor: "#AA3366", style: "dark", font: undefined, headingFont: "Poppins", bodyFont: null }]]);
+    expect(out).toMatchObject({ updatedPages: 3, skippedHtmlPages: 1, look: { style: "dark", headingFont: "Poppins" }, sectionPages: 3, htmlPages: 1 });
+    calls.length = 0;
+    const read = await setup("admin")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL });
+    expect(calls).toEqual([]);
+    expect(read).not.toHaveProperty("updatedPages");
+    expect(read).toMatchObject({ look: { primaryColor: "#aa3366" } });
+    await expect(setup("user")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL, style: "light" })).rejects.toThrow(/Only admins/);
   });
 
   it("list_opportunities without a pipeline lists every pipeline", async () => {

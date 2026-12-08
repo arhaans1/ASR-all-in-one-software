@@ -76,7 +76,7 @@ describe("broadcast audiences", () => {
     await expect(as(owner, (tx) => audienceSize(tx, subAccountId, { tags: [], excludeTags: [], smartListId: list }))).rejects.toThrow("That smart list no longer exists");
     await expect(
       as(owner, (tx) => audienceSize(tx, subAccountId, { tags: [], excludeTags: [], smartListId: list, resend: { broadcastId: list, who: "not_opened" } })),
-    ).rejects.toThrow("not both");
+    ).rejects.toThrow("Pick one of: a smart list, a resend or picked contacts");
   });
 
   it("resend to the people who didn't open, or didn't click, a sent email broadcast", async () => {

@@ -19,6 +19,31 @@ picked when creating one or with **Move** on its row (existing folders are sugge
 show **All**, each folder and **No folder** with their counts (`?folder=<name>` / `?folder=none`). A folder exists
 while an automation is in it; "Duplicate" keeps the folder. Stored in `workflows.folder` (migration 0380).
 
+**Version history.** Each save that changes an automation's name, trigger, steps or exit goals keeps the version
+it replaced (GHL's workflow version history): **History** in the builder lists them newest first, with when each
+was saved, when and by whom it was replaced, its trigger and its steps (opened under the trigger line). **Restore**
+puts one back; it's an ordinary save, so the version it replaces is kept and a restore can be undone. Unsaved
+changes in the builder are lost on restore (the dialog says so). Contacts already in the automation carry on from
+the same step number, as after any other edit. The newest 50 versions per automation are kept; deleting the
+automation deletes them. Moving it to a folder, turning it on or off and webhook samples don't make versions.
+Versions are written only by a database trigger on `workflows` (`app.keep_workflow_version`, SECURITY DEFINER;
+`workflow_versions`, migrations 0622 and 0623); people who can open automations read them, nobody writes them
+directly, and restoring needs the right to edit automations. The connector has `list_workflow_versions` and
+`restore_workflow_version`. Changes made through the connector (`update_workflow`) or by a funnel's setup are
+saves too, so they make versions as well.
+
+**Test run.** **Test** in the builder runs the automation as saved for one contact (GHL's "Test workflow"), even
+while it's a draft or paused: pick a contact (search by name, email or phone) and the runner starts it within a
+minute. Waits are skipped: Wait, Drip, Wait for an event, Wait until and Wait for a time window each show as
+"skipped in a test run" in the activity, so the whole automation runs straight through (Go to step still stops at
+its limit). Everything else really happens: messages are sent, tags and fields change, deals move. So test on
+yourself or a team member. Unsaved changes are saved first. A contact who is already going through the
+automation can't be tested on until their run ends or is cancelled under Activity. The run's first activity line
+is "test run"; otherwise it shows like any other run, and it doesn't fire the automation's trigger. Starting one
+needs the right to edit automations and to see the contact (`app.test_workflow`, SECURITY DEFINER, migration
+0624); runs are marked `context.test` and the runner claims those of automations that aren't on with
+`app.claim_test_enrollments` (app_service). The connector has `test_workflow`.
+
 Every step is checked before anything is saved (`packages/core/src/workflow-check.ts`): an error names the
 step, its type and the field, e.g. `Step 2 (send_whatsapp) template: Template names are lowercase…`,
 `Step 1 yes 1 (add_tag) tag: …` inside an If / else, or `unknown step type "send_sms". Types: …`. Up to five
@@ -60,6 +85,7 @@ the current list.
 | `set_dnd` (Set Do not disturb) | `{"type":"set_dnd","channels":["whatsapp"],"on":true}` | channels: email and / or whatsapp (WhatsApp covers the Cloud API and QR numbers); on: true turns Do not disturb on (nothing is sent there, by people, automations or broadcasts), false turns it off. A note on the contact says which automation did it. |
 | `add_note` (Add note) | `{"type":"add_note","body":"Came in from the {{contact.source}} form"}` |  |
 | `create_task` (Create task) | `{"type":"create_task","title":"Call {{contact.first_name}}","body":"","dueAmount":1,"dueUnit":"days","assignTo":"owner"}` | dueAmount 0 = no due time; dueUnit: minutes \| hours \| days (after the step runs); assignTo: owner (the contact's owner) \| user (userId from list_team) \| none. |
+| `manual_action` (Manual action (call, WhatsApp, email): wait for the team) | `{"type":"manual_action","kind":"call","title":"Call {{contact.first_name}} about the masterclass","instructions":"Ask if they have questions; offer the 1:1 call.","assignTo":"owner"}` | kind: call \| whatsapp \| email \| other. Adds it to Contacts → Manual actions and waits there until someone marks it done or skips it (no time limit; a test run skips it). assignTo: owner \| user (userId from list_team) \| none (anyone on the team). |
 | `notify_team` (Notify team) | `{"type":"notify_team","to":"admins","subject":"New lead: {{contact.name}}","body":"{{contact.phone}}"}` | to: admins \| emails (emails: comma-separated addresses). |
 | `grant_course` (Give course access) | `{"type":"grant_course","courseId":"<course id>"}` |  |
 | `grant_community` (Give community access) | `{"type":"grant_community","communityId":"<community id>"}` |  |
@@ -70,10 +96,12 @@ the current list.
 | `start_workflow` (Start another automation) | `{"type":"start_workflow","workflowId":"<workflow id>"}` | Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row. |
 | `end_workflow` (End another automation) | `{"type":"end_workflow","workflowId":"<workflow id>"}` | Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one). |
 | `update_custom_value` (Update custom value) | `{"type":"update_custom_value","key":"next_webinar_date","value":"{{webhook.date}}"}` | Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first). |
+| `save_object_record` (Create or update custom object record) | `{"type":"save_object_record","objectId":"<custom object id>","mode":"update","name":"{{webhook.policy_number}}","values":[{"key":"premium","value":"{{webhook.premium}}"}]}` | GHL's custom object actions. `mode` `update` changes the contact's latest linked record of the object (or adds one when they have none); `create` always adds one. `name` (merge fields) is the record's name: needed to add one, kept on an update when it comes out empty. `values` set fields by key (an empty result leaves the field alone; each value must fit its field like on the record form, otherwise the step is skipped with the reason). The record is linked to the contact (which starts `object_record` "added" workflows; changes start "changed" ones), and later steps' `{{record.*}}` show it. Runner helpers `app.workflow_object_target` and `app.workflow_save_object_record` (migration 0825, app_service only) |
 | `ai_prompt` (Ask AI (your own AI key)) | `{"type":"ai_prompt","prompt":"Summarise this enquiry in one line: {{webhook.message}}","saveTo":"field","target":"enquiry_summary"}` | GHL's GPT action, on the client account's own AI key (Pages → AI settings; Claude, OpenAI, Gemini or OpenRouter, billed to the client). prompt (up to 4,000 characters) takes merge fields; the answer is plain text up to 4,000 characters and is `{{ai.answer}}` in every later step (kept across waits; the latest Ask AI step wins). saveTo: none \| field (target: a contact field key, like Update contact field) \| custom_value (target: a custom value key). Each answer counts as one AI request in the agency's monthly limit. Skipped, with the reason in the log, when the account has no AI key, the limit is reached or the AI fails; the run carries on. |
 | `drip` (Drip (let contacts through in batches)) | `{"type":"drip","batchSize":50,"every":1,"unit":"hours"}` | GHL's Drip mode: at most batchSize (1-100,000) contacts every `every` (1-720) minutes \| hours \| days. The first batch goes straight on; later contacts wait for the next batch with room, then carry on (batches are counted per step across all runs of the workflow, so a big import or a busy trigger is spread out). The log shows when each waiting contact's batch is due. |
+| `goal` (Goal event (jump here when they reach a goal)) | `{"type":"goal","goal":"appointment_booked","tag":"","ifNotMet":"continue"}` | Main steps only (not inside an If / else). goal: appointment_booked \| order_paid \| replied \| form_submitted \| tag_added (tag). When the contact reaches the goal while on an earlier step, waits and manual actions included, they jump here and go on with the next step (a manual action they were waiting on is cancelled); one they're already past changes nothing. Reached the normal way without the goal, ifNotMet: continue (go on) \| wait (park here until they reach it) \| end (end the run); a tag goal they already have counts as reached. The database marks the run when the goal happens (`app.exit_workflows`, migration 0828) and the runner moves it. |
 | `go_to` (Go to step) | `{"type":"go_to","stepId":"<id of a main step>","times":3}` | Jumps to a main (top-level) step of this workflow, back to repeat steps or ahead; give that step an id (e.g. "id":"follow_up") and use it as stepId. times 1-100: how often per run, then it carries on with the next step. Put a wait in the loop, e.g. wait 1 day → send_email → go_to (times 3) for three daily reminders. |
-| `if_else` (If / else) | `{"type":"if_else","condition":"has_tag","tag":"vip","yes":[{"type":"add_tag","tag":"priority"}],"no":[{"type":"wait","amount":1,"unit":"days"}]}` | condition: has_tag \| missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open \| won \| lost \| abandoned: they have a deal with that status), opened_email \| clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key. |
+| `if_else` (If / else) | `{"type":"if_else","condition":"has_tag","tag":"vip","yes":[{"type":"add_tag","tag":"priority"}],"no":[{"type":"wait","amount":1,"unit":"days"}]}` | condition: has_tag \| missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open \| won \| lost \| abandoned: they have a deal with that status), opened_email \| clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). branches (optional, up to 8): else-if branches `[{ id, condition, tag, field, value, steps }]` with the same condition fields, checked in order when the main condition is false; the first that matches runs its steps, no runs when none does (e.g. lead_score at least 80 → yes, else if at least 40 → nurture, no → cold). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key. |
 | `webhook` (Send webhook) | `{"type":"webhook","url":"https://hooks.example.com/lead","secret":""}` |  |
 | `custom_webhook` (Custom webhook (method, headers, body; use the response)) | `{"type":"custom_webhook","method":"POST","url":"https://api.example.com/v1/leads?source={{contact.source}}","headers":[{"key":"Authorization","value":"Bearer <their API key>"}],"contentType":"json","body":"{\"email\": \"{{contact.email}}\", \"name\": \"{{contact.name}}\"}","saveTo":[{"path":"data.id","field":"crm_id"}]}` | GHL's Custom Webhook: call another app's API. method: GET \| POST \| PUT \| PATCH \| DELETE. url: a public https address; merge fields in it are URL-encoded. headers: up to 10 (name: letters, digits and -; not Host, Content-Length and the like); values take merge fields and are stored with the workflow, visible to anyone who can edit it. contentType: json (merge values are JSON-escaped, so put them inside quotes; the filled-in body must be valid JSON) \| form (URL-encoded) \| text; no body for GET. The answer (up to 64 KB) is `{{webhook_response.http_status}}` and the JSON's fields in lower case, dots for nesting and numbers for lists (`{{webhook_response.data.id}}`, `{{webhook_response.items.0.name}}`; at most 5 levels, 200 values of 1,000 characters), or `{{webhook_response.body}}` for a plain-text answer; kept across waits, the latest Custom webhook wins. saveTo: up to 10 `{path, field}` copying response values into contact fields (as Update contact field). No private addresses, no redirects, 10 seconds; a failure (or a non-2xx answer) is logged and the run carries on. |
 | `meta_event` (Send Meta event) | `{"type":"meta_event","datasetId":"","event":"Lead","actionSource":"auto","value":"","currency":"INR"}` | datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value. |
@@ -95,6 +123,7 @@ What the contact-record steps do:
 - **Create task**: adds a task on the contact (docs/CONTACTS.md "Tasks"). The due time counts from when the step runs.
   "The contact's owner" leaves it unassigned when the contact has no owner; a chosen person who has left the account
   also leaves it unassigned.
+- **Manual action**: see "Manual actions" below.
 
 `send_email` is written in the tool's short form and stored as `{ subject, body, design }`:
 - `template_id`: copies an email template's design (and subject when none is given);
@@ -114,6 +143,28 @@ WhatsApp steps:
 Merge fields such as `{{contact.first_name}}`, `{{custom_values.<key>}}` and `{{trigger_link.<slug>}}`
 work in texts and parameters.
 
+### Manual actions
+
+GHL's Manual Actions: a step that asks the team to do something by hand and waits for them.
+
+- The step (`manual_action`) has a kind (call, WhatsApp message, email or something else), a title and instructions
+  (both take merge fields), and who it's for: the contact's owner, someone on the team, or anyone. "The contact's
+  owner" with no owner, or a person who has left the account, leaves it open to anyone.
+- When a run reaches it, the action shows under **Contacts → Manual actions** (also from Tasks, and as a button with
+  the count on the contacts list), oldest first, with the contact's phone and email, **Call** (`tel:`), **WhatsApp**
+  (wa.me), **Email** (`mailto:`), **Conversation** (opens the contact's inbox thread) and the automation it came from.
+  Filters: Everyone / Mine / Anyone (not given out), and To do / Done / Skipped.
+- **Mark done** or **Skip**, with an optional "What happened" note: the run carries on at once (the next runner tick),
+  and its history shows "Manual call done by Priya: “Booked for Friday”" (a skip is logged as skipped). An action can be
+  handed to someone else while it's open. Finished actions can't be changed.
+- The run waits with no time limit (it checks again every 6 hours). If the run stops (finished by a goal or "End another
+  automation", stopped by hand, the contact merged or deleted), its open action leaves the queue. If a Go to step
+  brings the run back to the same step, a new action is added.
+- A test run skips the step. AI connector: `list_manual_actions` and `finish_manual_action` (docs/MCP-TOOLS.md).
+- Who sees them: people with the contacts module, for contacts they can see, plus the actions given to them (as for
+  tasks). Only the automations runner adds them; people can only finish, skip, note or hand over open ones (table
+  `manual_actions`, function `app.workflow_manual_action`, migrations 0629–0630).
+
 ### Triggers
 
 - `{"type":"form_submitted","formIds":["<form id>"]}`
@@ -128,7 +179,7 @@ work in texts and parameters.
 - `{"type":"email_event","event":"clicked","source":"any"}`: the first time a contact opens an email (event `opened`) or clicks a link in it (`clicked`, which also counts as opened). Only emails sent with the built-in email service report this; a second open or click of the same email doesn't start it again. Some email apps open every email automatically, so prefer `clicked` for decisions. `source` picks which emails count (GHL's email event filters; inferred from the id you pass, so it can be left out):
   - `any` (default): every email, including automation and one-to-one emails.
   - `broadcast`: `broadcastId` = that broadcast's emails; null = any broadcast.
-  - `workflow`: one automation's emails (`workflowId`, from list_workflows). `stepId` = only that "Send email" step (step ids from get_workflow); or pass `emailNumber` (1 = its first send_email step, counted top to bottom with If / else "yes" steps before "no" steps), e.g. `{"type":"email_event","event":"opened","workflowId":"<id>","emailNumber":2}` for email 2 of a sequence. Neither = any email of that automation.
+  - `workflow`: one automation's emails (`workflowId`, from list_workflows). `stepId` = only that "Send email" step (step ids from get_workflow); or pass `emailNumber` (1 = its first send_email step, counted top to bottom with If / else "yes" steps, then its "else if" branches' steps, then "no" steps), e.g. `{"type":"email_event","event":"opened","workflowId":"<id>","emailNumber":2}` for email 2 of a sequence. Neither = any email of that automation.
   - `template`: `templateId` (list_email_templates) = emails whose design started from that template: send_email steps built with `template_id`, and designed broadcasts started from it with "Start from a template". Editing the email afterwards still counts; a plain-text broadcast has no template.
   - Saved before `source` existed: only `broadcastId` (set = that broadcast, null = any email). These still work unchanged.
   - More events (GHL's email events): `bounced` (an email bounced for good: the address doesn't exist; soft bounces don't count), `complained` (marked as spam) — once per email, with the same `source` filters — and `unsubscribed` (the contact used the unsubscribe link in a marketing email, the first time; no email is known, so use `source` `any`). Emails to that address stop on their own; use these to tag the contact, ask for a new address on WhatsApp or tell the team.
@@ -140,6 +191,7 @@ work in texts and parameters.
 - `{"type":"dnd_changed","channel":"whatsapp","to":"on"}`: Do not disturb turned on or off for a channel (channel: email \| whatsapp \| null = either; to: on \| off \| null = either way), by the team, a set_dnd step or an import
 - `{"type":"note_added","keyword":"callback"}`: a team member added a note to a contact (keyword null = any note; notes written by the system or automations never count)
 - `{"type":"contact_changed","field":"source","value":"Referral"}`: a contact field got a new value (GHL's "Contact changed"). `field` is `first_name`, `last_name`, `email`, `phone`, `company_name`, `source`, `owner_user_id` or a custom field's key; `value` null = any change, otherwise only that new value (any case; one of a multi-choice field's choices counts; a checkbox is `yes` / `no`; the owner is a team member's user id). Changes only, not new contacts. Someone whose run is still going isn't started again, so an automation changing the field it watches doesn't loop
+- `{"type":"object_record","objectId":"<custom object id>","event":"changed","field":"premium"}`: GHL's custom object triggers (list_custom_objects; objectId null = any object). `event` `added`: a record was linked to the contact (created with the contact, imported with a contact email / phone column, or linked later); `changed`: a record linked to the contact got a new name or field values, for every linked contact (`field` = only that field's key, `$name` = the record's name, null = any change; saving the same values starts nothing). Steps can use `{{record.name}}`, `{{record.object}}` and `{{record.<field key>}}` (the contact's most recently linked or changed record of that object; numbers in Indian grouping, lists joined with commas). Migration 0824 (`app.object_record_enroll`, row triggers on `custom_object_record_contacts` and `custom_object_records`, `app.workflow_record_context`)
 - `{"type":"appointment_booked","calendarIds":[]}`
 - `{"type":"appointment_cancelled","calendarIds":[]}`: a booked appointment cancelled (by the team, the visitor's manage link or the API; an unpaid hold that lapses doesn't count)
 - `{"type":"appointment_rescheduled","calendarIds":[]}`: a booked appointment moved to another time (also when moved in the connected Google / Outlook calendar)
@@ -157,6 +209,8 @@ work in texts and parameters.
 - `{"type":"webinar_registered","webinarIds":[]}`
 - `{"type":"webinar_watch_minutes","webinarIds":[],"minutes":30}`
 - `{"type":"trigger_link_clicked","linkId":"<link id>"}`
+- `{"type":"page_visited","pageId":"<page id>"}`: a known contact opened a published funnel or website page (`pageId`
+  null = any page); see "Visited a page" below
 - `{"type":"website_form_submitted"}`
 - `{"type":"date_reminder","field":"birthday","offsetDays":0,"annual":true,"hour":9}`
 - `{"type":"schedule","frequency":"weekly","weekdays":["mon","thu"],"dayOfMonth":1,"time":"09:00","tags":["newsletter"]}`: GHL's "Scheduler". Starts on a schedule in the account's time zone: `daily`, `weekly` on the `weekdays` (mon-sun, at least one) or `monthly` on `dayOfMonth` (1-31; the month's last day when it's shorter), at `time` (HH:MM, 24-hour). Runs for every contact with any of the `tags` (not case sensitive; [] = every contact), once per contact per scheduled time, from the jobs tick (big lists over a few minutes). Someone still in an earlier run joins when it ends, if that's within 6 hours of the time
@@ -165,6 +219,37 @@ work in texts and parameters.
 - `{"type":"inbound_webhook"}`: another app posts to the workflow's own URL (see "Inbound webhook" below)
 
 Empty id lists mean any form, calendar, product or webinar. The single-id key (`formId`, …) can be left out.
+
+### Visited a page
+
+GHL's "Funnel / website page view" trigger. The page's tracker reports each view (`/api/track/view`, the signed page
+token), and `app.page_visited` (server only, migration 0615) counts it for funnel stats as before. On the visitor's
+**first view of that page in the day** (the account's time zone) it looks for the contact whose "Visitor id" tracking
+field is this browser's first-party id (`_asr_vid`, saved on the contact the first time they filled in a form, booked or
+bought from that browser) and starts the account's active "Visited a page" automations for that page or any page.
+Visitors we don't know yet (no form, booking or order from this browser), drafts and other accounts' contacts never
+start anything. A contact already running the automation isn't started again; the next day's first view can start it
+again once the run is over. The builder's page list shows the account's published pages.
+
+### Recipes
+
+GHL's workflow recipes. The **New workflow** dialog has **Start from**: a blank workflow (the default) or one of the
+recipes in `packages/core/src/workflow-recipes.ts`: new lead follow-up, review after an appointment, thank you after a
+purchase, abandoned checkout, missed appointment, failed subscription payment, course completed and visited the sales
+page. A recipe fills in the new workflow's trigger, steps and exit goals (`applyWorkflowRecipe`, through the normal
+save checks) and the workflow stays a draft: the team picks the form, product or page, edits the emails (they use merge
+fields like `{{contact.first_name | there}}` and `{{location.name}}`, and go from the account's own email) and turns it
+on. Recipes don't need anything stored. The AI connector builds workflows step by step (`create_workflow`), so it has no
+recipe argument.
+
+### Build with AI
+
+**Build with AI** on the Automations page (admins) writes an automation from a description, like GoHighLevel's Workflow AI builder. For example: "When someone fills in the free consultation form, send a WhatsApp welcome, an email the next day, and if they haven't booked after 3 days, create a task to call them."
+
+- The account's AI (its own key under Pages → AI settings, billed to the client) gets the trigger and step reference the MCP tools use. It also gets the account's own forms, calendars, products, courses, communities, webinars, pages and pipelines with their ids (up to 40 of each, read as the person, RLS). It answers with the trigger, steps and exit goals as JSON.
+- The answer goes through the same checks as `create_workflow` (`checkTrigger`, `checkWorkflowSteps`, `checkExitGoals`). Ids that aren't in the account's list are refused. So are steps that delete data, call outside services or need people or workflows picked: `delete_contact`, `webhook`, `custom_webhook`, `meta_event`, `start_workflow`, `end_workflow`, `assign_owner`, `go_to`. The inbound webhook trigger is refused too. Emails are plain text. If the first answer doesn't pass, the AI gets the problems and one more try. After that the person is told to describe it differently.
+- It's saved as a **draft** in the chosen folder and opens in the builder with a "Built with AI" note: the AI's summary and a reminder to check every message and fill in anything in [square brackets]. Nothing runs until it's turned on. Saving keeps a version like any save.
+- Each try counts as one AI request against the plan's monthly AI requests, recorded with feature `workflow_builder`. Code: `packages/core/src/workflow-ai.ts` (`loadWorkflowCatalog`, `buildWorkflowWithAi`) and `buildWorkflowWithAiAction`.
 
 ### Inbound webhook
 
@@ -191,6 +276,26 @@ JSON (an object, or a one-item array) or form fields; query parameters work too.
 ### Exit goals
 
 `appointment_booked`, `order_paid`, `replied`, `tag_added` (with `tag`), `form_submitted`.
+
+### Allow re-entry
+
+On by default: a contact can go through an automation again each time its trigger fires (never twice at the same time).
+Turned off ("Contacts can go through it more than once" under "Stop early when…" in the builder, `allow_reentry: false`
+in `create_workflow` / `update_workflow`), a contact who already went through it once, whatever the outcome (finished,
+stopped early, removed, failed or still in it), isn't started again. Test runs don't count and aren't blocked. The
+database enforces it on every way in (`app.skip_repeat_enrollment`, a BEFORE INSERT trigger on `workflow_enrollments`,
+migration 0827), so triggers, "Add to workflow", inbound webhooks and bulk adds all follow it.
+
+### Time window
+
+Off by default. Turned on ("Only send messages in a time window" in the builder's **Time window** card, `send_window:
+{ days: ["mon", …], from: "09:00", to: "18:00" }` in `create_workflow` / `update_workflow`; `null` turns it off), the
+automation's email and WhatsApp steps (`send_email`, `send_whatsapp`, `send_whatsapp_template`, in branches too) only
+send on those days between those times, in the client account's time zone. A message step reached outside the window
+waits until it next opens (logged as "outside the time window, waits until …"), then sends and the run carries on; one
+opening within the minute sends straight away. Other steps (tags, deals, waits, webhooks…) aren't held back, and test
+runs send at once. Unlike the "Wait for a time window" step, it covers every message in the automation without adding a
+step before each one. The runner reads it with `app.workflow_send_window` (migrations 0829 column, 0830 function).
 
 ## WhatsApp templates (Cloud API)
 

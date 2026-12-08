@@ -8,7 +8,7 @@ import { z } from "zod";
 
 export type IntakeSecretKind = "domain_login" | "domain_password" | "gateway_login" | "gateway_password" | "gateway_key_secret";
 
-export type IntakeColumn = { key: string; label: string };
+export type IntakeColumn = { key: string; label: string; placeholder?: string };
 export type IntakeField = {
   key: string;
   label: string;
@@ -21,8 +21,11 @@ export type IntakeField = {
 } & (
   | { kind: "text" | "email" | "tel" | "url" | "textarea" }
   | { kind: "select"; options: { value: string; label: string }[]; defaultValue?: string }
+  /** Several choices (an agency's own question): the answer is a list of option values. */
+  | { kind: "multiselect"; options: { value: string; label: string }[] }
   | { kind: "checkbox" }
-  | { kind: "table"; columns: IntakeColumn[]; maxRows: number }
+  /** `examples` are placeholder rows: that many rows show from the start, each with its example (docs/ONBOARDING-REVAMP.md §3). */
+  | { kind: "table"; columns: IntakeColumn[]; maxRows: number; examples?: Record<string, string>[] }
   /** A login: sealed into client_intake_secrets, never stored with the answers or shown again. */
   | { kind: "secret"; secret: IntakeSecretKind; password?: boolean }
   /** The payment gateway's secret key: saved with the account's payment keys (Payments › Connect), not here. */
@@ -131,10 +134,10 @@ export const INTAKE_SECTIONS: IntakeSection[] = [
     key: "audience",
     title: "A. Who you help",
     fields: [
-      long("whoYouHelp", "1. Who do you help, and with what?"),
-      long("realClients", "2. Tell us about 2 or 3 real clients you've helped", { help: "Who they were, where they started and what changed." }),
-      long("pointA", "3a. Point A: where are your clients when they come to you?"),
-      long("pointB", "3b. Point B: where are they when you're done?"),
+      long("whoYouHelp", "1. Who do you help, and with what?", { placeholder: "e.g. I help working women in their 30s lose 8–10 kg without crash diets, so they feel confident again." }),
+      long("realClients", "2. Tell us about 2 or 3 real clients you've helped", { placeholder: "e.g. Priya, 34, a bank manager: 82 kg and always tired. In 12 weeks she lost 9 kg, now runs 5 km and cooks for her family the same way.", help: "Who they were, where they started and what changed." }),
+      long("pointA", "3a. Point A: where are your clients when they come to you?", { placeholder: "e.g. Overweight, tried 3–4 diets that didn't last, no time to cook separately, low energy by evening." }),
+      long("pointB", "3b. Point B: where are they when you're done?", { placeholder: "e.g. 8–10 kg lighter, eats normal home food, works out 3 times a week and knows how to keep the weight off." }),
     ],
   },
   {
@@ -155,18 +158,25 @@ export const INTAKE_SECTIONS: IntakeSection[] = [
           { key: "prereqs", label: "Prerequisites" },
           { key: "tools", label: "Tools and costs" },
         ],
+        // Four rows show from the start, each with an example (docs/ONBOARDING-REVAMP.md §3).
+        examples: [
+          { pillar: "e.g. Reset your plate", outcome: "Eats 3 balanced home meals a day", time: "2 weeks", alone: "With help", prereqs: "None", tools: "Meal plan sheet (free)" },
+          { pillar: "e.g. Move daily", outcome: "Walks 7,000 steps and trains 3×/week", time: "3 weeks", alone: "Alone", prereqs: "Pillar 1", tools: "Step counter app (free)" },
+          { pillar: "e.g. Beat cravings", outcome: "No late-night snacking", time: "2 weeks", alone: "With help", prereqs: "Pillar 1", tools: "Craving journal" },
+          { pillar: "e.g. Keep it off", outcome: "Holds the weight for 3 months", time: "4 weeks", alone: "Alone", prereqs: "Pillars 1–3", tools: "Monthly check-in call" },
+        ],
       },
-      long("fastestWins", "5. What are the fastest wins you can give a new client?"),
-      long("biggestStruggle", "6. What do your clients struggle with most?"),
-      long("existingTools", "7. Tools, templates or worksheets you already use with clients"),
+      long("fastestWins", "5. What are the fastest wins you can give a new client?", { placeholder: "e.g. A 7-day meal plan from the food they already cook; a 15-minute morning routine; dropping 1–2 kg in the first two weeks." }),
+      long("biggestStruggle", "6. What do your clients struggle with most?", { placeholder: "e.g. Staying consistent on weekends and at family functions; cravings at night." }),
+      long("existingTools", "7. Tools, templates or worksheets you already use with clients", { placeholder: "e.g. A habit tracker sheet, a grocery list template, a WhatsApp group for daily check-ins." }),
     ],
   },
   {
     key: "positioning",
     title: "C. What makes you different",
     fields: [
-      long("differentiation", "8. What do you do differently from others in your space?"),
-      long("competitors", "9. Who are your competitors? Names, links and what they charge"),
+      long("differentiation", "8. What do you do differently from others in your space?", { placeholder: "e.g. No separate diet food: everything works with Indian home cooking. Weekly 1:1 check-ins instead of a PDF plan." }),
+      long("competitors", "9. Who are your competitors? Names, links and what they charge", { placeholder: "e.g. FitCoach Ananya (instagram.com/...) charges ₹14,999 for 3 months; Diet Plans Co. sells ₹999 PDFs." }),
     ],
   },
   {
@@ -184,17 +194,17 @@ export const INTAKE_SECTIONS: IntakeSection[] = [
           { value: "no", label: "Not yet" },
         ],
       },
-      t("programmePrice", "10a. Main programme: price", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
-      t("programmeFormat", "10b. Format (live, recorded, 1:1, group...) and length", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
-      long("programmeModules", "10c. Modules", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
-      long("programmeInclusions", "10d. What's included (calls, community, bonuses...)", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
-      long("programmeGuarantee", "10e. Guarantee", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
-      long("programmeBuyers", "10f. How many people have bought it so far?", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
-      long("programmeHowSold", "10g. How do you sell it today (calls, webinar, DMs...)?", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
-      long("existingOffers", "11. Other offers you sell, and any funnel assets (webinar or VSL recordings, decks, sales-call recordings)"),
-      long("testimonials", "12. Testimonials and case studies", { help: "Links, or paste them here. You can also upload them below." }),
-      long("story", "13a. Your story: how you got here"),
-      long("credentials", "13b. Credentials, results and media mentions"),
+      t("programmePrice", "10a. Main programme: price", { placeholder: "e.g. ₹24,999 for 12 weeks", showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      t("programmeFormat", "10b. Format (live, recorded, 1:1, group...) and length", { placeholder: "e.g. Group coaching: weekly live call + recorded lessons, 12 weeks", showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeModules", "10c. Modules", { placeholder: "e.g. 1. Reset your plate  2. Move daily  3. Beat cravings  4. Eat out without guilt  5. Keep it off", showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeInclusions", "10d. What's included (calls, community, bonuses...)", { placeholder: "e.g. 12 live calls, WhatsApp support, meal plans, 2 bonus workshops", showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeGuarantee", "10e. Guarantee", { placeholder: "e.g. Lose at least 4 kg in 12 weeks or we coach you free until you do", showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeBuyers", "10f. How many people have bought it so far?", { placeholder: "e.g. About 120 people since 2023", showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeHowSold", "10g. How do you sell it today (calls, webinar, DMs...)?", { placeholder: "e.g. Free webinar every Sunday, then a call with my team", showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("existingOffers", "11. Other offers you sell, and any funnel assets (webinar or VSL recordings, decks, sales-call recordings)", { placeholder: "e.g. ₹499 7-day challenge, ₹2,999 recorded course. Webinar recording: drive.google.com/..." }),
+      long("testimonials", "12. Testimonials and case studies", { placeholder: "e.g. instagram.com/p/... (Priya, –9 kg), YouTube video of Rahul's story, or paste a client's message here", help: "Links, or paste them here. You can also upload them below." }),
+      long("story", "13a. Your story: how you got here", { placeholder: "e.g. I was 92 kg after my second baby. Diets failed, so I studied nutrition, lost 25 kg with home food and started helping friends." }),
+      long("credentials", "13b. Credentials, results and media mentions", { placeholder: "e.g. Certified nutritionist (INFS), 600+ clients, featured in Times of India 2024" }),
       t("capacity", "13c. Your limits: hours per week you can give clients", { placeholder: "e.g. 10 hours a week" }),
     ],
   },
@@ -203,14 +213,14 @@ export const INTAKE_SECTIONS: IntakeSection[] = [
     title: "E. If you don't have a paid programme yet",
     showIf: { section: "offer", field: "hasPaidProgramme", equals: ["no"] },
     fields: [
-      long("passion", "14a. Passion: what could you talk about for hours?"),
-      long("problem", "14b. Problem: what problem do people bring to you?"),
-      long("proficiency", "14c. Proficiency: what are you trained or experienced in?"),
-      long("proprietary", "14d. Proprietary: a method, framework or approach that's yours"),
-      long("withAClient", "15. What do you do with a client, step by step?"),
-      long("progressMarkers", "16. How do you and the client know they're making progress?"),
-      long("whereStuck", "17. Where do clients usually get stuck?"),
-      long("charged", "18. What have you charged so far (even informally)?"),
+      long("passion", "14a. Passion: what could you talk about for hours?", { placeholder: "e.g. Food, cooking healthy versions of family recipes" }),
+      long("problem", "14b. Problem: what problem do people bring to you?", { placeholder: "e.g. Friends ask me how I lost weight after pregnancy" }),
+      long("proficiency", "14c. Proficiency: what are you trained or experienced in?", { placeholder: "e.g. Diploma in nutrition, 5 years as a gym trainer" }),
+      long("proprietary", "14d. Proprietary: a method, framework or approach that's yours", { placeholder: "e.g. My '3-plate' method: one plate for the family, adjusted for you" }),
+      long("withAClient", "15. What do you do with a client, step by step?", { placeholder: "e.g. 1. Check what they eat now  2. Swap 3 meals  3. Add walks  4. Weekly check-in" }),
+      long("progressMarkers", "16. How do you and the client know they're making progress?", { placeholder: "e.g. Weight and waist every Sunday, energy score, photos every 4 weeks" }),
+      long("whereStuck", "17. Where do clients usually get stuck?", { placeholder: "e.g. Week 3, when the first quick results slow down" }),
+      long("charged", "18. What have you charged so far (even informally)?", { placeholder: "e.g. ₹3,000 a month to 6 friends-of-friends" }),
     ],
   },
 ];
@@ -232,6 +242,8 @@ const fieldSchema = (f: IntakeField): z.ZodTypeAny | null => {
       return z.string().trim().max(8000);
     case "select":
       return z.enum(["", ...f.options.map((o) => o.value)] as [string, ...string[]]);
+    case "multiselect":
+      return z.array(z.enum(f.options.map((o) => o.value) as [string, ...string[]])).max(f.options.length).transform((v) => [...new Set(v)]);
     case "checkbox":
       return z.boolean();
     case "table": {
@@ -244,8 +256,8 @@ const fieldSchema = (f: IntakeField): z.ZodTypeAny | null => {
 };
 
 /** Checks one section's answers: known fields only, each the right type and length. Logins are dropped. */
-export function parseIntakeSection(sectionKey: string, values: unknown): Record<string, unknown> {
-  const section = INTAKE_SECTIONS.find((s) => s.key === sectionKey);
+export function parseIntakeSection(sectionKey: string, values: unknown, sections: readonly IntakeSection[] = INTAKE_SECTIONS): Record<string, unknown> {
+  const section = sections.find((s) => s.key === sectionKey);
   if (!section) throw new Error(`Unknown intake section: ${sectionKey}`);
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const f of section.fields) {
@@ -263,11 +275,20 @@ const valueOf = (answers: IntakeAnswers, section: IntakeSection, field: IntakeFi
   return v === undefined && field.kind === "select" ? field.defaultValue : v;
 };
 
-/** Whether a section applies to these answers (Section E only without a paid programme). */
-export function sectionShown(section: IntakeSection, answers: IntakeAnswers): boolean {
+/**
+ * Whether a section applies to these answers (Section E only without a paid programme). The question it depends on is
+ * looked up in the account's form, or in the built-in one when the agency left that section out (its default applies).
+ */
+export function sectionShown(section: IntakeSection, answers: IntakeAnswers, sections: readonly IntakeSection[] = INTAKE_SECTIONS): boolean {
   if (!section.showIf) return true;
-  const other = INTAKE_SECTIONS.find((s) => s.key === section.showIf!.section);
-  const field = other?.fields.find((f) => f.key === section.showIf!.field);
+  const find = (list: readonly IntakeSection[]) => {
+    const sec = list.find((s) => s.key === section.showIf!.section);
+    const field = sec?.fields.find((f) => f.key === section.showIf!.field);
+    return sec && field ? { sec, field } : null;
+  };
+  const found = find(sections) ?? find(INTAKE_SECTIONS);
+  const other = found?.sec;
+  const field = found?.field;
   const v = other && field ? valueOf(answers, other, field) : undefined;
   return section.showIf.equals.includes(String(v ?? ""));
 }
@@ -299,16 +320,17 @@ const fieldFilled = (answers: IntakeAnswers, section: IntakeSection, field: Inta
  * How much of each section that applies is answered, and the overall percent. Logins count once saved (`saved`).
  * The payment section counts two things: the gateway chosen, and the keys or the login shared (gatewayShared).
  */
-export function intakeProgress(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = []): { percent: number; sections: SectionProgress[] } {
+export function intakeProgress(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = [], form: readonly IntakeSection[] = INTAKE_SECTIONS): { percent: number; sections: SectionProgress[] } {
   const sections: SectionProgress[] = [];
   let answered = 0;
   let total = 0;
-  for (const s of INTAKE_SECTIONS) {
-    if (!sectionShown(s, answers)) continue;
+  for (const s of form) {
+    if (!sectionShown(s, answers, form)) continue;
     const counted = s.fields.filter((f) => f.counted && fieldShown(s, f, answers));
     let done = counted.filter((f) => fieldFilled(answers, s, f, saved)).length;
-    if (s.key === "payment") {
-      counted.push(s.fields.find((f) => f.kind === "gateway_secret")!);
+    const gateway = s.key === "payment" ? s.fields.find((f) => f.kind === "gateway_secret") : undefined;
+    if (gateway) {
+      counted.push(gateway);
       if (gatewayShared(answers, saved)) done += 1;
     }
     sections.push({ key: s.key, title: s.title, answered: done, total: counted.length, complete: done === counted.length });
@@ -327,7 +349,7 @@ export const INTAKE_STEP_KEYS = ["fill_worksheet", "domain_access", "payment_gat
  */
 export const INTAKE_UPLOADS = {
   logo: { folder: "brand", step: "upload_logo", title: "Your logo", hint: "The best-quality file you have. A PNG with a transparent background is ideal.", video: false },
-  photo: { folder: "brand", step: "upload_images", title: "Photos of you", hint: "For the \"About\" and \"Meet the founder\" parts of your pages. A mix of professional and natural shots works well.", video: false },
+  photo: { folder: "coach_images", step: "upload_images", title: "Photos of you", hint: "For the \"About\" and \"Meet the founder\" parts of your pages. A mix of professional and natural shots works well.", video: false },
   testimonial: { folder: "testimonials", step: "upload_testimonials", title: "Testimonials and case studies", hint: "Screenshots of messages and reviews, before-and-after results, or short videos.", video: true },
 } as const;
 export type IntakeUploadKind = keyof typeof INTAKE_UPLOADS;
@@ -337,8 +359,9 @@ export type IntakeUpload = { id: string; kind: IntakeUploadKind; name: string; u
 export const isIntakeUploadKind = (v: unknown): v is IntakeUploadKind => typeof v === "string" && v in INTAKE_UPLOADS;
 export type IntakeStepKey = (typeof INTAKE_STEP_KEYS)[number];
 
-/** The question sections that make up "fill in the worksheet" (access sections have their own steps). */
-const WORKSHEET_SECTIONS = ["contact", "business", "audience", "method", "positioning", "offer", "starting"];
+/** The access sections: each has its own onboarding step; every other section is part of "fill in the worksheet". */
+export const ACCESS_SECTIONS = ["domain", "payment", "meta"] as const;
+const isAccessSection = (key: string) => (ACCESS_SECTIONS as readonly string[]).includes(key);
 
 /**
  * Which of the client's onboarding steps the intake covers so far.
@@ -348,11 +371,11 @@ const WORKSHEET_SECTIONS = ["contact", "business", "audience", "method", "positi
  * - meta_access: they confirmed partner access.
  * - upload_logo / upload_images / upload_testimonials: at least one file of that kind added from the form.
  */
-export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean, uploaded: readonly IntakeUploadKind[] = []): IntakeStepKey[] {
-  const progress = intakeProgress(answers, saved);
+export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean, uploaded: readonly IntakeUploadKind[] = [], form: readonly IntakeSection[] = INTAKE_SECTIONS): IntakeStepKey[] {
+  const progress = intakeProgress(answers, saved, form);
   const complete = (key: string) => progress.sections.find((s) => s.key === key)?.complete ?? false;
   const done: IntakeStepKey[] = [];
-  if (submitted || progress.sections.filter((s) => WORKSHEET_SECTIONS.includes(s.key)).every((s) => s.complete)) done.push("fill_worksheet");
+  if (submitted || progress.sections.filter((s) => !isAccessSection(s.key)).every((s) => s.complete)) done.push("fill_worksheet");
   // With the login route the registrar login and password are counted questions, so "complete" includes them.
   if (complete("domain")) done.push("domain_access");
   if (gatewayShared(answers, saved)) done.push("payment_gateway");
@@ -368,11 +391,11 @@ export type IntakeAnswerItem = { key: string; label: string; value: string } | {
 export type IntakeSectionView = { key: string; title: string; answered: number; total: number; complete: boolean; items: IntakeAnswerItem[] };
 
 /** The answered questions of every section that applies, in form order, with labels (select values become their labels). */
-export function intakeAnswersView(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = []): IntakeSectionView[] {
-  const progress = intakeProgress(answers, saved);
+export function intakeAnswersView(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = [], form: readonly IntakeSection[] = INTAKE_SECTIONS): IntakeSectionView[] {
+  const progress = intakeProgress(answers, saved, form);
   const out: IntakeSectionView[] = [];
-  for (const s of INTAKE_SECTIONS) {
-    if (!sectionShown(s, answers)) continue;
+  for (const s of form) {
+    if (!sectionShown(s, answers, form)) continue;
     const p = progress.sections.find((x) => x.key === s.key);
     const items: IntakeAnswerItem[] = [];
     for (const f of s.fields) {
@@ -386,6 +409,7 @@ export function intakeAnswersView(answers: IntakeAnswers, saved: readonly Intake
       let value = "";
       if (f.kind === "checkbox") value = v === true ? "Yes" : "";
       else if (f.kind === "select") value = f.options.find((o) => o.value === v)?.label ?? "";
+      else if (f.kind === "multiselect") value = Array.isArray(v) ? f.options.filter((o) => v.includes(o.value)).map((o) => o.label).join(", ") : "";
       else if (typeof v === "string") value = v.trim();
       if (value) items.push({ key: f.key, label: f.label, value });
     }

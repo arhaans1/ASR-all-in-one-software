@@ -64,6 +64,21 @@ export async function mock<T>(path: string, body?: unknown): Promise<T> {
 }
 
 /** Polls until `fn` returns something truthy (for work the app finishes after the response). */
+/**
+ * page.goto that survives being cut short (net::ERR_ABORTED) by a navigation the previous page started on its own,
+ * e.g. a client-side redirect or refresh still running after an action: waits for that to settle, then goes again.
+ */
+export async function gotoSettled(page: Page, url: string, tries = 3) {
+  for (let i = 1; ; i++) {
+    try {
+      return await page.goto(url);
+    } catch (e) {
+      if (i >= tries || !String(e).includes("ERR_ABORTED")) throw e;
+      await page.waitForLoadState("load").catch(() => {});
+    }
+  }
+}
+
 export async function eventually<T>(fn: () => Promise<T | null | undefined | false>, what: string, timeoutMs = 20_000): Promise<T> {
   const until = Date.now() + timeoutMs;
   for (;;) {

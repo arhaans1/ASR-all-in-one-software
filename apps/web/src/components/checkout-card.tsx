@@ -8,6 +8,23 @@ type PublicProduct = NonNullable<Awaited<ReturnType<typeof getPublicProduct>>>;
  * /pay page and by the member portal's buy page (signed-in member, comes back to the portal).
  */
 export function CheckoutCard({ p, couponParam = "", back, prefill }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string } }) {
+  return (
+    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
+      {back ? (
+        <a href={back} className="mx-auto mb-3 block w-full max-w-md text-sm text-black/60 hover:text-black">
+          ← Back
+        </a>
+      ) : null}
+      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} />
+    </main>
+  );
+}
+
+/**
+ * The white checkout card on its own: the /pay page's, and the "Order form" page section's (`embedded`: a smaller
+ * product heading, as the page around it has its own).
+ */
+export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean }) {
   const color = p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5";
   const price = priceLabel(p.amount, p.currency, p.billing);
   // What each payment comes to: GST is added to exclusive prices.
@@ -31,16 +48,12 @@ export function CheckoutCard({ p, couponParam = "", back, prefill }: { p: Public
             note: `${p.billing.instalmentCount} payments of ${each} in all: one now, then ${every}. They're charged automatically.`,
           }
         : null;
+  const Title = embedded ? "h3" : "h1";
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
-      {back ? (
-        <a href={back} className="mx-auto mb-3 block w-full max-w-md text-sm text-black/60 hover:text-black">
-          ← Back
-        </a>
-      ) : null}
-      <div className="mx-auto w-full max-w-md rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
-        <p className="text-sm text-black/50">{p.businessName}</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight">{p.name}</h1>
+    <>
+      <div data-checkout-panel={p.id} className="mx-auto w-full max-w-md rounded-3xl bg-white p-6 text-left text-[#0b0b10] shadow-sm ring-1 ring-black/5 sm:p-8">
+        {embedded ? null : <p className="text-sm text-black/50">{p.businessName}</p>}
+        <Title className={embedded ? "text-xl font-bold tracking-tight" : "mt-1 text-2xl font-bold tracking-tight"}>{p.name}</Title>
         {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-black/70">{p.description}</p> : null}
         {p.billing.billing === "subscription" && p.trialDays > 0 ? (
           <p className="mt-4 inline-block rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{p.trialDays}-day free trial</p>
@@ -79,6 +92,6 @@ export function CheckoutCard({ p, couponParam = "", back, prefill }: { p: Public
         </div>
         <p className="mt-5 text-center text-xs text-black/40">Secure payment by {PAYMENT_PROVIDERS[p.provider]}</p>
       </div>
-    </main>
+    </>
   );
 }

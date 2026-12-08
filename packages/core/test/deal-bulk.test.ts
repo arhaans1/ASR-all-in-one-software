@@ -3,14 +3,21 @@ import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  bulkAssignDealOwner,
   bulkDeleteOpportunities,
+  bulkEnrollDealContacts,
+  bulkTagDealContacts,
   bulkUpdateOpportunities,
   createAgency,
   createOpportunity,
   createPipeline,
   createSubAccount,
+  createWorkflow,
   getBoard,
+  listLostReasons,
   listPipelinesWithStages,
+  saveWorkflow,
+  setWorkflowStatus,
 } from "../src";
 
 let t: TestDb;
@@ -85,5 +92,67 @@ describe("deals: bulk actions (list view)", () => {
     expect(await as(owner, (tx) => bulkDeleteOpportunities(tx, subAccountId, [deals.B!, deals.C!]))).toBe(2);
     const left = await t.admin.select({ title: opportunities.title }).from(opportunities).where(inArray(opportunities.id, Object.values(deals)));
     expect(left.map((r) => r.title).sort()).toEqual(["A", "R"]);
+  });
+});
+
+describe("deals: bulk owner and contact tags (list view)", () => {
+  it("assign an owner from the team, clear it, and refuse someone outside the team", async () => {
+    const scope = { agencyId, subAccountId };
+    // Deals start owned by their creator, so assigning the owner again changes nothing.
+    expect(await as(owner, (tx) => bulkAssignDealOwner(tx, scope, [deals.A!, deals.R!], owner))).toBe(0);
+    expect(await as(owner, (tx) => bulkAssignDealOwner(tx, scope, [deals.A!, deals.R!], null))).toBe(2);
+    let rows = await t.admin.select({ owner: opportunities.ownerUserId }).from(opportunities).where(inArray(opportunities.id, [deals.A!, deals.R!]));
+    expect(rows.map((r) => r.owner)).toEqual([null, null]);
+    expect(await as(owner, (tx) => bulkAssignDealOwner(tx, scope, [deals.A!], owner))).toBe(1);
+    rows = await t.admin.select({ owner: opportunities.ownerUserId }).from(opportunities).where(inArray(opportunities.id, [deals.A!]));
+    expect(rows[0]!.owner).toBe(owner);
+    await expect(as(owner, (tx) => bulkAssignDealOwner(tx, scope, [deals.A!], outsider))).rejects.toThrow("Pick someone on this account's team.");
+    // Someone outside the account changes nothing.
+    expect(await as(outsider, (tx) => bulkAssignDealOwner(tx, scope, [deals.A!], null)).catch(() => 0)).toBe(0);
+    rows = await t.admin.select({ owner: opportunities.ownerUserId }).from(opportunities).where(inArray(opportunities.id, [deals.A!]));
+    expect(rows[0]!.owner).toBe(owner);
+  });
+
+  it("add and remove a tag on the deals' contacts, each contact once", async () => {
+    const [c2] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Ravi", tags: ["Hot"] }).returning({ id: contacts.id });
+    const d = await as(owner, (tx) =>
+      createOpportunity(tx, { agencyId, subAccountId, userId: owner }, { contactId: c2!.id, pipelineId: sales.id, stageId: sales.stages[0]!.id, title: "D" }),
+    );
+    // A and R share Asha; D is Ravi's, who is already tagged "Hot" (any case).
+    expect(await as(owner, (tx) => bulkTagDealContacts(tx, subAccountId, [deals.A!, deals.R!, d.id], "hot", "add"))).toBe(1);
+    const tagsOf = async () =>
+      Object.fromEntries(
+        (await t.admin.select({ name: contacts.firstName, tags: contacts.tags }).from(contacts).where(inArray(contacts.firstName, ["Asha", "Ravi"]))).map((r) => [r.name, r.tags]),
+      );
+    expect(await tagsOf()).toEqual({ Asha: ["hot"], Ravi: ["Hot"] });
+    expect(await as(owner, (tx) => bulkTagDealContacts(tx, subAccountId, [deals.A!, d.id], "HOT", "remove"))).toBe(2);
+    expect(await tagsOf()).toEqual({ Asha: [], Ravi: [] });
+    // Someone outside the account tags nobody.
+    expect(await as(outsider, (tx) => bulkTagDealContacts(tx, subAccountId, [deals.A!], "x", "add"))).toBe(0);
+  });
+
+  it("add the deals' contacts to an active automation, each contact once", async () => {
+    const wf = await as(owner, (tx) => createWorkflow(tx, { agencyId, subAccountId, userId: owner }, "Follow up"));
+    await as(owner, (tx) => saveWorkflow(tx, subAccountId, wf, { name: "Follow up", trigger: { type: "contact_created" }, steps: [{ id: "a", type: "add_tag", tag: "followed" }] }));
+    await expect(as(owner, (tx) => bulkEnrollDealContacts(tx, subAccountId, [deals.A!], wf))).rejects.toThrow("Turn the automation on");
+    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
+    // A and R are both Asha's: one contact added.
+    expect(await as(owner, (tx) => bulkEnrollDealContacts(tx, subAccountId, [deals.A!, deals.R!], wf))).toEqual({ added: 1, contacts: 1 });
+    expect(await as(owner, (tx) => bulkEnrollDealContacts(tx, subAccountId, [deals.A!], wf))).toEqual({ added: 0, contacts: 1 });
+    expect(await as(outsider, (tx) => bulkEnrollDealContacts(tx, subAccountId, [deals.A!], wf))).toEqual({ added: 0, contacts: 0 });
+  });
+});
+
+describe("deals: lost reasons", () => {
+  it("suggest the account's lost reasons, most used first, each once in any case", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Lost" }).returning({ id: contacts.id });
+    const ids: string[] = [];
+    for (const title of ["L1", "L2", "L3", "L4"]) ids.push((await as(owner, (tx) => createOpportunity(tx, scope, { contactId: c!.id, pipelineId: sales.id, stageId: sales.stages[0]!.id, title }))).id);
+    await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[0]!, ids[1]!], { status: "lost", lostReason: "Budget" }));
+    await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[2]!], { status: "lost", lostReason: " budget " }));
+    await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[3]!], { status: "lost", lostReason: "Timing" }));
+    expect(await as(owner, (tx) => listLostReasons(tx, subAccountId))).toEqual(["Budget", "Timing"]);
+    expect(await as(outsider, (tx) => listLostReasons(tx, subAccountId))).toEqual([]);
   });
 });

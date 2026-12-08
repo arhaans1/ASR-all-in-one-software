@@ -9,12 +9,14 @@ import {
   processPlanChange,
   processRefund,
   processSubscriptionCancel,
+  processSubscriptionPause,
   requestCreditNote,
   requestInvoice,
   requestPlanChange,
   setProductAccess,
   requestRefund,
   requestSubscriptionCancel,
+  requestSubscriptionPause,
   setCouponStatus,
   setOrderBump,
   setProductOffers,
@@ -23,6 +25,7 @@ import {
   setProductStock,
   setProductPlanGroup,
   setProductStatus,
+  duplicateProduct,
   UserFacingError,
   zonedTimeToUtc,
   type ProviderKey,
@@ -105,6 +108,16 @@ export async function setProductStatusAction(subAccountId: string, productId: st
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductStatus(tx, subAccountId, productId, status));
     revalidatePath(path(subAccountId));
+  });
+}
+
+/** "Duplicate" (docs/DUPLICATE.md): a copy of the product, listed with the others. */
+export async function duplicateProductAction(subAccountId: string, productId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "payments");
+    const copy = await asUser((tx) => duplicateProduct(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, productId));
+    revalidatePath(path(subAccountId));
+    return { message: `Added "${copy.name}".` };
   });
 }
 
@@ -200,6 +213,18 @@ export async function cancelSubscriptionAction(subAccountId: string, subscriptio
     revalidatePath(path(subAccountId));
     return { message: "Subscription cancelled." };
   }, "cancelSubscription");
+}
+
+/** Pauses or resumes a buyer's subscription (docs/PAYMENTS.md "Pausing"): checked in the database, sent with the client's keys. */
+export async function pauseSubscriptionAction(subAccountId: string, subscriptionId: string, pause: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => requestSubscriptionPause(tx, subscriptionId, pause));
+    const result = await processSubscriptionPause(<T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), subscriptionId);
+    revalidatePath(path(subAccountId));
+    if (result.status === "failed") throw new UserFacingError(result.error ?? (pause ? "The pause didn't go through." : "The resume didn't go through."));
+    return { message: pause ? "Subscription paused. No payments until you resume it." : "Subscription resumed." };
+  }, "pauseSubscription");
 }
 
 export async function changePlanAction(subAccountId: string, subscriptionId: string, _: ActionState, form: FormData): Promise<ActionState> {

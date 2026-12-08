@@ -13,7 +13,7 @@ Everything starts as a **draft**: nothing sends until the funnel is published.
 | `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel`, `syncFunnelFormRedirects` |
 | `packages/core/src/funnel-steps.ts` | The step editor: `renameFunnelStep`, `setFunnelStepPath`, `setFunnelStepUrl`, `moveFunnelStep`, `addFunnelStep`, `publishFunnelStepPage`, `funnelStepReferences`, `removeFunnelStep` |
 | `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page with tabs: Overview (step editor), Settings, Products, Publishing |
-| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `remove_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
 
 ## Creating a funnel
 
@@ -74,31 +74,68 @@ the funnel, so only account admins can write):
   are rewritten.
 - **Set a link or checkout step's link**: a full `https://` link or one `{{funnel.*}}` field
   (`{{funnel.offer_link}}`). The webinar step's link comes from the settings.
-- **Reorder** with the up and down arrows. **Each form sends people to the next step after the page
+- **Reorder** by dragging a step (the grip on the left) or with the up and down arrows. **Each form sends people to the next step after the page
   that shows it** (popup or form section): the next page, or the next checkout or link step whose link
   is set. While the funnel is live, draft pages are skipped. A form not shown on any step keeps the
   template's choice. `syncFunnelFormRedirects` runs after every step change and on every settings
   save, so the order is the single source of truth; template funnels that were never edited behave
   exactly as before.
-- **Add a step**: a blank draft page (address `<funnel>-<name>`, made unique) or an outside link,
-  after any step. In a live funnel the new page stays a draft and forms skip it until it's published
-  with the step's **Publish** button.
+- **Add a step**: a draft page (address `<funnel>-<name>`, made unique) or an outside link, after any
+  step. A page has a **page type** (opt-in, sales, order / checkout, upsell, thank-you, booking, webinar
+  registration, watch page or custom; `FUNNEL_PAGE_TYPES`, stored in the step key as `<type>_<8 hex>`
+  and shown on the step) and starts as a **blank page** (a heading only), the type's **starter layout**
+  (`funnelPageStarter`: e.g. an opt-in page gets a hero pointing at `#form`, three bullets and a form
+  section; an order page a checkout section; a booking page a booking section) or **a copy of one of
+  the account's pages** (its draft sections with new ids, theme and popup). In a live funnel the new
+  page stays a draft and forms skip it until it's published with the step's **Publish** button.
+- **Duplicate a step** (`duplicateFunnelStep`): a page step gets a new draft page with the same content
+  and its own address, right after the original as "<name> (copy)"; link and checkout steps are copied
+  as they are. Webinar, form and calendar steps belong to the template and aren't copied.
 - **Remove a step**: the dialog lists what still points at the page (other forms that send people
   there, "not a fit" links, the funnel form it shows, automations whose messages link to it) and asks
-  to confirm. The page itself is kept under Pages, so those links keep working. A funnel's only step
-  can't be removed.
+  to confirm. The page itself is kept under Pages, so those links keep working. A template funnel's
+  only step can't be removed; a funnel started from scratch can be emptied (it then shows "No steps yet").
+- **MCP** `remove_funnel_step` (admins): removes the step and keeps its page. When forms or automations still point
+  at the page it removes nothing and returns them as `references`; call again with `force: true` once the user agrees.
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
   with the steps and the old address that now redirects.
 - **MCP** `add_funnel_step` (admins): attach an **existing page** (`page_id`: a built page or an HTML
-  website page; it keeps its web address, and a page is a step of one funnel only), or add a blank
-  draft page (`name`) or a link step (`name` + `url`), at `position` (default: the end); `publish: true`
-  makes the page live and re-points the forms. `list_funnel_steps` lists the steps with their live
+  website page; it keeps its web address, and a page is a step of one funnel only), or add a draft
+  page (`name` and / or `page_type`, `start`: `blank` | `layout` | `copy` with `copy_page_id`) or a link
+  step (`name` + `url`), at `position` (default: the end); `publish: true` makes the page live and
+  re-points the forms. `duplicate_funnel_step` and `remove_funnel_step` (`force: true` when a form or
+  automation still points at it) do the same as the buttons; steps in replies carry `pageType`. `list_funnel_steps` lists the steps with their live
   links on the app and on the account's connected domains. `publish_page` / `unpublish_page` on a
   funnel step's page also re-point the funnel's forms (`syncPageFunnels`).
 
 Tabs: **Overview** (steps and what the funnel created), **Settings** (settings and WhatsApp templates),
 **Stats** (views, unique visitors, opt-ins and sales per step, see "Stats" below), **Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
 (publish or unpublish, every page's address and state, the setup checklist).
+
+## Duplicating a funnel
+
+**Duplicate** in the funnel's header (admins) or the MCP tool `duplicate_funnel` runs `duplicateFunnel` (funnels.ts):
+a draft funnel named "<name> (copy)" (then "(copy 2)", …) of the same type and settings, with its own pipeline (same
+stages), linked webinar (time from the settings; the original's room, video, interactions and replay), forms (paused),
+pages (drafts; the original's address prefix swapped for the new name's, made unique) and automations (drafts; one with
+the inbound webhook trigger gets its own URL), renamed `<new name>: …`. Steps keep their keys, names and order. Every id
+(forms, pages, automations, pipeline and stages, webinar) and every `/p/<account>/<old address>` link is then swapped
+in the copies' JSON, so the copy's forms send people to the copy's pages and its automations start on the copy's forms.
+A page's head / body code comes along only if the person may add custom code (`funnels.custom_code`). The plan's
+funnel limit applies. All as the signed-in admin (RLS). Contacts, deals, submissions, stats and A/B tests stay with the
+original, which isn't changed.
+
+## Copying a funnel to another client account
+
+**Copy to account** in the funnel's header (admins; shown when the agency has another client account the person
+manages with Funnels turned on) or the MCP tool `copy_funnel_to_account` runs `copyFunnelToAccount` (funnels.ts): the
+same copy as Duplicate, made in the other account. It keeps the funnel's name, its forms' and automations' names and
+its page addresses (made unique there), and the copies' links point at the other account's pages. Only accounts of the
+same agency are offered, and the person must manage both (RLS checks every row written). Things that belong to the
+first account don't come along: the offer product, booking calendar and Meta dataset in the settings are cleared, and
+checkout / upsell steps lose their product; the toast (or `gaps` over MCP) says what to set again. The automations are
+drafts, so check their messages and sender (WhatsApp number, email domain) before publishing. Links to pages outside the
+funnel and custom values aren't changed. The plan's funnel limit applies in the other account.
 
 ## Publishing
 
@@ -221,6 +258,10 @@ these stages existed keep their pipelines and automations as they are.
 
 ## Starter templates
 
+Funnel type keys (`FUNNEL_KINDS`) are reserved (`RESERVED_FUNNEL_KEYS`, which also holds `paid_vsl_call`).
+Agency-defined funnel types for projects (S3) use keys that start with `agency_` (`isAgencyFunnelKey`) and
+map to one of these builder types, so an agency type never clashes with a template.
+
 These create their pages, forms, automations and pipeline like the free webinar. Every part they
 need now exists, so none has "to do" items left; the checklist says what to set up by hand (for
 example the order bump on the paid webinar's ticket product). Copy is placeholder text, and nothing
@@ -232,6 +273,8 @@ is faked.
 | Long-form call booking | Long sales page, application popup, booking page, not-a-fit page, confirmation | W0 started the application, didn't finish (step 1 saved; +20 min WhatsApp and email, 1 d, 3 d; stops when they submit or book), W1 applied, not booked (now, 15 min, 2 h, 1 d, 3 d, 7 d; notify team; stops on booking), W2 booked (prep at call -24 h; the calendar's own reminders do 2 h and 30 min), W3 no-show (+5 min, 1 d, 3 d, 7 d), W4 call done (+1 d, 3 d, 7 d), W5 paid (Won) | Qualifying questions and revenue ranges are placeholder form fields. **Disqualify rules are empty**: the user sets them, and nothing is hardcoded. W3 and W4 start when the call is marked No-show or Completed in Appointments (and tag the contact). The application has two steps: name, phone and email first (saved straight away, see docs/FORMS.md), then the questions |
 | VSL call booking | Short page with the VSL video (button after 120 s), application, booking, not-a-fit, confirmation with a second video | Same as long-form, with a shorter recovery (1 h, 1 d, 2 d) | As long-form |
 | CAM | Course sales page, opt-in popup, checkout link, welcome page, assessment form page, booking page, thank-you | W1 lead recovery (15 touches over 2 weeks), W2 buyer onboarding (20 emails over 3 weeks), W3 assessment unlock with 3 days to book (day 0, 1, 2, 3; stops on booking), W4 booked, W5 no-show, W6 call done | ₹699. W3 starts when the student completes module 3 (every lesson in it); W5 and W6 start when the call is marked No-show or Completed. The course and community access steps need the user's course |
+| Lead generation | Opt-in page with the form on the page (name, email, phone, consent; hero button scrolls to `#form`), thank-you / download page (**Download now** → `{{funnel.resource_link}}`) | "Lead form submitted" (form submitted: tag `fn-lg-lead`, deal at **New lead** in the funnel's pipeline, the delivery email if **Email the lead magnet** is on, notify the team), "Paid: deal to Won" | No WhatsApp, no nurture. The lead magnet is any https link or a Library file (**Lead magnet link** in Settings). The delivery email has no `[EDIT]` copy, so it publishes straight away; turning the email off or on rebuilds the automation while unpublished. Meta's **Lead** event fires on the form automatically once a Meta pixel (dataset) is picked on the Tracking tab (see "Automatic Meta events") |
+| Start from scratch | None: the admin adds them (see "Editing the steps") | None | Type `blank`: no pipeline, forms or automations. Add pages by type, rename, drag to reorder, duplicate and remove; the first page gets the funnel's own address. Forms on its pages send people to the next step like any funnel |
 | Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | Optional tripwire: a low-priced product's checkout link as the next step |
 
 Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that setting whenever the
@@ -374,7 +417,8 @@ browser (Pixel) with the same event id, so Meta counts each once.
   Section pages: each button has **Track click as Meta event** in its section's settings (the same
   event picker; stored as `events` on the section, keyed by the button's path: the name, or
   `{ name, value, currency }` when a value is set), which calls `asrTracking.event(name, { value,
-  currency })` on click.
+  currency })` on click. The AI connector sets them with `update_section` `events` (null removes them); a replaced
+  section keeps them.
 - **Deduplication**: before sending, `app.meta_event_sent(dataset, name, event_id)` checks the log. If
   an automation's "Send Meta event" step for the same thing (or the automatic event) already sent it, the
   second copy is *skipped* and shows in the Events log as "already sent by …". The step's builder warns
@@ -421,6 +465,188 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
+
+## Order form section
+
+Sell on a funnel page itself, like GoHighLevel's order form element, instead of sending visitors to a separate
+checkout page. Pages → a page → **Add section** → **Order form**, then pick the product in the section's settings.
+The heading ("Get instant access" by default) and subheading are edited on the page.
+
+- The section shows the product's own checkout: price, name / email / phone, the order bump, coupons, GST, and the
+  pay button. It's the same checkout as `/pay/<product id>`, so stock limits, quantities, subscriptions and trials,
+  the thank-you page and upsells all work the same; nothing is set twice.
+- Buyers come back to the product's thank-you page (or its redirect) after paying, with the tracking of the page they
+  bought on.
+- In the editor the form shows as it will look but can't be filled in. The preview link and the live page take real
+  payments.
+- Only products of the same client account can be picked; an archived or deleted product, or one from another account,
+  isn't shown on the live page. The section has the id `order`, so a button or menu link to `#order` scrolls to it.
+- The AI page builder doesn't add it (it can't pick a product for you). Through MCP, add `{"type": "checkout",
+  "heading": …, "subheading": …, "productId": …}` with `update_page` or `update_section` (`list_section_types`
+  describes it; product ids from `list_products`).
+## Image and text section
+
+A picture beside a heading, a short paragraph, up to 8 ticked lines and an optional button (GHL's image feature
+element). **Picture on the** left or right (alternate them down a sales page); on phones the picture comes first.
+Without a picture the live page shows the text alone. Lines are edited on the page or in the section's settings (add,
+change, remove). The AI page builder can write and rewrite this section (with no picture unless one was given).
+
+## Progress bar and audio sections
+
+- **Progress bar:** a line of text ("Step 2 of 3") and a bar in the page's colour filled to a percentage (0 to 100),
+  for multi-step funnels (GHL's progress bar element). Screen readers hear it as a progress bar with its value.
+- **Audio:** an optional heading and a player for an https link to an audio file (.mp3, .m4a, .ogg or .wav; a podcast
+  episode, a guided meditation). The file isn't uploaded or copied; the visitor's browser plays it from the link.
+  Without a link the section is left out of the live page.
+
+The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
+`update_page`.
+
+## Section backgrounds
+
+Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
+colour, dark or white (GHL's section background). Text, links, buttons, the header menu and forms set to "Match page"
+follow it: on the brand colour, buttons turn white with brand-coloured text. It's stored on the page's section as
+`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`). The AI connector sets it with `update_section` `tone` (null goes
+back to the page's), also without resending the section; a replaced section keeps it. `update_page` replaces every
+section and doesn't keep it. On a
+global section the background is part of the global section, so every page using it shows the same.
+
+## Show on phones or computers
+
+Every section's settings end with **Show on**: phones and computers (the default), **phones only** or **computers
+only** (GHL's device visibility). The split is at 768 pixels wide, the same point where the header menu turns into its
+phone menu. The live page leaves the section out on the other kind of screen; the editor still shows it, marked
+"Phones only" or "Computers only" in its top-left corner. It's stored on the page's section as `hideOn: "mobile"`
+(computers only) or `"desktop"` (phones only). The AI connector sets it with `update_section` `hide_on` (null shows
+it on both); a replaced section keeps it, `update_page` doesn't. On a global
+section it belongs to each page: pages using it choose for themselves.
+
+## Announcement bar
+
+A thin bar in the page's colour for a short notice (GHL's sticky announcement bar): one line of text ("Limited offer:
+20% off this week only"), an optional **countdown** (days, hours, minutes and seconds on one line, hidden once the time
+has passed) and an optional button (to `#popup`, a section or another page). **Stay at the top while scrolling** is on
+by default; put the bar first. If the page also has a sticky header menu, turn it off on one of them (two sticky bars
+would cover each other). Pages of a site usually share one bar: make it a global section (below). The AI page builder
+doesn't add it; add it in the editor (Add section → Announcement bar) or through MCP `update_page`.
+
+## Evergreen countdowns
+
+A Countdown section, and the announcement bar's countdown, can count down to a date and time or (**Counts down to → A
+set time from each visitor's first visit**, GHL's evergreen timer) run for a set length, from 1 minute to 30 days, from
+the first time each visitor opens the page. The start is kept in the visitor's browser (per page and section), so
+coming back doesn't restart it; when it's over the Countdown shows its "time is up" text and the bar's timer goes. In
+the editor the timer starts afresh each time. In the page's JSON (`update_page`, the AI page builder) it's
+`endsAt: "evergreen:<minutes>"`, e.g. `"evergreen:1440"` for 24 hours.
+
+### Countdown: when time is up
+
+The Countdown section's **When time is up** setting picks what happens once the time has passed: **Show a message**
+(the default, and what older countdowns do), **Hide this section** (heading, timer and button all go), or **Go to
+another page**: a page of the site (`/offer-closed`) or a full http(s) link, where visitors are sent as soon as the
+browser sees the time is up, including when they open the page after it ended. #anchors, the pop-up, `mailto:` and
+`tel:` links aren't followed (`countdownRedirect` in `packages/core/src/page-links.ts`). The editor keeps showing the
+message, with a note saying what the live page does. Works with evergreen timers too, so each visitor's own deadline
+can close the offer. In the page's JSON (`update_section`, `update_page`): `onExpire: "text" | "hide" | "redirect"` and
+`expireHref`.
+
+## Pop-up triggers
+
+A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also
+**open by itself** (GHL's pop-up timing):
+
+- **After some seconds** on the page (1 to 300, 10 by default);
+- **After scrolling down** part of the page (10% to 100%, half by default);
+- **When they're about to leave**: the mouse leaves the page towards the browser's tabs or address bar (exit intent).
+  Phones have no such movement, so it doesn't open by itself there.
+
+**How often:** once per visit (the browser tab; the default), once a week, or every time the page opens. It never opens
+by itself again on that browser once the form was sent from the pop-up, and never while another pop-up is open.
+Buttons still open it any time. The choice is stored on the page's `popup` (`autoOpen`, `autoDelay`, `autoScroll`,
+`autoRepeat`) and goes live when the page is published; the visitor's side is kept in their browser only
+(`asr_popup_<form id>` in session and local storage). The AI connector sets it with `set_page_popup` (`auto_open`,
+`auto_delay_seconds`, `auto_scroll_percent`, `auto_repeat`).
+
+## Page fonts
+
+Section pages use the **Modern** (sans) or **Classic** (serif) font by default. **Google fonts** in the page editor's
+toolbar sets any Google font for **headings** (h1 to h4) and for **text** (everything else: paragraphs, buttons, and
+forms with "Match page" on), as GHL's typography settings do. The boxes suggest 20 popular fonts; any family on
+fonts.google.com works, and a system font such as Georgia is used without loading anything. Leave a box empty to go
+back to Modern / Classic.
+
+Stored on the page's `theme` as `headingFont` and `bodyFont` (letters, digits and spaces, 40 characters at most; checked
+by `storedThemeSchema` in `packages/core/src/page-schema.ts`), live when the page is published. The renderer
+(`pageFonts`) adds one Google Fonts stylesheet per family (weights 400 to 700, `display=swap`, so text shows at once in
+the fallback font) and sets the CSS from the checked names only. Website (HTML) pages set fonts in their own HTML.
+The AI connector uses `set_page_fonts` (`heading_font`, `body_font`; null clears one); `get_page` shows them and
+`update_page` keeps them unless its theme sets them.
+
+## Funnel look
+
+A funnel's **Overview** tab (admins) has a **Funnel look** card: brand colour, Light / Dark, Modern / Classic and the
+Google fonts for headings and text. **Apply to all pages** sets them on every section page of the funnel at once, as
+GHL's funnel-wide settings do, so the opt-in, sales, checkout and thank-you pages match. It changes the drafts;
+**Publish funnel** makes them live. Website (HTML) pages keep their own look, and the card says how many there are.
+Nothing is stored on the funnel: each page keeps its own `theme`, and a page can still be changed on its own later.
+A font box left empty goes back to Modern / Classic. The form starts from the first section page's look.
+
+Code: `setFunnelLook` / `getFunnelLook` in `packages/core/src/funnel-look.ts` (runs as the person, so RLS applies; a
+page shared by two steps is changed once). The AI connector uses `set_funnel_look` (`primary_color`, `style`, `font`,
+`heading_font`, `body_font`; omitted fields are kept, null or "" clears a font; with no fields it only reads the look).
+
+## Undo and redo, phone preview
+
+The page editor's toolbar has **Undo** and **Redo** next to the save badge; Ctrl+Z (Cmd+Z on a Mac) undoes and
+Ctrl+Shift+Z or Ctrl+Y redoes while the focus isn't in a text box (text boxes keep their own undo). Every edit in this
+visit counts: text, section settings, adding, moving, duplicating and deleting sections, colour, font and style, SEO and
+the pop-up. Changes to the same field within a second (dragging the colour picker, typing in one settings box) are one
+step. An undo is saved like any other edit, so it reaches the live page when you publish. Up to 100 steps; the history
+starts fresh when the editor is opened again. The MCP has no undo: `get_page` / `update_page` read and set the content
+directly.
+
+**Phone preview** (next to Preview) saves any pending edits and shows the draft in a 390 px wide frame inside the
+editor, the layout phones get; **Reload** after more edits. Preview still opens the full-width draft in a new tab.
+
+## Pages that can't be read
+
+A page's stored content can stop matching the page format: a page seeded straight into the database (for example as
+`{}`), or a section saved before its shape changed. Such a page still opens. `readPageContent` (`@asr/core`
+page-schema) keeps every part that is valid: an unreadable colour / font falls back to the defaults, unreadable search
+settings are cleared, and sections (or the pop-up, HTML, head / body code) that don't parse are left out. The editor
+shows a notice listing what was left out; the next change saves the page without those parts. MCP `get_page` returns
+the same list as `contentIssues`. A live page with a broken section shows visitors the rest instead of an error.
+
+## Global sections
+
+A section used on several pages, such as the header menu, the footer or a testimonials block, can be a **global
+section** (GHL's global sections): set it up once, change it in one place.
+
+- **Make global** (the layers button on a section in the page editor) saves it under a name. The page's section is
+  now linked to it (a "Global: <name>" badge).
+- **Add section** lists the account's global sections above the blank ones; adding one puts a linked copy on the page.
+- **Changing it on any page** changes it everywhere: saving the page updates the global section and the drafts of
+  every page using it. Live pages change when they're published, as with any edit; publishing a page also puts its
+  global sections on the live version of every other published page that uses them.
+- **Detach** (the unlink button) makes that page's copy its own again; later changes to the global section don't
+  reach it.
+- **More → Global sections** lists them with how many pages use each, to rename or delete one. Deleting keeps every
+  page's copy (draft and live) as its own.
+
+Each page keeps a full copy of the section, so published pages, previews, A/B tests and duplicates work as before.
+An editor left open while someone changed the global section on another page doesn't undo that change: only the
+global sections changed in that editor are saved from it, and the others come back up to date. Everyone with the
+Funnels module can use them (like pages). Stored in `global_sections` (`section` is the section without its per-page
+`id`); pages hold it with `globalId`. Code: `packages/core/src/global-sections.ts` (`syncGlobalSections` runs from
+`savePageContent` and `publishPage`).
+
+The AI connector: `list_global_sections`, `make_section_global` (a page's saved section, under a name),
+`rename_global_section`, `delete_global_section` (pages keep their copies), and `update_section` with
+`global_section_id` inserts one; replacing a
+section with a `globalId` changes it on every page (as in the editor). `update_page` replaces the whole draft with the
+page's own sections, so links to global sections are dropped there. Pages copied from a template keep a link only if
+the global section is in the same account.
 
 ## Website (HTML) pages
 

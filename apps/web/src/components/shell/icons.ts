@@ -1,4 +1,6 @@
 import {
+  LifeBuoy,
+  Inbox,
   AtSign,
   Share2,
   Images,
@@ -33,6 +35,7 @@ import {
   Rocket,
   Star,
   Link2,
+  NotebookText,
   type LucideIcon,
 } from "lucide-react";
 
@@ -72,6 +75,9 @@ export const NAV_ICONS = {
   media: Images,
   email: AtSign,
   link: Link2,
+  docs: NotebookText,
+  help: LifeBuoy,
+  inbox: Inbox,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

@@ -25,6 +25,8 @@ const OPEN_PATHS = new Set([
   // The email countdown timer's picture: public, made only from its link (no account data).
   "/api/email/countdown",
   "/api/auth/send-email",
+  // Replies to support emails, received by Resend (Standard Webhooks signature).
+  "/api/support/inbound",
   // Meta: the social planner's webhook (verify token + X-Hub-Signature-256), and the data deletion and
   // deauthorize callbacks (Meta's signed_request). /api/social/meta/start and /callback need the session.
   "/api/social/meta/webhook",
@@ -38,6 +40,8 @@ const OPEN_PATHS = new Set([
   "/terms",
   "/data-deletion",
   "/app.webmanifest",
+  "/sw.js",
+  "/offline.html",
 ]);
 
 // Small per-instance cache so busy pages don't hit the database on every request.
@@ -192,7 +196,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/hooks|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/chat|api\/hooks|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

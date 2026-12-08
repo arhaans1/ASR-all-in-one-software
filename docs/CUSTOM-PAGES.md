@@ -146,7 +146,7 @@ An address ending in `#popup:FORM_ID` opens it when the page loads.
   hidden on the page) and puts it back when closed.
 - Escape, the × button or a click outside closes it. From your own code: `asrForms.open("FORM_ID")`, `asrForms.close()`.
 
-The section page's own popup form (any button linking to plain `#popup`) still works as before, and has the same header: the page editor's Popup form dialog (heading = program title, image, line above the offer, price, offer line), or MCP `set_page_popup`; empty fields fall back to the form's Pop-up header.
+The section page's own popup form (any button linking to plain `#popup`) still works as before, and has the same header: the page editor's Popup form dialog (heading = program title, image, line above the offer, price, offer line), or MCP `set_page_popup` (`new_form: true` creates the usual opt-in form for it); empty fields fall back to the form's Pop-up header.
 
 The pop-up's box takes the form's background and text colour and fits the form's height. A form whose theme has
 **Match page** on takes this page's look (background, heading colour, font, and the main button's colours, border,
