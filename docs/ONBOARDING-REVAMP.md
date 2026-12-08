@@ -200,7 +200,20 @@ agreed shape for the hand-off.
 - Self-managed: no Onboarding / Project overview tabs or menu items and no fixed structure: just the Library with their
   own folders and docs, and a Dashboard without those tabs. Switching to self-managed turns the fixed folders into
   ordinary folders (nothing is deleted); switching back re-adds the fixed structure (adopting same-named folders).
-- MCP: `create_client_account` and `update_client_account` take `management`.
+- MCP: `create_client_account` and `update_client_account` take `management`; `get_workspace` returns it.
+
+Built (PR 5, migrations 0504, 0505):
+- The column has a check and isn't in the columns people may update directly; it changes only through
+  `app.set_sub_account_management(sub, management)`, which needs `sub_accounts.create` at the agency
+  (`app.can_agency_on`, so the platform owner on an owner visit too) and is audited like any account update.
+- The type is set when the row is inserted, so a self-managed account never gets the fixed folders: the New client
+  account form (`app.onboard_client`) passes it in the transaction setting `app.new_account_management`, which a
+  `BEFORE INSERT` trigger copies; `createSubAccount` (and MCP) insert it directly.
+- `app.library_apply_template` and "Apply to existing accounts" skip self-managed accounts.
+- In the app: a "Who manages it" choice on the New client account form, the account card's Edit dialog and the
+  account's Settings; a "Self-managed" badge on the agency's account cards. Self-managed accounts get no funnel type
+  and open on their Dashboard; the Onboarding and Project overview tabs (and their pages) aren't there, and the
+  Library doesn't show onboarding answers.
 
 ## 7. Import from Google Drive
 
@@ -303,8 +316,8 @@ Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) 
 | 1 | Funnel types, Launch project | 0500, 0501 | merged (#417) |
 | 2 | Dashboard tabs, Project overview, redirects | none | merged (#419) |
 | 3 | Onboarding wizard | none | merged (#425) |
-| 4 | Library + Client delivery foundation | 0502, 0503 | in review (#428) |
-| 5 | Account types | | planned |
+| 4 | Library + Client delivery foundation | 0502, 0503 | merged (#428) |
+| 5 | Account types | 0504, 0505 | in review |
 | 6 | Funnel types and task templates per agency | | planned |
 | 7 | Onboarding steps and Meta access per agency | | planned |
 | 8 | Intake form builder | | planned |

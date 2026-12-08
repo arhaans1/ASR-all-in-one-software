@@ -18,6 +18,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     createSmartList: async (_tx: unknown, scope: { subAccountId: string }, name: string, filter: unknown) => (calls.push(["createList", scope.subAccountId, name, filter]), LIST),
     updateSmartList: async (_tx: unknown, sub: string, id: string, input: unknown) => void calls.push(["updateList", sub, id, input]),
     deleteSmartList: async (_tx: unknown, sub: string, id: string) => void calls.push(["deleteList", sub, id]),
+    moveSmartList: async (_tx: unknown, sub: string, id: string, dir: string) => void calls.push(["moveList", sub, id, dir]),
     listContacts: async (_tx: unknown, sub: string, opts: unknown) => (calls.push(["contacts", sub, opts]), { total: 0, rows: [] }),
     listTriggerLinks: async () => [{ id: LINK, name: "Webinar", slug: "webinar", destinationUrl: "https://example.com/w", clicks: 4, people: 2 }],
     createTriggerLink: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["createLink", input]), { id: LINK, slug: "offer" }),
@@ -90,6 +91,13 @@ describe("MCP smart list tools", () => {
     await expect(run({ smart_list_id: "99999999-2222-4333-8444-555555555555", name: "x" })).rejects.toThrow(/No smart list/);
     await expect(run({ name: "x" })).rejects.toThrow(/needs a name and a filter/);
     await expect(run({ name: "x", filter: { owner: "someone" } })).rejects.toThrow(/Filter owner/);
+  });
+
+  it("moves a list up or down without touching its name or filter", async () => {
+    const run = setup()("save_smart_list");
+    await run({ smart_list_id: LIST, move: "up" });
+    expect(calls).toEqual([["moveList", SUB, LIST, "up"]]);
+    await expect(run({ name: "x", move: "down" })).rejects.toThrow(/move needs smart_list_id/);
   });
 
   it("needs Contacts", async () => {

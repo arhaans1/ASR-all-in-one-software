@@ -48,7 +48,14 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
       submitLabel="Create"
     >
       <Field label="Business name" name="name" placeholder="Dr. Mehta Clinic" required minLength={2} autoFocus />
-      <SelectField label="Funnel type (you can change it later)" name="funnelType" defaultValue="">
+      <div>
+        <SelectField label="Who manages it" name="management" defaultValue="managed">
+          <option value="managed">Managed by agency</option>
+          <option value="self">Self-managed by client</option>
+        </SelectField>
+        <p className="mt-1 text-xs text-muted">Self-managed accounts get no funnel type, onboarding, project tracker or fixed Library folders: just the Library with their own folders.</p>
+      </div>
+      <SelectField label="Funnel type (managed accounts; you can change it later)" name="funnelType" defaultValue="">
         <option value="">Decide later</option>
         {funnelTypes.map((f) => (
           <option key={f.key} value={f.key}>
@@ -120,6 +127,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
                   <p className="mt-4 font-semibold text-ink">{s.name}</p>
                   <p className="mt-0.5 text-xs text-muted">Added {formatDate(s.createdAt)}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
+                    {s.management === "self" ? <Badge>Self-managed</Badge> : null}
                     {pendingOwner.has(s.id) ? <Badge tone="warning">Owner invited, not joined yet</Badge> : null}
                     {paused ? <Badge tone="danger">Paused{reason ? `: ${reason.toLowerCase()}` : ""}</Badge> : null}
                     {s.billingPausedAt && !paused ? <Badge tone="warning">Payment failed: pauses {formatDate(s.billingPausedAt)}</Badge> : null}
@@ -128,7 +136,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
                 <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-2">
                   <span className="text-xs text-muted">{s.kind === "internal" ? "Our own workspace" : "Client business"}</span>
                   <AccountMenu
-                    account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal" }}
+                    account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal", management: s.management as "managed" | "self" }}
                     canEdit={canEdit}
                     canChangeKind={canCreate}
                     editAction={updateSubAccountAction.bind(null, agencyId, s.id)}

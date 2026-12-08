@@ -1,5 +1,5 @@
 {
-  "id": "5b1fd409-b7cb-4274-8944-e523be00bea2",
+  "id": "db2b0d4f-81a0-4116-b471-43d446b1c3a7",
   "prevId": "57d01b81-c6b7-4d4f-90df-7dc775587d6e",
   "version": "7",
   "dialect": "postgresql",
@@ -1221,6 +1221,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "management": {
+          "name": "management",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'managed'"
+        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -1320,9 +1327,13 @@
           "name": "sub_accounts_status_check",
           "value": "\"sub_accounts\".\"status\" in ('active', 'suspended')"
         },
+        "sub_accounts_management_check": {
+          "name": "sub_accounts_management_check",
+          "value": "\"sub_accounts\".\"management\" in ('managed', 'self')"
+        },
         "sub_accounts_funnel_type_check": {
           "name": "sub_accounts_funnel_type_check",
-          "value": "\"sub_accounts\".\"funnel_type\" ~ '^[a-z][a-z0-9_]{1,63}$'"
+          "value": "\"sub_accounts\".\"funnel_type\" in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')"
         }
       },
       "isRLSEnabled": false
@@ -20101,7 +20112,7 @@
       "checkConstraints": {
         "projects_funnel_type_check": {
           "name": "projects_funnel_type_check",
-          "value": "\"projects\".\"funnel_type\" ~ '^[a-z][a-z0-9_]{1,63}$'"
+          "value": "\"projects\".\"funnel_type\" in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')"
         },
         "projects_status_check": {
           "name": "projects_status_check",
@@ -32521,141 +32532,6 @@
         "agency_delivery_library_folders_check": {
           "name": "agency_delivery_library_folders_check",
           "value": "jsonb_typeof(\"agency_delivery\".\"library_folders\") = 'array'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.agency_funnel_types": {
-      "name": "agency_funnel_types",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_name": {
-          "name": "project_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "builder_type": {
-          "name": "builder_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "template": {
-          "name": "template",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "agency_funnel_types_agency_id_agencies_id_fk": {
-          "name": "agency_funnel_types_agency_id_agencies_id_fk",
-          "tableFrom": "agency_funnel_types",
-          "tableTo": "agencies",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agency_funnel_types_updated_by_profiles_id_fk": {
-          "name": "agency_funnel_types_updated_by_profiles_id_fk",
-          "tableFrom": "agency_funnel_types",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "agency_funnel_types_agency_key": {
-          "name": "agency_funnel_types_agency_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "agency_id",
-            "key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "agency_funnel_types_key_check": {
-          "name": "agency_funnel_types_key_check",
-          "value": "\"agency_funnel_types\".\"key\" ~ '^[a-z][a-z0-9_]{1,63}$'"
-        },
-        "agency_funnel_types_template_check": {
-          "name": "agency_funnel_types_template_check",
-          "value": "jsonb_typeof(\"agency_funnel_types\".\"template\") = 'array'"
         }
       },
       "isRLSEnabled": false

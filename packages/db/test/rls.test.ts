@@ -4571,6 +4571,61 @@ describe("Library (docs/ONBOARDING-REVAMP.md §4, §9)", () => {
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.library_can(${L.sub1})`)))).toBe("42501");
   });
 
+  it("account types (§6): managed by default; agency owners/admins switch; self-managed accounts get no fixed folders", async () => {
+    const { mediaFolders } = await import("../src/schema");
+    const mgmt = async (sub: string) => (await t.admin.select({ m: subAccounts.management }).from(subAccounts).where(eq(subAccounts.id, sub)))[0]!.m;
+    const set = (who: string, sub: string, m: string | null) => as(who, (tx) => tx.execute(sql`select app.set_sub_account_management(${sub}, ${m})`));
+    expect(await mgmt(L.sub2)).toBe("managed");
+    // Only through the function: the column can't be updated directly, and it has a check.
+    expect(await pgError(as(L.owner, (tx) => tx.update(subAccounts).set({ management: "self" }).where(eq(subAccounts.id, L.sub2))))).toBe("42501");
+    expect(await pgError(t.admin.update(subAccounts).set({ management: "nobody" }).where(eq(subAccounts.id, L.sub2)))).toBe("23514");
+    // Only agency people who can create client accounts: not staff, the client, or another agency.
+    expect(await pgError(set(L.staff, L.sub2, "self"))).toBe("42501");
+    expect(await pgError(set(L.portal, L.sub1, "self"))).toBe("42501");
+    expect(await pgError(set(ids.ownerB, L.sub2, "self"))).toBe("42501");
+    expect(await pgError(set(L.owner, L.sub2, "both"))).toBe("22023");
+    expect(await pgError(set(L.owner, L.sub2, null))).toBe("22023");
+    expect(await pgError(set(L.owner, "00000000-0000-4000-8000-000000000000", "self"))).toBe("P0002");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.set_sub_account_management(${L.sub2}, 'self')`)))).toBe("42501");
+
+    // To self-managed: the fixed folders become ordinary ones (nothing deleted, hidden ones shown).
+    const before = await folders(L.owner, L.sub2);
+    expect(before.some((f) => f.systemKey)).toBe(true);
+    await set(L.owner, L.sub2, "self");
+    expect(await mgmt(L.sub2)).toBe("self");
+    const after = await folders(L.owner, L.sub2);
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((f) => f.systemKey || f.hidden)).toEqual([]);
+    // Ordinary folders now: renamed and deleted like any other.
+    const ads = after.find((f) => f.name === "01 Ads")!;
+    expect(await as(L.owner, (tx) => tx.update(mediaFolders).set({ name: "My Ads" }).where(eq(mediaFolders.id, ads.id)).returning())).toHaveLength(1);
+    // The template skips it, one by one and for the whole agency.
+    await t.admin.execute(sql`select app.library_apply_template(${L.sub2})`);
+    const [n] = await as(L.owner, (tx) => tx.execute<{ n: number }>(sql`select app.library_apply_template_all(${L.agency}) as n`));
+    expect(n!.n).toBe(2); // Lib One and Lib Three, not Lib Two
+    expect((await folders(L.owner, L.sub2)).filter((f) => f.systemKey)).toEqual([]);
+    // A new self-managed account starts with no folders, whether inserted with the type or through onboarding's setting.
+    const [own] = await as(L.owner, (tx) => tx.insert(subAccounts).values({ agencyId: L.agency, name: "Lib Self", management: "self" }).returning({ id: subAccounts.id }));
+    expect(await folders(L.owner, own!.id)).toEqual([]);
+    const viaSetting = await as(L.owner, async (tx) => {
+      await tx.execute(sql`select set_config('app.new_account_management', 'self', true)`);
+      return (await tx.insert(subAccounts).values({ agencyId: L.agency, name: "Lib Self Two" }).returning({ id: subAccounts.id, management: subAccounts.management }))[0]!;
+    });
+    expect(viaSetting.management).toBe("self");
+    expect(await folders(L.owner, viaSetting.id)).toEqual([]);
+    // Unchanged is fine (no-op).
+    await set(L.owner, L.sub2, "self");
+
+    // Back to managed: the template is applied again and adopts same-named folders.
+    await set(L.owner, L.sub2, "managed");
+    const back = await folders(L.owner, L.sub2);
+    expect(back.find((f) => f.systemKey === "client_assets")!.id).toBe(after.find((f) => f.name === "02 Client Assets")!.id);
+    expect(back.filter((f) => f.parentId === null && f.systemKey === "ads")).toHaveLength(1);
+    expect(back.find((f) => f.id === ads.id)!.systemKey).toBeNull(); // renamed, so not adopted; a fresh "01 Ads" was added
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'sub_accounts' and entity_id = ${L.sub2} and actor_user_id = ${L.owner} and action = 'update'`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+  });
+
   it("deleting a client account takes its folders and files with it", async () => {
     const { mediaFolders } = await import("../src/schema");
     await t.admin.delete(subAccounts).where(eq(subAccounts.id, L.sub1));
@@ -4580,7 +4635,7 @@ describe("Library (docs/ONBOARDING-REVAMP.md §4, §9)", () => {
 
 describe("funnel types per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
   const F = {} as Record<"owner" | "staff" | "client" | "agency" | "sub", string>;
-  const phases = [{ name: "Build", dueAfter: "approval", dueDays: 5, tasks: [{ name: "Build the page", owner: "team" }, { name: "Approve it", owner: "client", isApproval: true, taskKey: "approve_copy" }] }];
+  const phases: import("../src/schema").FunnelTemplatePhase[] = [{ name: "Build", dueAfter: "approval", dueDays: 5, tasks: [{ name: "Build the page", owner: "team" }, { name: "Approve it", owner: "client", isApproval: true, taskKey: "approve_copy" }] }];
 
   beforeAll(async () => {
     const { agencyMembers } = await import("../src/schema");

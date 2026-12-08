@@ -3183,14 +3183,28 @@
     {
       "idx": 454,
       "version": "7",
-      "when": 1796696157134,
-      "tag": "0506_agency_funnel_types",
+      "when": 1796694435827,
+      "tag": "0504_account_types",
       "breakpoints": true
     },
     {
       "idx": 455,
       "version": "7",
-      "when": 1796696158134,
+      "when": 1796694436827,
+      "tag": "0505_account_types_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 456,
+      "version": "7",
+      "when": 1796698123137,
+      "tag": "0506_agency_funnel_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 457,
+      "version": "7",
+      "when": 1796698124137,
       "tag": "0507_agency_funnel_types_fns",
       "breakpoints": true
     }
