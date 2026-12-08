@@ -8,7 +8,9 @@ const POST = "22222222-2222-4333-8444-555555555555";
 const FB = "33333333-2222-4333-8444-555555555555";
 const IG = "44444444-2222-4333-8444-555555555555";
 const IMG = "55555555-2222-4333-8444-555555555555";
+const FEED = "66666666-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
+const feed = { id: FEED, name: "Blog", url: "https://blog.test/feed", accountIds: [FB], action: "schedule", postAt: "10:00", template: "{{title}} {{link}}", active: true, checkedAt: null, nextCheckAt: new Date(), lastError: null, postsMade: 3 };
 const post = {
   id: POST,
   status: "draft",
@@ -39,6 +41,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     getSocialPost: async (_tx: unknown, _sub: string, id: string) => (id === POST ? post : null),
     decideSocialPost: async (_tx: unknown, _sub: string, id: string, decision: string, note: string | null) => void calls.push(["decide", id, decision, note]),
     deleteSocialPost: async (_tx: unknown, _sub: string, id: string) => void calls.push(["delete", id]),
+    listSocialFeeds: async () => [feed],
+    listSocialFeedItems: async () => [{ id: "i", title: "New blog", link: "https://blog.test/a", publishedAt: null, status: "posted", postId: POST, note: null, createdAt: new Date() }],
+    saveSocialFeed: async (_tx: unknown, _scope: unknown, id: string | null, input: unknown) => (calls.push(["saveFeed", id, input]), id ?? FEED),
+    setSocialFeedActive: async (_tx: unknown, _sub: string, id: string, active: boolean) => void calls.push(["feedActive", id, active]),
+    checkSocialFeedNow: async (_tx: unknown, _sub: string, id: string) => void calls.push(["feedCheck", id]),
+    deleteSocialFeed: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteFeed", id]),
   };
 });
 
@@ -98,5 +106,24 @@ describe("MCP social planner tools", () => {
     await setup()("review_social_post")({ post_id: POST, decision: "reject", note: "Shorter" });
     await setup()("delete_social_post")({ post_id: POST });
     expect(calls).toEqual([["decide", POST, "reject", "Shorter"], ["delete", POST]]);
+  });
+
+  it("lists RSS feeds and a feed's items, and saves only what's passed", async () => {
+    expect(await setup()("list_social_feeds")({})).toMatchObject({ feeds: [feed], url: "https://crm.example.test/s/" + SUB + "/social/feeds" });
+    expect(await setup()("list_social_feeds")({ feed_id: FEED })).toMatchObject({ feed, items: [{ status: "posted" }] });
+    await expect(setup()("list_social_feeds")({ feed_id: POST })).rejects.toThrow(/No feed/);
+    await setup()("save_social_feed")({ feed_id: FEED, action: "draft" });
+    expect(calls[0]).toEqual(["saveFeed", FEED, { url: feed.url, name: "Blog", accountIds: [FB], action: "draft", postAt: "10:00", template: feed.template, active: true }]);
+    await setup()("save_social_feed")({ url: "https://news.test/rss" });
+    expect(calls[1]).toEqual(["saveFeed", null, expect.objectContaining({ url: "https://news.test/rss", name: "", accountIds: [], action: "draft", postAt: null, active: true })]);
+    await expect(setup()("save_social_feed")({})).rejects.toThrow(/url/);
+  });
+
+  it("turns a feed off, checks it now and deletes it", async () => {
+    await setup()("set_social_feed_status")({ feed_id: FEED, active: false });
+    await setup()("set_social_feed_status")({ feed_id: FEED, check_now: true });
+    await expect(setup()("set_social_feed_status")({ feed_id: FEED })).rejects.toThrow(/Pass active/);
+    await setup()("delete_social_feed")({ feed_id: FEED });
+    expect(calls).toEqual([["feedActive", FEED, false], ["feedCheck", FEED], ["deleteFeed", FEED]]);
   });
 });

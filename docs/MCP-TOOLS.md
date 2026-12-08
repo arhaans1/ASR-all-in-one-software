@@ -121,6 +121,20 @@ the module and lesson ids.
 | `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
 | `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
 
+### Progress and quiz results
+
+| Tool | What it does |
+|---|---|
+| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, each student's best quiz result per quiz (up to 500), and the Progress tab link. Needs Courses. |
+
+### Lesson comments
+
+| Tool | What it does |
+|---|---|
+| `list_lesson_comments` | `course_id`: the newest 100 comment threads (lesson, author, text, replies), whether comments are on, and the Comments tab link. Needs Courses. |
+| `reply_lesson_comment` | `comment_id`, `text` (up to 2,000 characters): replies as the connected person; the student sees it in the portal. Needs "Edit courses". |
+| `delete_lesson_comment` | Removes a comment and its replies. Needs "Edit courses" (or it's your own reply). |
+
 ### Community posts and events
 
 With the Community module, as the connected person (RLS decides: events need "Moderate the community", pinning is
@@ -135,6 +149,15 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `list_community_events` | Upcoming (default) or past events. |
 | `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
 | `delete_community_event` | Deletes it. |
+| `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
+| `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
+| `list_community_members` | Members (newest first, up to 1,000): name, email, status, how they joined, posts; optional `status` and `query`. |
+| `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back). No email is sent. |
+| `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |
+| `get_community_post` | A post with its comments. |
+| `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
+| `delete_community_comment` | Deletes a comment (moderators, or your own). |
+| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
 
 ## Products and checkout links
 
@@ -366,6 +389,24 @@ Changing rules needs an admin with Automations, the same as the rules page.
 | `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
 | `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
 
+## Custom field groups
+
+Who can change custom fields (`settings.edit`, enforced by RLS) manages groups; `list_custom_fields` shows fields by
+group.
+
+| Tool | What it does |
+|---|---|
+| `create_custom_field` `group` | Puts the new field under that group (by name; made if missing). |
+| `save_custom_field_group` | Adds a group (`name`), renames one (`group_id` + `name`; not the system groups) and / or moves it (`move` up / down). `object` contact (default) or opportunity. |
+| `delete_custom_field_group` | Deletes a group; its fields move to Ungrouped with their values. |
+| `move_custom_fields` | `field_keys` into `group_id` (null: Ungrouped). |
+
+## Contact activity
+
+| Tool | What it does |
+|---|---|
+| `get_contact_activity` | `contact_id`, optional `kinds` (message, call, note, task, appointment, deal, payment, form, automation) and `limit` (1-200, default 50): the contact's Activity timeline, newest first, each item with `title`, `detail`, `by` and its app `url`. Each kind follows its module and RLS (docs/CONTACTS.md "Activity"). |
+
 ## Smart lists, tags, trigger links and the chat widget
 
 Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS),
@@ -404,6 +445,24 @@ from the planner's publisher at their time. There's no "post now".
 | `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
 | `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
 | `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
+| `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
+| `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
+| `delete_social_feed` | Removes the feed; posts it made stay. |
+
+## Email signature and agency menu links
+
+Both run as the connected person: the signature is their own profile row; menu links need an agency owner
+(`white_label.manage`; others are refused by RLS).
+
+| Tool | What it does |
+|---|---|
+| `get_email_signature` | The person's email signature (null when none) and the page link. |
+| `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
+| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
+| `move_menu_link` | `direction` up or down. |
+| `delete_menu_link` | Removes it from every client account. |
 
 ## Website audits (agency Prospecting)
 
@@ -430,6 +489,14 @@ Read-only; needs Reporting, and counts only what the person can see in Calendars
 | Tool | What it does |
 |---|---|
 | `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
+
+## Pipeline report
+
+Read-only; needs Reporting, and counts only the deals the person can see (docs/REPORTING.md "Pipeline").
+
+| Tool | What it does |
+|---|---|
+| `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
 ## Conversation and email reports
 
@@ -491,3 +558,98 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 - `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
+
+## Appointments, deals, team invitations, webinars and course structure
+
+| Tool | What it does |
+|---|---|
+| `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
+| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). |
+| `update_opportunity` | Besides `stage_id` and `status` / `lost_reason`: `title`, `value` and `contact_id`. Only what's passed changes; returns the deal with a link that opens it on the board. |
+| `delete_opportunity` | Deletes a deal (the contact stays). |
+| `list_team_invitations` | Pending invitations to the client account's team (admins): email, sent, expires, expired. |
+| `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
+| `revoke_team_invitation` | Cancels a pending invitation of this client account. |
+| `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
+| `create_webinar` | A draft webinar (evergreen, 11:00 and 19:00). Returns `url` (editor) and `registrationUrl` (`/w/<id>`). |
+| `update_webinar` | `title`, `description`, `kind`, `status`, `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live), `daily_times` (evergreen), `replay_hours`, `tags`, `password` (empty removes it). Only what's passed changes; the room, timed moments, schedule extras and reminder texts stay as set in the editor. The same checks as the editor (a live one needs `starts_at`; publishing needs a video or, live, a join link). |
+| `delete_webinar` | Deletes a webinar and its registrations. |
+| `delete_course` | Deletes a course with its content, students' access and progress (admins). |
+| `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
+| `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
+| `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
+| `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
+
+Everything runs as the signed-in person under row-level security, so module access and team permissions apply as in
+the app; the calendar push after a move or status change is the same trusted step the app's actions use.
+
+## Deleting and copying
+
+Each runs as the person under row-level security. The item is looked up first (an id from another client account
+is refused) and, where the database would quietly ignore a delete the person isn't allowed, again afterwards, so
+the tool says so instead of reporting success. Ask the user before deleting.
+
+| Tool | What it does |
+|---|---|
+| `delete_workflow` | Deletes an automation with its history and runs (pause it with `set_workflow_status` to stop it for now). |
+| `duplicate_workflow` | Copies an automation as a draft ("<name> (copy)"); an incoming-webhook trigger gets a new link. Returns `id` and `url`. |
+| `stop_workflow_run` | Stops one contact's run (admins); `enrollment_id` from `get_workflow`'s recent activity, which must belong to `workflow_id`. A run that already ended is left alone. |
+| `delete_calendar` | Deletes a calendar (admins) with its appointments; `update_calendar` `status: "paused"` stops bookings instead. |
+| `delete_custom_value` | Deletes a custom value; `{{custom_values.<key>}}` then shows nothing. |
+| `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
+| `delete_project` | Deletes a project with its board, updates and notes. |
+| `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Contact extras
+
+| Tool | What it does |
+|---|---|
+| `pin_contact_note` | Pins a note to the top of its contact's notes (`pinned: false` unpins). Note ids from `get_contact`. |
+| `delete_contact_call` | Deletes a logged call (who logged it, or an admin). |
+| `update_custom_field` | Renames a custom field (by `field_key`) or changes its choices or placeholder (admins); only what's passed changes; key and type stay. The app's own fields are refused. |
+| `delete_custom_field` | Deletes a custom field and its values on every contact (or deal) (admins). |
+| `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
+| `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
+
+`update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
+
+## Roles and people's access
+
+Only this client account's own role templates (`place: "account"` in `list_roles`) are edited or deleted here; the
+built-in and agency roles belong to the agency. The database functions check that the person may make the change and
+never hand out keys they don't hold. Nobody changes their own access.
+
+| Tool | What it does |
+|---|---|
+| `update_role` | Changes an own role's name, `data_scope` and / or full permission list (only what's passed); applies to everyone holding it. Returns `holders`. |
+| `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
+| `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
+| `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+
+## Documents: drafts, signers and payments
+
+| Tool | What it does |
+|---|---|
+| `delete_document` | Deletes a draft (sent ones are voided with `void_document`). |
+| `list_document_signers` | The other signers in order, whether they signed, and each one's own link once the document is sent. |
+| `add_document_signer` | Adds a contact who signs on their own link (up to 5; signing on, nobody signed yet). |
+| `remove_document_signer` | Takes a signer off (before anyone signed). |
+| `send_document_to_signer` | Emails or WhatsApps a signer their link (after the document went to the client). |
+| `remove_document_payment` | Takes back an invoice payment recorded by mistake; online payments are refunded from Payments instead. |
+
+## Community settings
+
+| Tool | What it does |
+|---|---|
+| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
+| `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
+| `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
+
+## Project and custom object details
+
+| Tool | What it does |
+|---|---|
+| `update_project` | Changes a project's name, operator or links (Drive, assets, start video, worksheet; `""` clears); only what's passed. |
+| `update_custom_object` | Renames a custom object (by id or key), its description or main field label; key, fields and records stay. |
+
+`update_conversation` also takes `mark_read` (unread count to 0, as opening it does).
