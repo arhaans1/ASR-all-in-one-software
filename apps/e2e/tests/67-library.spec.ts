@@ -1,0 +1,217 @@
+import { deflateSync } from "node:zlib";
+import { expect, test, type Locator } from "@playwright/test";
+import { db, newWorkspace } from "./helpers";
+
+/** A real (solid colour) PNG of the given size, so the app can read its dimensions. */
+function png(width: number, height: number) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x7f)]);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+const loaded = (img: Locator) => expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
+
+/** A DOCX-shaped ZIP (stored entries): [Content_Types].xml and word/document.xml. */
+function docx() {
+  const parts: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const n of ["[Content_Types].xml", "word/document.xml"]) {
+    const name = Buffer.from(n);
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(name.length, 26);
+    name.copy(local, 30);
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    name.copy(central, 46);
+    parts.push(local);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(2, 8);
+  eocd.writeUInt16LE(2, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, cd, eocd]);
+}
+
+// docs/ONBOARDING-REVAMP.md §4 (Library) and §9 (Client delivery: the Library folder template).
+test("Library: the agency's folder template, tabs and folder tree, custom folders, uploads (images and documents), preview, rename, move, delete and restore", async ({ page }) => {
+  const { agencyId, subAccountId } = await newWorkspace(page, "Library");
+  const tabs = page.getByRole("navigation", { name: "Library folders" });
+
+  // A new agency has no folder template yet: the Library is one "Files" list.
+  await page.goto(`/s/${subAccountId}/media`);
+  await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Files" })).toBeVisible();
+
+  // Client delivery: copy the built-in starter, add a tab, save, and add the folders to the existing account.
+  await page.goto(`/agency/${agencyId}/client-delivery`);
+  await page.getByRole("button", { name: "Copy this starter" }).click();
+  await expect(page.getByTestId("template-tab-ads")).toBeVisible();
+  await page.getByRole("button", { name: "Add a tab" }).click();
+  await page.getByLabel("Tab name").last().fill("10 Reports");
+  await page.getByRole("button", { name: "Save folders" }).click();
+  await expect(page.getByText("Library folders saved. New managed clients get them.")).toBeVisible();
+  await page.getByRole("button", { name: "Apply to existing accounts" }).click();
+  await expect(page.getByText("Missing folders added to 1 client account. Nothing was removed or renamed.")).toBeVisible();
+
+  // The Library: the template's top tabs; the open tab's folder tree; fixed folders show a lock.
+  await page.goto(`/s/${subAccountId}/media`);
+  await expect(tabs.getByRole("link", { name: "01 Ads" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "10 Reports" })).toBeVisible();
+  await tabs.getByRole("link", { name: "02 Client Assets" }).click();
+  const tree = page.getByRole("complementary", { name: "Folders in this tab" });
+  await tree.getByRole("link", { name: "Logos" }).click();
+  const path = page.getByRole("navigation", { name: "Folder path" });
+  await expect(path.getByRole("link", { name: "Logos" })).toHaveAttribute("aria-current", "page");
+  await expect(path.getByLabel("A fixed folder from the agency")).toBeVisible();
+  const [logos] = await db`select id from media_folders where sub_account_id = ${subAccountId} and system_key = 'client_assets/logos'`;
+
+  // Uploads: files of other types are refused with a reason; an image lands in this folder as a logo.
+  const files = page.getByLabel("Files to upload");
+  await files.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(page.getByText(/^notes\.txt: Use an image/)).toBeVisible();
+  await files.setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png(120, 60) });
+  await expect(page.getByRole("button", { name: "Preview banner.png" })).toBeVisible();
+  await loaded(page.getByRole("button", { name: "Preview banner.png" }).locator("img"));
+  const [banner] = await db`select folder, folder_id, bucket, width from media_assets where sub_account_id = ${subAccountId} and name = 'banner.png'`;
+  expect(banner).toMatchObject({ folder: "brand", folder_id: logos!.id, bucket: "media", width: 120 });
+
+  // A custom folder inside the fixed one; documents go to the private bucket after their bytes are checked.
+  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByLabel("Folder name").fill("2025 shoot");
+  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("region", { name: "Folders" }).getByRole("link", { name: "2025 shoot" }).click();
+  await expect(path.getByRole("link", { name: "2025 shoot" })).toHaveAttribute("aria-current", "page");
+  await files.setInputFiles({ name: "fake.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
+  await expect(page.getByText("fake.pdf: That file isn't a readable PDF.")).toBeVisible();
+  await files.setInputFiles([
+    { name: "brief.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nbrief") },
+    { name: "Plan.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: docx() },
+  ]);
+  await expect(page.getByText("2 files uploaded")).toBeVisible();
+  const docs = await db`select name, bucket, path, folder from media_assets where sub_account_id = ${subAccountId} and bucket = 'library' order by name collate "C"`;
+  expect(docs.map((d) => d.name)).toEqual(["Plan.docx", "brief.pdf"]);
+  expect(docs[1]!.path).toMatch(new RegExp(`^${subAccountId}/docs/.+\\.pdf$`));
+
+  // Several files dropped at once.
+  const dropped = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(["%PDF-1.4 a"], "a.pdf", { type: "application/pdf" }));
+    d.items.add(new File(["%PDF-1.4 b"], "b.pdf", { type: "application/pdf" }));
+    return d;
+  });
+  await page.getByTestId("library-drop").dispatchEvent("drop", { dataTransfer: dropped });
+  await expect(page.getByRole("button", { name: "Preview b.pdf" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview a.pdf" })).toBeVisible();
+
+  // Grid / list, and the preview with a download link (a PDF shows in a frame).
+  await page.getByRole("button", { name: "List" }).click();
+  await expect(page.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Preview brief.pdf" }).click();
+  const preview = page.getByRole("dialog", { name: "brief.pdf" });
+  await expect(preview.locator('iframe[title="brief.pdf"]')).toBeVisible();
+  await expect(preview.getByRole("link", { name: "Download" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Rename and move a file.
+  await page.getByRole("button", { name: "Actions for brief.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByLabel("File name").fill("Brief v2");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Preview Brief v2" })).toBeVisible();
+  await page.getByRole("button", { name: "Actions for Brief v2" }).click();
+  await page.getByRole("menuitem", { name: "Move" }).click();
+  await page.getByLabel("Move to folder").selectOption({ label: "02 Client Assets › Case Studies" });
+  await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
+  await expect(page.getByText("File moved")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview Brief v2" })).toHaveCount(0);
+  const [moved] = await db`select f.system_key from media_assets a join media_folders f on f.id = a.folder_id where a.sub_account_id = ${subAccountId} and a.name = 'Brief v2'`;
+  expect(moved!.system_key).toBe("client_assets/case_studies");
+
+  // Delete (archive) the rest; a folder with live files can't go, an empty one can; Archived brings files back.
+  await path.getByRole("link", { name: "Logos" }).click();
+  await page.getByRole("button", { name: "Actions for folder 2025 shoot" }).click();
+  await page.getByRole("menuitem", { name: "Delete folder" }).click();
+  await expect(page.getByText(/^Empty the folder first/)).toBeVisible();
+  await page.getByRole("region", { name: "Folders" }).getByRole("link", { name: "2025 shoot" }).click();
+  for (const name of ["Plan.docx", "a.pdf", "b.pdf"]) {
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(page.getByRole("button", { name: `Preview ${name}` })).toHaveCount(0);
+  }
+  await path.getByRole("link", { name: "Logos" }).click();
+  await page.getByRole("button", { name: "Actions for folder 2025 shoot" }).click();
+  await page.getByRole("menuitem", { name: "Delete folder" }).click();
+  await expect(page.getByText("Folder deleted")).toBeVisible();
+  await tabs.getByRole("link", { name: "Archived" }).click();
+  await page.getByRole("button", { name: "Actions for Plan.docx" }).click();
+  await page.getByRole("menuitem", { name: "Restore" }).click();
+  await expect(page.getByText("File restored")).toBeVisible();
+  // It comes back Unfiled (its folder is gone).
+  await page.goto(`/s/${subAccountId}/media`);
+  await tabs.getByRole("link", { name: "Unfiled (1)" }).click();
+  await expect(page.getByRole("button", { name: "Preview Plan.docx" })).toBeVisible();
+
+  // Fixed folders: no delete or move; the agency can rename them.
+  await tabs.getByRole("link", { name: "02 Client Assets" }).click();
+  await page.getByRole("button", { name: "Actions for folder Logos" }).click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Hide from the client" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Delete folder" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Move" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // The Dashboard's Library tab is the same Library; the old Space address goes there.
+  await page.goto(`/s/${subAccountId}/dashboard/space`);
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/dashboard/library`));
+  await expect(page.getByRole("navigation", { name: "Dashboard sections" }).getByRole("link", { name: "Library" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "10 Reports" })).toBeVisible();
+});
+
+test("the agency logo: a bad file is refused; a PNG uploads, shows, and can be removed", async ({ page }) => {
+  const { agencyId } = await newWorkspace(page, "Logo");
+  await page.goto(`/agency/${agencyId}/settings`);
+  const logoForm = page.locator("form").filter({ has: page.getByLabel("Logo file") });
+  await page.getByLabel("Logo file").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: Buffer.from("nope") });
+  await logoForm.getByRole("button", { name: /Upload/ }).click();
+  await expect(page.getByText("That file doesn't look like a valid image.")).toBeVisible();
+  await page.getByLabel("Logo file").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png(200, 80) });
+  await logoForm.getByRole("button", { name: /Upload/ }).click();
+  const logo = page.getByRole("img", { name: /logo$/ }).first();
+  await expect(logo).toBeVisible();
+  await loaded(logo);
+  expect((await db`select branding from agencies where id = ${agencyId}`)[0]!.branding.logoUrl).toContain("/storage/v1/object/public/");
+  await page.getByRole("button", { name: "Remove logo" }).click();
+  await expect.poll(async () => (await db`select branding from agencies where id = ${agencyId}`)[0]!.branding.logoUrl ?? null).toBeNull();
+});

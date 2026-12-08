@@ -97,8 +97,8 @@ export async function submitIntakeAction(sub: string): Promise<DataResult<Intake
 }
 
 /**
- * Logo, photos and testimonial images: stored with the person's own Supabase session (Storage RLS lets people with the
- * Client onboarding form add files to the brand and testimonials folders only), then recorded in the media library.
+ * Logo, photos and testimonial images: stored with the person's own Supabase session (Storage RLS: Library access, which
+ * the Client onboarding form gives), then recorded in the Library (filed by the agency's folder template).
  */
 export async function uploadIntakeFileAction(sub: string, form: FormData): Promise<DataResult<{ upload: IntakeUpload; ticked: string[] }>> {
   return runDataAction(async () => {

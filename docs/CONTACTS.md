@@ -46,6 +46,8 @@ Code: `packages/core/src/contact-filter-ai.ts` (`findContactsWithAi`, `checkAiFi
 
 A smart list is a saved filter (`contact_smart_lists`), shown as tabs above the table with a live count. Members are
 worked out each time the list opens, so contacts join and leave as their tags, fields and details change.
+The AI connector has `list_smart_lists`, `save_smart_list`, `delete_smart_list` and `search_contacts` with
+`smart_list_id` (docs/MCP-TOOLS.md).
 
 - Everyone with the Contacts module sees the account's lists; saving, renaming, reordering and deleting needs
   **Edit contacts** (RLS: `app.has_module(…, 'contacts')` to read, `app.can(…, 'contacts.edit')` to write).
@@ -131,6 +133,8 @@ contacts** and **Delete contacts**.
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
 
+The AI connector has `find_duplicate_contacts` and `merge_contacts` (docs/MCP-TOOLS.md).
+
 ## Summarise with AI
 
 The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the
@@ -213,13 +217,24 @@ messages sent and received (and internal notes), logged calls, notes, tasks adde
 (with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
 filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
 in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
-Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is.
+Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
+`get_contact_activity` (optional `kinds`, up to 200 items, each with its app link).
 
 ## Lead score
 
 Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for
-example +10 for a form, +20 for a booking, −5 when an email bounces. Nothing changes it by itself: automations do.
+example +10 for a form, +20 for a booking, −5 when an email bounces. Nothing changes it by itself: scoring rules and
+automations do.
 
+- **Scoring rules** (Automations → **Lead scoring**, GHL's Scoring): "when a contact submits a form / books / pays /
+  opens or clicks an email / replies / gets a tag / visits a page / clicks a trigger link / attends a webinar /
+  completes a course / misses an appointment / unsubscribes / has an email bounce, add (or take away) N points",
+  optionally for one form, calendar, product, page, link, webinar, course or tag. Each rule is saved as an ordinary
+  automation in the **Lead scoring** folder (that event as the trigger, one **Change lead score** step) and turned on,
+  so it logs, pauses and runs like any other; edit, turn off or delete it on the rules page. One changed in the builder
+  into something more is listed apart and edited there. A contact counts once per rule while a run of it is still
+  going (runs finish within a minute). Admins only (`packages/core/src/lead-scoring.ts`). MCP: `list_lead_scoring_rules`,
+  `save_lead_scoring_rule`, `set_lead_scoring_rule_status`, `delete_lead_scoring_rule` (docs/MCP-TOOLS.md).
 - Change it on the contact's page (**Lead score** card) or with the **Change lead score** automation step (add,
   subtract or set). `{{contact.lead_score}}` works in messages.
 - **Lead score reached** (automation trigger) starts when the score rises to a level or past it, e.g. 50 to hand a
@@ -324,12 +339,37 @@ fits, e.g. "Address") and the object's own fields, and links to any number of co
   deleting records follow **Add / Edit / Delete contacts**; everyone with Contacts sees them.
 - **On a contact:** a "Records" card lists the records it's linked to and links another one. Links only show for
   contacts the person can see. Deleting a contact removes its links, not the records.
+- **Deals and companies** (GoHighLevel's associations): a record's page also has **Deals** and **Companies** cards to
+  link and unlink them; a company's page has a "Records" card, and a deal's panel on the Opportunities board has a
+  "Records" section. A link to a deal shows only to people who can see that deal (Opportunities module and their deal
+  scope); linking follows **Edit contacts**. Deleting a deal or company removes its links, not the records. A deal
+  link opens the board with that deal open (`/opportunities?deal=<id>`).
+- **Filter contacts** (the contacts list's Filters, saved in smart lists): **Custom object records** finds contacts with
+  a linked record of an object, or without one, optionally only records whose name or a field is a value (any case;
+  one of a multi-choice field's choices counts). Records follow the Contacts permissions.
+- **Export CSV** on an object's page downloads its records (newest first, up to 10,000) with the columns Import CSV
+  reads: the name, every field (plain numbers, dates as YYYY-MM-DD, choices joined with commas), **Contact email** and
+  **Contact phone** of the first linked contact, then every linked contact's name and the date added.
+- **Automations**: the "Custom object record added or changed" trigger starts a workflow for the contact when a record
+  of the object is linked to them, or for every linked contact when a record's name or values change (optionally one
+  field); steps can use `{{record.name}}`, `{{record.object}}` and `{{record.<field key>}}`. The "Create or update custom
+  object record" step adds or changes a record for the contact from merge fields (docs/AUTOMATIONS-MCP.md).
+- **Import CSV** on an object's page (people with **Add contacts**): one row per record, the first row naming the
+  columns. The name goes under the object's name label (or "Name"), other columns match fields by label or key, and a
+  **Contact email** / **Email** or **Contact phone** / **Phone** column links each record to that contact (the phone by
+  its last 10 digits; the oldest contact when several match). Up to 1,000 rows per file. A row with a bad value (a word
+  in a number field, a choice that isn't on the list, no name) is skipped and listed with its line; columns that match
+  nothing are listed as left out. "Download a sample file" gives the header row.
 - Database: `custom_objects` (fields kept as a list on the object), `custom_object_records` (values under each field's
-  key), `custom_object_record_contacts`; all with RLS and audit, each tied to its account by composite foreign keys.
-  Migrations 0251/0252. Logic in `packages/core/src/custom-objects.ts`.
+  key), `custom_object_record_contacts`, `custom_object_record_deals`, `custom_object_record_companies`; all with RLS
+  and audit, each tied to its account by composite foreign keys. Migrations 0251/0252 and 0822/0823 (deals and
+  companies). Logic in `packages/core/src/custom-objects.ts` (`linkRecordTo`, `unlinkRecordFrom`,
+  `linkedObjectRecords`, `importObjectRecords`). Tests: `packages/core/test/custom-objects.test.ts`,
+  `custom-object-links.test.ts`, `packages/db/test/rls.test.ts` ("custom object links"), e2e `190-object-links.spec.ts`.
 - MCP connector: `list_custom_objects`, `create_custom_object`, `set_custom_object_fields`, `delete_custom_object`,
   `list_object_records`, `get_object_record`, `create_object_record`, `update_object_record`,
-  `link_object_record_contacts`, `delete_object_record`. Objects can be named by id or key (e.g. `property`).
+  `link_object_record_contacts`, `link_object_record_to` (deals and companies), `import_object_records`,
+  `delete_object_record`. Objects can be named by id or key (e.g. `property`).
 
 ## Import and export deals
 Opportunities has **Import** and **Export** buttons next to the pipeline picker.

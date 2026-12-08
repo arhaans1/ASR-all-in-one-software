@@ -7,7 +7,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
-import { deleteObjectAction, deleteRecordAction, saveObjectFieldsAction, unlinkRecordContactAction } from "./actions";
+import { deleteObjectAction, deleteRecordAction, saveObjectFieldsAction, unlinkRecordContactAction, unlinkRecordFromAction } from "./actions";
 
 function useAct() {
   const [pending, start] = useTransition();
@@ -47,6 +47,16 @@ export function DeleteRecordButton({ subAccountId, objectId, recordId, name }: {
       }}
     >
       <Trash2 /> Delete
+    </Button>
+  );
+}
+
+/** Unlinks a deal or company from a record (on the record, deal or company page). */
+export function UnlinkTargetButton({ subAccountId, recordId, kind, targetId, label }: { subAccountId: string; recordId: string; kind: "deal" | "company"; targetId: string; label: string }) {
+  const { pending, act } = useAct();
+  return (
+    <Button variant="ghost" size="sm" disabled={pending} aria-label={label} title={label} onClick={() => act(() => unlinkRecordFromAction(subAccountId, recordId, kind, targetId), "Removed.")}>
+      <Unlink />
     </Button>
   );
 }

@@ -38,14 +38,15 @@ formatting bar ("View only"). Clients use Docs in their own client account with 
 
 Migrations: `0800_docs.sql` (tables), `0801_docs_fns.sql` (catalog keys, feature, RLS, triggers),
 `0802_doc_comments.sql` (comments, `edited_at`, `allow_comments`), `0803_doc_comments_fns.sql` (comments' RLS and
-functions), `0804_docs_storage.sql` (the `docs` Storage bucket and its rules).
+functions), `0804_docs_storage.sql` (the `docs` Storage bucket and its rules), `0805_doc_images.sql` (the
+`doc-images` Storage bucket and its rules).
 
 ## Editor
 
 `<DocEditor subAccountId doc canEdit canPickMedia comments />` (`apps/web/src/components/docs/doc-editor.tsx`), on TipTap:
 headings 1–4, bold, italic, underline, strikethrough, highlight, links, alignment, bulleted / numbered lists,
-checklists, tables (add / remove rows and columns, header row, merge), images (link, media library, or pasted /
-dropped up to 1 MB), quotes, code blocks, dividers, undo / redo, Markdown shortcuts (`# `, `- `, `[ ] `, `> `,
+checklists, tables (add / remove rows and columns, header row, merge), images (link, media library, upload, or pasted /
+dropped up to 10 MB, see "Images"), quotes, code blocks, dividers, undo / redo, Markdown shortcuts (`# `, `- `, `[ ] `, `> `,
 ` ``` `). Pasting from Google Docs or Word keeps headings, bold / italic / underline, lists, links and tables
 (Word's Office markup and Google's `docs-internal-guid` wrapper are dropped).
 
@@ -55,6 +56,18 @@ dropped up to 1 MB), quotes, code blocks, dividers, undo / redo, Markdown shortc
 - **Print / PDF**: the browser's print, with print styles that show only the page.
 - Pages: `/s/<id>/docs` (list, search, bin), `/s/<id>/docs/<docId>` (editor), `/s/<id>/docs/<docId>/history`
   (versions: preview, name, restore).
+- **Images**: uploaded, pasted and dropped images are stored in the public Storage bucket `doc-images`, in the doc's
+  folder (`<account>/<doc>/<random>.webp`, migration 0805), and the doc keeps only their link. `uploadDocImageAction`
+  re-encodes each one first (`prepareDocImage` in `packages/core/src/doc-images.ts`: WebP, animated GIFs stay animated,
+  turned upright, at most 2000 px wide, camera and location metadata dropped; anything but PNG / JPEG / GIF / WebP is
+  refused), then uploads it as the person (storage rules: `docs.edit` adds, `docs.view` lists, `docs.delete` removes).
+  Like the media library, a link works for anyone who has it; the random name is what keeps it private. "Delete
+  forever" removes the doc's images (every version's). Images already inside older docs (`data:`) still show.
+  A Word file's images go to the new doc's folder while it's converted (`convertDocx(data, { storeImage })`), and
+  `data:` images sent through the MCP (`create_doc`, `update_doc`) are moved there by `storeInlineDocImages` (each image
+  once, at most 50 a save; one that can't be read or stored stays inside the doc). The MCP has no Supabase session, so it
+  stores them with the server key only after the bucket's insert rule (`app.can(…, 'docs.edit')`) passed for the person,
+  and removes them again if the doc isn't saved (CLAUDE.md).
 - Embedding (Library): load the doc with `getDoc(tx, subAccountId, docId)` under `asUser`, work out `docAccess(ctx)`
   (`apps/web/src/lib/docs.ts`) and render `<DocEditor>` (pass `comments` from `listDocComments` and
   `docMentionCandidates` for the comments panel, as `docs/[docId]/page.tsx` does); create docs with `createDoc(tx, scope, { title, content,
@@ -100,8 +113,10 @@ the person's Drive (exported with their own Google sign-in, so any sharing works
 
 - The file is converted with mammoth into the editor's tags: headings (Title → h1, Subtitle → h2, Heading 1–4),
   bold, italic, underline, strikethrough, lists, tables, links, quotes. Old `.doc` files are refused with a hint.
-- Images are re-encoded (WebP, at most 1400 px wide) and kept inside the doc, like pasted images, up to about 1.2 MB in
-  total; the rest are skipped with a note (they're still in the original file).
+- Images are stored like uploaded ones (see "Images": WebP, at most 2000 px wide, up to 200 per file, in the new doc's
+  folder of `doc-images`; the doc's id is chosen before it's converted). Without file storage, or if storing one fails,
+  they're re-encoded (WebP, at most 1400 px wide) and kept inside the doc up to about 1.2 MB in total; the rest are
+  skipped with a note (they're still in the original file).
 - Comments come in as doc comments on the same text: the comment ranges are written into the document as markers
   before converting, then become highlights. Replies and resolved state come from `commentsExtended.xml` (Word 2013+
   and Google Docs). They're written by the person who imported, each starting with its author's name ("Asha Rao
@@ -134,7 +149,7 @@ Same access as the app (the person's own RLS); `requireModuleAccess(a, "docs")` 
 |---|---|
 | `list_docs` | Docs, newest change first, with previews; `query`, `in_bin`, `folder_id`. |
 | `get_doc` | Title, details, `revision` and content as `markdown` (default), `html` or `text`. |
-| `create_doc` | From Markdown (default), HTML or text; no title → the first heading. A live doc with exactly the same title is updated instead (`created: false`) unless `on_existing: "new"`. `folder_id`, `library_folder`. |
+| `create_doc` | From Markdown (default), HTML or text; no title → the first heading. `data:` images are stored in `doc-images`. A live doc with exactly the same title is updated instead (`created: false`) unless `on_existing: "new"`. `folder_id`, `library_folder`. |
 | `update_doc` | New `title` and/or `content`; `mode` replace (default), append or prepend; `base_revision` refuses the change if the doc moved on. |
 | `import_docx` | A Word file or Google Doc from `url` (Google Docs link, Drive/Dropbox share link, public link) or `base64`, with its comments; `title`, `file_name`, `folder_id`, `library_folder`. Returns `commentsImported`, `warnings` and `originalFile`. |
 | `export_doc` | `docx` or `pdf` as base64 with `fileName`, `mimeType` and a `downloadUrl` for the app (up to 8 MB), or `markdown`, `html`, `text`. |
@@ -153,5 +168,4 @@ highlighted text. Underline has no Markdown form and reads back as plain text.
 
 ## Coming next
 
-- Library folders by path (`folder_path`) once the Library's folders are in production; images uploaded to Storage
-  instead of inline.
+- Library folders by path (`folder_path`) once the Library's folders are in production.

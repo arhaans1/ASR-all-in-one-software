@@ -425,6 +425,8 @@ export const opportunities = pgTable(
     }).onDelete("cascade"),
     index("opportunities_pipeline_stage_idx").on(t.pipelineId, t.stageId),
     index("opportunities_contact_idx").on(t.contactId),
+    // For foreign keys that keep a link inside one account (custom object records ↔ deals).
+    unique("opportunities_id_sub_account_key").on(t.id, t.subAccountId),
   ],
 );
 
@@ -606,5 +608,65 @@ export const customObjectRecordContacts = pgTable(
       foreignColumns: [contacts.id, contacts.subAccountId],
     }).onDelete("cascade"),
     index("custom_object_record_contacts_contact_idx").on(t.contactId),
+  ],
+);
+
+/** Which deals a custom object record is linked to (many to many; GoHighLevel's associations). */
+export const customObjectRecordDeals = pgTable(
+  "custom_object_record_deals",
+  {
+    ...tenantColumns,
+    recordId: uuid("record_id").notNull(),
+    opportunityId: uuid("opportunity_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "custom_object_record_deals_pkey", columns: [t.recordId, t.opportunityId] }),
+    foreignKey({
+      name: "custom_object_record_deals_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_deals_record_fk",
+      columns: [t.recordId, t.subAccountId],
+      foreignColumns: [customObjectRecords.id, customObjectRecords.subAccountId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_deals_deal_fk",
+      columns: [t.opportunityId, t.subAccountId],
+      foreignColumns: [opportunities.id, opportunities.subAccountId],
+    }).onDelete("cascade"),
+    index("custom_object_record_deals_deal_idx").on(t.opportunityId),
+  ],
+);
+
+/** Which companies a custom object record is linked to (many to many). */
+export const customObjectRecordCompanies = pgTable(
+  "custom_object_record_companies",
+  {
+    ...tenantColumns,
+    recordId: uuid("record_id").notNull(),
+    companyId: uuid("company_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "custom_object_record_companies_pkey", columns: [t.recordId, t.companyId] }),
+    foreignKey({
+      name: "custom_object_record_companies_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_companies_record_fk",
+      columns: [t.recordId, t.subAccountId],
+      foreignColumns: [customObjectRecords.id, customObjectRecords.subAccountId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_companies_company_fk",
+      columns: [t.companyId, t.subAccountId],
+      foreignColumns: [companies.id, companies.subAccountId],
+    }).onDelete("cascade"),
+    index("custom_object_record_companies_company_idx").on(t.companyId),
   ],
 );
