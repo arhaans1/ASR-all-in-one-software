@@ -1,10 +1,13 @@
-import { appointments, contacts, formSubmissions, orders, pipelineStages, products, vslWatchProgress, type UserTx } from "@asr/db";
+import { appointments, contacts, formSubmissions, funnels, orders, pipelineStages, products, vslWatchProgress, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
 import { bookingQuestionsSchema, getCalendar, setCalendarBookingQuestions } from "./calendars";
 import { UserFacingError } from "./errors";
-import { funnelSettingsSchema } from "./funnel-settings";
+import { formatWatchDelay, funnelMergeFields, funnelSettingsSchema, parseFunnelSettings, watchDelayMinutes } from "./funnel-settings";
+import { renderTemplate } from "./merge-fields";
+import { pageFunnelStep } from "./page-funnel-step";
+import type { PageContent } from "./page-schema";
 import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
 import { getForm, saveForm } from "./forms";
 import { getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
@@ -88,7 +91,7 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
     id: f.id,
     name: f.name,
     status: f.status,
-    settings: { price: s.price, videoUrl: s.videoUrl, bookAfterMinutes: s.bookAfterMinutes, calendarId: s.calendarId || null, whatsappChannel: s.whatsappChannel, timezone: s.timezone, checkoutLink: s.offerLink || null },
+    settings: { price: s.price, videoUrl: s.videoUrl, bookAfterMinutes: s.bookAfterMinutes, bookAfter: formatWatchDelay(s.bookAfterMinutes), calendarId: s.calendarId || null, whatsappChannel: s.whatsappChannel, timezone: s.timezone, checkoutLink: s.offerLink || null },
     payment: {
       product: product ? { ...product, amount: product.amount / 100 } : null,
       // The gateway the checkout uses (the product's), and whether it's connected.
@@ -136,7 +139,7 @@ export const paidVslUpdateInput = z
     // Not the settings schema's fields themselves: those have defaults, so a key left out would come back as "" / "qr"
     // and wipe the saved value.
     videoUrl: funnelSettingsSchema.shape.videoUrl.unwrap().optional(),
-    bookAfterMinutes: z.number().int().min(0).max(600).optional(),
+    bookAfterMinutes: watchDelayMinutes.optional(),
     calendarId: z.uuid().nullable().optional(),
     whatsappChannel: funnelSettingsSchema.shape.whatsappChannel.unwrap().optional(),
     landing: z.object({ heading: text(200).min(1).optional(), subheading: nullableText(600).optional(), ctaLabel: text(80).min(1).optional() }).optional(),
@@ -146,7 +149,7 @@ export const paidVslUpdateInput = z
         heading: text(200).min(1).optional(),
         subheading: nullableText(500).optional(),
         videoUrl: text(1000).min(1).nullable().optional(),
-        unlockMinutes: z.number().int().min(0).max(600).nullable().optional(),
+        unlockMinutes: watchDelayMinutes.nullable().optional(),
         ctaLabel: text(60).min(1).optional(),
         unlockTag: nullableText(50).optional(),
         lockedText: nullableText(300).optional(),
@@ -483,5 +486,25 @@ export async function paidVslWatchProgress(tx: UserTx, subAccountId: string, fun
     pageId,
     unlockMinutes: f.settings.bookAfterMinutes,
     watchers: rows.map((r) => ({ contactId: r.contactId, name: [r.firstName, r.lastName].filter(Boolean).join(" ") || r.email || "Unnamed", watchedSeconds: r.watched, positionSeconds: r.position, unlocked: r.unlockedAt !== null, unlockedAt: iso(r.unlockedAt), startedAt: iso(r.started), lastWatchedAt: iso(r.last) })),
+  };
+}
+
+/**
+ * The owner's preview of a Paid VSL watch page (the signed-in draft preview, read with their own session so RLS
+ * applies): the section's video link filled from the funnel's settings and the unlock time, so the locked player and
+ * "Book your call" can be tried without paying. Nothing is saved: the player counts locally. Null: no watch section.
+ */
+export async function vslWatchPreview(tx: UserTx, subAccountId: string, pageId: string, content: PageContent): Promise<{ content: PageContent; unlockSeconds: number } | null> {
+  const at = content.sections.findIndex((s) => s.type === "vsl_watch");
+  const section = content.sections[at];
+  if (!section || section.type !== "vsl_watch") return null;
+  const step = await pageFunnelStep(tx, subAccountId, pageId);
+  const [f] = step ? await tx.select({ name: funnels.name, settings: funnels.settings }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, step.funnelId))) : [];
+  const settings = parseFunnelSettings(f?.settings ?? {});
+  const videoUrl = section.videoUrl.includes("{{") ? renderTemplate(section.videoUrl, { funnel: f ? funnelMergeFields(f.name, settings) : {} }) : section.videoUrl;
+  const minutes = typeof section.unlockMinutes === "number" ? section.unlockMinutes : settings.bookAfterMinutes;
+  return {
+    content: { ...content, sections: content.sections.map((s, i) => (i === at ? { ...section, videoUrl } : s)) },
+    unlockSeconds: Math.min(36000, Math.max(0, Math.round(minutes * 60))),
   };
 }

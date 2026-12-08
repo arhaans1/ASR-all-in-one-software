@@ -162,7 +162,7 @@ export const vslWatchSection = z.object({
   heading: z.string().nullable(),
   subheading: z.string().nullable(),
   videoUrl: z.string().describe("YouTube (unlisted), Vimeo or .mp4 link"),
-  unlockMinutes: z.number().int().min(0).max(600).nullable(),
+  unlockMinutes: z.number().min(0).max(600).nullable().describe("Minutes; 0.5 is 30 seconds"),
   ctaLabel: z.string(),
   ctaHref: href,
   /** Added to the contact when the button unlocks (starts "Tag added" automations). */

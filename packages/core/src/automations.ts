@@ -23,7 +23,7 @@ import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
 import { formatBookingTime } from "./calendar-notifications";
-import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { funnelMergeFields, parseFunnelSettings, PLACEHOLDER } from "./funnel-settings";
 import { workflowWatchLink } from "./paid-vsl";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
@@ -1373,6 +1373,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           if (skipMessages) {
             kind = "skipped";
             detail = `${describeStep(step)}: skipped (event time passed)`;
+            break;
+          }
+          // Template copy that was never edited (funnel messages ship with [EDIT] markers): never send it to a real contact.
+          if (JSON.stringify(step).includes(PLACEHOLDER)) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: not sent, the message still has placeholder copy marked ${PLACEHOLDER}`;
             break;
           }
           // No WhatsApp connected: skip the message (the rest of the workflow still runs).

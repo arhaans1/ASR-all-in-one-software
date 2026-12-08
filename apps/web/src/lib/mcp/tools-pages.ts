@@ -618,21 +618,22 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "publish_funnel",
-    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while messages still have placeholder copy marked [EDIT] unless allow_placeholders, or while a webinar funnel has no future date or room link. published: false takes it offline (pages unpublished, forms and automations paused).",
+    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while messages still have placeholder copy marked [EDIT] unless allow_placeholders (messages still marked [EDIT] are skipped, never sent, until edited), or while a webinar funnel has no future date or room link. Returns warning when the funnel's checkout uses a payment gateway that isn't connected (payments fail until it is). published: false takes it offline (pages unpublished, forms and automations paused).",
     { ...subArg, funnel_id: z.uuid(), published: z.boolean().default(true), allow_placeholders: z.boolean().optional() },
     async ({ sub_account_id, funnel_id, published, allow_placeholders }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
-        if (published) await publishFunnel(tx, sub, funnel_id, { allowPlaceholders: !!allow_placeholders });
-        else await unpublishFunnel(tx, sub, funnel_id);
+        const warning = published ? (await publishFunnel(tx, sub, funnel_id, { allowPlaceholders: !!allow_placeholders }))?.warning : null;
+        if (!published) await unpublishFunnel(tx, sub, funnel_id);
         const f = (await getFunnel(tx, sub, funnel_id))!;
         return {
           id: f.id,
           status: f.status,
           steps: f.steps.map((s) => ({ name: s.name, kind: s.kind, liveUrl: s.slug ? urls(sub).live(s.slug) : null })),
           url: funnelUrl(sub, funnel_id),
+          ...(warning ? { warning } : {}),
         };
       });
     },
