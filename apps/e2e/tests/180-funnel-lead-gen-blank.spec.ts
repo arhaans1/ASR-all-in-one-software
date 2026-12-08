@@ -67,14 +67,18 @@ test("Start from scratch funnel: add typed pages (starter layout, blank, copy), 
   await expect(page.getByTestId("funnel-no-steps")).toBeVisible();
 
   const add = async (type: string, start: RegExp, name?: string) => {
+    const before = await steps(page).count();
     await page.getByRole("button", { name: "Add step" }).click();
     const dialog = page.getByRole("dialog", { name: "Add a step" });
     await dialog.getByLabel("Page type", { exact: true }).selectOption({ label: type });
     if (name) await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel(start).check();
     await dialog.getByRole("button", { name: "Add step" }).click();
-    await expect(page.getByText("Page added as a draft. Edit it, then publish.")).toBeVisible();
+    // Adding steps back to back stacks the toasts, so any one of them will do.
+    await expect(page.getByText("Page added as a draft. Edit it, then publish.").first()).toBeVisible();
     await expect(dialog).toBeHidden();
+    // Wait for the list to show the new step, so the next one is placed after it.
+    await expect(steps(page)).toHaveCount(before + 1);
   };
 
   // An opt-in page from its starter layout: it gets the funnel's own address and a form section.

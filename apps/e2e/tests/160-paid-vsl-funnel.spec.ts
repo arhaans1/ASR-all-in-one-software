@@ -1,0 +1,174 @@
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { db, newWorkspace, pickSlot, unique } from "./helpers";
+
+// A Paid VSL call booking funnel built and run only through the MCP connector (as Claude would), then used by a
+// visitor: pop-up form → ₹149 Razorpay checkout (the mock) → the locked watch page (play/pause only, no seek bar or
+// speed) → the "Book your call" button once enough has been watched (beats to /api/vsl/watch, capped on the server) →
+// the booking page with the qualifying question. The MCP readers then show the lead, the payment and the progress.
+const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
+// The e2e app's APP_ENCRYPTION_KEY (servers/env.ts): the watch token is signed with it.
+const KEY = Buffer.alloc(32, 7).toString("base64");
+const watchToken = (pageId: string, contactId: string) => {
+  const key = createHmac("sha256", Buffer.from(KEY, "base64")).update("paid-vsl-watch").digest();
+  return `${contactId}.${createHmac("sha256", key).update(`${pageId}:${contactId}`).digest("base64url").slice(0, 22)}`;
+};
+
+async function connect(page: Page, request: APIRequestContext) {
+  const { client_id } = await (await request.post("/api/oauth/register", { data: { client_name: "Claude", redirect_uris: [REDIRECT] } })).json();
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest().toString("base64url");
+  let hit: URL | null = null;
+  await page.route(`${REDIRECT}**`, (route) => ((hit = new URL(route.request().url())), route.fulfill({ status: 200, body: "ok" })));
+  await page.goto(`/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "s", resource: "http://localhost/api/mcp" })}`);
+  await page.getByRole("button", { name: "Allow" }).click();
+  await expect.poll(() => hit?.searchParams.get("code") ?? "").not.toBe("");
+  const res = await request.post("/api/oauth/token", { form: { grant_type: "authorization_code", code: hit!.searchParams.get("code")!, redirect_uri: REDIRECT, client_id, code_verifier: verifier } });
+  const { access_token } = await res.json();
+  let id = 0;
+  return async <T = Record<string, any>>(name: string, args: Record<string, unknown>): Promise<T> => {
+    const r = await request.post("/api/mcp", {
+      headers: { accept: "application/json, text/event-stream", "content-type": "application/json", authorization: `Bearer ${access_token}` },
+      data: { jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } },
+    });
+    const text = await r.text();
+    const body = JSON.parse(text.startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data: "))!.slice(6));
+    const result = body.result as { content: { text: string }[]; isError?: boolean };
+    if (result.isError) throw new Error(`${name}: ${result.content[0]!.text}`);
+    return JSON.parse(result.content[0]!.text) as T;
+  };
+}
+
+test("MCP: a Paid VSL call booking funnel built, published and run end to end", async ({ page, request, browser }) => {
+  test.setTimeout(180_000);
+  const { subAccountId: sub } = await newWorkspace(page, "Paidvsl");
+  const mcp = await connect(page, request);
+
+  expect(await mcp("connect_payment_gateway", { sub_account_id: sub, provider: "razorpay", key_id: "rzp_test_vsl123", key_secret: "e2e_test_secret", webhook_secret: "e2e_webhook_secret" })).toMatchObject({ connected: true });
+  const calendar = await mcp<{ id: string }>("create_calendar", { sub_account_id: sub, name: "Strategy call" });
+
+  // Create with typed settings, then change everything the funnel is made of.
+  const name = unique("Clients VSL");
+  const created = await mcp("create_paid_vsl_funnel", { sub_account_id: sub, name, price: "₹99", video_url: "https://cdn.e2e.test/vsl.mp4", book_after_minutes: 10, whatsapp_channel: "none" });
+  const funnelId = created.id as string;
+  expect(created).toMatchObject({ status: "draft", settings: { price: "₹99", bookAfterMinutes: 10, videoUrl: "https://cdn.e2e.test/vsl.mp4", whatsappChannel: "none" }, payment: { product: { amount: 99, status: "archived" }, razorpay: { connected: true, mode: "test" } } });
+  expect((await mcp<any[]>("list_funnels", { sub_account_id: sub, type: "paid_vsl_call" })).map((f) => f.id)).toEqual([funnelId]);
+
+  const updated = await mcp("update_paid_vsl_funnel", {
+    sub_account_id: sub,
+    funnel_id: funnelId,
+    price: "₹149",
+    book_after_minutes: 1,
+    calendar_id: calendar.id,
+    landing: { heading: "Get 10 clients a month", cta_label: "Watch for ₹149" },
+    popup: { heading: "Watch the training", submit_label: "Continue to payment" },
+    player: { heading: "Your training", locked_text: "Buy access to watch this video." },
+    qualifying_questions: [{ id: "revenue", label: "Your monthly revenue?", kind: "text", required: true, options: [] }],
+    stage_names: { watched: "Watched VSL" },
+  });
+  expect(updated.changed).toEqual(["settings", "landing", "popup", "form", "player", "questions", "stages"]);
+  expect(updated.funnel).toMatchObject({ payment: { product: { amount: 149 } }, booking: { calendar: { id: calendar.id, questions: [{ id: "revenue" }] } }, watch: { player: { effectiveUnlockMinutes: 1 } } });
+  expect(updated.funnel.pipeline.stages.map((s: { name: string }) => s.name)).toEqual(["Registered", "Paid", "Watched VSL", "Booked"]);
+  const followup = await mcp("set_paid_vsl_followup", { sub_account_id: sub, funnel_id: funnelId, reminders: [{ after_minutes: 20, email_subject: "Your video is waiting", email_body: "Finish here: {{funnel.offer_link}}" }] });
+  expect(followup.reminders).toEqual([{ afterMinutes: 20, emailSubject: "Your video is waiting", emailBody: "Finish here: {{funnel.offer_link}}", whatsappText: null }]);
+  await expect(mcp("set_paid_vsl_followup", { sub_account_id: sub, funnel_id: funnelId, enabled: true })).rejects.toThrow("Publish the funnel first");
+
+  const live = await mcp("publish_funnel", { sub_account_id: sub, funnel_id: funnelId, allow_placeholders: true });
+  expect(live.status).toBe("published");
+  const funnel = await mcp("get_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnelId });
+  expect(funnel).toMatchObject({ status: "published", payment: { product: { status: "active" } }, followup: { status: "active" } });
+  const landingUrl = new URL(funnel.landing.liveUrl).pathname;
+  const watchUrl = new URL(funnel.watch.liveUrl).pathname;
+  const watchPageId = funnel.watch.pageId as string;
+
+  // Without access the watch page shows only the locked message.
+  const stranger = await (await browser.newContext()).newPage();
+  await stranger.goto(watchUrl);
+  await expect(stranger.getByText("Buy access to watch this video.")).toBeVisible();
+  await expect(stranger.getByRole("button", { name: "Play" })).toHaveCount(0);
+  await stranger.close();
+
+  // The visitor: landing → pop-up → checkout → Razorpay (mock) → watch page.
+  const visitor = await (await browser.newContext()).newPage();
+  const errors: string[] = [];
+  visitor.on("pageerror", (e) => errors.push(e.message));
+  await visitor.route("https://cdn.e2e.test/**", (r) => r.fulfill({ status: 404, body: "" }));
+  const email = `${unique("priya")}@gmail.com`;
+  await visitor.goto(landingUrl);
+  await expect(visitor.getByRole("heading", { name: "Get 10 clients a month" })).toBeVisible();
+  await visitor.getByRole("link", { name: "Watch for ₹149" }).or(visitor.getByRole("button", { name: "Watch for ₹149" })).first().click();
+  const sheet = visitor.locator("[data-asr-popup-shell]");
+  await expect(sheet.getByRole("heading", { name: "Watch the training" })).toBeVisible();
+  await sheet.getByRole("textbox", { name: /^Name/ }).fill("Priya Nair");
+  await sheet.getByRole("textbox", { name: /^WhatsApp number/ }).fill("98450 55555");
+  await sheet.getByRole("textbox", { name: /^Email/ }).fill(email);
+  await sheet.getByRole("checkbox").check();
+  await sheet.getByRole("button", { name: "Continue to payment" }).click();
+  await visitor.waitForURL(/\/pay\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  await expect(visitor.getByText(/149/).first()).toBeVisible();
+  const fillIfEmpty = async (label: RegExp, value: string) => {
+    const box = visitor.getByLabel(label).first();
+    if (!(await box.inputValue())) await box.fill(value);
+  };
+  await fillIfEmpty(/name/i, "Priya Nair");
+  await fillIfEmpty(/email/i, email);
+  await fillIfEmpty(/phone|whatsapp/i, "98450 55555");
+  await visitor.getByRole("button", { name: /pay/i }).first().click();
+  await visitor.waitForURL(/localhost:4010\/rzp\//);
+  await expect(visitor.locator("[data-amount]")).toHaveText("INR 149.00");
+  await visitor.getByRole("link", { name: "Pay now" }).click();
+  await visitor.waitForURL((u) => u.pathname === watchUrl, { timeout: 30_000 });
+
+  // The locked player: our play/pause only, no browser controls, and the button isn't there yet.
+  await expect(visitor.getByRole("heading", { name: "Your training" })).toBeVisible();
+  await expect(visitor.getByRole("button", { name: "Play" })).toBeVisible();
+  await expect(visitor.locator("video")).not.toHaveAttribute("controls", /.*/);
+  await expect(visitor.locator("input[type=range]")).toHaveCount(0);
+  await expect(visitor.getByText(/Keep watching: the button to book your call appears in 1:00/)).toBeVisible();
+  await expect(visitor.getByRole("link", { name: "Book your call" })).toHaveCount(0);
+
+  // The contact paid; beats count watched time, capped by the clock on the server.
+  const [buyer] = await db<{ id: string; tags: string[] }[]>`select id, tags from contacts where sub_account_id = ${sub} and email = ${email}`;
+  expect(buyer!.tags).toEqual(expect.arrayContaining(["fn-pvsl-registered"]));
+  const [order] = await db<{ status: string; amount: number }[]>`select status, amount from orders where sub_account_id = ${sub} and contact_id = ${buyer!.id}`;
+  expect(order).toEqual({ status: "paid", amount: 14900 });
+  const token = watchToken(watchPageId, buyer!.id);
+  const beat = (s: number) => request.post("/api/vsl/watch", { data: { page: watchPageId, t: token, s, p: s } });
+  expect((await request.post("/api/vsl/watch", { data: { page: watchPageId, t: `${buyer!.id}.forged`, s: 30, p: 1 } })).status()).toBe(403);
+  const first = await (await beat(600)).json();
+  expect(first.watched).toBeLessThanOrEqual(36);
+  expect(first.unlocked).toBe(false);
+  await db`update vsl_watch_progress set last_beat_at = now() - interval '2 minutes' where contact_id = ${buyer!.id}`;
+  expect(await (await beat(60)).json()).toMatchObject({ unlocked: true, unlockSeconds: 60 });
+
+  // Reloading (or the emailed link) remembers it: the button is there and leads to the booking page.
+  await visitor.goto(`${watchUrl}?v=${encodeURIComponent(token)}`);
+  const book = visitor.getByRole("link", { name: "Book your call" });
+  await expect(book).toBeVisible();
+  await book.click();
+  await visitor.waitForURL(new RegExp(`${new URL(funnel.booking.liveUrl).pathname}$`));
+  await pickSlot(visitor, 0);
+  await visitor.getByLabel("Your name").fill("Priya Nair");
+  await visitor.getByLabel("Email").fill(email);
+  await visitor.getByLabel("Phone (WhatsApp)").fill("98450 55555");
+  await visitor.getByLabel(/Your monthly revenue/).fill("₹3 lakh");
+  await visitor.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(visitor.getByText("You're booked!")).toBeVisible();
+  expect(errors).toEqual([]);
+
+  // The MCP readers.
+  const leads = await mcp("list_paid_vsl_leads", { sub_account_id: sub, funnel_id: funnelId });
+  expect(leads.counts).toMatchObject({ booked: 1 });
+  expect(leads.leads[0]).toMatchObject({ contactId: buyer!.id, stage: "booked", paid: { amount: 149 }, watch: { unlockedAt: expect.any(String) }, booked: { status: "booked" } });
+  expect(await mcp("list_paid_vsl_payments", { sub_account_id: sub, funnel_id: funnelId })).toMatchObject({ paidCount: 1, totalPaid: 149, payments: [{ status: "paid", amount: 149, provider: "razorpay" }] });
+  const progress = await mcp("get_vsl_watch_progress", { sub_account_id: sub, funnel_id: funnelId, contact_id: buyer!.id });
+  expect(progress.watchers).toEqual([expect.objectContaining({ contactId: buyer!.id, unlocked: true })]);
+  const [tagged] = await db<{ tags: string[] }[]>`select tags from contacts where id = ${buyer!.id}`;
+  expect(tagged!.tags).toEqual(expect.arrayContaining(["fn-pvsl-watched"]));
+
+  // Delete: refused while published; then with its parts. The order stays.
+  await expect(mcp("delete_funnel", { sub_account_id: sub, funnel_id: funnelId, delete_parts: true })).rejects.toThrow("Unpublish the funnel first.");
+  await mcp("publish_funnel", { sub_account_id: sub, funnel_id: funnelId, published: false });
+  expect(await mcp("delete_funnel", { sub_account_id: sub, funnel_id: funnelId, delete_parts: true })).toMatchObject({ ok: true, deleted: { id: funnelId }, removed: { pages: 4, productArchived: true } });
+  expect((await db`select id from orders where sub_account_id = ${sub} and contact_id = ${buyer!.id}`).length).toBe(1);
+});

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { contacts } from "./crm";
 import { pages } from "./sites";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -22,6 +23,8 @@ export type FunnelAssets = {
   webinarId?: string | null;
   tags?: string[];
   customValueKeys?: string[];
+  /** Paid VSL: the product the template made (archived until the funnel is published). */
+  productId?: string | null;
 };
 
 /**
@@ -84,5 +87,35 @@ export const funnelSteps = pgTable(
     unique("funnel_steps_key").on(t.funnelId, t.key),
     index("funnel_steps_page_idx").on(t.pageId),
     check("funnel_steps_kind_check", sql`${t.kind} in ('page', 'form', 'calendar', 'checkout', 'webinar', 'link')`),
+  ],
+);
+
+/**
+ * Watch progress on a page's locked video (the "VSL watch" section, docs/FUNNELS.md "Paid VSL call booking"): seconds
+ * actually watched (counted by the page while it plays and is in view, capped per beat by app.vsl_watch), where they
+ * got to (to resume there) and when the booking button unlocked. One row per page and contact. Written only by
+ * app.vsl_watch (app_service, after checking the signed watch link); people read it (RLS).
+ */
+export const vslWatchProgress = pgTable(
+  "vsl_watch_progress",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    pageId: uuid("page_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    watchedSeconds: integer("watched_seconds").notNull().default(0),
+    positionSeconds: integer("position_seconds").notNull().default(0),
+    lastBeatAt: timestamp("last_beat_at", { withTimezone: true }).notNull().defaultNow(),
+    unlockedAt: timestamp("unlocked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "vsl_watch_progress_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "vsl_watch_progress_page_fk", columns: [t.pageId, t.subAccountId], foreignColumns: [pages.id, pages.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "vsl_watch_progress_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    unique("vsl_watch_progress_page_contact_key").on(t.pageId, t.contactId),
+    index("vsl_watch_progress_contact_idx").on(t.contactId),
+    check("vsl_watch_progress_seconds_check", sql`${t.watchedSeconds} >= 0 and ${t.positionSeconds} >= 0`),
   ],
 );

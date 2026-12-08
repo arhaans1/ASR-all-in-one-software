@@ -542,9 +542,11 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("list_funnels", "Funnels with their type, event time and status.", { ...subArg }, async ({ sub_account_id }) => {
+  tool("list_funnels", "Funnels with their type and status (type narrows it, e.g. paid_vsl_call).", { ...subArg, type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).optional() }, async ({ sub_account_id, type }) => {
     const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listFunnels(tx, a.scope.subAccountId))).map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status, url: funnelUrl(a.scope.subAccountId, f.id) }));
+    return (await ctx.as((tx) => listFunnels(tx, a.scope.subAccountId)))
+      .filter((f) => !type || f.type === type)
+      .map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status, url: funnelUrl(a.scope.subAccountId, f.id) }));
   }, { readOnly: true });
 
   tool(

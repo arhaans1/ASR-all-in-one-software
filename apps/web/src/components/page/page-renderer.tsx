@@ -12,6 +12,7 @@ import dynamic from "next/dynamic";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
+import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
 import type { PageLook } from "@asr/core/form-theme";
 import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
@@ -132,6 +133,8 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
 const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string }>({ dark: false, serif: false, businessName: "" });
+/** The paid VSL watch page: who may watch, worked out on the server (null: locked). */
+const VslContext = createContext<VslWatchClient | null>(null);
 /** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
 export type PageReviews = { reviews: { name: string; rating: number; text: string | null; date: string }[] } | null;
 
@@ -897,6 +900,8 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "vsl_watch":
+      return <VslWatchSection s={s} editing={editing} button={<Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />} />;
     case "countdown":
       return <CountdownBlock s={s} editing={editing} />;
     case "code":
@@ -916,6 +921,21 @@ function SectionBody({ s }: { s: StoredSection }) {
         </section>
       );
   }
+}
+
+function VslWatchSection({ s, editing, button }: { s: Extract<StoredSection, { type: "vsl_watch" }>; editing: boolean; button: ReactNode }) {
+  const access = useContext(VslContext);
+  return (
+    <section className="py-16 sm:py-20">
+      <div className={cn(wrap, "max-w-4xl")}>
+        <div className="mb-8 text-center">
+          <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "text-balance")} />
+          <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+        </div>
+        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} button={button} />
+      </div>
+    </section>
+  );
 }
 
 /** Renders a page. Inside <EditContext> the text becomes editable; `frame` wraps each section (editor toolbars). */
@@ -957,11 +977,13 @@ export function PageRenderer({
   frame,
   forms = {},
   calendars = {},
+  vsl = null,
   checkouts = {},
   reviews = null,
 }: {
   content: PageContent;
   businessName: string;
+  vsl?: VslWatchClient | null;
   frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
   forms?: Record<string, PublicFormData>;
   calendars?: Record<string, BookingCalendarData>;
@@ -992,6 +1014,7 @@ export function PageRenderer({
   };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
+    <VslContext.Provider value={vsl}>
     <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
@@ -1043,6 +1066,7 @@ export function PageRenderer({
     </div>
     </PopupProvider>
     </FormsContext.Provider>
+    </VslContext.Provider>
     </PageThemeContext.Provider>
   );
 }
