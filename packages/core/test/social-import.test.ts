@@ -136,9 +136,9 @@ describe("Social planner bulk upload (CSV)", () => {
     );
     expect(result.created).toBe(2);
     expect(result.problems).toEqual([
-      { row: 4, message: 'Several files in the media library are named "logo.jpg". Use the file\'s link instead.' },
-      { row: 5, message: 'No file named "missing.jpg" in the media library.' },
-      { row: 6, message: `"${link(`${otherSub}/social/5-theirs.jpg`)}" isn't in this account's media library.` },
+      { row: 4, message: 'Several files in the Library are named "logo.jpg". Use the file\'s link instead.' },
+      { row: 5, message: 'No file named "missing.jpg" in the Library.' },
+      { row: 6, message: `"${link(`${otherSub}/social/5-theirs.jpg`)}" isn't in this account's Library.` },
     ]);
     const [one] = await t.admin.select().from(socialPosts).where(eq(socialPosts.body, "With a picture"));
     expect(one!.media.map((m) => m.path)).toEqual([`${subAccountId}/social/1-christmas.jpg`]);

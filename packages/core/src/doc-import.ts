@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { DOC_COMMENT_MAX, DOC_COMMENT_QUOTE_MAX } from "./doc-comments";
 import { decodeEntities, DOC_MAX_HTML_BYTES, sanitizeDocHtml } from "./doc-format";
+import { DOC_IMAGES_BUCKET, docImageFolder, prepareDocImage } from "./doc-images";
 import { createDoc, type DocScope } from "./docs";
 import { UserFacingError } from "./errors";
 import { downloadPublicFile } from "./media-import";
@@ -23,6 +24,8 @@ export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordproc
 export const DOCX_MAX_BYTES = 10 * 1024 * 1024;
 /** Images are kept inside the doc (like images pasted into the editor), re-encoded, up to this much in total. */
 const IMAGE_BUDGET = 1_200_000;
+/** With Storage, at most this many of a file's images are stored; any more are kept inside the doc while they fit. */
+const STORED_IMAGES_MAX = 200;
 const IMAGE_MAX_WIDTH = 1400;
 /** A zip that unpacks to more than this isn't a document someone wrote (zip bombs). */
 const UNPACKED_MAX = 150 * 1024 * 1024;
@@ -215,8 +218,12 @@ async function openDocx(data: Buffer): Promise<JSZip> {
   return zip;
 }
 
-/** A Word file as a doc: its title, HTML in the editor's format, its comments, and anything that couldn't come in. */
-export async function convertDocx(data: Buffer): Promise<ConvertedDoc> {
+/**
+ * A Word file as a doc: its title, HTML in the editor's format, its comments, and anything that couldn't come in.
+ * With `storeImage` (saves a prepared WebP image in the doc-images bucket and returns its link), images are stored
+ * there; without it, or if storing one fails, they're kept inside the doc while they fit.
+ */
+export async function convertDocx(data: Buffer, opts: { storeImage?: (webp: Buffer) => Promise<string> } = {}): Promise<ConvertedDoc> {
   const zip = await openDocx(data);
   const read = (name: string) => zip.file(name)?.async("string") ?? Promise.resolve(null);
   const warnings: string[] = [];
@@ -236,12 +243,28 @@ export async function convertDocx(data: Buffer): Promise<ConvertedDoc> {
   if (threads.length) xml = markCommentRanges(xml, new Set(ids.keys()));
   zip.file("word/document.xml", xml);
 
-  // Images: re-encoded (WebP, at most 1400 px wide) and kept inside the doc while they fit.
+  // Images: stored in the doc-images bucket, else re-encoded (WebP, at most 1400 px wide) and kept inside the doc
+  // while they fit.
   let imageBytes = 0;
   let skipped = 0;
+  let stored = 0;
   const convertImage = mammoth.images.imgElement(async (image) => {
+    let raw: Buffer;
     try {
-      const out = await sharp(await image.readAsBuffer(), { limitInputPixels: 50_000_000 })
+      raw = await image.readAsBuffer();
+    } catch {
+      skipped++;
+      return { src: "" };
+    }
+    if (opts.storeImage && stored++ < STORED_IMAGES_MAX) {
+      try {
+        return { src: await opts.storeImage(await prepareDocImage(raw)) };
+      } catch (error) {
+        if (!(error instanceof UserFacingError)) console.error("doc import image store failed", error);
+      }
+    }
+    try {
+      const out = await sharp(raw, { limitInputPixels: 50_000_000 })
         .rotate()
         .resize({ width: IMAGE_MAX_WIDTH, withoutEnlargement: true })
         .webp({ quality: 80 })
@@ -300,6 +323,8 @@ const commentBody = (c: ImportedReply, from: string) => {
 };
 
 export type CreateImportedDocInput = {
+  /** A new id chosen beforehand (see CreateDocInput). */
+  id?: string;
   title?: string | null;
   fileName: string;
   source: "docx" | "google_doc";
@@ -315,6 +340,7 @@ export type CreateImportedDocInput = {
 export async function createImportedDoc(tx: UserTx, scope: DocScope, doc: ConvertedDoc, input: CreateImportedDocInput): Promise<{ id: string; comments: number }> {
   const title = input.title?.trim() || doc.title || titleFromFileName(input.fileName);
   const { id } = await createDoc(tx, scope, {
+    id: input.id,
     title,
     content: doc.html,
     format: "html",
@@ -368,29 +394,59 @@ export async function canAddDocFiles(tx: UserTx, subAccountId: string): Promise<
   return row?.ok === true;
 }
 
-/** The docs bucket with the server key, for the MCP endpoint only (no Supabase session; CLAUDE.md exception). */
+/** The docs and doc-images buckets with the server key, for the MCP endpoint only (no Supabase session; CLAUDE.md exception). */
 export function docsStorageAsServer(f: typeof fetch = fetch) {
   const key = process.env.SUPABASE_SECRET_KEY;
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
   if (!key || !base) throw new UserFacingError("Importing files isn't set up on this server.");
-  const at = (path: string) => `${base}/storage/v1/object/${DOCS_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const auth = { apikey: key, authorization: `Bearer ${key}` };
+  const encoded = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+  async function put(bucket: string, path: string, data: Buffer, contentType: string) {
+    const res = await f(`${base}/storage/v1/object/${bucket}/${encoded(path)}`, {
+      method: "POST",
+      headers: { ...auth, "content-type": contentType, "x-upsert": "false", ...(bucket === DOC_IMAGES_BUCKET ? { "cache-control": "max-age=31536000" } : {}) },
+      body: new Uint8Array(data),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`Storage upload failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  }
+  async function remove(bucket: string, paths: string[]) {
+    if (!paths.length) return;
+    await f(`${base}/storage/v1/object/${bucket}`, {
+      method: "DELETE",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ prefixes: paths }),
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => undefined);
+  }
   return {
-    async put(path: string, data: Buffer) {
-      const res = await f(at(path), {
-        method: "POST",
-        headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": DOCX_MIME, "x-upsert": "false" },
-        body: new Uint8Array(data),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!res.ok) throw new Error(`Storage upload failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    /** The imported Word file (docs bucket). */
+    put: (path: string, data: Buffer) => put(DOCS_BUCKET, path, data, DOCX_MIME),
+    remove: (path: string) => remove(DOCS_BUCKET, [path]),
+    /** An image of a doc (doc-images bucket, public): returns its link. */
+    async putImage(path: string, data: Buffer) {
+      await put(DOC_IMAGES_BUCKET, path, data, "image/webp");
+      return `${base}/storage/v1/object/public/${DOC_IMAGES_BUCKET}/${encoded(path)}`;
     },
-    async remove(path: string) {
-      await f(`${base}/storage/v1/object/${DOCS_BUCKET}`, {
-        method: "DELETE",
-        headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
-        body: JSON.stringify({ prefixes: [path] }),
-        signal: AbortSignal.timeout(20_000),
-      }).catch(() => undefined);
+    removeImages: (paths: string[]) => remove(DOC_IMAGES_BUCKET, paths),
+    /** Every image of one doc. */
+    async removeDocImages(subAccountId: string, docId: string) {
+      const folder = docImageFolder(subAccountId, docId);
+      for (let round = 0; round < 20; round++) {
+        const res = await f(`${base}/storage/v1/object/list/${DOC_IMAGES_BUCKET}`, {
+          method: "POST",
+          headers: { ...auth, "content-type": "application/json" },
+          body: JSON.stringify({ prefix: folder, limit: 1000 }),
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!res.ok) return;
+        const files = ((await res.json()) as { name: string; id: string | null }[]).filter((x) => x.id !== null);
+        if (!files.length) return;
+        await remove(DOC_IMAGES_BUCKET, files.map((x) => `${folder}/${x.name}`));
+        if (files.length < 1000) return;
+      }
     },
   };
 }
+
+export type DocsServerStorage = ReturnType<typeof docsStorageAsServer>;

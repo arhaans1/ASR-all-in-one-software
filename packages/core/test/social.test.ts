@@ -198,7 +198,7 @@ describe("the composer's checks", () => {
     const draft = await as(u.writer, (tx) => createSocialPost(tx, scope(u.writer), { body: "Idea", accountIds: [igAccount] }, "draft"));
     expect((await postRow(draft!)).status).toBe("draft");
     expect(await errorOf(as(u.writer, (tx) => updateSocialPost(tx, scope(u.writer), draft!, { body: "Idea", accountIds: [igAccount], scheduledAt: soon() }, "schedule")))).toMatch(/Instagram needs/);
-    expect(await errorOf(as(u.writer, (tx) => createSocialPost(tx, scope(u.writer), { media: [{ path: `${otherSub}/social/x-0000-0000-0000-000000000000.jpg` }], accountIds: [fbPage] }, "draft")))).toMatch(/media library/);
+    expect(await errorOf(as(u.writer, (tx) => createSocialPost(tx, scope(u.writer), { media: [{ path: `${otherSub}/social/x-0000-0000-0000-000000000000.jpg` }], accountIds: [fbPage] }, "draft")))).toMatch(/Library/);
     expect(await errorOf(as(u.writer, (tx) => createSocialPost(tx, scope(u.writer), { body: "Hi", accountIds: [fbPage], scheduledAt: new Date(Date.now() - 3600_000).toISOString() }, "schedule")))).toMatch(/passed/);
     // Someone else's account can't be targeted.
     expect(await errorOf(as(u.other, (tx) => createSocialPost(tx, { agencyId, subAccountId: otherSub, userId: u.other }, { body: "Hi", accountIds: [fbPage] }, "schedule")))).toMatch(/isn't connected/);

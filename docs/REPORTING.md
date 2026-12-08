@@ -125,7 +125,8 @@ Stage history: each time a deal is added or its stage (or pipeline) changes, the
 pipeline only), the stage it went to, who moved it and when. Nobody writes or edits it by hand; it goes when the deal is
 deleted. Deals added before the history began count as entering their current stage when they were added. It reads as
 the signed-in person: the Opportunities module and their data scope (a person who sees only their own deals sees only
-those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`.
+those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`. MCP: `get_pipeline_report`
+(docs/MCP-TOOLS.md "Pipeline report").
 
 ## Conversations
 

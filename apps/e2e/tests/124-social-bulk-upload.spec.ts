@@ -27,7 +27,7 @@ test("social planner: Bulk upload turns a CSV into one post per row, reporting r
   const status = page.getByRole("status").filter({ hasText: "Added 2 posts." });
   await expect(status).toBeVisible();
   await expect(status.getByText("Row 4: \"31/02/2027\" isn't a date (use 2026-12-25 or 25/12/2026).")).toBeVisible();
-  await expect(status.getByText('Row 5: No file named "nope.jpg" in the media library.')).toBeVisible();
+  await expect(status.getByText('Row 5: No file named "nope.jpg" in the Library.')).toBeVisible();
   const posts = await db`select body, status, first_comment, scheduled_at, media from social_posts where sub_account_id = ${subAccountId} order by body`;
   expect(posts.map((p) => [p.body, p.status, p.first_comment])).toEqual([
     ["Idea for later", "draft", null],
