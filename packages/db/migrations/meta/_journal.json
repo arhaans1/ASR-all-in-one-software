@@ -3242,6 +3242,20 @@
       "when": 1796703446404,
       "tag": "0810_support_chat_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 463,
+      "version": "7",
+      "when": 1796705229342,
+      "tag": "0840_sheets",
+      "breakpoints": true
+    },
+    {
+      "idx": 464,
+      "version": "7",
+      "when": 1796705241441,
+      "tag": "0841_sheets_fns",
+      "breakpoints": true
     }
   ]
 }
