@@ -5317,6 +5317,29 @@ describe("social planner RSS feeds (docs/SOCIAL.md \"RSS feeds\")", () => {
   });
 });
 
+describe("images in docs (doc-images bucket, docs/DOCS.md \"Images\")", () => {
+  // storage.objects isn't in the test database: the policies (migration 0805) are tested through the expression they use.
+  const can = (userId: string, path: string, key: "docs.view" | "docs.edit" | "docs.delete") =>
+    as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select coalesce(app.can(app.attachment_path_sub(${path}), ${key}), false) as ok`))[0]!.ok);
+
+  it("people who edit docs add images, who open docs list them, who delete docs remove them; only in their accounts", async () => {
+    const image = `${ids.subA1}/0b5c1c47-6c8e-4c39-9a51-6f0b0f0b0f0b/5d1c1c47-6c8e-4c39-9a51-6f0b0f0b0f0b.webp`;
+    for (const key of ["docs.view", "docs.edit", "docs.delete"] as const) expect(await can(ids.clientAdmin, image, key)).toBe(true);
+    // Without Docs, in another agency, in an account they aren't in, outside any account's folder: nothing.
+    expect(await can(ids.clientUser, image, "docs.edit")).toBe(false);
+    expect(await can(ids.ownerB, image, "docs.edit")).toBe(false);
+    expect(await can(ids.clientAdmin, `${ids.subA2}/x/y.webp`, "docs.edit")).toBe(false);
+    expect(await can(ids.clientAdmin, "y.webp", "docs.edit")).toBe(false);
+    // Given Docs, a member adds and lists images but can't remove them (docs.delete is sensitive).
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    try {
+      expect([await can(ids.clientUser, image, "docs.view"), await can(ids.clientUser, image, "docs.edit"), await can(ids.clientUser, image, "docs.delete")]).toEqual([true, true, false]);
+    } finally {
+      await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    }
+  });
+});
+
 describe("imported Word files (docs bucket, docs/DOCS.md \"Import and export\")", () => {
   // storage.objects isn't in the test database, so the policies' check is tested through the expression they use.
   const can = (userId: string, path: string, key: "docs.view" | "docs.edit" | "docs.delete") =>

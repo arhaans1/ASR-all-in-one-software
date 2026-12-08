@@ -13,7 +13,7 @@ import { Mapping } from "@tiptap/pm/transform";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { AlertTriangle, Check, Eye, Loader2, MessageSquare, MessageSquarePlus, Printer } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   addDocCommentAction,
@@ -26,11 +26,11 @@ import {
 import { Badge, Button, cn } from "@/components/ui";
 import { CommentMark, commentRanges, findText, parseDocHtml, withoutComments } from "./comment-mark";
 import { DocComments, type CommentDraft } from "./doc-comments";
+import { docImageUploader, insertImageFiles } from "./doc-images";
 import { DocToolbar } from "./doc-toolbar";
 import type { MentionPerson } from "./mention-textarea";
 
 /** Images pasted or dropped straight into a doc are kept inline up to this size; bigger ones go through the library. */
-const INLINE_IMAGE_MAX = 1_000_000;
 /** Autosave: this long after the last keystroke, and at least this often while typing. */
 const SAVE_IDLE_MS = 1200;
 const SAVE_MAX_WAIT_MS = 8000;
@@ -93,31 +93,6 @@ function removeCommentFrom(tr: Transaction, id: string) {
     for (const m of node.marks) if (m.type.name === "comment" && m.attrs.id === id) found.push({ from: pos, to: pos + node.nodeSize, mark: m });
   });
   for (const f of found) tr.removeMark(f.from, f.to, f.mark);
-}
-
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(file);
-  });
-}
-
-function insertImageFiles(editor: Editor, files: File[], pos?: number): boolean {
-  const images = files.filter((f) => /^image\/(png|jpe?g|gif|webp)$/.test(f.type));
-  if (!images.length) return false;
-  for (const file of images) {
-    if (file.size > INLINE_IMAGE_MAX) {
-      toast.error(`"${file.name}" is over 1 MB. Add it to the Library, then insert it with the image button.`);
-      continue;
-    }
-    void readAsDataUrl(file).then((src) => {
-      const chain = editor.chain().focus();
-      (pos !== undefined ? chain.insertContentAt(pos, { type: "image", attrs: { src, alt: file.name } }) : chain.setImage({ src, alt: file.name })).run();
-    });
-  }
-  return true;
 }
 
 const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
@@ -309,6 +284,7 @@ export function DocEditor({
     }
   }
 
+  const uploadImage = useMemo(() => docImageUploader(subAccountId, doc.id), [subAccountId, doc.id]);
   const editor = useEditor({
     extensions: docExtensions(),
     content: doc.html || "",
@@ -321,14 +297,14 @@ export function DocEditor({
         const files = Array.from(event.clipboardData?.files ?? []);
         // Rich text from Word or Google Docs also carries an image of itself: keep the text then.
         if (!files.length || event.clipboardData?.getData("text/html")) return false;
-        return editorRef.current ? insertImageFiles(editorRef.current, files) : false;
+        return editorRef.current ? insertImageFiles(editorRef.current, uploadImage, files) : false;
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved) return false;
         const files = Array.from(event.dataTransfer?.files ?? []);
         if (!files.length || !editorRef.current) return false;
         const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
-        if (insertImageFiles(editorRef.current, files, pos)) {
+        if (insertImageFiles(editorRef.current, uploadImage, files, pos)) {
           event.preventDefault();
           return true;
         }
@@ -562,7 +538,7 @@ export function DocEditor({
           </div>
         ) : null}
         <div className="doc-page relative" data-doc-print ref={pageRef}>
-          {canEdit && editor ? <DocToolbar editor={editor} canPickMedia={canPickMedia} onComment={commentsOn ? startComment : undefined} /> : null}
+          {canEdit && editor ? <DocToolbar editor={editor} canPickMedia={canPickMedia} uploadImage={uploadImage} onComment={commentsOn ? startComment : undefined} /> : null}
           <div className="px-6 pt-8 pb-16 sm:px-14 sm:pt-12">
             {canEdit ? (
               <textarea

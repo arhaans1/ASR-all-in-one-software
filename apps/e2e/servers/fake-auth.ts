@@ -3,7 +3,7 @@
  * the current user and sign-out, with HS256 tokens (supabase-js then checks them with GET /auth/v1/user).
  * Users are written to the test database's auth.users (the stub from packages/db/test/supabase-stub.sql),
  * so the app's triggers create their profiles exactly as in production. It also stands in for Storage
- * (/storage/v1: upload, public and signed reads, signed uploads, remove), keeping files in memory with no
+ * (/storage/v1: upload, list, public and signed reads, signed uploads, remove), keeping files in memory with no
  * access rules: storage RLS is tested in packages/db, not here. Never used outside tests.
  */
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
@@ -179,6 +179,14 @@ export function startFakeAuth(port: number, databaseUrl: string) {
       const { prefixes = [] } = (await readBody(req)) as { prefixes?: string[] };
       const gone = prefixes.filter((p) => files.delete(`${key}/${p}`));
       return send(res, 200, gone.map((name) => ({ name })));
+    }
+    if (req.method === "POST" && (key = m(/^\/object\/list\/([^/]+)$/))) {
+      // One folder level, like Storage: files directly in it (with an id), sub-folders (id null).
+      const { prefix = "", limit = 100 } = (await readBody(req)) as { prefix?: string; limit?: number };
+      const base = `${key}/${prefix.replace(/\/$/, "")}/`.replace(/\/+/g, "/");
+      const names = new Map<string, boolean>();
+      for (const k of files.keys()) if (k.startsWith(base)) names.set(k.slice(base.length).split("/")[0]!, !k.slice(base.length).includes("/"));
+      return send(res, 200, [...names].slice(0, limit).map(([name, file]) => ({ name, id: file ? randomUUID() : null })));
     }
     if ((req.method === "POST" || req.method === "PUT") && (key = m(/^\/object\/(.+)$/))) {
       key = decodeURIComponent(key);
