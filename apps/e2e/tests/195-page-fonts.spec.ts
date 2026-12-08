@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-test("pages: More fonts sets Google fonts for headings and text, saved and shown on the page", async ({ page }) => {
+test("pages: Google fonts sets Google fonts for headings and text, saved and shown on the page", async ({ page }) => {
   // Keep the run offline: the font stylesheets are answered here (the page shows the fallback font meanwhile).
   await page.route("https://fonts.googleapis.com/**", (route) => route.fulfill({ status: 200, contentType: "text/css", body: "" }));
   const { subAccountId } = await newWorkspace(page, "Fonts");
@@ -17,7 +17,7 @@ test("pages: More fonts sets Google fonts for headings and text, saved and shown
   await db`update pages set content = jsonb_set(content, '{sections}', ${db.json([{ id: "t1", type: "text", heading: "Typography check", body: "Body copy." }])}::jsonb) where id = ${pageId}`;
   await page.reload();
 
-  await page.getByRole("button", { name: "More fonts" }).click();
+  await page.getByRole("button", { name: "Google fonts" }).click();
   const fonts = page.getByRole("dialog", { name: "Page fonts" });
   await fonts.getByLabel("Headings").fill("Playfair Display");
   await fonts.getByLabel("Text, buttons and forms").fill("Poppins;");

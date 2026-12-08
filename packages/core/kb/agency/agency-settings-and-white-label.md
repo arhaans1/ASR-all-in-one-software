@@ -1,0 +1,157 @@
+---
+title: Agency settings and white-label
+summary: Put your agency's name, colour and logo on the app, run it on your own address (like app.youragency.com) with your own sign-in page, add links to your clients' menus, and set onboarding details and email checking on forms.
+area: white_label
+position: 160
+---
+
+The app can carry your agency's brand instead of the platform's. Your team and your clients see your name, colour and
+logo on every screen, and with a custom app domain they sign in on your own address with your own sign-in page. You set
+all of this in **Settings** in the agency menu (`/agency/<your agency>/settings`).
+
+## Who can use it
+
+**Settings** is in the menu only for the **agency owner**. Agency admins, managers and staff don't see it.
+
+- Brand, logo, client onboarding, menu links and the custom app domain: agency owners. Others get "Only agency owners
+  can change these settings."
+- **Email checking on forms**: also needs the **Invite and change agency staff** permission (agency owners have it).
+
+Sending client email from your own domain is on a separate page: see [Email sending](/help/agency-email-sending).
+
+## Where your brand shows
+
+- **Your name, colour and logo** appear on every screen of the agency and of every client account: the menu, buttons and
+  links use your colour, and your logo is at the top of the sidebar.
+- People who only work in a client account (the client's own team) see their own role under the account name, not your
+  agency's name.
+- With a live **custom app domain**:
+  - the sign-in page on that address shows your name, logo and colour;
+  - invitations from your agency (to your team, client teams and new client owners) link to your address and carry your
+    name, logo and colour;
+  - sign-in emails (sign-in links, password resets) started on your address carry your brand, with no mention of the
+    platform (once the platform team has switched branded sign-in emails on).
+
+## Change your name and colour
+
+1. Go to **Settings**.
+2. Under **Brand**, change **Agency name** (2 to 100 characters).
+3. Under **Brand colour**, click one of the swatches, pick any colour with the colour picker, or type a hex code such as
+   `#2563EB`. **Button preview** shows how buttons will look.
+4. Click **Save changes**.
+
+The change shows everywhere straight away.
+
+## Upload your logo
+
+1. Under **Logo**, choose a file: PNG, JPG or WebP, up to 1 MB. A square or wide logo on a transparent background works
+   best.
+2. Click **Upload**. "Logo updated."
+
+To go back to no logo, click **Remove logo**.
+
+## Run the app on your own address (custom app domain)
+
+Use a subdomain you own, such as `app.youragency.com`.
+
+1. Under **Custom app domain**, type it in **Domain** and click **Connect**. "app.youragency.com saved. Now add the DNS
+   record shown."
+2. The domain shows **Waiting for DNS** with the record to add (**Type**, **Name** and **Value**).
+3. Add that record at your domain registrar or DNS provider.
+4. Click **Check now**. Once the record is in place, the badge changes to **Live**: "Connected. The app now runs at
+   https://app.youragency.com." HTTPS is set up automatically once DNS is in place; changes can take up to an hour.
+
+Good to know:
+
+- Email and password sign-in work on your domain straight away. Signing in with an email link or with Google on your
+  domain needs the platform team to allow your domain once, so ask them after it's live.
+- Sessions are per address: people sign in again the first time they use your domain.
+- On some setups the page says to "ask ASR to add the domain on the hosting side". In that case, add the DNS record and
+  contact the platform team.
+
+**Change or remove it:** type a new domain and click **Change**, or click **Remove** and confirm. After removing, your
+team and clients sign in on the usual address again, and links to your domain stop working.
+
+The badge shows **Live**, **Waiting for DNS** or **Problem** (with the reason underneath).
+
+## Add links to your clients' menus
+
+Menu links put your own links in client accounts' sidebars, under **Links**: a monthly report, your help desk, a booking
+page. You can have up to 20.
+
+1. Under **Menu links**, click **Add link**.
+2. Fill in:
+   - **Name in the menu** (up to 40 characters), for example "Monthly report".
+   - **Link**: a full `https://` address. Add `{{account.id}}` or `{{account.name}}` and each client account opens its
+     own page, for example a report filtered to that client.
+   - **Opens**: **In a new tab**, or **Inside the app** (the page shows inside the client's app). Some sites (Google,
+     Facebook and others) don't allow being shown inside another app; use a new tab for those.
+   - **Show in**: **All client accounts, including new ones**, or **Only these accounts** (tick them).
+3. Click **Add link**. "Link added to the menu."
+
+Each link shows its name, **Inside the app** or **New tab**, its address, and which accounts it's in. Use the arrows to
+change the order, the pencil to edit, and the bin to remove it from every client account's menu.
+
+Everyone in those client accounts sees the link. A client never sees links meant only for other clients.
+
+## Client onboarding settings
+
+These appear in the onboarding steps your clients see on their project page.
+
+- **Meta Business ID**: your Meta Business portfolio ID (a number, for example 510878439923195). Clients add it as a
+  partner to give you access to their ads.
+- **Welcome video**: a YouTube, Loom, Vimeo or Drive link (`https://`).
+
+Click **Save**. See [Client onboarding and projects](/help/client-onboarding-and-projects) and [Client
+delivery](/help/client-delivery).
+
+## Email checking on forms (optional)
+
+Forms with lead validation already block typos, throwaway addresses and domains that can't receive mail, for free. A
+paid checker also asks whether the mailbox itself exists. Each check is billed to your own ZeroBounce or NeverBounce
+account.
+
+1. Under **Email checking on forms**, pick the **Service**: **ZeroBounce** or **NeverBounce**.
+2. Paste your **API key**. Once saved, the field shows "Saved, ending <last 4 characters>"; leave it empty to keep the
+   saved key.
+3. Tick **Check mailboxes when forms are submitted**.
+4. Click **Save**.
+
+If the service is down or out of credits, submissions still go through with the free checks. See [Forms](/help/forms).
+
+## How it connects
+
+- [Email sending](/help/agency-email-sending): send clients' emails from your own domain.
+- [Client accounts](/help/client-accounts) and [Agency team and roles](/help/agency-team-and-roles): invitations use
+  your custom app domain once it's live.
+- [Plans and features](/help/plans-and-features): what each client account can see.
+
+## Use it from AI apps (MCP)
+
+- `list_menu_links`: your custom menu links in menu order.
+- `save_menu_link`: adds a menu link (up to 20) or changes one. Agency owners only.
+- `move_menu_link`: moves a menu link up or down.
+- `delete_menu_link`: removes a menu link from every client account.
+
+## Troubleshooting
+
+- **"Only agency owners can change these settings."** Ask your agency owner.
+- **"Agency name is too short"** Use at least 2 characters.
+- **"Pick a colour like #2563eb"** Type a 6-digit hex code starting with `#`, or click a swatch.
+- **"The logo must be 1 MB or smaller."**, **"Use a PNG, JPG or WebP image."** or **"That file doesn't look like a valid
+  image."** Export the logo again as a PNG, JPG or WebP under 1 MB.
+- **"That doesn't look like a domain. Use something like offers.yourclinic.com"** or **"Use a domain name, not an IP
+  address."** Type just the domain, such as `app.youragency.com`.
+- **"That's this app's own address. Use a domain of yours, like app.youragency.com."** Use a domain you own.
+- **"That domain is already in use."** It's set up for another agency or as a client's page domain. Use another
+  subdomain.
+- **The domain stays on Waiting for DNS.** Check the record's type, name and value at your DNS provider. Some providers
+  add your domain to the name automatically. Allow up to an hour.
+- **Google or email-link sign-in doesn't work on my domain.** Ask the platform team to allow your domain for sign-in.
+- **"Use a full https:// link"** Menu links must start with `https://`.
+- **"Keep the name to 40 characters"** Shorten the menu name.
+- **"Pick at least one client account, or show it in all of them"** Tick at least one account, or choose all.
+- **A menu link opened inside the app says the site can't be shown.** That site doesn't allow being shown inside
+  another app. Edit the link and pick **In a new tab**.
+- **"A Meta Business ID is a number, e.g. 510878439923195"** Copy the ID from Meta Business Settings.
+- **"Paste the full API key."** The key you pasted is too short.

@@ -11,7 +11,7 @@ import { cleanPopupImage } from "./popup-header";
 import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
 import { syncGlobalSections } from "./global-sections";
-import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { appOrigin } from "./trigger-links";
@@ -63,7 +63,9 @@ export async function getPage(tx: UserTx, subAccountId: string, pageId: string) 
     .from(pages)
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
   if (!row) return null;
-  return { ...row, content: parsePageContent(row.content) };
+  // Content that doesn't match the schema still opens (unreadable parts left out, listed in contentIssues).
+  const { content, issues } = readPageContent(row.content);
+  return { ...row, content, contentIssues: issues };
 }
 
 function rethrow(error: unknown): never {
@@ -302,7 +304,8 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   }>(sql`select * from app.get_published_page(${subAccountId}, ${slug})`);
   const r = rows[0];
   if (!r) return null;
-  let content = parsePageContent(r.content);
+  // A section that no longer parses is left out rather than taking the whole live page down.
+  let content = readPageContent(r.content).content;
   // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}. (HTML pages are served as written.)
   if (!isHtmlPage(content) && JSON.stringify(content).includes("{{")) {
     const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown; webinar_id?: string | null } | null } | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);

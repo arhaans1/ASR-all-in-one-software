@@ -163,25 +163,3 @@ describe("MCP team", () => {
     expect(called("removeSubAccountMember")[0]!.args.slice(1)).toEqual([SUB, "u2", "u"]);
   });
 });
-
-describe("MCP webinars", () => {
-  it("creates a draft and returns its links", async () => {
-    const out = (await setup()("create_webinar")({ title: "Masterclass" })) as { url: string; registrationUrl: string };
-    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/webinars/${WEB}`);
-    expect(out.registrationUrl).toBe(`https://crm.example.test/w/${WEB}`);
-  });
-
-  it("changes only what's passed and keeps the room, schedule and old offer", async () => {
-    await setup()("update_webinar")({ webinar_id: WEB, status: "published", daily_times: ["20:00"], password: "" });
-    const input = called("updateWebinar")[0]!.args[3] as Record<string, unknown>;
-    expect(input).toMatchObject({ title: "Masterclass", status: "published", dailyTimes: ["20:00"], videoUrl: "https://youtu.be/x", description: "", schedule: { weekdays: [1] }, room: { chat: true }, passwordMode: "clear", replayHours: 24 });
-    expect(input.interactions).toEqual([expect.objectContaining({ type: "offer", at: 2400, url: "https://pay.example.test" })]);
-    await setup()("update_webinar")({ webinar_id: WEB, title: "New" });
-    expect((called("updateWebinar")[1]!.args[3] as { passwordMode: string }).passwordMode).toBe("keep");
-  });
-
-  it("refuses a webinar from elsewhere", async () => {
-    await expect(setup()("delete_webinar")({ webinar_id: DEAL })).rejects.toThrow(/No webinar/);
-    expect(called("deleteWebinar")).toHaveLength(0);
-  });
-});

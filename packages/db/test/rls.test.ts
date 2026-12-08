@@ -4633,6 +4633,89 @@ describe("Library (docs/ONBOARDING-REVAMP.md §4, §9)", () => {
   });
 });
 
+describe("funnel types per agency (docs/ONBOARDING-REVAMP.md §9)", () => {
+  const F = {} as Record<"owner" | "staff" | "client" | "agency" | "sub", string>;
+  const phases: import("../src/schema").FunnelTemplatePhase[] = [{ name: "Build", dueAfter: "approval", dueDays: 5, tasks: [{ name: "Build the page", owner: "team" }, { name: "Approve it", owner: "client", isApproval: true, taskKey: "approve_copy" }] }];
+
+  beforeAll(async () => {
+    const { agencyMembers } = await import("../src/schema");
+    F.owner = await t.createUser("funnels-owner@example.com");
+    F.staff = await t.createUser("funnels-staff@example.com");
+    F.client = await t.createUser("funnels-client@example.com");
+    F.agency = await as(F.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Funnel Types Agency', 'funnel-types-agency') as id`))[0]!.id);
+    await t.admin.insert(agencyMembers).values({ agencyId: F.agency, userId: F.staff, role: "staff" });
+    await t.admin.execute(sql`update memberships set role_id = (select id from roles where key = 'agency_staff' and agency_id is null) where user_id = ${F.staff} and agency_id = ${F.agency}`);
+    [F.sub] = await as(F.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: F.agency, name: "Funnel Client" }).returning({ id: subAccounts.id })).map((r) => r.id) as [string]);
+    await as(F.owner, (tx) => tx.insert(subAccountMembers).values({ agencyId: F.agency, subAccountId: F.sub, userId: F.client, role: "user", modules: ["onboarding"] }));
+  });
+
+  const setType = (who: string, type: string | null) => as(who, (tx) => tx.execute(sql`select app.set_funnel_type(${F.sub}, ${type})`));
+
+  it("before the agency customises, accounts pick from the built-in list", async () => {
+    await setType(F.owner, "vsl_call");
+    expect(await pgError(setType(F.owner, "agency_workshop"))).toBe("22023");
+    expect(await pgError(setType(F.owner, "Not A Key"))).toBe("22023");
+  });
+
+  it("only people with Client delivery setup add and change types; keys and templates are checked; the team reads them", async () => {
+    const { agencyFunnelTypes } = await import("../src/schema");
+    const row = { agencyId: F.agency, key: "vsl_call", name: "VSL call", projectName: "VSL Call Funnel", template: phases };
+    expect(await pgError(as(F.staff, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    expect(await pgError(as(F.client, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.insert(agencyFunnelTypes).values(row)))).toBe("42501");
+    // New keys start with agency_ (built-in ones may be copied); names, builder type and the template are checked.
+    const bad = (patch: Record<string, unknown>) => pgError(as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values({ ...row, key: "agency_bad", ...patch } as typeof row)));
+    expect(await bad({ key: "workshop" })).toBe("22023");
+    expect(await bad({ name: " " })).toBe("22023");
+    expect(await bad({ builderType: "Not valid" })).toBe("22023");
+    expect(await bad({ template: [{ name: "", tasks: [] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", tasks: [{ name: "T", owner: "nobody" }] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", dueDays: 400, tasks: [] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", dueAfter: "launch", tasks: [] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", tasks: [{ name: "T", owner: "client", isOnboarding: true }] }] })).toBe("22023");
+    expect(await bad({ template: [{ name: "P", tasks: [{ name: "T", owner: "team", taskKey: "Bad Key" }] }] })).toBe("22023");
+    // The owner adds the built-in one and an own one; updated_by is the person.
+    const [vsl] = await as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values(row).returning());
+    expect(vsl!.updatedBy).toBe(F.owner);
+    await as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values({ ...row, key: "agency_workshop", name: "Workshop", projectName: "Workshop Funnel", position: 1 }));
+    expect(await pgError(as(F.owner, (tx) => tx.insert(agencyFunnelTypes).values({ ...row, key: "agency_workshop" })))).toBe("23505");
+    // A key never changes (the column can't even be updated); renaming changes the name.
+    expect(await pgError(as(F.owner, (tx) => tx.update(agencyFunnelTypes).set({ key: "agency_other" }).where(eq(agencyFunnelTypes.id, vsl!.id))))).toBe("42501");
+    expect(await pgError(t.admin.update(agencyFunnelTypes).set({ key: "agency_other" }).where(eq(agencyFunnelTypes.id, vsl!.id)))).toBe("22023");
+    expect(await as(F.owner, (tx) => tx.update(agencyFunnelTypes).set({ name: "VSL booking" }).where(eq(agencyFunnelTypes.id, vsl!.id)).returning())).toHaveLength(1);
+    // The agency team reads them; the client and other agencies don't; staff can't change them; no deletes.
+    expect(await as(F.staff, (tx) => tx.select().from(agencyFunnelTypes).where(eq(agencyFunnelTypes.agencyId, F.agency)))).toHaveLength(2);
+    expect(await as(F.client, (tx) => tx.select().from(agencyFunnelTypes))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(agencyFunnelTypes).where(eq(agencyFunnelTypes.agencyId, F.agency)))).toEqual([]);
+    expect(await as(F.staff, (tx) => tx.update(agencyFunnelTypes).set({ name: "X" }).where(eq(agencyFunnelTypes.agencyId, F.agency)).returning())).toEqual([]);
+    expect(await pgError(as(F.owner, (tx) => tx.delete(agencyFunnelTypes).where(eq(agencyFunnelTypes.id, vsl!.id))))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(agencyFunnelTypes)))).toBe("42501");
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'agency_funnel_types' and agency_id = ${F.agency} and actor_user_id = ${F.owner}`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(3);
+  });
+
+  it("once customised, accounts pick the agency's live types; the account keeps an archived one; everyone in the account reads its name", async () => {
+    const { agencyFunnelTypes } = await import("../src/schema");
+    // Built-in keys the agency didn't copy are gone; its own key works.
+    expect(await pgError(setType(F.owner, "cam"))).toBe("22023");
+    await setType(F.owner, "agency_workshop");
+    const name = (who: string) => as(who, (tx) => tx.execute<{ name: string | null }>(sql`select app.funnel_type_name(${F.sub}) as name`)).then((r) => r[0]!.name);
+    expect(await name(F.client)).toBe("Workshop");
+    expect(await name(F.staff)).toBe("Workshop");
+    expect(await name(ids.ownerB)).toBeNull();
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.funnel_type_name(${F.sub})`)))).toBe("42501");
+    // Archived: no new picks, but the account on it may keep it.
+    await as(F.owner, (tx) => tx.update(agencyFunnelTypes).set({ archivedAt: new Date() }).where(and(eq(agencyFunnelTypes.agencyId, F.agency), eq(agencyFunnelTypes.key, "agency_workshop"))));
+    await setType(F.owner, "agency_workshop");
+    await setType(F.owner, "vsl_call");
+    expect(await pgError(setType(F.owner, "agency_workshop"))).toBe("22023");
+    await setType(F.owner, null);
+    // Only people who can edit projects there set it.
+    expect(await pgError(setType(F.client, "vsl_call"))).toBe("42501");
+  });
+});
+
 describe("client onboarding intake", () => {
   it("the client and the team read and fill the answers; nobody else does", async () => {
     const { clientIntake } = await import("../src/schema");
@@ -5415,6 +5498,151 @@ describe("imported Word files (docs bucket, docs/DOCS.md \"Import and export\")"
       expect([await can(ids.clientUser, file, "docs.view"), await can(ids.clientUser, file, "docs.edit"), await can(ids.clientUser, file, "docs.delete")]).toEqual([true, true, false]);
     } finally {
       await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    }
+  });
+});
+
+describe("help articles (kb_articles, docs/SUPPORT.md)", () => {
+  it("everyone signed in reads published agency / account articles; drafts, admin articles and writes are for support staff", async () => {
+    const { kbArticles, platformAdmins } = await import("../src/schema");
+    const support = await t.createUser("kb-support@example.com");
+    const platformOnlyAdmin = await t.createUser("kb-admin@example.com");
+    await t.admin.insert(platformAdmins).values([{ userId: support, role: "support" }, { userId: platformOnlyAdmin, role: "admin" }]);
+    const article = (slug: string, audience: string, published = true) => ({ slug, title: slug, audience, published, bodyMd: `About ${slug}` });
+    // Staff write (and are recorded as the writer, whatever the app sends).
+    await as(support, (tx) => tx.insert(kbArticles).values([article("kb-contacts", "account"), article("kb-clients", "agency"), article("kb-admin", "admin"), article("kb-draft", "account", false)]));
+    const [row] = await t.admin.select().from(kbArticles).where(eq(kbArticles.slug, "kb-contacts"));
+    expect([row!.createdBy, row!.updatedBy]).toEqual([support, support]);
+    const slugs = async (user: string) => (await as(user, (tx) => tx.select({ slug: kbArticles.slug }).from(kbArticles))).map((r) => r.slug).filter((s) => s.startsWith("kb-")).sort();
+    expect(await slugs(ids.clientUser)).toEqual(["kb-clients", "kb-contacts"]);
+    expect(await slugs(ids.ownerB)).toEqual(["kb-clients", "kb-contacts"]);
+    expect(await slugs(support)).toEqual(["kb-admin", "kb-clients", "kb-contacts", "kb-draft"]);
+    expect(await slugs(platformOnlyAdmin)).toEqual(["kb-admin", "kb-clients", "kb-contacts", "kb-draft"]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(kbArticles)))).toBe("42501");
+    // Customers and agency owners can't write; their updates and deletes touch nothing.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(kbArticles).values(article("kb-mine", "account"))))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.update(kbArticles).set({ title: "Hacked" }).where(eq(kbArticles.slug, "kb-contacts")).returning())).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.delete(kbArticles).where(eq(kbArticles.slug, "kb-contacts")).returning())).toEqual([]);
+    // Staff edit and delete; the creator stays.
+    await as(platformOnlyAdmin, (tx) => tx.update(kbArticles).set({ title: "Contacts", createdBy: platformOnlyAdmin }).where(eq(kbArticles.slug, "kb-contacts")));
+    const [edited] = await t.admin.select().from(kbArticles).where(eq(kbArticles.slug, "kb-contacts"));
+    expect([edited!.title, edited!.createdBy, edited!.updatedBy]).toEqual(["Contacts", support, platformOnlyAdmin]);
+    expect(await as(support, (tx) => tx.delete(kbArticles).where(eq(kbArticles.slug, "kb-draft")).returning())).toHaveLength(1);
+    // Search runs over title, summary and body; staff roles are checked; actions are audited.
+    const found = await as(ids.clientUser, (tx) => tx.select({ slug: kbArticles.slug }).from(kbArticles).where(sql`${kbArticles.search} @@ websearch_to_tsquery('english', 'clients')`));
+    expect(found.map((r) => r.slug)).toEqual(["kb-clients"]);
+    expect(await pgError(t.admin.insert(platformAdmins).values({ userId: ids.clientAdmin, role: "boss" }))).toBe("23514");
+    expect((await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "kb_articles"), eq(auditLog.actorUserId, platformOnlyAdmin)))).length).toBe(1);
+    await t.admin.delete(platformAdmins).where(sql`${platformAdmins.userId} in (${support}, ${platformOnlyAdmin})`);
+  });
+});
+
+describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
+  it("customers raise and read their tickets, staff answer; notes, email and the support team are checked", async () => {
+    const { platformAdmins, supportThreads, supportMessages, supportNotifications, agencySupportSettings } = await import("../src/schema");
+    const staff = await t.createUser("support-agent@example.com");
+    const admin = await t.createUser("support-admin@example.com");
+    const owner = await t.createUser("support-owner@example.com");
+    await t.admin.insert(platformAdmins).values([{ userId: staff, role: "support" }, { userId: admin, role: "admin" }, { userId: owner, role: "owner" }]);
+    const one = async <T,>(user: string, q: ReturnType<typeof sql>) => (await as(user, (tx) => tx.execute<T & Record<string, unknown>>(q)))[0]!;
+    const open = (user: string, agency: string, sub: string | null, subject: string) =>
+      one<{ id: string }>(user, sql`select app.support_open_ticket(${agency}::uuid, ${sub}::uuid, ${subject}, 'It does not work', 'normal', 'app') as id`).then((r) => r.id);
+    try {
+      // Every platform role is support staff; customers aren't.
+      const isStaff = async (u: string) => (await one<{ staff: boolean }>(u, sql`select app.is_support_staff() as staff`)).staff;
+      expect([await isStaff(staff), await isStaff(admin), await isStaff(ids.ownerA)]).toEqual([true, true, false]);
+
+      // Who can raise one: a client account's people for that account, the agency team for the agency and its clients.
+      const ticket = await open(ids.clientUser, ids.agencyA, ids.subA1, "Can't import contacts");
+      const agencyTicket = await open(ids.ownerA, ids.agencyA, null, "Billing question");
+      expect(await pgError(open(ids.clientUser, ids.agencyA, ids.subA2, "x"))).toBe("42501");
+      expect(await pgError(open(ids.clientUser, ids.agencyA, null, "x"))).toBe("42501");
+      expect(await pgError(open(ids.ownerB, ids.agencyA, null, "x"))).toBe("42501");
+      expect(await pgError(open(ids.ownerB, ids.agencyB, ids.subA1, "x"))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.insert(supportThreads).values({ agencyId: ids.agencyA, subject: "direct" })))).toBe("42501");
+
+      // Who sees it: the requester, the client account's admins, the agency's managers and support staff.
+      const seen = async (u: string) => (await as(u, (tx) => tx.select({ id: supportThreads.id }).from(supportThreads))).map((r) => r.id).sort();
+      expect(await seen(ids.clientUser)).toEqual([ticket]);
+      expect(await seen(ids.clientAdmin)).toEqual([ticket]);
+      expect(await seen(ids.ownerA)).toEqual([ticket, agencyTicket].sort());
+      expect(await seen(ids.ownerB)).toEqual([]);
+      expect((await seen(staff)).filter((id) => [ticket, agencyTicket].includes(id)).sort()).toEqual([ticket, agencyTicket].sort());
+      expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(supportThreads)))).toBe("42501");
+
+      // Every staff member hears about a new ticket.
+      const notices = await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, ticket));
+      expect(notices.map((n) => n.staffId)).toEqual(expect.arrayContaining([staff, admin, owner]));
+      expect(notices.map((n) => n.staffId)).not.toContain(ids.clientUser);
+
+      // Customers can't answer as staff; staff notes stay with staff; a reply takes the ticket and waits on the customer.
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.support_staff_reply(${ticket}::uuid, 'hi', false, null, 'app')`)))).toBe("42501");
+      await as(staff, (tx) => tx.execute(sql`select app.support_staff_reply(${ticket}::uuid, 'Checking the file', true, null, 'app')`));
+      await as(staff, (tx) => tx.execute(sql`select app.support_staff_reply(${ticket}::uuid, 'Fixed, try again', false, null, 'app')`));
+      const bodies = async (u: string) => (await as(u, (tx) => tx.select({ body: supportMessages.body }).from(supportMessages).where(eq(supportMessages.threadId, ticket)).orderBy(supportMessages.createdAt))).map((m) => m.body);
+      expect(await bodies(ids.clientUser)).toEqual(["It does not work", "Fixed, try again"]);
+      expect(await bodies(admin)).toEqual(["It does not work", "Checking the file", "Fixed, try again"]);
+      const [afterReply] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
+      expect([afterReply!.status, afterReply!.assignedTo]).toEqual(["pending", staff]);
+      expect((await t.admin.select().from(supportNotifications).where(and(eq(supportNotifications.threadId, ticket), eq(supportNotifications.staffId, staff))))[0]!.readAt).not.toBeNull();
+
+      // The customer's reply reopens it and tells the person it's assigned to; others can't reply on it.
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_customer_reply(${ticket}::uuid, 'Works now, one more thing', 'app')`));
+      expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.support_customer_reply(${ticket}::uuid, 'hi', 'app')`)))).toBe("42501");
+      const [reopened] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
+      expect(reopened!.status).toBe("open");
+      const unread = await t.admin.select().from(supportNotifications).where(and(eq(supportNotifications.threadId, ticket), sql`read_at is null`));
+      expect(unread.map((n) => [n.staffId, n.kind]).find(([s]) => s === staff)).toEqual([staff, "customer_reply"]);
+
+      // Assignment is to support staff only; status and priority are staff-only too.
+      expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.support_update_thread(${ticket}::uuid, null, null, true, ${ids.ownerA}::uuid)`)))).toBe("22023");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.support_update_thread(${ticket}::uuid, 'solved', null, false, null)`)))).toBe("42501");
+      await as(staff, (tx) => tx.execute(sql`select app.support_update_thread(${ticket}::uuid, 'solved', 'high', true, ${admin}::uuid)`));
+      const [solved] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
+      expect([solved!.status, solved!.priority, solved!.assignedTo, solved!.solvedAt !== null]).toEqual(["solved", "high", admin, true]);
+
+      // People names: customers see their own threads' names only.
+      const people = async (u: string) => as(u, (tx) => tx.execute<{ thread_id: string; requester_email: string }>(sql`select * from app.support_thread_people(array[${ticket}::uuid, ${agencyTicket}::uuid])`));
+      expect((await people(ids.clientUser)).map((p) => p.requester_email)).toEqual(["client-user@example.com"]);
+      expect((await people(staff)).length).toBe(2);
+
+      // Email: the jobs tick claims the new-ticket copies and the staff reply once; replies by email thread back.
+      expect(await pgError(as(staff, (tx) => tx.execute(sql`select * from app.support_email_claim(50)`)))).toBe("42501");
+      const claimed = await withService(t.admin, (tx) => tx.execute<{ message_id: string; thread_id: string; kind: string; to_email: string }>(sql`select * from app.support_email_claim(50)`));
+      const mine = claimed.filter((c) => c.thread_id === ticket);
+      expect(mine.map((c) => [c.kind, c.to_email])).toEqual([["opened", "client-user@example.com"], ["reply", "client-user@example.com"]]);
+      expect((await withService(t.admin, (tx) => tx.execute(sql`select * from app.support_email_claim(50)`))).length).toBe(0);
+      await withService(t.admin, (tx) => tx.execute(sql`select app.support_email_sent(${mine[1]!.message_id}::uuid, '<support.1@help.example.com>')`));
+      const record = (from: string, id: string) =>
+        withService(t.admin, (tx) => tx.execute<{ r: string }>(sql`select app.support_record_email(${ticket}::uuid, ${from}, 'Thanks!', ${id}) as r`)).then((r) => r[0]!.r);
+      expect(await record("Client-User@example.com", "<a@mail>")).toBe("customer");
+      expect(await record("client-user@example.com", "<a@mail>")).toBe("duplicate");
+      expect(await record("owner-b@example.com", "<b@mail>")).toBe("unknown_sender");
+      expect(await record("support-agent@example.com", "<c@mail>")).toBe("staff");
+      const [byEmail] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
+      expect(byEmail!.status).toBe("pending");
+
+      // An agency that answers its own clients turns ASR support off for them; the agency team can still raise tickets.
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(agencySupportSettings).values({ agencyId: ids.agencyA, clientSupport: "off" })))).toBe("42501");
+      await as(ids.ownerA, (tx) => tx.insert(agencySupportSettings).values({ agencyId: ids.agencyA, clientSupport: "off" }));
+      expect(await pgError(open(ids.clientUser, ids.agencyA, ids.subA1, "x"))).toBe("42501");
+      expect(typeof (await open(ids.ownerA, ids.agencyA, ids.subA1, "For my client"))).toBe("string");
+      await t.admin.delete(agencySupportSettings).where(eq(agencySupportSettings.agencyId, ids.agencyA));
+
+      // The support team: the platform owner adds and removes people; owners can't be changed here.
+      expect(await pgError(as(admin, (tx) => tx.execute(sql`select app.platform_set_staff('client-admin@example.com', 'support')`)))).toBe("42501");
+      await as(owner, (tx) => tx.execute(sql`select app.platform_set_staff('Client-Admin@example.com', 'support')`));
+      expect((await t.admin.select().from(platformAdmins).where(eq(platformAdmins.userId, ids.clientAdmin)))[0]!.role).toBe("support");
+      expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.platform_set_staff('support-owner@example.com', 'admin')`)))).toBe("22023");
+      expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.platform_set_staff('nobody@example.com', 'support')`)))).toBe("22023");
+      await as(owner, (tx) => tx.execute(sql`select app.platform_remove_staff(${ids.clientAdmin}::uuid)`));
+      expect(await t.admin.select().from(platformAdmins).where(eq(platformAdmins.userId, ids.clientAdmin))).toEqual([]);
+      const staffList = await as(staff, (tx) => tx.execute<{ email: string }>(sql`select * from app.support_staff_list()`));
+      expect(staffList.map((s) => s.email).filter((e) => e.startsWith("support-")).sort()).toEqual(["support-admin@example.com", "support-agent@example.com", "support-owner@example.com"]);
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.support_staff_list()`)))).toBe("42501");
+    } finally {
+      await t.admin.delete(supportThreads).where(eq(supportThreads.agencyId, ids.agencyA));
+      await t.admin.delete(platformAdmins).where(sql`${platformAdmins.userId} in (${staff}, ${admin}, ${owner}, ${ids.clientAdmin})`);
     }
   });
 });
