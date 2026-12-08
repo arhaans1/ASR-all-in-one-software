@@ -56,6 +56,8 @@ vi.mock("@asr/core", async (importOriginal) => {
       { id: "s1", lessonId: "l1", lessonTitle: "Step 1", contactId: "k", name: "Asha", email: null, answer: "Done", status: "submitted", feedback: null, submittedAt: new Date(), reviewedAt: null },
       { id: "s2", lessonId: "l1", lessonTitle: "Step 1", contactId: "k2", name: "Ravi", email: null, answer: "Ok", status: "approved", feedback: null, submittedAt: new Date(), reviewedAt: new Date() },
     ],
+    courseProgress: async () => ({ students: 4, started: 3, finished: 1, average: 0.41666, lessons: [{ id: "l1", title: "Intro", moduleTitle: "M1", done: 3 }] }),
+    courseQuizResults: async () => [{ lessonId: "l1", lessonTitle: "Intro", contactId: "c", name: "Asha", email: null, attempts: 2, best: 80, passed: true, lastAt: new Date() }],
     listCourseComments: async () => [{ id: "t1", lessonId: "l1", lessonTitle: "Intro", body: "Great!", createdAt: new Date(), author: { name: "Asha", team: false, contactId: "c" }, replies: [] }],
     replyToLessonComment: async (_tx: unknown, scope: { subAccountId: string }, id: string, text: string) => (calls.push(["reply", scope.subAccountId, id, text]), "r1"),
     deleteLessonComment: async (_tx: unknown, sub: string, id: string) => void calls.push(["deleteComment", sub, id]),
@@ -186,6 +188,21 @@ describe("MCP assignment review tools", () => {
   it("approves or asks for changes", async () => {
     await setup("admin")("review_assignment")({ submission_id: "11111111-1111-4111-8111-111111111111", decision: "changes", feedback: "Add an example" });
     expect(calls[0]).toEqual(["review", SUB, "11111111-1111-4111-8111-111111111111", { status: "changes", feedback: "Add an example" }]);
+  });
+});
+
+describe("MCP course progress", () => {
+  beforeEach(() => {
+    course = { id: COURSE, title: "Course", status: "published", description: null, coverImageUrl: null, modules: [], lessons: [], group: null };
+  });
+
+  it("returns progress, drop-off per lesson and quiz results with the Progress tab link", async () => {
+    const out = (await setup("user")("get_course_progress")({ course_id: COURSE })) as { average: number; lessons: unknown[]; quizResults: { best: number }[]; url: string };
+    expect(out.average).toBe(0.417);
+    expect(out.lessons).toHaveLength(1);
+    expect(out.quizResults[0]!.best).toBe(80);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/courses/${COURSE}?tab=progress`);
+    await expect(setup("user")("get_course_progress")({ course_id: SUB })).rejects.toThrow(/No course/);
   });
 });
 

@@ -121,6 +121,12 @@ the module and lesson ids.
 | `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
 | `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
 
+### Progress and quiz results
+
+| Tool | What it does |
+|---|---|
+| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, each student's best quiz result per quiz (up to 500), and the Progress tab link. Needs Courses. |
+
 ### Lesson comments
 
 | Tool | What it does |
@@ -424,6 +430,14 @@ Read-only; needs Reporting, and counts only what the person can see in Calendars
 | Tool | What it does |
 |---|---|
 | `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
+
+## Pipeline report
+
+Read-only; needs Reporting, and counts only the deals the person can see (docs/REPORTING.md "Pipeline").
+
+| Tool | What it does |
+|---|---|
+| `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
 ## Conversation and email reports
 

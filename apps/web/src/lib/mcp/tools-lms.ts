@@ -7,6 +7,8 @@ import {
   createCourse,
   createCourseGroup,
   courseAssignmentSubmissions,
+  courseProgress,
+  courseQuizResults,
   deleteLessonComment,
   getCommunity,
   getCourse,
@@ -380,5 +382,28 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  // ── Progress and quiz results (docs/COURSES.md "Progress", "Quizzes") ──
+  tool(
+    "get_course_progress",
+    "A course's progress: students with access now, how many started and finished, the average progress, how many finished each lesson in course order (where students drop off), and each student's best result on each quiz (attempts, best score, passed). Needs Courses.",
+    { ...subArg, course_id: z.uuid() },
+    async ({ sub_account_id, course_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getCourse(tx, sub, course_id))) throw new UserFacingError("No course with that id (list_courses shows them).");
+        const [progress, quizzes] = await Promise.all([courseProgress(tx, course_id), courseQuizResults(tx, course_id)]);
+        return {
+          ...progress,
+          average: progress.average == null ? null : Math.round(progress.average * 1000) / 1000,
+          quizResults: quizzes.slice(0, 500),
+          url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=progress`,
+        };
+      });
+    },
+    { readOnly: true },
   );
 }

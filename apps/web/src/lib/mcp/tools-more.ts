@@ -15,6 +15,8 @@ import {
   appRoas,
   buildAdsReport,
   appointmentReport,
+  pipelineReport,
+  stageConversion,
   teamReport,
   customReportParams,
   customReportSchema,
@@ -303,6 +305,28 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         totals: money(r.totals),
         outcomes: { ...r.outcomes, wonValue: rupees(r.outcomes.wonValue) },
         url: `${ctx.origin}/s/${sub}/reporting/attribution?days=${r.days}&model=${r.model}&by=${r.group}`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_pipeline_report",
+    "How deals move through one of a client account's pipelines over 7, 30 or 90 days (GoHighLevel's stage conversion report): for each stage, the deals that reached it in the range and their value, how many moved on to a later stage or were won (conversion), the average days in the stage, and the open deals there now (money in rupees); plus deals won in the range. Defaults to the first pipeline; the answer lists them all.",
+    { ...subArg, pipeline_id: z.uuid().optional(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, pipeline_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => pipelineReport(tx, sub, reportDays(days), pipeline_id));
+      if (pipeline_id && r.pipelineId !== pipeline_id) throw new UserFacingError("No pipeline with that id (list_pipelines shows them).");
+      return {
+        ...r,
+        stages: r.stages.map((st) => {
+          const c = stageConversion(st);
+          return { ...st, conversion: c == null ? null : Math.round(c * 1000) / 1000 };
+        }),
+        url: `${ctx.origin}/s/${sub}/reporting/pipeline?days=${r.days}${r.pipelineId ? `&pipeline=${r.pipelineId}` : ""}`,
       };
     },
     { readOnly: true },

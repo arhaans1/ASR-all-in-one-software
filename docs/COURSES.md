@@ -54,7 +54,7 @@ The course's **Progress** tab (GHL's course analytics): students with access now
 least one lesson), how many **finished** every lesson, and the **average progress**; then every lesson in course order
 with how many of those students finished it and the share, so a big drop shows where students stop. Students whose
 access was removed or ended don't count. Code: `courseProgress` in `packages/core/src/courses.ts` (read as the signed-in
-person: Courses module).
+person: Courses module). MCP: `get_course_progress` (with quiz results; docs/MCP-TOOLS.md "Progress and quiz results").
 
 ## Unlock at a level
 
