@@ -17,7 +17,7 @@ export default async function AgencyTicketsPage({ params }: { params: Promise<{ 
   const { agencyId } = await params;
   const access = await requireAgency(agencyId);
   const { threads, clientSupport } = await asUser(async (tx, user) => ({
-    threads: await listSupportThreads(tx, user.sub, { agencyId, kind: "ticket", limit: 200 }),
+    threads: await listSupportThreads(tx, user.sub, { agencyId, kind: "customer", limit: 200 }),
     clientSupport: await getClientSupport(tx, agencyId),
   }));
   const base = `/agency/${agencyId}/help/tickets`;

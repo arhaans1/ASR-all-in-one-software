@@ -81,7 +81,11 @@ function toArticle(r: Row): KbArticle {
  * Articles matching a search (title first, then summary, then body), or every article in help-center order without a
  * query. Only what the person may read comes back (drafts and admin articles: support staff only).
  */
-export async function searchKbArticles(tx: UserTx, query: string, opts: { audiences?: KbAudience[]; limit?: number } = {}): Promise<KbSearchResult[]> {
+export async function searchKbArticles(
+  tx: UserTx,
+  query: string,
+  opts: { audiences?: KbAudience[]; limit?: number; /** Match articles with any of the words (the chat's fallback for long questions). */ anyWord?: boolean } = {},
+): Promise<KbSearchResult[]> {
   const q = query.trim().slice(0, 200);
   const limit = Math.max(1, Math.min(opts.limit ?? 50, 200));
   const audiences = opts.audiences?.length ? opts.audiences : [...KB_AUDIENCES];
@@ -99,10 +103,11 @@ export async function searchKbArticles(tx: UserTx, query: string, opts: { audien
     const rows = await tx.select(cols).from(kbArticles).where(inArray(kbArticles.audience, audiences)).orderBy(asc(kbArticles.audience), asc(kbArticles.position), asc(kbArticles.title)).limit(limit);
     return rows.map((r) => ({ ...r, audience: r.audience as KbAudience, snippet: r.summary }));
   }
-  const tsq = sql`websearch_to_tsquery('english', ${q})`;
-  // A prefix match on the last word too, so "autom" finds automations while typing.
   const words = q.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  const prefix = words.length ? sql`to_tsquery('english', ${words.map((w, i) => (i === words.length - 1 ? `${w}:*` : w)).join(" & ")})` : null;
+  if (opts.anyWord && !words.length) return [];
+  const tsq = opts.anyWord ? sql`to_tsquery('english', ${words.slice(0, 30).join(" | ")})` : sql`websearch_to_tsquery('english', ${q})`;
+  // A prefix match on the last word too, so "autom" finds automations while typing.
+  const prefix = words.length && !opts.anyWord ? sql`to_tsquery('english', ${words.map((w, i) => (i === words.length - 1 ? `${w}:*` : w)).join(" & ")})` : null;
   const match = prefix ? sql`(${kbArticles.search} @@ ${tsq} or ${kbArticles.search} @@ ${prefix})` : sql`${kbArticles.search} @@ ${tsq}`;
   const both = prefix ? sql`(${tsq} || ${prefix})` : tsq;
   const rank = sql<number>`ts_rank(${kbArticles.search}, ${both})`;

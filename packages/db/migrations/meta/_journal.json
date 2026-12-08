@@ -3239,7 +3239,14 @@
     {
       "idx": 462,
       "version": "7",
-      "when": 1796700976267,
+      "when": 1796703446404,
+      "tag": "0810_support_chat_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 463,
+      "version": "7",
+      "when": 1796703447404,
       "tag": "0635_team_members_people",
       "breakpoints": true
     }

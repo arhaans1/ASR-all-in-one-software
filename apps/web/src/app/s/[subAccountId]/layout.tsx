@@ -2,6 +2,7 @@ import {
   canManage,
   isPaused,
   listTeamNotifications,
+  supportCanOpen,
   menuLinkUrl,
   MODULES,
   modulePath,
@@ -50,6 +51,8 @@ export default async function SubAccountLayout({
     ).catch(() => []),
   );
   const ctx = await requireSubAccount(subAccountId);
+  // The Help chat, for people who can contact ASR support from here (the agency may support its clients itself).
+  const supportLoad = startLoading(asUser((tx) => supportCanOpen(tx, ctx.agency.id, subAccountId)).catch(() => false));
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
   // The Library follows Project Studio (or Pages & websites, Conversations or Automations, the first one shown), else
@@ -239,6 +242,7 @@ export default async function SubAccountLayout({
       }}
       currentHref={base}
       branding={ctx.agency.branding}
+      support={(await supportLoad()) ? { agencyId: ctx.agency.id, subAccountId, helpBase: `${base}/help` } : null}
     >
       {lockedOut ? (
         <div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-surface p-6 text-center shadow-xs">
