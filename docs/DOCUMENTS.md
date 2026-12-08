@@ -412,6 +412,6 @@ their **My account** page, like GoHighLevel's client portal billing tab:
 - Signatures are stored as on forms: `signature:v1:` plus an SVG path (`@asr/core/form-signature`). The signer's name,
   time and IP are kept.
 - MCP connector: `list_documents`, `get_document`, `create_document` and `update_document` (with `payment_link`), `send_document` (email,
-  WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `get_document_settings` and
+  WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `request_payment` (a one-line invoice for any amount, sent, with its link: docs/CONVERSATIONS.md "Request a payment"), `get_document_settings` and
   `update_document_settings`, and the template tools ("Templates" above). Amounts in results are in paise; prices passed in are in rupees.
 
