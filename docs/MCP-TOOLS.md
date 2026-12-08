@@ -667,3 +667,12 @@ never hand out keys they don't hold. Nobody changes their own access.
 |---|---|
 | `get_agency_settings` | The agency's name, brand colour, logo, Meta Business ID and onboarding welcome video. |
 | `update_agency_settings` | Agency owners change the name, brand colour (dark enough for white text), Meta Business ID or welcome video (`""` removes those two); the rest stays. |
+
+## Agency team, field order and community posts
+
+| Tool | What it does |
+|---|---|
+| `set_agency_member_role` | Agency owners make someone on the team an owner or staff (at least one owner stays). |
+| `remove_agency_member` | Agency owners remove someone else from the agency team. |
+| `reorder_custom_fields` | Puts custom fields in the order of the keys given; other fields keep their places. |
+| `delete_community_post` | Deletes a community post with its comments and uploaded image (moderators or its writer). |
