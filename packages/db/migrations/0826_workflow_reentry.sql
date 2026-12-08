@@ -1,0 +1,2 @@
+ALTER TABLE "workflows" ADD COLUMN "allow_reentry" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+CREATE INDEX "workflow_enrollments_contact_idx" ON "workflow_enrollments" USING btree ("workflow_id","contact_id");

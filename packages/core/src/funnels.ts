@@ -2,8 +2,10 @@ import { customValues, forms, funnelSteps, funnels, pages, pipelineStages, pipel
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
+import { copyName } from "./duplicates";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { createForm, setFormStatus } from "./forms";
+import { newInboundKey } from "./inbound-webhook";
 import { TEMPLATES } from "./funnel-templates";
 import type { ChecklistItem, FunnelTemplate, TemplateContext, TemplateIds } from "./funnel-templates/types";
 import {
@@ -543,6 +545,143 @@ export async function deleteFunnel(tx: UserTx, subAccountId: string, funnelId: s
   try {
     const rows = await tx.delete(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Replaces every copied id (and old page address) in a JSON value: uuids are unique, so a plain swap is safe. */
+function swapIds<T>(value: T, ids: Map<string, string>, paths: [RegExp, string][]): T {
+  if (value === null || value === undefined) return value;
+  let json = JSON.stringify(value);
+  for (const [from, to] of ids) json = json.split(from).join(to);
+  for (const [re, to] of paths) json = json.replace(re, to);
+  return JSON.parse(json) as T;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * "Duplicate funnel" (GHL's Clone, docs/FUNNELS.md "Duplicating a funnel"): a draft copy in the same client account,
+ * named "<name> (copy)", with its own pipeline (same stages), linked webinar (same room, video and interactions, its
+ * time from the settings), forms (paused), pages (drafts at addresses based on the new name), automations (drafts) and
+ * steps, in the same order. Ids, and links to the original's pages, are swapped everywhere in the copies (page sections,
+ * popups, form redirects, automation triggers and messages). Settings and tracking come along; the checklist starts
+ * again. Contacts, deals, submissions, stats and A/B tests stay with the original. All as the signed-in admin (RLS).
+ */
+export async function duplicateFunnel(tx: UserTx, scope: Scope, funnelId: string): Promise<{ id: string; name: string }> {
+  const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
+  if (!f) throw new UserFacingError("That funnel no longer exists.");
+  try {
+    const usage = await getAgencyUsage(tx, scope.agencyId);
+    const limit = FUNNEL_LIMITS[usage.plan];
+    const names = (await tx.select({ name: funnels.name }).from(funnels).where(eq(funnels.subAccountId, scope.subAccountId))).map((r) => r.name);
+    if (limit !== null && names.length >= limit) throw new UserFacingError(`Your plan allows ${limit} funnels per client account. Ask your platform admin to upgrade.`);
+    const name = await uniqueFunnelName(tx, scope.subAccountId, copyName(f.name, names, 80));
+    const settings = parseFunnelSettings(f.settings);
+    const base = { agencyId: scope.agencyId, subAccountId: scope.subAccountId };
+    const assets: FunnelAssets = f.assets ?? {};
+    const ids = new Map<string, string>();
+
+    const [row] = await tx.insert(funnels).values({ ...base, name, type: f.type, settings: f.settings, createdBy: scope.userId }).returning({ id: funnels.id });
+    const newId = row!.id;
+    ids.set(f.id, newId);
+
+    // Pipeline: a new one with the same stages, in order.
+    if (assets.pipelineId) {
+      const old = await tx.select({ id: pipelineStages.id, name: pipelineStages.name }).from(pipelineStages).where(eq(pipelineStages.pipelineId, assets.pipelineId)).orderBy(asc(pipelineStages.position));
+      if (old.length) {
+        const pipelineId = await createPipeline(tx, base, { name, stages: old.map((s) => s.name) });
+        ids.set(assets.pipelineId, pipelineId);
+        const fresh = await tx.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId)).orderBy(asc(pipelineStages.position));
+        old.forEach((s, i) => fresh[i] && ids.set(s.id, fresh[i]!.id));
+      }
+    }
+
+    // Webinar: a new one from the settings, with the original's room, video, interactions and replay.
+    if (assets.webinarId) {
+      const [w] = await tx.select().from(webinars).where(eq(webinars.id, assets.webinarId));
+      if (w) {
+        const webinarId = await createLinkedWebinar(tx, scope, name, settings);
+        await tx
+          .update(webinars)
+          .set({ description: w.description, videoUrl: w.videoUrl, room: w.room, interactions: w.interactions, pitchAtSeconds: w.pitchAtSeconds, replayHours: w.replayHours, tags: w.tags })
+          .where(eq(webinars.id, webinarId));
+        ids.set(w.id, webinarId);
+      }
+    }
+
+    // Forms (paused until the copy is published), renamed after the new funnel.
+    const prefix = (old: string) => (old.startsWith(`${f.name}: `) ? `${name}: ${old.slice(f.name.length + 2)}` : `${name}: ${old}`).slice(0, 120);
+    const formRows = assets.formIds?.length ? await tx.select().from(forms).where(and(eq(forms.subAccountId, scope.subAccountId), inArray(forms.id, assets.formIds))) : [];
+    for (const form of formRows) {
+      const id = await createForm(tx, scope, prefix(form.name), { fields: form.fields as never, settings: form.settings as never });
+      await setFormStatus(tx, scope.subAccountId, id, "paused");
+      ids.set(form.id, id);
+    }
+
+    // Pages: drafts at addresses based on the new name ("march-class" → "march-class-copy", "march-class-copy-thank-you").
+    const steps = await tx.select().from(funnelSteps).where(eq(funnelSteps.funnelId, f.id)).orderBy(asc(funnelSteps.position), asc(funnelSteps.createdAt));
+    const pageIds = steps.map((s) => s.pageId).filter((id): id is string => !!id);
+    const pageRows = pageIds.length ? await tx.select().from(pages).where(and(eq(pages.subAccountId, scope.subAccountId), inArray(pages.id, pageIds))) : [];
+    const firstSlug = pageRows.find((p) => p.id === steps.find((s) => s.pageId)?.pageId)?.slug;
+    const newBase = slugify(name).slice(0, 50) || "funnel";
+    const [perm] = await tx.execute<{ ok: boolean }>(sql`select app.can(${scope.subAccountId}::uuid, 'funnels.custom_code') as ok`);
+    const slugs = new Map<string, string>();
+    const copied: { id: string; content: unknown }[] = [];
+    for (const p of pageRows) {
+      const wanted = firstSlug && (p.slug === firstSlug || p.slug.startsWith(`${firstSlug}-`)) ? `${newBase}${p.slug.slice(firstSlug.length)}` : `${p.slug}-copy`;
+      const slug = await uniqueSlug(tx, scope.subAccountId, wanted);
+      const { headCode: _h, bodyCode: _b, ...rest } = (p.content ?? {}) as PageContent;
+      const created = await createPage(tx, scope, { title: prefix(p.title), slug, content: (perm?.ok ? p.content : rest) as PageContent });
+      ids.set(p.id, created.id);
+      slugs.set(p.slug, created.slug);
+      copied.push({ id: created.id, content: perm?.ok ? p.content : rest });
+    }
+    // Links to the original's pages (form redirects, buttons, messages) point at the copies.
+    const paths: [RegExp, string][] = [...slugs].map(([from, to]) => [new RegExp(`/p/${escapeRe(scope.subAccountId)}/${escapeRe(from)}(?=["?#/\\\\]|$)`, "g"), `/p/${scope.subAccountId}/${to}`]);
+
+    // Automations (drafts); a copy with the inbound webhook trigger gets its own key.
+    const wfRows = assets.workflowIds?.length ? await tx.select().from(workflows).where(and(eq(workflows.subAccountId, scope.subAccountId), inArray(workflows.id, assets.workflowIds))) : [];
+    const wfCopies: { id: string; trigger: unknown; steps: unknown; exitOn: unknown }[] = [];
+    for (const wf of wfRows) {
+      const inbound = (wf.trigger as { type?: unknown }).type === "inbound_webhook";
+      const [w] = await tx
+        .insert(workflows)
+        .values({ ...base, name: prefix(wf.name), status: "draft", trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn, folder: wf.folder, inboundKey: inbound ? newInboundKey() : null, createdBy: scope.userId })
+        .returning({ id: workflows.id });
+      ids.set(wf.id, w!.id);
+      wfCopies.push({ id: w!.id, trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn });
+    }
+
+    // Now every id is known: swap them in the copies.
+    for (const p of copied) await tx.update(pages).set({ content: swapIds(p.content, ids, paths) as PageContent }).where(eq(pages.id, p.id));
+    for (const form of formRows) await tx.update(forms).set({ settings: swapIds(form.settings, ids, paths) }).where(eq(forms.id, ids.get(form.id)!));
+    for (const w of wfCopies) {
+      await tx
+        .update(workflows)
+        .set({ trigger: swapIds(w.trigger, ids, paths) as never, steps: swapIds(w.steps, ids, paths) as never, exitOn: swapIds(w.exitOn, ids, paths) as never })
+        .where(eq(workflows.id, w.id));
+    }
+
+    // Steps, in the same order.
+    let position = 0;
+    for (const s of steps) {
+      await tx.insert(funnelSteps).values({
+        ...base,
+        funnelId: newId,
+        position: position++,
+        key: s.key,
+        name: s.name,
+        kind: s.kind,
+        pageId: s.pageId ? (ids.get(s.pageId) ?? null) : null,
+        refId: s.refId ? (ids.get(s.refId) ?? s.refId) : null,
+        url: s.url ? swapIds(s.url, ids, paths) : null,
+      });
+    }
+    await tx.update(funnels).set({ assets: swapIds(assets, ids, paths) }).where(eq(funnels.id, newId));
+    await syncFunnelFormRedirects(tx, scope.subAccountId, newId);
+    return { id: newId, name };
   } catch (error) {
     rethrow(error);
   }

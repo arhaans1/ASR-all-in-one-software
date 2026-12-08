@@ -104,12 +104,18 @@ async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
     }
     if (s.type === "wait") return { ...rest, id, amount: s.amount ?? 1, unit: s.unit ?? "days" };
     if (s.type === "if_else") {
-      const r = rest as { yes?: StepIn[]; no?: StepIn[] };
+      const r = rest as { yes?: StepIn[]; no?: StepIn[]; branches?: (Record<string, unknown> & { steps?: StepIn[] })[] };
       const yes = [];
       for (const x of r.yes ?? []) yes.push(await build(x));
+      const branches = [];
+      for (const [k, b] of (r.branches ?? []).entries()) {
+        const bs = [];
+        for (const x of b.steps ?? []) bs.push(await build(x));
+        branches.push({ ...b, id: typeof b.id === "string" && b.id ? b.id : `${id}_b${k + 1}`, steps: bs });
+      }
       const no = [];
       for (const x of r.no ?? []) no.push(await build(x));
-      return { ...rest, id, yes, no };
+      return { ...rest, id, yes, branches, no };
     }
     // Any other step: as the app stores it (checked below).
     return { ...rest, id };
@@ -214,6 +220,12 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
       .optional()
       .describe(`In order; replaces all steps. Every step type with an example and its fields:\n${stepReference()}`),
     exit_on: z.array(z.record(z.string(), z.unknown())).max(10).optional().describe("Goals that take a contact out early, e.g. [{ type: 'order_paid' }, { type: 'replied' }, { type: 'tag_added', tag: 'buyer' }]"),
+    allow_reentry: z.boolean().optional().describe("Whether a contact can go through it more than once (default true). false: a contact who already went through it once, whatever the outcome, isn't started again (test runs don't count)."),
+    send_window: z
+      .object({ days: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).min(1).max(7), from: z.string().default("09:00"), to: z.string().default("18:00") })
+      .nullable()
+      .optional()
+      .describe("Time window: its email and WhatsApp steps only send on these days between from and to ('HH:MM'; to may be '24:00') in the client account's time zone; a message reached outside it waits until the window opens. null: any time (the default)."),
   };
   /** The "Inbound webhook" trigger's URL, for the results below (null for other triggers). */
   const webhookUrl = async (sub: string, id: string, type: string) => {
@@ -221,9 +233,9 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     const info = await ctx.as((tx) => workflowInboundInfo(tx, sub, id));
     return info?.key ? { webhook_url: `${ctx.origin}/api/hooks/workflows/${info.key}`, webhook_note: "POST JSON or form fields with an email or phone; fields become {{webhook.<field>}} in the steps. Keep the URL private." } : {};
   };
-  type SeqArgs = { sub_account_id?: string; trigger?: Record<string, unknown>; steps?: StepIn[]; exit_on?: Record<string, unknown>[] };
+  type SeqArgs = { sub_account_id?: string; trigger?: Record<string, unknown>; steps?: StepIn[]; exit_on?: Record<string, unknown>[]; allow_reentry?: boolean; send_window?: { days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[]; from: string; to: string } | null };
 
-  const createRun = async ({ sub_account_id, name, trigger, steps, exit_on }: SeqArgs & { name: string }) => {
+  const createRun = async ({ sub_account_id, name, trigger, steps, exit_on, allow_reentry, send_window }: SeqArgs & { name: string }) => {
     const a = await editor(sub_account_id);
     const sub = a.scope.subAccountId;
     const stored = await toSteps(ctx, sub, steps ?? []);
@@ -231,12 +243,12 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     const goals = checkExitGoals(exit_on ?? []);
     const id = await ctx.as(async (tx) => {
       const wid = await createWorkflow(tx, a.scope, name);
-      await saveWorkflow(tx, sub, wid, { name, trigger: t, steps: stored, exitOn: goals });
+      await saveWorkflow(tx, sub, wid, { name, trigger: t, steps: stored, exitOn: goals, allowReentry: allow_reentry, sendWindow: send_window });
       return wid;
     });
     return { id, status: "draft", steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${id}`, ...(await webhookUrl(sub, id, t.type)), next: "Review it, then turn it on with set_workflow_status (ask the user first)." };
   };
-  const updateRun = async ({ sub_account_id, workflow_id, name, trigger, steps, exit_on }: SeqArgs & { workflow_id: string; name?: string }) => {
+  const updateRun = async ({ sub_account_id, workflow_id, name, trigger, steps, exit_on, allow_reentry, send_window }: SeqArgs & { workflow_id: string; name?: string }) => {
     const a = await editor(sub_account_id);
     const sub = a.scope.subAccountId;
     const wf = await ctx.as((tx) => getWorkflow(tx, sub, workflow_id));
@@ -244,14 +256,14 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     const stored = steps ? await toSteps(ctx, sub, steps) : wf.steps;
     const t = trigger ? checkTrigger(await resolveEmailTrigger(ctx, sub, trigger, { id: workflow_id, steps: stored })) : wf.trigger;
     const goals = exit_on ? checkExitGoals(exit_on) : wf.exitOn;
-    await ctx.as((tx) => saveWorkflow(tx, sub, workflow_id, { name: name ?? wf.name, trigger: t, steps: stored, exitOn: goals }));
+    await ctx.as((tx) => saveWorkflow(tx, sub, workflow_id, { name: name ?? wf.name, trigger: t, steps: stored, exitOn: goals, allowReentry: allow_reentry, sendWindow: send_window }));
     return { ok: true, id: workflow_id, status: wf.status, steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${workflow_id}`, ...(await webhookUrl(sub, workflow_id, t.type)) };
   };
 
   const createDescription =
     "Create an automation (workflow) in one go: name, trigger, steps (emails from a template, custom HTML, blocks or plain text with a preheader; WhatsApp through QR or the Cloud API with templates; tags, waits, If / else, deals, webhooks, Meta events…) and exit goals. Every step is checked and errors name the step and field. It's saved as a draft; turn it on with set_workflow_status after the user agrees.";
   const updateDescription =
-    "Change an automation's name, trigger, steps (replaces all of them) or exit goals; only what you pass changes. Read it first with get_workflow. Changes to an active workflow apply to contacts as they reach each step.";
+    "Change an automation's name, trigger, steps (replaces all of them) exit goals, allow_reentry or send_window; only what you pass changes. Read it first with get_workflow. Changes to an active workflow apply to contacts as they reach each step.";
   tool("create_workflow", createDescription, { ...subArg, name: z.string().min(1).max(120), ...sequenceArgs }, createRun);
   tool("update_workflow", updateDescription, { ...subArg, workflow_id: z.uuid(), name: z.string().min(1).max(120).optional(), ...sequenceArgs }, updateRun);
   // Earlier names, kept for apps that use them.
