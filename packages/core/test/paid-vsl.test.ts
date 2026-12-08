@@ -9,6 +9,9 @@ import {
   createSubAccount,
   deleteFunnelWithParts,
   followupSteps,
+  formatWatchDelay,
+  funnelGateway,
+  funnelGatewayWarning,
   getFunnel,
   instantiateFunnelTemplate,
   openVslWatch,
@@ -16,6 +19,7 @@ import {
   paidVslOverview,
   paidVslPayments,
   paidVslWatchProgress,
+  parseWatchDelay,
   priceAmount,
   publishFunnel,
   recordVslWatch,
@@ -25,7 +29,9 @@ import {
   updatePaidVsl,
   verifyVslWatchToken,
   vslWatchLink,
+  vslWatchPreview,
   vslWatchToken,
+  watchDelayInput,
 } from "../src";
 
 // Paid VSL call booking end to end against a real database: what the template makes, the admin functions the MCP tools
@@ -125,6 +131,26 @@ describe("updatePaidVsl", () => {
     expect(o.form?.submitLabel).toBe("Pay ₹149 and watch");
     expect(o.watch?.player).toMatchObject({ unlockMinutes: 1, effectiveUnlockMinutes: 1, ctaLabel: "Book my call", lockedText: "Buy first" });
     expect(o.pipeline?.stages.find((s) => s.key === "watched")?.name).toBe("Watched VSL");
+  });
+
+  it("warns the owner while the checkout's gateway isn't connected: on the funnel and when publishing", async () => {
+    const f = (await as((tx) => getFunnel(tx, subAccountId, funnelId)))!;
+    expect(await as((tx) => funnelGateway(tx, subAccountId, f.assets.productId))).toEqual({ provider: "razorpay", connected: [] });
+    expect(await as((tx) => funnelGatewayWarning(tx, subAccountId, f.assets.productId))).toBe("Connect a payment gateway (Razorpay, Stripe, PayU, Cashfree, Instamojo: Payments → Connect) before going live. Until then the checkout says the product isn't available.");
+    expect(await as((tx) => funnelGatewayWarning(tx, subAccountId, null))).toBeNull();
+    // Another gateway connected: pick it or connect this one.
+    const sub3 = await as((tx) => createSubAccount(tx, { agencyId, name: "Stripe Co" }));
+    const f3 = (await as((tx) => instantiateFunnelTemplate(tx, { agencyId, subAccountId: sub3, userId: owner }, { type: "paid_vsl_call", name: "VSL", settings: {} })))!;
+    const p3 = (await as((tx) => getFunnel(tx, sub3, f3.id)))!.assets.productId;
+    await t.admin.insert(paymentAccounts).values({ agencyId, subAccountId: sub3, provider: "stripe", publicKey: "pk_test_x", encryptedSecret: "x", keyHint: "…x" });
+    expect(await as((tx) => funnelGatewayWarning(tx, sub3, p3))).toBe("The checkout uses Razorpay, which isn't connected. Pick a connected gateway in the funnel settings, or connect Razorpay (Payments → Connect), before going live.");
+    // Publishing still goes live, with the warning.
+    const published = await as((tx) => publishFunnel(tx, sub3, f3.id, { allowPlaceholders: true }));
+    expect(published.warning).toContain("isn't connected");
+    expect((await as((tx) => getFunnel(tx, sub3, f3.id)))!.status).toBe("published");
+    await as((tx) => updatePaidVsl(tx, { agencyId, subAccountId: sub3, userId: owner }, f3.id, { gateway: "stripe" }));
+    expect(await as((tx) => funnelGatewayWarning(tx, sub3, p3))).toBeNull();
+    await as((tx) => unpublishFunnel(tx, sub3, f3.id));
   });
 
   it("the product uses the connected gateway (PayU when it's the only one); gateway switches it, only to a connected one", async () => {
@@ -292,6 +318,36 @@ describe("published: access, beats, unlock, leads, payments", () => {
     expect(pay).toMatchObject({ paidCount: 1, totalPaid: 149 });
     expect(pay.payments[0]).toMatchObject({ orderId, status: "paid", amount: 149, provider: "razorpay" });
     expect((await as((tx) => paidVslPayments(tx, subAccountId, funnelId, { status: "failed" }))).payments).toEqual([]);
+  });
+
+  it("the Book button delay takes seconds: 0.5 or 0:30 is 30 s, counted on the server and shown as m:ss", async () => {
+    expect([parseWatchDelay("0.5"), parseWatchDelay("0:30"), parseWatchDelay("1:30"), parseWatchDelay("10"), parseWatchDelay(" 2 "), parseWatchDelay(".25")]).toEqual([0.5, 0.5, 1.5, 10, 2, 0.25]);
+    expect([parseWatchDelay("1:75"), parseWatchDelay("abc"), parseWatchDelay("-1"), parseWatchDelay("601"), parseWatchDelay("")]).toEqual([null, null, null, null, null]);
+    expect([formatWatchDelay(0.5), formatWatchDelay(1.5), formatWatchDelay(10), formatWatchDelay(0)]).toEqual(["30 sec", "1:30 min", "10 min", "0 sec"]);
+    expect([watchDelayInput(0.5), watchDelayInput(1.5), watchDelayInput(10)]).toEqual(["0:30", "1:30", "10"]);
+    await as((tx) => updatePaidVsl(tx, scope(), funnelId, { bookAfterMinutes: 0.5, player: { unlockMinutes: null } }));
+    const o = await as((tx) => paidVslOverview(tx, subAccountId, funnelId));
+    expect(o.settings).toMatchObject({ bookAfterMinutes: 0.5, bookAfter: "30 sec" });
+    expect((await as((tx) => getFunnel(tx, subAccountId, funnelId)))!.checklist.find((c) => c.key === "minutes")!.label).toBe('"Book your call" appears after 30 sec of watching');
+    const late = await contact("Kiran", "kiran@example.com");
+    const token = vslWatchToken(watchPage, late);
+    expect(await openVslWatch(run, watchPage, { watch: token })).toMatchObject({ unlockSeconds: 30, unlocked: false });
+    // The first beat (a new row starts 30 s back) counts in full: 30 s watched unlocks it.
+    expect(await recordVslWatch(run, { pageId: watchPage, token, seconds: 30, position: 30 })).toMatchObject({ watched: 30, unlockSeconds: 30, unlocked: true });
+    const notes = await t.admin.select({ body: contactNotes.body }).from(contactNotes).where(eq(contactNotes.contactId, late));
+    expect(notes.map((n) => n.body)).toContain('Watched the video for 30 s: the "Book your call" button is unlocked');
+    await as((tx) => updatePaidVsl(tx, scope(), funnelId, { bookAfterMinutes: 1 }));
+  });
+
+  it("the owner's preview plays the draft watch page with the funnel's video and delay, saving nothing", async () => {
+    const page = (await pageRow(watchPage)).content as Parameters<typeof vslWatchPreview>[3];
+    const preview = await as((tx) => vslWatchPreview(tx, subAccountId, watchPage, page));
+    expect(preview!.unlockSeconds).toBe(60);
+    expect(preview!.content.sections.find((s) => s.type === "vsl_watch")).toMatchObject({ videoUrl: "https://vimeo.com/42" });
+    // Not a watch page: nothing to preview.
+    const landing = (await step("sales")).pageId!;
+    const landingContent = (await pageRow(landing)).content as typeof page;
+    expect(await as((tx) => vslWatchPreview(tx, subAccountId, landing, landingContent))).toBeNull();
   });
 
   it("someone in another agency sees none of it", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
+import { parseWatchDelay, ROOM_KINDS, watchDelayInput, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
 import { CheckCircle2, Circle, Globe, Loader2, PauseCircle, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
-import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction } from "../actions";
+import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction, setPaidVslGatewayAction } from "../actions";
 import { MediaPicker } from "@/components/media-picker";
 import { EventTimeField } from "../funnel-fields";
 
@@ -36,6 +36,7 @@ export function FunnelSettingsForm({
   products: Option[];
 }) {
   const [s, setS] = useState(initial);
+  const [delay, setDelay] = useState(() => watchDelayInput(initial.bookAfterMinutes));
   const [busy, start] = useTransition();
   const router = useRouter();
   const set = <K extends keyof FunnelSettings>(k: K, v: FunnelSettings[K]) => setS((x) => ({ ...x, [k]: v }));
@@ -68,8 +69,10 @@ export function FunnelSettingsForm({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
+        const bookAfterMinutes = paidVsl ? parseWatchDelay(delay) : s.bookAfterMinutes;
+        if (bookAfterMinutes === null) return void toast.error("Book button delay: use minutes (10 or 0.5) or m:ss (1:30), up to 600 minutes.");
         start(async () => {
-          const res = await saveFunnelSettingsAction(subAccountId, funnelId, s);
+          const res = await saveFunnelSettingsAction(subAccountId, funnelId, { ...s, bookAfterMinutes });
           if (!res.ok) return void toast.error(res.error);
           toast.success("Funnel settings saved.");
           router.refresh();
@@ -106,9 +109,9 @@ export function FunnelSettingsForm({
         <>
           {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo or an .mp4 link. It plays on the watch page with no seeking or speed change.")}
           <div>
-            <Label htmlFor="fs-bookAfterMinutes">&ldquo;Book your call&rdquo; button after (minutes watched)</Label>
-            <Input id="fs-bookAfterMinutes" type="number" min={0} max={600} step={1} value={s.bookAfterMinutes} onChange={(e) => set("bookAfterMinutes", Math.max(0, Math.min(600, Math.floor(Number(e.target.value) || 0))))} disabled={!canEdit} />
-            <p className="mt-1 text-xs text-muted">Counts time actually watched (paused or hidden tabs don&apos;t count) and remembers where they got to. 0 shows it straight away.</p>
+            <Label htmlFor="fs-bookAfterMinutes">&ldquo;Book your call&rdquo; button after (time watched)</Label>
+            <Input id="fs-bookAfterMinutes" inputMode="decimal" value={delay} onChange={(e) => setDelay(e.target.value)} placeholder="10 or 0:30" aria-invalid={parseWatchDelay(delay) === null} disabled={!canEdit} />
+            <p className="mt-1 text-xs text-muted">Minutes (10, or 0.5 for 30 seconds) or m:ss (1:30). Counts time actually watched (paused or hidden tabs don&apos;t count) and remembers where they got to. 0 shows it straight away.</p>
           </div>
         </>
       ) : null}
@@ -224,6 +227,7 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
       }
       setPlaceholders(null);
       toast.success(on ? "Your funnel is live: pages published, form and automations on." : "Funnel unpublished: pages offline, automations paused.");
+      if (res.data) toast.warning(res.data, { duration: 15_000 });
       router.refresh();
     });
   return (
@@ -237,7 +241,7 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
           {busy ? <Loader2 className="animate-spin" /> : <Globe />} Publish funnel
         </Button>
       )}
-      <Dialog open={placeholders !== null} onOpenChange={(o) => !o && setPlaceholders(null)} title="Placeholder copy is still in your messages" description="These would go out exactly as written.">
+      <Dialog open={placeholders !== null} onOpenChange={(o) => !o && setPlaceholders(null)} title="Placeholder copy is still in your messages" description="Messages marked [EDIT] are skipped, not sent, until you edit them.">
         <p className="text-sm text-muted">{placeholders}</p>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setPlaceholders(null)}>
@@ -249,5 +253,47 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** Paid VSL: which payment gateway the funnel's checkout uses. Only connected ones can be picked. */
+export function GatewayPicker({ subAccountId, funnelId, provider, gateways, canEdit }: { subAccountId: string; funnelId: string; provider: string; gateways: { key: string; name: string; connected: boolean }[]; canEdit: boolean }) {
+  const [value, setValue] = useState(provider);
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  const current = gateways.find((g) => g.key === value);
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const res = await setPaidVslGatewayAction(subAccountId, funnelId, value as Parameters<typeof setPaidVslGatewayAction>[2]);
+          if (!res.ok) return void toast.error(res.error);
+          toast.success("Payment gateway saved.");
+          router.refresh();
+        });
+      }}
+    >
+      <div>
+        <Label htmlFor="fs-gateway">Payment gateway</Label>
+        <Select id="fs-gateway" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit}>
+          {gateways.map((g) => (
+            <option key={g.key} value={g.key} disabled={!g.connected && g.key !== provider}>
+              {g.name}
+              {g.connected ? "" : " (not connected)"}
+            </option>
+          ))}
+        </Select>
+        <p className="mt-1 text-xs text-muted">
+          {current?.connected ? "Buyers pay into your own account on this gateway." : "Not connected yet: the checkout won't take payments until you connect a gateway in Payments → Connect."}
+        </p>
+      </div>
+      {canEdit ? (
+        <Button type="submit" disabled={busy || value === provider}>
+          {busy ? <Loader2 className="animate-spin" /> : null} Save gateway
+        </Button>
+      ) : null}
+    </form>
   );
 }
