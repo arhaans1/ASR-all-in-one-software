@@ -630,3 +630,11 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `remove_document_signer` | Takes a signer off (before anyone signed). |
 | `send_document_to_signer` | Emails or WhatsApps a signer their link (after the document went to the client). |
 | `remove_document_payment` | Takes back an invoice payment recorded by mistake; online payments are refunded from Payments instead. |
+
+## Community settings
+
+| Tool | What it does |
+|---|---|
+| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
+| `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
+| `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
