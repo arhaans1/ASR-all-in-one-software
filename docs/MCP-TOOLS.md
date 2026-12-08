@@ -151,6 +151,12 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `delete_community_event` | Deletes it. |
 | `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
 | `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
+| `list_community_members` | Members (newest first, up to 1,000): name, email, status, how they joined, posts; optional `status` and `query`. |
+| `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back). No email is sent. |
+| `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |
+| `get_community_post` | A post with its comments. |
+| `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
+| `delete_community_comment` | Deletes a comment (moderators, or your own). |
 | `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
 
 ## Products and checkout links
