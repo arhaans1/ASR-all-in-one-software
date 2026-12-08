@@ -578,3 +578,20 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 
 Everything runs as the signed-in person under row-level security, so module access and team permissions apply as in
 the app; the calendar push after a move or status change is the same trusted step the app's actions use.
+
+## Deleting and copying
+
+Each runs as the person under row-level security. The item is looked up first (an id from another client account
+is refused) and, where the database would quietly ignore a delete the person isn't allowed, again afterwards, so
+the tool says so instead of reporting success. Ask the user before deleting.
+
+| Tool | What it does |
+|---|---|
+| `delete_workflow` | Deletes an automation with its history and runs (pause it with `set_workflow_status` to stop it for now). |
+| `duplicate_workflow` | Copies an automation as a draft ("<name> (copy)"); an incoming-webhook trigger gets a new link. Returns `id` and `url`. |
+| `stop_workflow_run` | Stops one contact's run (admins); `enrollment_id` from `get_workflow`'s recent activity, which must belong to `workflow_id`. A run that already ended is left alone. |
+| `delete_calendar` | Deletes a calendar (admins) with its appointments; `update_calendar` `status: "paused"` stops bookings instead. |
+| `delete_custom_value` | Deletes a custom value; `{{custom_values.<key>}}` then shows nothing. |
+| `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
+| `delete_project` | Deletes a project with its board, updates and notes. |
+| `delete_team_note` | Deletes one of the client account's team notes. |
