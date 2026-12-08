@@ -581,3 +581,22 @@ export const STARTER_EMAIL_TEMPLATES: { key: string; name: string; subject: stri
     },
   },
 ];
+
+/** What "Write with AI" in the email designer returns (docs/EMAIL-TEMPLATES.md "Write with AI"). */
+export type EmailDraft = { subject: string; preheader: string; heading: string; paragraphs: string[]; buttonLabel: string; buttonUrl: string };
+
+/**
+ * Puts an AI draft into a block design: its heading, text and button replace the design's heading, text and button
+ * blocks, where the first of them was (else at the top); pictures, videos, products and the rest stay as they are.
+ */
+export function applyEmailDraft(design: BlockEmailDesign, draft: EmailDraft, newId: () => string): BlockEmailDesign {
+  const fresh: EmailBlock[] = [];
+  if (draft.heading.trim()) fresh.push({ id: newId(), type: "heading", text: draft.heading.trim(), size: "large", align: "left" });
+  for (const p of draft.paragraphs) if (p.trim()) fresh.push({ id: newId(), type: "text", text: p.trim(), align: "left" });
+  if (draft.buttonLabel.trim()) fresh.push({ id: newId(), type: "button", label: draft.buttonLabel.trim(), url: draft.buttonUrl || "https://", align: "center" });
+  const isWords = (b: EmailBlock) => b.type === "heading" || b.type === "text" || b.type === "button";
+  const at = design.blocks.findIndex(isWords);
+  const kept = design.blocks.filter((b) => !isWords(b));
+  const insertAt = at < 0 ? 0 : design.blocks.slice(0, at).filter((b) => !isWords(b)).length;
+  return { ...design, preheader: draft.preheader.trim().slice(0, 200), blocks: [...kept.slice(0, insertAt), ...fresh, ...kept.slice(insertAt)].slice(0, 60) };
+}

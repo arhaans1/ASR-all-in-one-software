@@ -24,39 +24,36 @@ The filter lives in the address as `f=` (base64url JSON of `ContactFilter`, clea
 can be bookmarked or shared with a teammate. The old `tag=` dropdown and `q=` search still work alongside it. Export
 downloads exactly the contacts the list shows.
 
+## Find with AI
+
+At the top of **Filters** on the contacts list: describe who you want in plain words ("VIP leads from Instagram in the
+last 30 days without a deal", "patients whose renewal date is before 1 January", "contacts Asha owns with an open deal
+in Treatments") and click **Find with AI** (or press Enter). The account's own AI key (Pages → AI settings; one AI request
+from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRouter account) turns it into the list's own filters,
+which fill the dialog for you to check, change and **Apply** (or save as a smart list).
+
+- The AI sees the account's tags, contact fields (with their types), team members and pipelines with stages, as the
+  person (row-level security decides), plus today's date. It never sees contacts.
+- Everything it returns is checked: tags must exist (unknown ones are left out and named under the box), field
+  conditions must fit the field's type (dates, numbers), and owners, pipelines and stages must be real. An answer that
+  doesn't fit gets one more try; then it says what was wrong.
+- Nothing is applied or saved until you click Apply. The AI key lives under Funnels & Websites; a teammate without it
+  is asked to go to an admin.
+
+Code: `packages/core/src/contact-filter-ai.ts` (`findContactsWithAi`, `checkAiFilter`), `contacts/(list)/find-with-ai.tsx`.
+
 ## Smart lists
 
 A smart list is a saved filter (`contact_smart_lists`), shown as tabs above the table with a live count. Members are
 worked out each time the list opens, so contacts join and leave as their tags, fields and details change.
+The AI connector has `list_smart_lists`, `save_smart_list`, `delete_smart_list` and `search_contacts` with
+`smart_list_id` (docs/MCP-TOOLS.md).
 
 - Everyone with the Contacts module sees the account's lists; saving, renaming, reordering and deleting needs
   **Edit contacts** (RLS: `app.has_module(…, 'contacts')` to read, `app.can(…, 'contacts.edit')` to write).
 - Open a list (`?list=<id>`), change its filters, and the tab shows "edited": **Save filters to this list** replaces
   them, **Save as new list** keeps both. "Clear filters" goes back to the list's own filters.
 - Up to 50 lists per account; names are unique per account (ignoring case), 1–80 characters.
-
-## Sort
-
-Click a column's header to sort the table by it; click again to reverse. Name, email, phone, company, source, owner,
-lead score, added and updated can be sorted (custom field columns can't). Text sorts A to Z ignoring case; added, updated
-and lead score start newest / highest first. Contacts with nothing in that column always come last, and ties keep the
-newest first. The header shows an arrow and `aria-sort`. The sort is each person's own per account, kept in a cookie
-(`contact_sort_<account>`, one year) like **Columns**, so it stays while filters and smart lists change; sorting goes
-back to page 1. Default: newest first. `listContacts({ sort })`, `parseContactSort` / `nextContactSort`
-(packages/core/src/contact-columns.ts).
-
-## Choose columns
-
-**Columns** (next to the filters) picks what the contacts table shows after the name, and in what order: email, phone,
-tags, company, source, owner, lead score, Do not disturb, email status, added, updated, and any contact custom field
-(shown as on the contact: dates as 30/11/2026, money in ₹, yes/no). Up to 12; **Reset** goes back to email, phone, tags
-and added.
-
-- The choice is each person's own, per account, kept in this browser (cookie `contact_cols_<account>`, one year), so it
-  needs no setting and every role can use it. A deleted custom field simply drops out.
-- The column list and how each cell reads live in `packages/core/src/contact-columns.ts`; the page fills the cells from
-  the contacts it already loaded, so extra columns add no queries.
-- Export (CSV) still has every field, whatever the table shows.
 
 ## Bulk actions
 
@@ -70,6 +67,11 @@ Tick rows (or the header box for the page) to:
   fields the app fills (tracking) aren't offered. Only contacts whose value actually changes are updated, so "Contact
   changed" automations start just for those; the message says how many already had it. `bulkSetField`
   (packages/core/src/contact-bulk-field.ts), as the person (RLS).
+- **Send broadcast** (admins, with Conversations on): makes a draft broadcast whose audience is exactly the ticked
+  contacts (up to 5,000) and opens the broadcast editor to write the email or pick a WhatsApp template, then send or
+  schedule it (GHL's bulk "Send email / SMS"). The usual rules still apply: no email, unsubscribed or Do not disturb
+  leaves a contact out, and tags can narrow it further. `createBroadcastForContacts` (packages/core/src/broadcasts.ts),
+  as the person (RLS); docs/CONVERSATIONS.md "Broadcasts".
 - **Add to automation**: starts an active automation for each contact at its first step, whatever its trigger.
   Contacts already in a live run of it are skipped. Needs **Edit automations**; goes through
   `app.enroll_contacts_manually()`, which only takes contacts the person can see in that account and logs a
@@ -81,9 +83,6 @@ Tick rows (or the header box for the page) to:
   alone; each changed contact gets a note saying what changed, like the switch on its page. `bulkSetDnd`.
 - **Ask for a review** (Reputation on, `reputation.send`): sends review requests to up to 200 contacts at a time, skipping
   those asked in the last week or with no address on the channel (docs/REPUTATION.md "Bulk requests").
-- **Export**: downloads the ticked contacts as the same CSV as the list's **Export** button (a form POST to
-  `contacts/export` with their ids, up to 5,000, read as the person). With every match selected it's the filtered
-  export.
 - **Merge** (2–10 ticked contacts, with Edit and Delete contacts): see Duplicates below
 - **Delete** (admins). The contact's active automation runs are cancelled and broadcast messages not sent yet are
   skipped (trigger `contact_deleted`); orders, bookings and form submissions stay.
@@ -134,6 +133,25 @@ contacts** and **Delete contacts**.
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
 
+The AI connector has `find_duplicate_contacts` and `merge_contacts` (docs/MCP-TOOLS.md).
+
+## Summarise with AI
+
+The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the
+account's own AI key (Pages → AI settings; one AI request from the plan, billed to the client's Claude, ChatGPT, Grok or
+OpenRouter account) writes 3 to 6 short lines (who they are, what they bought or booked, where a deal stands, what they
+last asked and when, anything open) and one suggested next step.
+
+- What it reads, as the person (row-level security decides, so a teammate without Conversations doesn't send messages
+  to the AI): the contact's details, tags, lead score and Do not disturb, the 15 newest notes, the 30 newest messages,
+  up to 10 deals (stage, pipeline, value, lost reason), appointments, tasks and paid orders.
+- Nothing is saved and nothing is sent to the contact. **Save as note** adds the summary and next step as a note written
+  by the person. **Refresh** writes a new one.
+- The AI key lives under Funnels & Websites; a teammate without it is asked to go to an admin.
+
+Code: `packages/core/src/contact-ai.ts` (`summarizeContact`, `contactAiContext`), the card in
+`apps/web/src/app/s/[subAccountId]/contacts/[contactId]/ai-summary-card.tsx`.
+
 ## Tasks
 
 A task is a follow-up on a contact ("Call back about the quote"): a title, optional notes, an optional due time and
@@ -151,6 +169,8 @@ account with views (all open, overdue, due today, upcoming, no due date, done) a
   account's team."
 - Automations: the **Create task** step (`create_task`) adds one, due a set time after the step runs, given to the
   contact's owner, a chosen person, or nobody (docs/AUTOMATIONS-MCP.md).
+- Calls and messages an automation asks for (its "Manual action" step) have their own queue, **Manual actions**, linked
+  from Tasks (docs/AUTOMATIONS-MCP.md "Manual actions").
 - MCP connector: `list_tasks` (view, assignee "me" / "unassigned" / id, contact), `create_task`, `update_task`
   (fields, or `done: true/false`), `delete_task`, and `list_account_people` for assignee ids.
 
@@ -171,11 +191,50 @@ February; the one after that counts from February. The list shows "Repeats every
 - MCP connector: `create_task` / `update_task` take `repeat` as `"<every>:<unit>"` (e.g. `"1:weeks"`, `"3:months"`;
   `""` or null to stop), and `list_tasks` returns it.
 
+## Call log
+
+Calls are made on the team's own phones (the app places no calls), so the **Calls** card on a contact's page logs
+them: **Log a call** asks whether it was outgoing or incoming, **How it went** (Connected, No answer, Left a
+voicemail, Busy, Wrong number), minutes (optional), when (now by default, in the account's time zone; not in the
+future) and notes. The card lists the newest first with who logged each one.
+
+- Table `contact_calls` (migrations 0816/0817), tied to the contact (`(contact_id, sub_account_id)` foreign key);
+  deleting the contact deletes its calls, and a merge moves them to the kept contact (`app.merge_contacts`).
+- Who sees what: the same as notes, anyone with Contacts for contacts in their data scope. A call is logged as
+  yourself; only the person who logged it, or an admin of the account, can change or delete it. Changes are audited.
+- MCP connector: `log_contact_call` (outcome, direction, minutes, notes, `called_at`) and `list_contact_calls`.
+
+## Pinned notes
+
+The pin on a note keeps it at the top of the contact's notes (a **Pinned** badge; most recently pinned first), for
+things everyone should see before calling, such as "Prefers WhatsApp" or "Only after 6 pm". The pin again unpins.
+Column `contact_notes.pinned_at` (migration 0816); same access as editing notes.
+
+## Activity
+
+The **Activity** card on a contact's page lists everything that happened with them, newest first (the latest 50):
+messages sent and received (and internal notes), logged calls, notes, tasks added and done, appointments booked
+(with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
+filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
+in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
+Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
+`get_contact_activity` (optional `kinds`, up to 200 items, each with its app link).
+
 ## Lead score
 
 Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for
-example +10 for a form, +20 for a booking, −5 when an email bounces. Nothing changes it by itself: automations do.
+example +10 for a form, +20 for a booking, −5 when an email bounces. Nothing changes it by itself: scoring rules and
+automations do.
 
+- **Scoring rules** (Automations → **Lead scoring**, GHL's Scoring): "when a contact submits a form / books / pays /
+  opens or clicks an email / replies / gets a tag / visits a page / clicks a trigger link / attends a webinar /
+  completes a course / misses an appointment / unsubscribes / has an email bounce, add (or take away) N points",
+  optionally for one form, calendar, product, page, link, webinar, course or tag. Each rule is saved as an ordinary
+  automation in the **Lead scoring** folder (that event as the trigger, one **Change lead score** step) and turned on,
+  so it logs, pauses and runs like any other; edit, turn off or delete it on the rules page. One changed in the builder
+  into something more is listed apart and edited there. A contact counts once per rule while a run of it is still
+  going (runs finish within a minute). Admins only (`packages/core/src/lead-scoring.ts`). MCP: `list_lead_scoring_rules`,
+  `save_lead_scoring_rule`, `set_lead_scoring_rule_status`, `delete_lead_scoring_rule` (docs/MCP-TOOLS.md).
 - Change it on the contact's page (**Lead score** card) or with the **Change lead score** automation step (add,
   subtract or set). `{{contact.lead_score}}` works in messages.
 - **Lead score reached** (automation trigger) starts when the score rises to a level or past it, e.g. 50 to hand a
@@ -280,12 +339,37 @@ fits, e.g. "Address") and the object's own fields, and links to any number of co
   deleting records follow **Add / Edit / Delete contacts**; everyone with Contacts sees them.
 - **On a contact:** a "Records" card lists the records it's linked to and links another one. Links only show for
   contacts the person can see. Deleting a contact removes its links, not the records.
+- **Deals and companies** (GoHighLevel's associations): a record's page also has **Deals** and **Companies** cards to
+  link and unlink them; a company's page has a "Records" card, and a deal's panel on the Opportunities board has a
+  "Records" section. A link to a deal shows only to people who can see that deal (Opportunities module and their deal
+  scope); linking follows **Edit contacts**. Deleting a deal or company removes its links, not the records. A deal
+  link opens the board with that deal open (`/opportunities?deal=<id>`).
+- **Filter contacts** (the contacts list's Filters, saved in smart lists): **Custom object records** finds contacts with
+  a linked record of an object, or without one, optionally only records whose name or a field is a value (any case;
+  one of a multi-choice field's choices counts). Records follow the Contacts permissions.
+- **Export CSV** on an object's page downloads its records (newest first, up to 10,000) with the columns Import CSV
+  reads: the name, every field (plain numbers, dates as YYYY-MM-DD, choices joined with commas), **Contact email** and
+  **Contact phone** of the first linked contact, then every linked contact's name and the date added.
+- **Automations**: the "Custom object record added or changed" trigger starts a workflow for the contact when a record
+  of the object is linked to them, or for every linked contact when a record's name or values change (optionally one
+  field); steps can use `{{record.name}}`, `{{record.object}}` and `{{record.<field key>}}`. The "Create or update custom
+  object record" step adds or changes a record for the contact from merge fields (docs/AUTOMATIONS-MCP.md).
+- **Import CSV** on an object's page (people with **Add contacts**): one row per record, the first row naming the
+  columns. The name goes under the object's name label (or "Name"), other columns match fields by label or key, and a
+  **Contact email** / **Email** or **Contact phone** / **Phone** column links each record to that contact (the phone by
+  its last 10 digits; the oldest contact when several match). Up to 1,000 rows per file. A row with a bad value (a word
+  in a number field, a choice that isn't on the list, no name) is skipped and listed with its line; columns that match
+  nothing are listed as left out. "Download a sample file" gives the header row.
 - Database: `custom_objects` (fields kept as a list on the object), `custom_object_records` (values under each field's
-  key), `custom_object_record_contacts`; all with RLS and audit, each tied to its account by composite foreign keys.
-  Migrations 0251/0252. Logic in `packages/core/src/custom-objects.ts`.
+  key), `custom_object_record_contacts`, `custom_object_record_deals`, `custom_object_record_companies`; all with RLS
+  and audit, each tied to its account by composite foreign keys. Migrations 0251/0252 and 0822/0823 (deals and
+  companies). Logic in `packages/core/src/custom-objects.ts` (`linkRecordTo`, `unlinkRecordFrom`,
+  `linkedObjectRecords`, `importObjectRecords`). Tests: `packages/core/test/custom-objects.test.ts`,
+  `custom-object-links.test.ts`, `packages/db/test/rls.test.ts` ("custom object links"), e2e `190-object-links.spec.ts`.
 - MCP connector: `list_custom_objects`, `create_custom_object`, `set_custom_object_fields`, `delete_custom_object`,
   `list_object_records`, `get_object_record`, `create_object_record`, `update_object_record`,
-  `link_object_record_contacts`, `delete_object_record`. Objects can be named by id or key (e.g. `property`).
+  `link_object_record_contacts`, `link_object_record_to` (deals and companies), `import_object_records`,
+  `delete_object_record`. Objects can be named by id or key (e.g. `property`).
 
 ## Import and export deals
 Opportunities has **Import** and **Export** buttons next to the pipeline picker.
@@ -331,7 +415,8 @@ on screen, as a table: deal, contact (with email or phone), stage, value, owner,
 - Rows show 100 at a time, with **Show more**.
 - **Bulk bar**: tick deals, or tick the heading box for every deal the search shows, then:
   - **Move to stage** (a stage of this pipeline);
-  - **Set status** (open, won, lost or abandoned). Deals that leave the status on screen leave the list;
+  - **Set status** (open, won, lost or abandoned). **Lost** asks why first (the account's past reasons are offered,
+    or type a new one) and saves it on each deal. Deals that leave the status on screen leave the list;
   - **Assign owner**: someone on the account's team (its own members or agency-wide staff), or **No owner** to clear
     it. Deals that already have that owner are left alone;
   - **Tag contacts**: add a tag to, or remove it from, each deal's contact (a contact with several of the deals counts
@@ -343,3 +428,22 @@ on screen, as a table: deal, contact (with email or phone), stage, value, owner,
   refused. Automations for stage and status changes run as they do on the board. Logic in
   `bulkUpdateOpportunities` / `bulkDeleteOpportunities` (`packages/core/src/opportunities.ts`), `bulkAssignDealOwner` /
   `bulkTagDealContacts` / `bulkEnrollDealContacts` (`packages/core/src/deal-bulk.ts`).
+
+## Deal filters
+Like GoHighLevel's opportunity filters: **Filters** above the board and the list opens a row of filters that narrow
+the deals on screen (the pipeline and status chosen):
+- **Owner** (or **No owner**), the contact's **tag** (any case) and **source** (or **No source**), offered from the
+  deals on screen;
+- **Added** in the last 7, 30 or 90 days or the last year;
+- **Value** from / to (₹, either end can be empty).
+
+The stage totals, the count and total in the header and the list's bulk bar follow the filters ("Filters (2)" shows
+how many are set; **Clear filters** removes them). They're kept while you stay on the page. Browser-safe logic in
+`packages/core/src/deal-filter.ts`.
+
+## Lost reasons
+Like GoHighLevel's lost reasons: when a deal is marked lost (its panel's "Why was it lost?" or the list's bulk
+**Set status → Lost**), the reasons already used in the account are offered as suggestions, most used first, with the
+same reason typed differently ("budget", " Budget ") counted once. A new reason can still be typed (up to 500
+characters). They feed the "Deals closed" report's top lost reasons (docs/REPORTING.md). `listLostReasons`
+(`packages/core/src/opportunities.ts`), as the signed-in person (RLS).

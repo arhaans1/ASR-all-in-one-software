@@ -4,7 +4,7 @@ import { Loader2, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
-type Widget = { title: string; greeting: string; color: string; askPhone: boolean; business: string };
+type Widget = { title: string; greeting: string; color: string; askPhone: boolean; business: string; hoursText: string | null; away: boolean; awayMessage: string | null };
 type Message = { id: string; direction: "inbound" | "outbound"; body: string; createdAt: string; sender: string | null; cursor: string };
 
 const POLL_MS = 4000;
@@ -104,7 +104,7 @@ export function ChatRoom({ channelId, widget }: { channelId: string; widget: Wid
       <header className="flex items-start justify-between gap-3 px-4 py-3 text-white" style={{ background: widget.color }}>
         <div className="min-w-0">
           <p className="truncate text-base font-semibold">{widget.title}</p>
-          <p className="truncate text-xs opacity-80">{widget.business}</p>
+          <p className="truncate text-xs opacity-80">{widget.away ? `${widget.business} · Away` : widget.business}</p>
         </div>
         <button type="button" aria-label="Close chat" className="rounded-md p-1 hover:bg-white/15" onClick={() => window.parent.postMessage("asr-chat-close", "*")}>
           <X className="size-5" />
@@ -120,6 +120,12 @@ export function ChatRoom({ channelId, widget }: { channelId: string; widget: Wid
           }}
         >
           {widget.greeting ? <p className="rounded-xl bg-black/5 px-3 py-2 text-sm whitespace-pre-line">{widget.greeting}</p> : null}
+          {widget.away && widget.awayMessage ? (
+            <p role="status" data-chat-away="" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm whitespace-pre-line text-amber-900">
+              {widget.awayMessage}
+              {widget.hoursText ? <span className="mt-1 block text-xs text-amber-800/80">Office hours: {widget.hoursText}</span> : null}
+            </p>
+          ) : null}
           <input name="name" required maxLength={100} aria-label="Your name" placeholder="Your name" autoComplete="name" className={input} />
           <input name="email" type="email" maxLength={200} aria-label={widget.askPhone ? "Email (or phone)" : "Email"} placeholder={widget.askPhone ? "Email (or phone)" : "Email"} autoComplete="email" required={!widget.askPhone} className={input} />
           {widget.askPhone ? <input name="phone" type="tel" maxLength={40} aria-label="Phone" placeholder="Phone with country code, e.g. +91 98765 43210" autoComplete="tel" className={input} /> : null}
@@ -145,7 +151,13 @@ export function ChatRoom({ channelId, widget }: { channelId: string; widget: Wid
                 </div>
               </div>
             ))}
-            {messages.length > 0 && messages.every((m) => m.direction === "inbound") ? <p className="pt-1 text-center text-xs text-black/45">Thanks! We'll reply here soon. If you leave, we'll get back to you by email or phone.</p> : null}
+            {messages.length > 0 && messages.every((m) => m.direction === "inbound") ? (
+              widget.away && widget.awayMessage ? (
+                <p role="status" data-chat-away="" className="pt-1 text-center text-xs text-amber-800">{widget.awayMessage}</p>
+              ) : (
+                <p className="pt-1 text-center text-xs text-black/45">Thanks! We'll reply here soon. If you leave, we'll get back to you by email or phone.</p>
+              )
+            ) : null}
             <div ref={end} />
           </div>
           {error ? <p className="px-4 pb-1 text-sm text-red-600">{error}</p> : null}

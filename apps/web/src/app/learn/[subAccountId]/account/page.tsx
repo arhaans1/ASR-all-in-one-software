@@ -111,6 +111,8 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                               : `Cancelled. Your access stays until ${end ?? "the end of the paid period"}; you won't be charged again.`
                             : s.trial_ends_at
                               ? `Free trial until ${day(s.trial_ends_at)}. Your first payment is on that day.`
+                            : s.paused_at
+                              ? `Paused since ${day(s.paused_at)}: no payments until it's resumed.`
                             : s.status === "past_due"
                               ? "Your last payment didn't go through. The payment provider will try again."
                               : end

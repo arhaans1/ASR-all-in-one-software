@@ -1,6 +1,6 @@
 "use server";
 
-import { bulkReviewRequests, deliverMessage, matchingContactIds, saveReviewSettings, sendReviewRequest, UserFacingError, type ContactQuery, type ReviewChannel } from "@asr/core";
+import { bulkReviewRequests, deliverMessage, matchingContactIds, saveReviewSettings, sendReviewRequest, setReviewShown, UserFacingError, type ContactQuery, type ReviewChannel } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
@@ -12,6 +12,16 @@ export async function saveReviewSettingsAction(sub: string, _: ActionState, form
     await asUser((tx) => saveReviewSettings(tx, { agencyId: ctx.agency.id, subAccountId: sub }, { reviewUrl: formText(form, "reviewUrl"), message: formText(form, "message"), emailSubject: formText(form, "emailSubject") }));
     revalidatePath(`/s/${sub}/reputation`);
     return { message: "Saved." };
+  });
+}
+
+/** "Show on website" / "Hide" for a review the customer allowed (docs/REPUTATION.md "Reviews widget"). */
+export async function setReviewShownAction(sub: string, requestId: string, shown: boolean, _: ActionState, _form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(sub, "reputation");
+    await asUser((tx) => setReviewShown(tx, sub, requestId, shown));
+    revalidatePath(`/s/${sub}/reputation`);
+    return { message: shown ? "Shown on your website." : "Hidden from your website." };
   });
 }
 

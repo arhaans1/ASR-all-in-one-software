@@ -1,0 +1,251 @@
+---
+title: Calendars
+summary: Let people book time with you on a booking page, run one-person, round robin and collective team calendars, send reminders, sync with Google or Outlook, add Meet or Zoom links, take paid bookings and manage every appointment.
+area: calendars
+position: 120
+---
+
+Calendars let people book time with you. Each calendar has its own booking page, hours, rules and messages. Every booking creates or updates the contact automatically, and your team sees all appointments in one place. Open **Calendars** in the left menu.
+
+The Calendars page has three tabs:
+
+- **Calendar view**: a month, week or day grid of every appointment (the default once you have a calendar).
+- **Appointment list**: a table of appointments you can filter, sort and export.
+- **Calendars**: one card per calendar, with its **Booking page**, **Appointments** and **Settings** links, its length, how many bookings are coming up and whether it is **Open** or **Paused**.
+
+## Who can use it
+
+- The account's plan must include the **Calendars** module, and you need access to it (permission "Open calendars").
+- To book or move appointments for contacts you need **Book and move appointments**.
+- Creating calendars and changing their settings is for admins: the account's owner and admins, and your agency's team. Others see the calendar cards and appointments but not the **Settings** link.
+- People whose data access is limited to "assigned" records only see (and move) their own bookings and bookings of contacts they can see.
+- All times on these pages are in the client account's time zone (set in account settings), not your device's.
+
+## Create a calendar
+
+1. Open **Calendars** and click **New calendar**.
+2. Type a **Name**, for example "Free consultation".
+3. Click **Create calendar**.
+
+A new calendar starts open Monday to Friday 10:00 to 18:00 and Saturday 10:00 to 14:00, with 30-minute slots. Change anything on its settings page, then click **Save changes** at the top. Until you save, the **Share** card reminds you: "Save first so visitors see your changes."
+
+## Calendar settings
+
+Open a calendar's **Settings**. The top bar has the calendar name (click to rename), **Pause bookings** / **Resume bookings**, **Delete** and **Save changes**.
+
+### Weekly hours
+
+Set the open times for each day. A day can have up to 4 time ranges (for example 10:00 to 13:00 and 15:00 to 19:00). A day with no range shows "Closed". Times are in the calendar's time zone; visitors see them in their own time zone.
+
+### Date-specific hours
+
+For one-off changes like a late evening before a holiday or a half day:
+
+1. Under **Date-specific hours**, pick a date and click **Add date**. It starts with that weekday's usual hours.
+2. Change the times, add or remove ranges, or remove all ranges to close the day.
+
+On that date these hours replace the weekly hours. Up to 4 ranges per date and 200 dates. Dates more than two days in the past are dropped when you save. For a full day off, use **Days off** instead (a day off always wins).
+
+### Booking rules
+
+| Setting | What it does | Limits |
+|---|---|---|
+| **Appointment length** | How long each booking is | 5 to 480 minutes |
+| **Start times every** | How often a start time is offered (for example every 15 minutes) | 5 to 480 minutes |
+| **Gap between appointments** | Buffer kept free between bookings | 0 to 240 minutes |
+| **Minimum notice** | How soon before a time someone can book it | 0 to 43,200 minutes (30 days) |
+| **Bookable up to** | How far ahead people can book | 1 to 365 days ahead |
+| **People per time** | 1 = one booking per time. More than 1 makes a group or class | 1 to 500 |
+| **Time zone** | The zone the hours are set in | |
+| **Days off** | Holidays and leave: no bookings on these dates | up to 200 dates |
+
+### Details
+
+- **Description on the booking page** (optional, up to 1,000 characters).
+- **Location**: an address, phone number or a fixed video link.
+- **Video meeting**: **No automatic meeting link**, **Google Meet link for every booking** or **Zoom link for every booking** (see "Google Meet and Zoom links" below).
+- **Payment**: **Free: no payment**, or pick an active one-time product from Payments to charge for bookings (see "Paid bookings").
+- **Message after booking** (optional): shown on the confirmation, for example "Please arrive 10 minutes early."
+- **Page after booking** (optional): a full https:// link, such as a funnel's thank-you page. Free bookings go straight there instead of seeing the confirmation. Paid bookings ignore it (they go to the payment page, then the product's own page after paying).
+- **Tag contacts who book**: comma-separated tags added to everyone who books (up to 20).
+- **Don't allow online booking for contacts tagged**: for example "disqualified". Use the tag your forms add to leads who are not a fit. These contacts see "We can't take this booking online. Please contact us directly."
+
+### Booking questions
+
+Extra questions on the booking form, after name, email and phone.
+
+1. Under **Booking questions**, click **Add question**.
+2. Type the question and choose **Short answer**, **Long answer** or **Pick from a list** (for a list, type the choices separated by commas).
+3. Tick **Required** if it must be answered. Use the arrows to reorder.
+
+Up to 10 questions. Short answers can be up to 500 characters, long answers up to 2,000. The answers are saved on the appointment with the wording of the question at that time, so changing a question later doesn't change old bookings. They show under "Answers" in the appointment lists and in the contact's "Booked ..." note.
+
+## Who takes the bookings (team calendars)
+
+The **Who takes these bookings** card offers three options:
+
+- **One person (this calendar's hours)**: pick a **Host**, or **No one in particular**. The host's own connected Google or Outlook calendar blocks busy times and gets the bookings.
+- **Round robin: share bookings among a team**: bookings are spread across team members.
+- **Collective: the whole team attends every booking**: a time is offered only when every member is free and within their hours. Needs at least two members.
+
+A team member is busy whenever they have a booking on any calendar, so nobody gets double-booked across calendars.
+
+### Round robin settings
+
+- **Who gets the next booking**:
+  - **Optimize for availability**: the highest priority person who is free, then whoever was booked least recently.
+  - **Equal distribution**: whoever has had the fewest bookings in the last 30 days.
+- **Team members**: use **Add a team member** to add people from the client's team or your agency's team. Each member has a **Priority** (High, Medium or Low) and can have **Own hours** instead of the calendar's weekly hours.
+- **Assign the lead to the booked team member**:
+  - **Only if the contact has no owner yet** (default): the member becomes the contact's owner and the owner of its open deal, unless someone already owns them.
+  - **Always (replaces the current owner)**.
+  - **Off (only the booking is theirs)**: the contact and deals keep their owners. People who only see their own records won't see the lead.
+  When this is not Off, the member is always added to the contact, so they can see the lead, its deals and its conversations even if someone else stays the owner.
+- **Deal to assign**: **Open deals on any pipeline**, or the open deal on one pipeline. A deal an automation adds after the booking (for example "Create deal" on "Appointment booked") gets them too.
+
+A contact note records each change, for example "Round robin: Asha Rao is now the contact's owner ...". Cancelling a booking doesn't take the lead back. When a visitor reschedules, the same person keeps it if they are free.
+
+Click **Save** on the team card when done.
+
+### Collective calendars
+
+- Each member's other bookings and their own connected calendar block a time.
+- A collective booking makes every member busy on their other calendars too.
+- Visitors' reschedule links only offer times the whole team is free.
+- The event goes to the calendar's own connected calendar or its owner's. Other members are not sent invitations.
+
+## Group bookings (classes and workshops)
+
+Set **People per time** above 1 on a one-person calendar. Visitors then book a seat, and the booking page shows "N left" under each time until it is full. The same person can't take two seats at one time, and cancelling gives the seat back. You can't lower the seats below what a coming time already has.
+
+Group bookings use one shared meeting link: put it in **Location** and choose **No automatic meeting link** (per-booking Meet or Zoom links are refused for group calendars). Group bookings don't work on round robin calendars.
+
+## Share your booking page
+
+The **Share** card on the settings page has:
+
+- **Booking link**: copy and send it, or click **Open booking page**.
+- **Embed code**: an iframe to paste into any website.
+- You can also add a **Booking calendar** section to one of your pages (see [Funnels and websites](/help/funnels-and-websites)).
+
+Visitors pick a day and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. They see "You're booked!" with the time, the meeting link, **Add to Google Calendar** and a link to change the booking. If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
+
+## Booking messages and the manage link
+
+The **Booking messages** card sends confirmations and reminders from your own email and WhatsApp, with a link to cancel or reschedule. It is off until you turn on a channel.
+
+1. Tick **Send by email** and/or choose **Send by WhatsApp**: **Don't send**, **WhatsApp (QR-linked number)** or **WhatsApp API (approved templates)**. WhatsApp goes to the phone number the visitor enters.
+2. Keep **Confirmation right after booking (and after a reschedule)** ticked if you want it.
+3. Under **Reminders before the start**, use **+ Add reminder** (up to 3, from 15 minutes to 14 days before; the default is 1 day and 1 hour).
+4. Edit the **Email subject** and **Message** for the confirmation and the reminder. For the WhatsApp API, pick the approved **WhatsApp confirmation template** and **WhatsApp reminder template**.
+5. Choose whether **Visitors can reschedule** and **Visitors can cancel**, and set **No changes within** (hours before the start, 0 to 168, default 2).
+6. Click save on the card.
+
+Merge fields you can use: `{{first_name}}`, `{{calendar}}`, `{{date_time}}`, `{{location}}`, `{{meeting_link}}`, `{{host_name}}`, `{{manage_link}}` (the cancel / reschedule link) and `{{business}}`.
+
+Email needs built-in email or a connected email account (Conversations → Channels). WhatsApp needs a linked QR number or the connected WhatsApp API. See [Email channels](/help/email-channels) and [WhatsApp](/help/whatsapp).
+
+When a visitor cancels or picks a new time through their link, it shows in your appointments and in the contact's notes.
+
+## Sync with Google or Outlook
+
+There are two kinds of connection:
+
+- **Your own calendar** (account menu → **Your calendar**): each person connects their Google Calendar or Outlook once. It's used for every calendar they host, including round robin teams. Busy times there aren't offered to people booking you, and bookings you host are added, moved and removed there.
+- **A calendar's own connection** (calendar settings → **Sync with Google or Outlook**): click **Connect Google Calendar** or **Connect Outlook / Microsoft 365**. Busy times in that calendar block slots here, new bookings appear there, and cancelled bookings are removed. The card shows "Last synced ..." and a **Disconnect** button, or **Needs attention** if something went wrong.
+
+Two-way moves: if the host moves a booked event in their Google or Outlook calendar, the booking moves too (checked every 10 minutes for upcoming bookings). Reminders restart for the new time and a note is added. A move onto another booking is refused with a note. Deleting the event there leaves the booking as it is.
+
+If you see "Calendar sync isn't switched on yet", the sign-in apps haven't been set up on the platform. Ask your agency.
+
+## Google Meet and Zoom links
+
+- **Google Meet**: the link is made in the host's Google Calendar and added to the event, the confirmation page and messages (`{{meeting_link}}`). Every host must connect Google under **Your calendar** (or the calendar itself must be connected to Google). The settings page tells you who still needs to connect.
+- **Zoom**: each host clicks **Connect Zoom** under **Your calendar** (Zoom's approval screen names Composio, the service used to connect it). The meeting is made in the host's own Zoom account. The join link goes on the confirmation page, in messages and in the calendar event; only the host sees the start link (**Start Zoom** in the appointment details). Meetings over 40 minutes need a paid Zoom plan. Zoom meetings move and are deleted along with the booking.
+
+## Paid bookings
+
+1. Create an active one-time product in [Payments](/help/payments).
+2. In calendar settings, choose it under **Payment** and save.
+
+The booking page shows the price and the button reads "Continue to payment". After picking a time, the visitor goes to your own Razorpay or Stripe checkout (coupons and GST invoices work as usual). An email address is required.
+
+- The time is held for 30 minutes as "Awaiting payment". Nobody else can book it. If they don't pay in time, it is released and cancelled with a note.
+- Once paid, the booking is confirmed: messages, the calendar event, the meeting link and "Appointment booked" automations start then. After paying, the visitor goes to the product's own page, or their booking's page.
+- If someone pays after the hold ran out and the time was taken, the booking stays cancelled and a note asks your team to refund or rebook.
+- You can cancel an "Awaiting payment" appointment, or confirm it by hand with **Confirm booking (paid another way)**.
+- If the product is archived, changed to a subscription, or no payment account is connected, bookings are refused with "Online payment for this calendar isn't working right now. Please contact us directly." rather than taken for free.
+
+## View and manage appointments
+
+### Calendar view
+
+- Switch between month, week and day with **Today** and the previous / next arrows.
+- Each calendar has its own colour. **Colour by** lets you colour by calendar or by user (grey for nobody).
+- Click calendar chips to show only those calendars, and use the person menu to see one person's (or unassigned) bookings.
+- A month day shows three bookings and "+N more". Cancelled bookings are struck through, no-shows are faded.
+- Up to 2,000 appointments show per view. Filter by calendar or person to see the rest.
+
+### Appointment list
+
+Columns: date and time, contact, calendar, assigned person, meeting link, status and created date. Filter by **Upcoming**, **Past**, **Custom dates** or **All dates**, by calendar, by person and by status, or **Search by contact** (name, email or phone; 4 or more digits match a phone number however it was written). Click a column header to sort. 50 per page. **Export CSV** downloads every matching row (up to 20,000).
+
+Filters are kept in the page address, so you can bookmark a view or share it with your team.
+
+### Appointment details
+
+Click any appointment to open its details: contact, email, phone, calendar, person, meeting link, location, notes, booking answers, how it was booked and when. From there:
+
+- **Reschedule**: pick a **New date** and **New time**. The length stays the same. Your team isn't held to the booking hours or notice, but a clash with another booking (or a full group time) is refused. Reminders go out again, and the Google / Outlook event and Zoom meeting move. Only booked appointments can be moved.
+- **Mark completed**, **Mark no-show**, **Cancel appointment** or **Mark booked again**.
+- **Start Zoom** (the host only).
+
+Each calendar's settings page also has an **Appointments** card with the next 90 days.
+
+## Book an appointment for a contact
+
+1. Click **Book appointment** on the Calendars page (or in the Appointments card on a contact's page).
+2. Pick the **Calendar** and the **Contact**. On a round robin calendar, pick who it's **With**.
+3. Set the **Date** and **Time** (in the account's time zone) and optional notes.
+4. Untick **Send them the booking confirmation** if you don't want it sent.
+5. Click **Book**.
+
+Booking hours, notice and the booking window don't apply here, and paused calendars can be booked. Paid calendars take no payment this way. A clash with another booking is still refused. Reminders, the "Appointment booked" automation, the Google / Outlook event and the meeting link work as for any booking, and the contact gets a note.
+
+## How it connects
+
+- **Contacts**: every booking creates or updates the contact (matched by email, then phone), adds your tags and a "Booked ..." note. See [Contacts](/help/contacts).
+- **Automations**: triggers "Appointment booked", "Appointment marked no-show", "Appointment completed (call done)", "Appointment cancelled" and "Appointment rescheduled", the "Update appointment status" step, "Wait until event time" before a booking, and `{{appointment.start_time}}` merge fields. See [Automations](/help/automations).
+- **Forms**: disqualify rules can tag leads, and calendars can refuse bookings from tagged contacts. See [Forms](/help/forms).
+- **Pages and funnels**: the **Booking calendar** section and funnel booking steps. See [Funnels and websites](/help/funnels-and-websites).
+- **Payments**: paid bookings use your products and checkout. See [Payments](/help/payments).
+- **Meta tracking**: a booking made by a visitor sends a Schedule event when tracking is set up.
+- **Reporting and goals**: appointment reports and "Appointments booked" / "Appointments completed" goals. See [Reporting](/help/reporting) and [Goals](/help/goals).
+
+## Use it from AI apps (MCP)
+
+- `list_calendars`: the account's calendars, with their booking questions.
+- `get_calendar`: every setting of one calendar, its team and its messages.
+- `create_calendar`: creates a calendar with any settings in one call (or updates one with the same name).
+- `update_calendar`: changes only the settings you give (hours, rules, team, messages, payment, status and more).
+- `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats`: set one setting each.
+- `list_appointments`: appointments between two dates (default the next 14 days), for one calendar or contact.
+- `book_appointment`: books a free time on an active calendar, with the usual confirmation. Paid calendars are refused: send the booking link instead.
+- `set_appointment_status`: marks an appointment completed, no-show, cancelled or booked.
+- `get_appointment_report`: appointment numbers for reporting.
+
+## Troubleshooting
+
+- **"Only admins can create calendars."** / **"Only admins can change calendar settings."**: ask the account owner, an admin or your agency.
+- **"You don't have permission to book appointments."**: you need "Book and move appointments".
+- **"That time clashes with another booking on this calendar."** Pick another time, or move the other booking first.
+- **"Only booked appointments can be moved."** Cancelled, completed or no-show appointments can't be rescheduled. Mark it booked again first if needed.
+- **"Pick who it's with: this calendar shares bookings across a team."** Choose a team member on round robin calendars.
+- **"Pick an active product from Payments."** / **"Bookings are paid with a one-time product, not a subscription or instalments."** Choose a different product for **Payment**.
+- **"Pick an approved WhatsApp template for the confirmation or the reminders, or choose another way to send."** The WhatsApp API needs approved templates.
+- **Visitors see "That time isn't available any more. Please pick another." or "Someone just booked that time."** Someone else took it a moment earlier.
+- **Visitors see "You've already booked this time."** On group calendars, the same person can't book two seats at one time.
+- **No times show on the booking page** ("No times are available right now"): check weekly hours, days off, minimum notice, **Bookable up to**, the host's connected calendar (busy times block slots) and, for collective calendars, that every member is free.
+- **No Meet or Zoom link**: the settings page names who still needs to connect Google or Zoom under **Your calendar**.
+- **Reminders aren't going out**: turn on **Send by email** or WhatsApp in **Booking messages**, and make sure an email account or WhatsApp number is connected.
+- **Deleting a calendar** deletes its appointments too. Contacts stay.

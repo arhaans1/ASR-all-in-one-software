@@ -72,7 +72,7 @@ export function IntakeForm({
   /** A section to open first (the Onboarding checklist links here with ?step=); "files" is the uploads part. */
   startStep?: string;
   /** The Meta step's partner link and guide: the agency's name and Meta Business ID (Agency settings › Client onboarding). */
-  meta?: { agencyName: string; businessId: string | null };
+  meta?: { agencyName: string; businessId: string | null; instructions?: string | null; videoUrl?: string | null };
 }) {
   const [answers, setAnswers] = useState<IntakeAnswers>(initial.answers);
   const [status, setStatus] = useState(initial.status);
@@ -250,6 +250,12 @@ export function IntakeForm({
                 Open Meta Business settings <ExternalLink className="size-3.5" />
               </a>
               <MetaAccessGuide agencyName={meta.agencyName} businessId={meta.businessId} />
+              {meta.videoUrl ? (
+                <a href={meta.videoUrl} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
+                  Watch how to do it <ExternalLink className="size-3.5" />
+                </a>
+              ) : null}
+              {meta.instructions ? <p className="w-full whitespace-pre-line text-muted" data-testid="meta-instructions">{meta.instructions}</p> : null}
             </div>
           ) : null}
           <div className="space-y-4 px-5 py-4">

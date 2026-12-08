@@ -18,11 +18,13 @@ export async function updateSubAccountAction(agencyId: string, subAccountId: str
   return runAction(async () => {
     await requireUser();
     const kind = formText(form, "kind");
+    const management = formText(form, "management");
     await asUser((tx) =>
       updateSubAccount(tx, subAccountId, {
         name: formText(form, "name"),
         timezone: formText(form, "timezone"),
         kind: kind === "client" || kind === "internal" ? kind : undefined,
+        management: management === "managed" || management === "self" ? management : undefined,
       }),
     );
     refresh(agencyId, subAccountId);

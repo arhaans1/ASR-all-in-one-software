@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  duplicateFunnel,
   funnelStats,
   optInRate,
   reportDays,
@@ -22,6 +23,8 @@ import {
   getForm,
   getPage,
   cleanPopupImage,
+  copyFunnelToAccount,
+  copySectionToPage,
   instantiateFunnelTemplate,
   listDomains,
   listFunnels,
@@ -42,18 +45,30 @@ import {
   saveHtmlPage,
   savePageContent,
   setPageSeo,
+  setPageFonts,
+  storedThemeSchema,
   sectionSchema,
   SECTION_LABELS,
   unpublishPage,
   UserFacingError,
   withIds,
+  listGlobalSections,
+  createGlobalSection,
+  renameGlobalSection,
+  deleteGlobalSection,
+  funnelStepReferences,
+  removeFunnelStep,
+  buttonEventsSchema,
+  SECTION_TONES,
   type PageContent,
+  type StoredSection,
 } from "@asr/core";
 import { requireModuleAccess } from "./access";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-const pageBody = aiPageSchema.omit({ title: true });
+/** The AI page shape, plus the optional heading / body fonts (docs/FUNNELS.md "Page fonts"). */
+const pageBody = aiPageSchema.omit({ title: true }).extend({ theme: storedThemeSchema });
 
 /** Pages & funnels: build pages from typed sections, then publish. */
 export function pageTools(tool: ToolFn, ctx: McpCtx) {
@@ -134,7 +149,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     const page = await ctx.as((tx) => getPage(tx, a.scope.subAccountId, page_id));
     if (!page) throw new UserFacingError("No page with that id.");
     if (page.content.html !== undefined) return { id: page.id, title: page.title, slug: page.slug, kind: "html", html: page.content.html, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
-    return { id: page.id, title: page.title, slug: page.slug, kind: "sections", content: page.content, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
+    // contentIssues: parts of the stored content that couldn't be read and are left out (the next save drops them).
+    return { id: page.id, title: page.title, slug: page.slug, kind: "sections", content: page.content, ...(page.contentIssues.length ? { contentIssues: page.contentIssues } : {}), editorUrl: urls(a.scope.subAccountId).editor(page.id) };
   }, { readOnly: true });
 
   tool("create_page", "Create a draft page from sections. Returns its id and a link for the user to review and publish.", { ...subArg, title: z.string().min(1).max(120).describe("Internal page name"), page: pageBody }, async ({ sub_account_id, title, page }) => {
@@ -146,7 +162,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_popup",
-    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up.',
+    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up. auto_open makes it open by itself (after auto_delay_seconds, after scrolling auto_scroll_percent of the page, or on exit intent on computers), auto_repeat how often (once per visit by default); never again for someone who sent the form.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -157,8 +173,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       kicker: z.string().max(120).nullable().optional().describe('Line above the offer; "Take your next step" when empty'),
       price: z.string().max(40).nullable().optional().describe('e.g. "1999" (shown as ₹1,999)'),
       offer: z.string().max(160).nullable().optional().describe('Instead of "Get <heading> for ₹<price>"'),
+      auto_open: z.enum(["off", "delay", "scroll", "exit"]).optional().describe("Open by itself: off (only from buttons), delay, scroll or exit (exit intent, computers only)"),
+      auto_delay_seconds: z.number().int().min(1).max(300).optional().describe("For delay: seconds on the page (default 10)"),
+      auto_scroll_percent: z.number().int().min(10).max(100).optional().describe("For scroll: how far down the page, in % (default 50)"),
+      auto_repeat: z.enum(["visit", "week", "always"]).optional().describe("How often it opens by itself: once per visit (default), once a week, or every page view"),
     },
-    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer }) => {
+    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer, auto_open, auto_delay_seconds, auto_scroll_percent, auto_repeat }) => {
       const a = await ctx.account(sub_account_id);
       if (image_url && !cleanPopupImage(image_url)) throw new UserFacingError("image_url must be an https:// link to an image.");
       const popup = await ctx.as(async (tx) => {
@@ -178,6 +198,10 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
               kicker: keep(kicker, was?.kicker),
               price: keep(price, was?.price),
               offer: keep(offer, was?.offer),
+              ...((auto_open ?? was?.autoOpen) ? { autoOpen: auto_open ?? was?.autoOpen } : {}),
+              ...((auto_delay_seconds ?? was?.autoDelay) ? { autoDelay: auto_delay_seconds ?? was?.autoDelay } : {}),
+              ...((auto_scroll_percent ?? was?.autoScroll) ? { autoScroll: auto_scroll_percent ?? was?.autoScroll } : {}),
+              ...((auto_repeat ?? was?.autoRepeat) ? { autoRepeat: auto_repeat ?? was?.autoRepeat } : {}),
             }
           : null;
         // The page's own tracking code is left alone (savePageContent keeps it when it isn't sent).
@@ -189,13 +213,29 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes.", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
+  tool(
+    "list_global_sections",
+    "The account's global sections (docs/FUNNELS.md \"Global sections\"): sections saved once and used on several pages, such as a header menu or footer, with how many pages use each. Insert one with update_section's global_section_id; on pages they carry a globalId.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const list = await ctx.as((tx) => listGlobalSections(tx, a.scope.subAccountId));
+      return list.map((g) => ({ id: g.id, name: g.name, type: g.type, pageCount: g.pageCount, section: g.section }));
+    },
+  );
+
+  tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes. Sections given here are the page's own: links to global sections are dropped (use update_section to keep them).", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
     const a = await ctx.account(sub_account_id);
     await ctx.as(async (tx) => {
       const current = await getPage(tx, a.scope.subAccountId, page_id);
       if (current?.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
       // The share image and "hide from search engines" (set_page_seo) are kept.
-      await savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: { ...current?.content.seo, ...page.seo }, sections: withIds(page.sections), popup: current?.content.popup ?? null });
+      // Fonts left out of the theme are kept (set_page_fonts or "" clears them).
+      const fonts = { headingFont: current?.content.theme.headingFont, bodyFont: current?.content.theme.bodyFont };
+      const theme = { ...Object.fromEntries(Object.entries(fonts).filter(([, v]) => v)), ...page.theme };
+      for (const k of ["headingFont", "bodyFont"] as const) if (!theme[k]) delete theme[k];
+      await savePageContent(tx, a.scope.subAccountId, page_id, { theme, seo: { ...current?.content.seo, ...page.seo }, sections: withIds(page.sections), popup: current?.content.popup ?? null });
     });
     return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
   });
@@ -219,30 +259,145 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "set_page_fonts",
+    'Set a section page\'s fonts (GHL\'s typography): heading_font for headings, body_font for text, buttons and forms that match the page. Any Google font name (e.g. Poppins, DM Sans, Playfair Display, Montserrat), loaded on the page automatically; null or "" goes back to the page\'s Modern / Classic font. Omitted fields are kept. Publish the page to make it live. Not for website (HTML) pages.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      heading_font: z.string().max(40).nullable().optional(),
+      body_font: z.string().max(40).nullable().optional(),
+    },
+    async ({ sub_account_id, page_id, heading_font, body_font }) => {
+      const a = await ctx.account(sub_account_id);
+      const theme = await ctx.as((tx) => setPageFonts(tx, a.scope.subAccountId, page_id, { headingFont: heading_font, bodyFont: body_font }));
+      return { ok: true, headingFont: theme.headingFont ?? null, bodyFont: theme.bodyFont ?? null, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
+    },
+  );
+
+  tool(
     "update_section",
-    "Replace one section of a page's draft, or insert a new one. Use get_page to find section ids.",
-    { ...subArg, page_id: z.uuid(), section_id: z.string().optional().describe("Section to replace; omit to insert"), position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"), section: sectionSchema },
-    async ({ sub_account_id, page_id, section_id, position, section }) => {
+    "Replace one section of a page's draft, insert a new one, or change only a section's settings. Use get_page to find section ids. A section with a globalId is a global section (list_global_sections): replacing it changes it on every page that uses it (their drafts now, live pages when this page is published). To insert a global section, pass global_section_id instead of section. Settings (with or without a new section): tone = the section's own background (soft = light brand tint, brand, dark, light = white; null = the page's), hide_on = leave it out on phones (\"mobile\") or on computers (\"desktop\") (null = show on both), events = Meta events its buttons fire on click, keyed by the button's path (e.g. { \"button\": \"Lead\" } or { \"primaryButton\": { \"name\": \"AddToCart\", \"value\": 1999, \"currency\": \"INR\" } }; null removes them). Settings left out are kept when a section is replaced.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      section_id: z.string().optional().describe("Section to replace or change; omit to insert"),
+      position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"),
+      section: sectionSchema.optional().describe("The section (required to insert, unless global_section_id is given; leave out to change only its settings)"),
+      global_section_id: z.uuid().optional().describe("Insert this global section (from list_global_sections) instead of a new section"),
+      tone: z.enum(SECTION_TONES).nullable().optional(),
+      hide_on: z.enum(["mobile", "desktop"]).nullable().optional(),
+      events: z.record(z.string(), z.unknown()).nullable().optional(),
+    },
+    async ({ sub_account_id, page_id, section_id, position, section: given, global_section_id, tone, hide_on, events }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
+      const settingsGiven = tone !== undefined || hide_on !== undefined || events !== undefined;
+      /** Applies the settings that were passed: a value sets it, null clears it, left out keeps it. */
+      const withSettings = (s: StoredSection): StoredSection => {
+        const out: StoredSection = { ...s };
+        if (tone !== undefined) {
+          if (tone) out.tone = tone;
+          else delete out.tone;
+        }
+        if (hide_on !== undefined) {
+          if (hide_on) out.hideOn = hide_on;
+          else delete out.hideOn;
+        }
+        if (events !== undefined) {
+          const clean = events ? buttonEventsSchema.parse(events) : undefined;
+          if (events && !clean) throw new UserFacingError("None of those button events is valid: use { \"<button path>\": \"EventName\" } or { name, value, currency }.");
+          if (clean) out.events = clean;
+          else delete out.events;
+        }
+        return out;
+      };
       return ctx.as(async (tx) => {
         const page = await getPage(tx, sub, page_id);
         if (!page) throw new UserFacingError("No page with that id.");
         if (page.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
         const sections = [...page.content.sections];
         let id = section_id;
-        if (section_id) {
+        if (global_section_id) {
+          if (section_id) throw new UserFacingError("global_section_id inserts a section: leave section_id out.");
+          const g = (await listGlobalSections(tx, sub)).find((x) => x.id === global_section_id);
+          if (!g) throw new UserFacingError("No global section with that id (see list_global_sections).");
+          const [added] = withIds([g.section]);
+          id = added!.id;
+          sections.splice(position ?? sections.length, 0, withSettings({ ...added!, globalId: g.id }));
+        } else if (section_id) {
           const i = sections.findIndex((s) => s.id === section_id);
           if (i < 0) throw new UserFacingError("No section with that id on this page.");
-          sections[i] = { ...section, id: section_id };
+          const old = sections[i]!;
+          if (!given && !settingsGiven) throw new UserFacingError("Give the new section, or the settings to change (tone, hide_on, events).");
+          // A replaced section keeps its global link, background, device setting and button events unless they're passed.
+          const kept = { ...(old.globalId ? { globalId: old.globalId } : {}), ...(old.hideOn ? { hideOn: old.hideOn } : {}), ...(old.tone ? { tone: old.tone } : {}), ...(old.events ? { events: old.events } : {}) };
+          sections[i] = withSettings(given ? ({ ...given, id: section_id, ...kept } as StoredSection) : old);
+        } else if (!given) {
+          throw new UserFacingError("Give the section, or a global_section_id to insert.");
         } else {
-          const [added] = withIds([section]);
+          const [added] = withIds([given]);
           id = added!.id;
-          sections.splice(position ?? sections.length, 0, added!);
+          sections.splice(position ?? sections.length, 0, withSettings(added!));
         }
         await savePageContent(tx, sub, page_id, { ...page.content, sections });
         return { ok: true, sectionId: id, editorUrl: urls(sub).editor(page_id) };
       });
+    },
+  );
+
+  tool(
+    "make_section_global",
+    "Make one of a page's saved sections a global section under a name (like Make global in the page editor), so it can be added to other pages (update_section global_section_id) and changed in one place. The page's section is linked to it from now on.",
+    { ...subArg, page_id: z.uuid(), section_id: z.string().min(1).max(64), name: z.string().trim().min(1).max(80) },
+    async ({ sub_account_id, page_id, section_id, name }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const id = await ctx.as((tx) => createGlobalSection(tx, a.scope, page_id, section_id, name));
+      return { ok: true, globalSectionId: id };
+    },
+  );
+
+  tool(
+    "rename_global_section",
+    "Rename a global section (list_global_sections).",
+    { ...subArg, global_section_id: z.uuid(), name: z.string().trim().min(1).max(80) },
+    async ({ sub_account_id, global_section_id, name }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      await ctx.as((tx) => renameGlobalSection(tx, a.scope.subAccountId, global_section_id, name));
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "delete_global_section",
+    "Delete a global section. Every page using it keeps its copy (draft and live) as its own section; later changes no longer spread. Only when the user asks.",
+    { ...subArg, global_section_id: z.uuid() },
+    async ({ sub_account_id, global_section_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const pagesKept = await ctx.as((tx) => deleteGlobalSection(tx, a.scope.subAccountId, global_section_id));
+      return { ok: true, pagesKeepingTheirCopy: pagesKept };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "copy_section",
+    "Copy one section of a page into another page of the same account (both section pages, not HTML ones). The copy gets a new id and goes into the target page's draft, at the end or at position (0 = top); publish the target to make it live. Use get_page to find section ids.",
+    {
+      ...subArg,
+      from_page_id: z.uuid(),
+      section_id: z.string().min(1).max(64),
+      to_page_id: z.uuid().describe("The page to copy into; the same page makes a copy on it"),
+      position: z.number().int().min(0).optional().describe("Where to insert (0 = top); default is the end"),
+    },
+    async ({ sub_account_id, from_page_id, section_id, to_page_id, position }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      requireModuleAccess(a, "funnels");
+      const copied = await ctx.as((tx) => copySectionToPage(tx, sub, { fromPageId: from_page_id, sectionId: section_id, toPageId: to_page_id, position }));
+      return { ok: true, ...copied, editorUrl: urls(sub).editor(to_page_id) };
     },
   );
 
@@ -326,6 +481,55 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
             ? "Add the steps in order with add_funnel_step (page_type: optin, sales, order, upsell, thank_you, booking, webinar_registration, watch or custom; start: layout for a starter layout), edit the pages, then publish_funnel."
             : "Finish the checklist: settings with update_funnel (date, links, product, calendar), copy marked [EDIT] in its automations (update_workflow) and pages, then publish_funnel. Or the user can do it at the funnel link.",
       };
+    },
+  );
+
+  tool(
+    "duplicate_funnel",
+    "Copy a funnel in the same client account (admins), like Duplicate in the app: a draft named \"<name> (copy)\" with its own pages (drafts, at addresses based on the new name), forms (paused), automations (drafts), pipeline (same stages) and linked webinar, every id and link swapped to the copies. Settings and tracking come along; contacts, deals, submissions and stats stay with the original. Returns the copy's id and link.",
+    { ...subArg, funnel_id: z.uuid() },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can create and change funnels.");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const copy = await duplicateFunnel(tx, a.scope, funnel_id);
+        const f = (await getFunnel(tx, sub, copy.id))!;
+        return {
+          id: copy.id,
+          name: copy.name,
+          status: f.status,
+          url: funnelUrl(sub, copy.id),
+          steps: f.steps.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
+          next: "Edit what should differ (update_funnel for the date and links, update_page, update_workflow), then publish_funnel.",
+        };
+      });
+    },
+  );
+
+  tool(
+    "copy_funnel_to_account",
+    "Copy a funnel into another client account of the same agency (admins of both), like Copy to account in the app: a draft with its own pages (same addresses where free), forms (paused), automations (drafts), pipeline and linked webinar, every id and link swapped to the copies. The offer product, booking calendar and Meta dataset belong to the first account, so they're cleared (and checkout / upsell steps lose their product): `gaps` lists what to set again with update_funnel / update_funnel_step in the other account.",
+    { ...subArg, funnel_id: z.uuid(), target_sub_account_id: z.uuid().describe("The client account to copy it to (from list_workspaces)") },
+    async ({ sub_account_id, funnel_id, target_sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can create and change funnels.");
+      const t = await ctx.account(target_sub_account_id);
+      if (!canManage(t.level)) throw new UserFacingError("You need to be an admin of the client account you copy to.");
+      return ctx.as(async (tx) => {
+        const copy = await copyFunnelToAccount(tx, a.scope, funnel_id, target_sub_account_id);
+        const f = (await getFunnel(tx, target_sub_account_id, copy.id))!;
+        return {
+          id: copy.id,
+          name: copy.name,
+          subAccountId: target_sub_account_id,
+          status: f.status,
+          gaps: copy.gaps,
+          url: funnelUrl(target_sub_account_id, copy.id),
+          steps: f.steps.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
+          next: "In the other account: set what gaps lists, check the automations' messages and sender, then publish_funnel.",
+        };
+      });
     },
   );
 
@@ -543,18 +747,20 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "remove_funnel_step",
-    "Remove a step from a funnel (admins; ask the user first). The step's page itself stays in Pages (unpublish or delete it there). A step a form or automation still points to is only removed with force: true. Template funnels keep at least one step; a funnel started from scratch (type blank) can be emptied.",
-    {
-      ...subArg,
-      funnel_id: z.uuid(),
-      step_id: z.uuid().describe("The step to remove (list_funnel_steps → steps[].id)"),
-      force: z.boolean().default(false).describe("Remove it even if a form or automation still points to it"),
-    },
+    "Remove a step from a funnel (admins). The step's page itself stays (in Pages, still at its address). If forms or automations still point at the step's page, nothing is removed and they are returned as references: ask the user, then call again with force: true. A funnel keeps at least one step. Only when the user asks.",
+    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid(), force: z.boolean().default(false) },
     async ({ sub_account_id, funnel_id, step_id, force }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
-      const out = await ctx.as((tx) => removeFunnelStep(tx, a.scope.subAccountId, funnel_id, step_id, { force }));
-      return { ...(await stepList(a.scope.subAccountId, funnel_id)), removed: out.removed, pageKept: out.pageKept };
+      const sub = a.scope.subAccountId;
+      const refs = await ctx.as(async (tx) => {
+        const r = await funnelStepReferences(tx, sub, funnel_id, step_id);
+        if (r.length && !force) return r;
+        await removeFunnelStep(tx, sub, funnel_id, step_id, { force: true });
+        return null;
+      });
+      if (refs) return { removed: false, references: refs, message: "Still in use by these forms or automations. Call again with force: true to remove the step anyway (the page stays)." };
+      return { removed: true, steps: await stepList(sub, funnel_id) };
     },
     { destructive: true },
   );

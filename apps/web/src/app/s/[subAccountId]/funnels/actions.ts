@@ -5,7 +5,10 @@ import {
   type addFunnelStepInput,
   canManage,
   duplicateFunnelStep,
+  copyFunnelToAccount,
+  type FunnelCopyGap,
   deleteFunnel,
+  duplicateFunnel,
   funnelStepReferences,
   moveFunnelStep,
   publishFunnelStepPage,
@@ -34,6 +37,41 @@ async function adminScope(subAccountId: string) {
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) throw new UserFacingError("Only admins can create and change funnels.");
   return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+}
+
+/** "Duplicate" on a funnel (docs/FUNNELS.md "Duplicating a funnel"): a draft copy with its own pages, forms and automations; opens it. */
+export async function duplicateFunnelAction(subAccountId: string, funnelId: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const scope = await adminScope(subAccountId);
+    id = (await asUser((tx) => duplicateFunnel(tx, scope, funnelId))).id;
+    revalidatePath(base(subAccountId));
+  });
+  if (state?.error) return state;
+  redirect(`${base(subAccountId)}/${id}`);
+}
+
+const GAP_LABELS: Record<FunnelCopyGap, string> = {
+  product: "the offer product",
+  calendar: "the booking calendar",
+  metaDataset: "the Meta dataset",
+  productSteps: "the checkout and upsell steps' products",
+};
+
+/** "Copy to account" (docs/FUNNELS.md "Copying a funnel to another client account"): a draft copy in another client account. */
+export async function copyFunnelToAccountAction(subAccountId: string, funnelId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const scope = await adminScope(subAccountId);
+    const target = String(form.get("target") ?? "");
+    if (!target) throw new UserFacingError("Pick the client account to copy it to.");
+    const copy = await asUser((tx) => copyFunnelToAccount(tx, scope, funnelId, target));
+    revalidatePath(base(target));
+    const gaps = copy.gaps.map((g) => GAP_LABELS[g]);
+    return {
+      ok: true,
+      message: `Copied as a draft: "${copy.name}" in the other account.${gaps.length ? ` Set ${gaps.join(", ")} again there.` : ""}`,
+    };
+  });
 }
 
 export async function createFunnelAction(subAccountId: string, input: { type: string; name: string; settings: Partial<FunnelSettings> }): Promise<DataResult<string>> {

@@ -43,9 +43,10 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   // A note.
   await page.getByLabel("New note").fill("Wants a quote for implants");
   await page.getByRole("button", { name: "Add note" }).click();
-  await expect(page.getByText("Wants a quote for implants")).toBeVisible();
+  // .first(): the note card (the Activity timeline shows it too).
+  await expect(page.getByText("Wants a quote for implants").first()).toBeVisible();
   await page.reload();
-  await expect(page.getByText("Wants a quote for implants")).toBeVisible();
+  await expect(page.getByText("Wants a quote for implants").first()).toBeVisible();
 
   // A deal for her on the default pipeline, then moved and won.
   await page.goto(`/s/${subAccountId}/opportunities`);
@@ -56,7 +57,7 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await dialog.getByLabel("Value (₹)").fill("45000");
   await dialog.getByRole("button", { name: /Add deal|Create|Save/ }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Implants package")).toBeVisible();
+  await expect(page.getByText("Implants package", { exact: true })).toBeVisible();
   // The card shows at once; the deal is saved a moment later.
   const deal = await eventually(async () => (await db`select o.id, o.value, o.status, s.name as stage from opportunities o join pipeline_stages s on s.id = o.stage_id where o.contact_id = ${c!.id}`)[0], "the saved deal");
   expect(deal).toMatchObject({ status: "open", stage: "New lead" });
@@ -81,11 +82,11 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   // Won deals leave the Open board and show under Won.
   await expect(page.getByText("Implants package")).toBeHidden();
   await page.getByRole("link", { name: "Won" }).click();
-  await expect(page.getByText("Implants package")).toBeVisible();
+  await expect(page.getByText("Implants package", { exact: true })).toBeVisible();
 
   // The contact page shows the deal.
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
-  await expect(page.getByText("Implants package")).toBeVisible();
+  await expect(page.getByText("Implants package", { exact: true })).toBeVisible();
 
   // Delete the contact (confirmed in the app's dialog).
   await page.getByRole("button", { name: "Delete contact" }).click();

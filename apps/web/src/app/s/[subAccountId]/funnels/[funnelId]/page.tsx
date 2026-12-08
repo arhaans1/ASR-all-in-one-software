@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FUNNEL_KINDS, funnelStats, getFunnel, idleFormAutomations, listCalendars, listDomains, listPages, listMetaDatasets, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, FUNNEL_KINDS, funnelStats, getFunnel, idleFormAutomations, listCalendars, listDomains, listPages, listMetaDatasets, listProducts, oneByOne, optInRate, reportDays, type ReportDays, listFunnelCopyTargets } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,7 +15,9 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
-import { deleteFunnelAction } from "../actions";
+import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction } from "../actions";
+import { CopyToAccountButton } from "./copy-to-account";
+import { DuplicateButton } from "@/components/duplicate-button";
 import { Checklist, FunnelSettingsForm, PublishButton } from "./funnel-panels";
 import { StepsEditor, type EditorStep } from "./steps-editor";
 
@@ -63,6 +65,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const liveForms = f.forms.filter((x) => x.status === "active").map((x) => x.id);
   const idle = liveForms.length ? await asUser((tx) => idleFormAutomations(tx, subAccountId, liveForms)).catch(() => []) : [];
   const [calendars, products, accountPages] = await lists();
+  // Other client accounts of the agency this admin manages (Copy to account).
+  const copyTargets = admin ? await asUser((tx) => listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId })).catch(() => []) : [];
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
@@ -107,6 +111,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 Generate pages with AI
               </Link>
             ) : null}
+            {admin ? <DuplicateButton action={duplicateFunnelAction.bind(null, subAccountId, f.id)} /> : null}
+            {admin && copyTargets.length ? <CopyToAccountButton accounts={copyTargets} action={copyFunnelToAccountAction.bind(null, subAccountId, f.id)} /> : null}
             {admin ? <PublishButton subAccountId={subAccountId} funnelId={f.id} published={f.status === "published"} /> : null}
           </span>
         }

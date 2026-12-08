@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -32,6 +32,13 @@ export const workflows = pgTable(
     inboundAt: timestamp("inbound_at", { withTimezone: true }),
     /** The folder it's listed under on the Automations page (null: none). */
     folder: text("folder"),
+    /** "Allow re-entry": false = a contact who went through it once (any outcome) isn't started again. */
+    allowReentry: boolean("allow_reentry").notNull().default(true),
+    /**
+     * "Time window": its email and WhatsApp steps only send on these days between from and to (HH:MM, to may be 24:00) in
+     * the client account's time zone; a message step reached outside it waits until it opens. Null: any time.
+     */
+    sendWindow: jsonb("send_window").$type<{ days: string[]; from: string; to: string }>(),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -43,6 +50,34 @@ export const workflows = pgTable(
     check("workflows_folder_check", sql`${t.folder} is null or char_length(${t.folder}) between 1 and 40`),
     index("workflows_trigger_idx").on(t.subAccountId, t.status),
     unique("workflows_inbound_key_key").on(t.inboundKey),
+  ],
+);
+
+/**
+ * Version history (docs/AUTOMATIONS-MCP.md "Version history"): each save that changes a workflow's name, trigger, steps
+ * or goals keeps what it was before. Written only by the database (the workflows trigger), newest 50 per workflow.
+ */
+export const workflowVersions = pgTable(
+  "workflow_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    workflowId: uuid("workflow_id").notNull(),
+    name: text("name").notNull(),
+    trigger: jsonb("trigger").$type<Record<string, unknown>>().notNull(),
+    steps: jsonb("steps").$type<Record<string, unknown>[]>().notNull(),
+    exitOn: jsonb("exit_on").$type<Record<string, unknown>[]>().notNull(),
+    /** Who saved the change that replaced this version (null: the system, a template push, or a removed person). */
+    replacedBy: uuid("replaced_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** When this version was replaced (the save that came after it). */
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When this version had been saved (the workflow's updated_at at the time). */
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({ name: "workflow_versions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "workflow_versions_workflow_fk", columns: [t.workflowId, t.subAccountId], foreignColumns: [workflows.id, workflows.subAccountId] }).onDelete("cascade"),
+    index("workflow_versions_workflow_idx").on(t.workflowId, t.createdAt),
   ],
 );
 
@@ -71,6 +106,7 @@ export const workflowEnrollments = pgTable(
     uniqueIndex("workflow_enrollments_live_key").on(t.workflowId, t.contactId).where(sql`${t.status} = 'active'`),
     index("workflow_enrollments_due_idx").on(t.nextRunAt).where(sql`${t.status} = 'active'`),
     index("workflow_enrollments_workflow_idx").on(t.workflowId, t.status),
+    index("workflow_enrollments_contact_idx").on(t.workflowId, t.contactId),
   ],
 );
 
@@ -136,5 +172,48 @@ export const triggerLinkClicks = pgTable(
     foreignKey({ name: "trigger_link_clicks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "trigger_link_clicks_link_fk", columns: [t.linkId, t.subAccountId], foreignColumns: [triggerLinks.id, triggerLinks.subAccountId] }).onDelete("cascade"),
     index("trigger_link_clicks_link_idx").on(t.linkId, t.clickedAt),
+  ],
+);
+
+/**
+ * Manual actions (docs/AUTOMATIONS-MCP.md "Manual actions"; GHL's Manual Actions): a call, WhatsApp message or email an
+ * automation's "Manual action" step asks the team to do by hand. The run waits at that step until someone marks it done
+ * or skips it in the queue (Contacts → Manual actions); then it carries on at once. `resumedAt`: when the run moved on
+ * (or was stopped), so a later visit to the same step (Go to step) asks again.
+ */
+export const manualActions = pgTable(
+  "manual_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    workflowId: uuid("workflow_id").notNull(),
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => workflowEnrollments.id, { onDelete: "cascade" }),
+    stepIndex: integer("step_index").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    kind: text("kind").notNull().default("call"),
+    title: text("title").notNull(),
+    instructions: text("instructions").notNull().default(""),
+    assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("pending"),
+    note: text("note").notNull().default(""),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    completedBy: uuid("completed_by").references(() => profiles.id, { onDelete: "set null" }),
+    resumedAt: timestamp("resumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "manual_actions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "manual_actions_workflow_fk", columns: [t.workflowId, t.subAccountId], foreignColumns: [workflows.id, workflows.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "manual_actions_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    check("manual_actions_kind_check", sql`${t.kind} in ('call', 'whatsapp', 'email', 'other')`),
+    check("manual_actions_status_check", sql`${t.status} in ('pending', 'done', 'skipped', 'cancelled')`),
+    check("manual_actions_note_check", sql`char_length(${t.note}) <= 2000`),
+    // One open action per run and step.
+    uniqueIndex("manual_actions_live_key").on(t.enrollmentId, t.stepIndex).where(sql`${t.resumedAt} is null`),
+    index("manual_actions_queue_idx").on(t.subAccountId, t.status, t.createdAt),
+    index("manual_actions_contact_idx").on(t.contactId),
   ],
 );
