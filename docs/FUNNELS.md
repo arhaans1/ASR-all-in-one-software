@@ -551,6 +551,15 @@ directly.
 **Phone preview** (next to Preview) saves any pending edits and shows the draft in a 390 px wide frame inside the
 editor, the layout phones get; **Reload** after more edits. Preview still opens the full-width draft in a new tab.
 
+## Pages that can't be read
+
+A page's stored content can stop matching the page format: a page seeded straight into the database (for example as
+`{}`), or a section saved before its shape changed. Such a page still opens. `readPageContent` (`@asr/core`
+page-schema) keeps every part that is valid: an unreadable colour / font falls back to the defaults, unreadable search
+settings are cleared, and sections (or the pop-up, HTML, head / body code) that don't parse are left out. The editor
+shows a notice listing what was left out; the next change saves the page without those parts. MCP `get_page` returns
+the same list as `contentIssues`. A live page with a broken section shows visitors the rest instead of an error.
+
 ## Global sections
 
 A section used on several pages, such as the header menu, the footer or a testimonials block, can be a **global
