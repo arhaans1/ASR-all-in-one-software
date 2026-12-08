@@ -102,7 +102,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
     await tagPublicRender(tags, 300);
     const nf = found.notFound;
     if (!nf) return plain(404, "This page isn't available.", timing);
-    if (nf.page.content.html) return html(404, siteHtmlDocument({ page: nf.page, tracking: nf.tracking, clientDomain: true, notFound: true, fields: {} }), timing(siteDocHeaders()));
+    if (nf.page.content.html) return html(404, await siteHtmlDocument({ page: nf.page, tracking: nf.tracking, clientDomain: true, notFound: true, fields: {} }), timing(siteDocHeaders()));
     const built = await builtPage(host, nf.slug);
     return html(404, addToHead(built.body, '<meta name="robots" content="noindex">'), timing(built.headers));
   }
@@ -114,7 +114,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
   // picks their version (and remembers it) on every view after (lib/edge-routes.ts AB_COOKIE).
   const ab = found.ab ? abScript(path) : "";
   if (page.content.html) {
-    const doc = siteHtmlDocument({ page, tracking: found.tracking, clientDomain: true, fields: {} });
+    const doc = await siteHtmlDocument({ page, tracking: found.tracking, clientDomain: true, fields: {} });
     return html(200, ab ? addToHead(doc, ab) : doc, timing(siteDocHeaders()));
   }
   const built = await builtPage(host, found.slug);

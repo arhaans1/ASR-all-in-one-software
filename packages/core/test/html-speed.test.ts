@@ -31,7 +31,8 @@ describe("speedUpHtml", () => {
     expect(out).toContain('<img fetchpriority="high" src="/hero.jpg">');
     expect(out).toContain('<img loading="lazy" decoding="async" src="/b.jpg">');
     const named = speedUpHtml(`<body><img class="site-logo" src="/l.webp"><img src="/hero.webp" alt="Founder"></body>`);
-    expect(named).toContain('<img class="site-logo" src="/l.webp">');
+    // A logo near the top is on the first screen too: high priority, but it doesn't count as the hero.
+    expect(named).toContain('<img fetchpriority="high" class="site-logo" src="/l.webp">');
     expect(named).toContain('<img fetchpriority="high" src="/hero.webp"');
     const lazy = `<body><img loading="lazy" src="/hero.jpg"></body>`;
     expect(speedUpHtml(lazy)).toBe(lazy);
@@ -47,11 +48,13 @@ describe("speedUpHtml", () => {
     const storage = "https://p.supabase.co/storage/v1/object/public/";
     const src = `${storage}media/acc/hero.webp`;
     const out = speedUpHtml(`<body><img src="${storage}media/hero.jpg"><img src="${src}" width="800"><img src="https://x.com/a.jpg"><img src="${storage}media/b.png" srcset="b 1x"><img class="logo" src="${storage}branding/l.png"></body>`, { storage });
-    // The hero and the logo keep their own files.
-    expect(out).toContain(`<img fetchpriority="high" src="${storage}media/hero.jpg">`);
+    // The hero gets resized copies too, with high priority; a logo far down the page and other buckets keep their file.
+    const hero = encodeURIComponent(`${storage}media/hero.jpg`);
+    expect(out).toContain(`<img srcset="/api/thumb?w=640&amp;src=${hero} 640w, /api/thumb?w=960&amp;src=${hero} 960w, /api/thumb?w=1280&amp;src=${hero} 1280w, /api/thumb?w=1920&amp;src=${hero} 1920w" sizes="100vw" fetchpriority="high" src="${storage}media/hero.jpg">`);
     expect(out).toContain(`<img loading="lazy" decoding="async" class="logo" src="${storage}branding/l.png">`);
     const enc = encodeURIComponent(src);
-    expect(out).toContain(`srcset="/api/thumb?w=640&amp;src=${enc} 640w, /api/thumb?w=960&amp;src=${enc} 960w, /api/thumb?w=1280&amp;src=${enc} 1280w, /api/thumb?w=1920&amp;src=${enc} 1920w"`);
+    // Shown 800px wide: copies up to twice that.
+    expect(out).toContain(`srcset="/api/thumb?w=320&amp;src=${enc} 320w, /api/thumb?w=640&amp;src=${enc} 640w, /api/thumb?w=960&amp;src=${enc} 960w, /api/thumb?w=1280&amp;src=${enc} 1280w, /api/thumb?w=1920&amp;src=${enc} 1920w"`);
     expect(out).toContain('sizes="(max-width: 800px) 100vw, 800px"');
     expect(out).toContain('<img loading="lazy" decoding="async" src="https://x.com/a.jpg">');
     expect(out).toContain(`<img loading="lazy" decoding="async" src="${storage}media/b.png" srcset="b 1x">`);

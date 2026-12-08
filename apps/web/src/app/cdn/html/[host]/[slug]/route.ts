@@ -32,7 +32,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
   });
   await tagPublicRender([domainCacheTag(host), ...(found ? [siteCacheTag(found.subAccountId)] : [])], found?.page ? PUBLIC_PAGE_REVALIDATE : 300);
   if (!found?.page) return notFound();
-  const html = siteHtmlDocument({ page: found.page, tracking: found.tracking, clientDomain: true, fields: {} });
+  const html = await siteHtmlDocument({ page: found.page, tracking: found.tracking, clientDomain: true, fields: {} });
   return new Response(html, { status: 200, headers: cacheableHeaders() });
 }
 

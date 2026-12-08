@@ -35,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   ]);
   // Shown as the domain's 404 page (set by the proxy only): still a 404, kept out of search results.
   const notFound = request.headers.get(NOT_FOUND_PAGE_HEADER) === `${subAccountId}/${slug}`;
-  const html = siteHtmlDocument({ page, tracking, paid, clientDomain, notFound, fields });
+  const html = await siteHtmlDocument({ page, tracking, paid, clientDomain, notFound, fields });
   const timing = `page;dur=${Math.round(pageMs)}, tracking;dur=${Math.round(performance.now() - started - pageMs)}, total;dur=${Math.round(performance.now() - started)};desc="rendered for this visit"`;
   return new Response(html, { status: notFound ? 404 : 200, headers: siteHeaders({ "server-timing": timing, "x-asr-cache": "BYPASS" }, { clientDomain }) });
 }

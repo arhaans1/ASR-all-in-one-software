@@ -1,4 +1,4 @@
-import { buildTrackingParts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { buildTrackingParts, selfHostPageFonts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
 
 // Images in the project's public storage get resized copies through /api/thumb (docs/FUNNELS.md "Speed").
 const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/` : undefined;
@@ -9,19 +9,20 @@ const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLI
  * forms, pop-up buttons and embeds (docs/CUSTOM-PAGES.md), the forms script right after it.
  *
  * `fields` is this visit's tracking. Pages from the edge cache pass none: the tracker reads the visit from the proxy's
- * short-lived cookie instead (docs/FUNNELS.md "Speed").
+ * short-lived cookie instead (docs/FUNNELS.md "Speed"). Its Google Fonts come from this site, cut to the page's characters.
  */
-export function siteHtmlDocument(input: {
+export async function siteHtmlDocument(input: {
   page: { id: string; content: { html?: string; headCode?: string; bodyCode?: string; seo?: { noindex?: boolean } } };
   tracking: PublishedTracking | null;
   paid?: BrowserPixelEvent | null;
   clientDomain: boolean;
   notFound?: boolean;
   fields: TrackingValues;
-}): string {
+}): Promise<string> {
   const { page, tracking } = input;
   const html = page.content.html ?? "";
-  let withCode = injectTrackingIntoHtml(speedUpHtml(renderSiteHtml(html, page.id), { storage: STORAGE }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
+  const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id));
+  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.
