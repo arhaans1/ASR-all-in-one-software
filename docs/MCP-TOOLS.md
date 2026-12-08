@@ -606,3 +606,16 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_custom_field` | Deletes a custom field and its values on every contact (or deal) (admins). |
 | `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
 | `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
+
+## Roles and people's access
+
+Only this client account's own role templates (`place: "account"` in `list_roles`) are edited or deleted here; the
+built-in and agency roles belong to the agency. The database functions check that the person may make the change and
+never hand out keys they don't hold. Nobody changes their own access.
+
+| Tool | What it does |
+|---|---|
+| `update_role` | Changes an own role's name, `data_scope` and / or full permission list (only what's passed); applies to everyone holding it. Returns `holders`. |
+| `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
+| `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
+| `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
