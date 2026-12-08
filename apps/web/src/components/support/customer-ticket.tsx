@@ -30,7 +30,7 @@ export function CustomerTicket({ thread, messages, base }: { thread: SupportThre
         }
       />
       <div className="max-w-3xl space-y-4">
-        <TicketMessages thread={thread} messages={messages} viewer="customer" />
+        <TicketMessages thread={thread} messages={messages} viewer="customer" helpBase={base.replace(/\/tickets$/, "")} />
         <Card className="p-4">
           <CustomerReplyForm action={customerReplyAction.bind(null, thread.id, path)} />
           {thread.status === "solved" ? <p className="mt-2 text-xs text-muted">Replying opens the ticket again.</p> : null}

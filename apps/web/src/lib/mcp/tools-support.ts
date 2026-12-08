@@ -1,7 +1,9 @@
 import "server-only";
 import {
   findSupportThreadId,
+  getChatView,
   getSupportThread,
+  handOffSupportChat,
   isSupportStaff,
   listSupportStaff,
   listSupportThreads,
@@ -12,7 +14,9 @@ import {
   replyAsStaff,
   setSupportStaff,
   solveAsCustomer,
+  supportChatTurn,
   supportInboxCounts,
+  supportModelFromEnv,
   updateSupportThread,
   UserFacingError,
   type SupportThread,
@@ -75,6 +79,55 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "ask_support",
+    "Ask ASR's help assistant a question about using the app. It answers from the help articles and links them; to carry on the same chat, pass its conversation_id. If it can't help, use request_human_support to hand the chat to ASR's support team.",
+    {
+      question: z.string().min(1).max(4000),
+      conversation_id: z.uuid().optional().describe("The chat to carry on (from an earlier ask_support)"),
+      sub_account_id: z.uuid().optional().describe("Client account the question is about (from list_workspaces); for a new chat"),
+      agency_id: z.uuid().optional().describe("The agency, for agency-level questions; for a new chat"),
+    },
+    async ({ question, conversation_id, sub_account_id, agency_id }) => {
+      let scope: { agencyId: string; subAccountId: string | null } | undefined;
+      if (!conversation_id) {
+        let agencyId = agency_id;
+        if (sub_account_id) agencyId = (await ctx.account(sub_account_id)).agency.id;
+        if (!agencyId) throw new UserFacingError("Give sub_account_id (a client account) or agency_id, or conversation_id to carry on a chat.");
+        scope = { agencyId, subAccountId: sub_account_id ?? null };
+      }
+      const turn = await supportChatTurn(
+        { asUser: ctx.as, service: ctx.service, userId: ctx.userId, model: supportModelFromEnv(), log: (e) => console.error("ask_support", e) },
+        { threadId: conversation_id ?? null, scope, message: question, via: "mcp" },
+      );
+      if (!turn.answer) {
+        return { conversation_id: turn.threadId, status: turn.status, note: "A person from ASR support has this chat; they answer in the app (Help) and by email. Use get_support_ticket to read their replies." };
+      }
+      return {
+        conversation_id: turn.threadId,
+        answer: turn.answer.reply,
+        articles: turn.articles,
+        confident: turn.answer.confident,
+        suggest_human: turn.answer.handoff,
+      };
+    },
+  );
+
+  tool(
+    "request_human_support",
+    "Hand a help chat (from ask_support) to ASR's support team, who answer in the app and by email; as_ticket true turns it into a support ticket instead. Ask the user first.",
+    {
+      conversation_id: z.uuid(),
+      as_ticket: z.boolean().optional().describe("True to turn the chat into a ticket (they get the usual ticket emails)"),
+    },
+    async ({ conversation_id, as_ticket }) => {
+      await ctx.as((tx) => handOffSupportChat(tx, conversation_id, as_ticket ?? false));
+      const view = await ctx.as((tx) => getChatView(tx, conversation_id));
+      if (!view) throw new UserFacingError("No chat with that id that you can see.");
+      return { conversation_id, number: view.number, kind: view.kind, status: view.status, note: "ASR support will answer in the app (Help) and by email." };
+    },
+  );
+
+  tool(
     "list_support_tickets",
     "Support tickets you can see: your own, an agency's (for people who manage its team) or a client account's (its admins). Staff see every ticket; use list_support_inbox for the staff view.",
     {
@@ -84,7 +137,7 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
       limit: z.number().int().min(1).max(200).optional(),
     },
     async ({ sub_account_id, agency_id, status, limit }) => {
-      const threads = await ctx.as((tx) => listSupportThreads(tx, ctx.userId, { subAccountId: sub_account_id, agencyId: agency_id, status, kind: "ticket", limit: limit ?? 50 }));
+      const threads = await ctx.as((tx) => listSupportThreads(tx, ctx.userId, { subAccountId: sub_account_id, agencyId: agency_id, status, kind: "customer", limit: limit ?? 50 }));
       return { tickets: threads.map(summary) };
     },
     { readOnly: true },
