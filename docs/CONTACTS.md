@@ -133,6 +133,8 @@ contacts** and **Delete contacts**.
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
 
+The AI connector has `find_duplicate_contacts` and `merge_contacts` (docs/MCP-TOOLS.md).
+
 ## Summarise with AI
 
 The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the

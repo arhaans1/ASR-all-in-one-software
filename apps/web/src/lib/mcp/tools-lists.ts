@@ -6,6 +6,9 @@ import {
   createSmartList,
   createTriggerLink,
   deleteTag,
+  findDuplicateGroups,
+  getContact,
+  mergeContacts,
   renameTag,
   tagUses,
   DEAL_STATUSES,
@@ -178,6 +181,35 @@ export function listTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, tag }) => {
       const a = await tagAdmin(sub_account_id);
       return { contacts: await ctx.as((tx) => deleteTag(tx, a.scope.subAccountId, tag)) };
+    },
+    { destructive: true },
+  );
+
+  // ── Duplicate contacts (docs/CONTACTS.md "Duplicates") ──
+  tool(
+    "find_duplicate_contacts",
+    "Groups of possible duplicate contacts in the account (up to 100): the same phone number (last 10 digits), then the same full name; oldest first. Each contact has its email, phone, source, tags and when it was added.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await contactsAccount(sub_account_id);
+      const groups = await ctx.as((tx) => findDuplicateGroups(tx, a.scope.subAccountId));
+      return { groups, url: `${ctx.origin}/s/${a.scope.subAccountId}/contacts/duplicates` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "merge_contacts",
+    'Merge contacts into the one to keep (needs "Edit contacts" and "Delete contacts"): their notes, deals, bookings, orders, messages, automation runs, courses and the rest move over, blank details are filled in, tags combined, and the others are deleted. This can\'t be undone: show the user the contacts and which one is kept first. Up to 10 at a time.',
+    { ...subArg, keep_id: z.uuid(), merge_ids: z.array(z.uuid()).min(1).max(10) },
+    async ({ sub_account_id, keep_id, merge_ids }) => {
+      const a = await contactsAccount(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const merged = await ctx.as(async (tx) => {
+        for (const id of [keep_id, ...merge_ids]) if (!(await getContact(tx, sub, id))) throw new UserFacingError(`No contact with id ${id} in this account.`);
+        return mergeContacts(tx, keep_id, merge_ids);
+      });
+      return { merged, kept: keep_id, url: `${ctx.origin}/s/${sub}/contacts/${keep_id}` };
     },
     { destructive: true },
   );

@@ -23,6 +23,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     createTriggerLink: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["createLink", input]), { id: LINK, slug: "offer" }),
     deleteTriggerLink: async (_tx: unknown, sub: string, id: string) => void calls.push(["deleteLink", sub, id]),
     getChatWidget: async () => widget,
+    findDuplicateGroups: async () => [{ reason: "phone", key: "9810000001", contacts: [{ id: LIST }, { id: LINK }] }],
+    getContact: async (_tx: unknown, _sub: string, id: string) => (id === LIST || id === LINK ? { id } : null),
+    mergeContacts: async (_tx: unknown, keep: string, ids: string[]) => (calls.push(["merge", keep, ids]), ids.length),
     tagUses: async () => [{ kind: "automation", id: "w", name: "Welcome" }],
     renameTag: async (_tx: unknown, sub: string, from: string, to: string) => (calls.push(["renameTag", sub, from, to]), { contacts: 3, uses: 1 }),
     deleteTag: async (_tx: unknown, sub: string, tag: string) => (calls.push(["deleteTag", sub, tag]), 3),
@@ -145,5 +148,17 @@ describe("MCP tag tools", () => {
     expect(calls).toEqual([["renameTag", SUB, "vip", "VIP"], ["deleteTag", SUB, "old"]]);
     await expect(setup("user")("rename_tag")({ from: "a", to: "b" })).rejects.toThrow(/Only admins/);
     await expect(setup("user")("delete_tag")({ tag: "a" })).rejects.toThrow(/Only admins/);
+  });
+});
+
+describe("MCP duplicate contact tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("finds groups and merges only contacts in this account", async () => {
+    expect(await setup()("find_duplicate_contacts")({})).toMatchObject({ groups: [{ reason: "phone" }], url: `https://crm.example.test/s/${SUB}/contacts/duplicates` });
+    expect(await setup()("merge_contacts")({ keep_id: LIST, merge_ids: [LINK] })).toMatchObject({ merged: 1, kept: LIST });
+    expect(calls).toEqual([["merge", LIST, [LINK]]]);
+    await expect(setup()("merge_contacts")({ keep_id: LIST, merge_ids: [CHAT] })).rejects.toThrow(/No contact with id/);
+    expect(calls).toHaveLength(1);
   });
 });
