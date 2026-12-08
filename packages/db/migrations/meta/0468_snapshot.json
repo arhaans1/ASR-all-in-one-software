@@ -1,5 +1,5 @@
 {
-  "id": "d2ebadb1-77f2-4d1f-856b-eef98bdf1880",
+  "id": "b443bf22-31bb-4f24-808d-a7ef3f72f9e5",
   "prevId": "af657302-5e24-41ad-81fd-6e72db882f4f",
   "version": "7",
   "dialect": "postgresql",
@@ -22578,7 +22578,7 @@
       "checkConstraints": {
         "funnels_type_check": {
           "name": "funnels_type_check",
-          "value": "\"funnels\".\"type\" in ('free_webinar', 'paid_webinar', 'long_form_call', 'vsl_call', 'paid_vsl_call', 'cam', 'lead_magnet', 'lead_gen', 'blank')"
+          "value": "\"funnels\".\"type\" in ('free_webinar', 'paid_webinar', 'long_form_call', 'vsl_call', 'cam', 'lead_magnet')"
         },
         "funnels_status_check": {
           "name": "funnels_status_check",

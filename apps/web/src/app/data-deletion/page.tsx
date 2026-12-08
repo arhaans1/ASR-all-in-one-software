@@ -12,7 +12,7 @@ export default async function DataDeletionPage({ searchParams }: { searchParams:
   const code = typeof raw === "string" ? raw.slice(0, 100) : null;
   const status = code ? verifyDeletionCode(code) : null;
   return (
-    <LegalPage title="Data deletion" updated="5 December 2026">
+    <LegalPage title="Data deletion" updated="8 December 2026">
       {code ? (
         status ? (
           <div className="mt-6 rounded-2xl bg-emerald-50 p-5 text-emerald-900 ring-1 ring-emerald-200">
@@ -55,7 +55,7 @@ export default async function DataDeletionPage({ searchParams }: { searchParams:
       <h2>Other data</h2>
       <p>
         Comments and messages that were already received stay in the business’s Conversations inbox: the business (our customer) controls that data. To ask for it, or for anything else we hold about you, to be
-        deleted, email <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>. We reply within 30 days. See the <a href="/privacy">privacy policy</a> for details.
+        deleted, email <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>. Deletion requests are completed within 7 days. See the <a href="/privacy">privacy policy</a> for details.
       </p>
     </LegalPage>
   );

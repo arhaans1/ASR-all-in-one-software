@@ -350,7 +350,7 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "disconnect_youtube",
-    "Disconnect the client account's YouTube channel (its saved sign-in is deleted). Live streams already made keep working in YouTube, but going live or ending from the console no longer switches them. Only when the user clearly asks.",
+    "Disconnect the client account's YouTube channel: its saved sign-in is deleted (and revoked at Google), and every webinar's stored YouTube broadcast details are cleared, with its Video link when that was the broadcast's link. Live streams already made stay on the channel. Only when the user clearly asks.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await account(sub_account_id);

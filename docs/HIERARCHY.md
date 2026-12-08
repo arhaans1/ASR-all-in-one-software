@@ -626,7 +626,7 @@ The AI connector manages them too: `list_menu_links`, `save_menu_link`, `move_me
 
 ## Deleting an agency or client account
 
-Deleting never removes data straight away. It archives the place, which can be restored for 30 days
+Deleting never removes data straight away. It archives the place, which can be restored for 7 days
 (`RESTORE_DAYS` in `packages/core/src/account-lifecycle.ts`). After that the jobs tick deletes it for good.
 
 - **Who can do it.** An agency can be edited, archived and restored only by a platform admin, from `/admin`
@@ -650,13 +650,18 @@ Deleting never removes data straight away. It archives the place, which can be r
   calendars, webinars, custom domains and the chat widget return nothing. Senders such as broadcasts,
   automations, "send later" messages and `message_dnd` stop. Someone left with only archived access sees
   "This account was closed" after signing in.
-- **Restoring** is possible within 30 days. It switches the archived memberships back to active. A client account
+- **Restoring** is possible within 7 days. It switches the archived memberships back to active. A client account
   can't be restored while its agency is archived, and it counts against the plan's client account limit.
   Archived client accounts are listed with `app.archived_sub_accounts` (on the agency page and through MCP
   `list_deleted_client_accounts`). Archived agencies are listed on `/admin`.
 - **Purge.** `app.purge_archived()` (`app_service` only) runs from the jobs tick every 15 minutes, a few places
-  at a time. It deletes each sub-account or agency archived more than 30 days ago, with cascading deletes and
-  its audit rows, and writes one `purge` audit row. Files in Storage are not removed yet.
+  at a time. It deletes each sub-account or agency archived 7 days ago, with cascading deletes and
+  its audit rows, and writes one `purge` audit row. Files in Storage are not removed yet. The cut-off is
+  6 days 23 hours, so with the 15-minute tick everything is gone within 7 days (privacy policy).
+- **YouTube data goes at once** (migration 0464). Archiving a client account or agency deletes its
+  `youtube_connections` rows, and deleting a connection row (Disconnect, or the archive) clears every webinar's
+  stored broadcast (`webinars.youtube`) in that account, plus its Video link when that was the broadcast's link.
+  `disconnectYouTube` also asks Google to revoke the refresh token.
 
 ## Tables
 
