@@ -56,6 +56,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
         id: a.subAccount.id,
         name: a.subAccount.name,
         timezone: a.subAccount.timezone,
+        management: a.subAccount.management,
         agency: a.agency.name,
         role: a.level,
         modules: visibleModules(a.level, a.modules).map((m) => m.key),
@@ -77,22 +78,25 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
     "Create a client account (sub-account) under an agency. Agency members only; plan limits apply. " +
       "funnel_type sets the client's funnel (free_webinar, paid_webinar, vsl_call, paid_vsl_call, long_form_call, cam or lead_magnet; " +
       "the old project_template values VSL, Webinar and CAM still work). No project is started: launch it later with launch_project. " +
-      "The funnel type is skipped (funnel_type null) when the account has no Projects module.",
+      "The funnel type is skipped (funnel_type null) when the account has no Projects module. " +
+      "management: managed (default; managed by the agency: funnel type, onboarding, project tracker and the agency's fixed Library folders) " +
+      "or self (self-managed by the client: none of those, no funnel type, just the Library with their own folders).",
     {
       agency_id: z.uuid(),
       name: z.string().min(2).max(100),
       timezone: z.string().default("Asia/Kolkata"),
+      management: z.enum(["managed", "self"]).default("managed"),
       funnel_type: z.enum(FUNNEL_TYPE_VALUES).optional(),
       project_template: z.enum(["VSL", "Webinar", "CAM"]).optional().describe("Deprecated: use funnel_type."),
     },
-    async ({ agency_id, name, timezone, funnel_type, project_template }) => {
+    async ({ agency_id, name, timezone, management, funnel_type, project_template }) => {
       await agency(agency_id);
       const { id, funnelType } = await ctx.as(async (tx) => {
-        const id = await createSubAccount(tx, { agencyId: agency_id, name, timezone });
-        const funnelType = await setFunnelTypeIfAllowed(tx, id, funnel_type ?? project_template);
+        const id = await createSubAccount(tx, { agencyId: agency_id, name, timezone, management });
+        const funnelType = management === "managed" ? await setFunnelTypeIfAllowed(tx, id, funnel_type ?? project_template) : null;
         return { id, funnelType };
       });
-      return { id, url: `${ctx.origin}/s/${id}`, funnel_type: funnelType };
+      return { id, url: `${ctx.origin}/s/${id}`, management, funnel_type: funnelType };
     },
   );
 
@@ -105,21 +109,24 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_client_account",
-    "Rename a client account, change its time zone (IANA name, e.g. Asia/Kolkata) or its kind (client = a client business, internal = the agency's own workspace). " +
-      "Name and time zone need settings permission in the account; the kind needs 'Create client accounts' at the agency. Fields you leave out stay as they are.",
+    "Rename a client account, change its time zone (IANA name, e.g. Asia/Kolkata), its kind (client = a client business, internal = the agency's own workspace) " +
+      "or who manages it (management: managed = by the agency, self = self-managed by the client). Name and time zone need settings permission in the account; " +
+      "the kind and management need 'Create client accounts' at the agency. Switching to self turns the agency's fixed Library folders into ordinary folders " +
+      "(nothing is deleted) and hides onboarding and the project tracker; switching back adds the fixed folders again. Fields you leave out stay as they are.",
     {
       agency_id: z.uuid(),
       sub_account_id: z.uuid(),
       name: z.string().min(2).max(100).optional(),
       timezone: z.string().min(1).max(64).optional(),
       kind: z.enum(["client", "internal"]).optional(),
+      management: z.enum(["managed", "self"]).optional(),
     },
-    async ({ agency_id, sub_account_id, name, timezone, kind }) => {
+    async ({ agency_id, sub_account_id, name, timezone, kind, management }) => {
       await agency(agency_id);
       const sub = await clientOf(agency_id, sub_account_id);
-      await ctx.as((tx) => updateSubAccount(tx, sub.id, { name: name ?? sub.name, timezone: timezone ?? sub.timezone, kind }));
+      await ctx.as((tx) => updateSubAccount(tx, sub.id, { name: name ?? sub.name, timezone: timezone ?? sub.timezone, kind, management }));
       const after = await clientOf(agency_id, sub_account_id);
-      return { id: after.id, name: after.name, timezone: after.timezone, kind: after.kind };
+      return { id: after.id, name: after.name, timezone: after.timezone, kind: after.kind, management: after.management };
     },
   );
 
