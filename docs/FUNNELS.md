@@ -343,8 +343,10 @@ A funnel's checkout looks and lives like the rest of the funnel:
   submit replies, and `/pay/return`'s thank-you and offer redirects. `/pay/<product>` and the other shared paths are
   served on every domain, and the account's own pages `/p/<account>/<slug>` become `/<slug>`. Anything else (other
   sites, other accounts' pages, the app) is left alone, and nothing moves to a plain http address.
-- **Same look.** The checkout of a funnel's product (its own product, or the product it sells) takes the theme of the
-  funnel's first section page (`app.product_funnel_look`, trusted server step): brand colour, light / dark, fonts and
+- **Same look.** The checkout of a funnel's product (its own product, or the product it sells) takes the funnel's look
+  (`app.product_funnel_look`, trusted server step): what `get_funnel_look` shows, i.e. the first section page's theme
+  (its draft, which `set_funnel_look` writes; else its live version). Website (HTML) pages are skipped, so a client's
+  own HTML landing page in front (whose stored theme is only the default) doesn't reset it to indigo. Brand colour, light / dark, fonts and
   theme tokens, as `--ck-*` variables (`lib/checkout-look.ts`) read by the checkout card and form; buttons use the
   gradient, button text and corners, and the card the surface and radius. Products outside a funnel keep the plain
   checkout.

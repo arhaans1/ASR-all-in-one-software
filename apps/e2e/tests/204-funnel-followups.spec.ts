@@ -28,17 +28,22 @@ async function connect(page: Page, request: APIRequestContext) {
   const res = await request.post("/api/oauth/token", { form: { grant_type: "authorization_code", code: hit!.searchParams.get("code")!, redirect_uri: REDIRECT, client_id, code_verifier: verifier } });
   const { access_token } = await res.json();
   let id = 0;
-  return async <T = Record<string, any>>(name: string, args: Record<string, unknown>): Promise<T> => {
+  const rpc = async (method: string, params: Record<string, unknown>) => {
     const r = await request.post("/api/mcp", {
       headers: { accept: "application/json, text/event-stream", "content-type": "application/json", authorization: `Bearer ${access_token}` },
-      data: { jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } },
+      data: { jsonrpc: "2.0", id: ++id, method, params },
     });
     const text = await r.text();
-    const body = JSON.parse(text.startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data: "))!.slice(6));
-    const result = body.result as { content: { text: string }[]; isError?: boolean };
+    return JSON.parse(text.startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data: "))!.slice(6)).result;
+  };
+  const call = async <T = Record<string, any>>(name: string, args: Record<string, unknown>): Promise<T> => {
+    const result = (await rpc("tools/call", { name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
     if (result.isError) throw new Error(`${name}: ${result.content[0]!.text}`);
     return JSON.parse(result.content[0]!.text) as T;
   };
+  /** The tool names the server lists (what a connector shows once it reloads its tools). */
+  const toolNames = async () => ((await rpc("tools/list", {})) as { tools: { name: string }[] }).tools.map((t) => t.name);
+  return Object.assign(call, { toolNames });
 }
 
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
@@ -48,6 +53,8 @@ test("MCP: Paid VSL follow-ups: gateway warning and themed checkout, +91 pop-up,
   test.setTimeout(240_000);
   const { subAccountId: sub } = await newWorkspace(page, "Followups");
   const mcp = await connect(page, request);
+  // The connector lists the funnel tools (a connector added before they shipped shows them after it reconnects).
+  expect(await mcp.toolNames()).toEqual(expect.arrayContaining(["get_preview_link", "get_funnel_look", "set_funnel_look", "update_funnel_step"]));
   const calendar = await mcp<{ id: string }>("create_calendar", { sub_account_id: sub, name: "Strategy call" });
   const created = await mcp("create_paid_vsl_funnel", { sub_account_id: sub, name: unique("GPC"), price: "₹99", video_url: "https://cdn.e2e.test/vsl.mp4", book_after_minutes: 1, whatsapp_channel: "none" });
   const funnelId = created.id as string;
@@ -129,6 +136,13 @@ test("MCP: Paid VSL follow-ups: gateway warning and themed checkout, +91 pop-up,
   };
   await expect.poll(countryValue, { timeout: 15_000 }).toBe("IN");
   await shot(visitor, "desktop-2-landing-phone-in");
+
+  // Like Yash's funnel: the landing step becomes the client's own HTML page (its stored theme is the default). The
+  // checkout still takes the funnel's look (get_funnel_look), not the HTML page's.
+  const htmlPage = await mcp<{ id: string }>("create_website_page", { sub_account_id: sub, title: "Own landing", slug: unique("own-landing"), html: "<!doctype html><html><head><title>Own landing</title></head><body><h1>Own landing</h1></body></html>" });
+  const landingStep = (await mcp("get_funnel", { sub_account_id: sub, funnel_id: funnelId })).steps[0];
+  await mcp("update_funnel_step", { sub_account_id: sub, funnel_id: funnelId, step_id: landingStep.id, page_id: htmlPage.id });
+  expect(await mcp("get_funnel_look", { sub_account_id: sub, funnel_id: funnelId })).toMatchObject({ look: { primaryColor: "#b2f64d" }, htmlPages: 1 });
 
   // Connecting a gateway makes the checkout live, naming that gateway.
   await mcp("connect_payment_gateway", { sub_account_id: sub, provider: "razorpay", key_id: "rzp_test_follow1", key_secret: "e2e_test_secret", webhook_secret: "e2e_webhook_secret" });
