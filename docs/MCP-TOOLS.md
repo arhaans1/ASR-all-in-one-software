@@ -114,6 +114,45 @@ course's group (null unlinks). To sell access, link a product with `set_product_
 Replies carry `adminUrl` and `portalUrl` (`/learn/<account>/c/<course>`, `/learn/<account>/community/<id>`), and
 the module and lesson ids.
 
+### Assignment answers
+
+| Tool | What it does |
+|---|---|
+| `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
+| `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
+
+### Progress and quiz results
+
+| Tool | What it does |
+|---|---|
+| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, each student's best quiz result per quiz (up to 500), and the Progress tab link. Needs Courses. |
+
+### Lesson comments
+
+| Tool | What it does |
+|---|---|
+| `list_lesson_comments` | `course_id`: the newest 100 comment threads (lesson, author, text, replies), whether comments are on, and the Comments tab link. Needs Courses. |
+| `reply_lesson_comment` | `comment_id`, `text` (up to 2,000 characters): replies as the connected person; the student sees it in the portal. Needs "Edit courses". |
+| `delete_lesson_comment` | Removes a comment and its replies. Needs "Edit courses" (or it's your own reply). |
+
+### Community posts and events
+
+With the Community module, as the connected person (RLS decides: events need "Moderate the community", pinning is
+admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
+
+| Tool | What it does |
+|---|---|
+| `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
+| `pin_community_post` | Pins or unpins a post. |
+| `list_community_events` | Upcoming (default) or past events. |
+| `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
+| `delete_community_event` | Deletes it. |
+| `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
+| `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
+| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
+
 ## Products and checkout links
 
 Admin-only, with the Payments module (the same as the Payments page). One product has one price: a second price
@@ -271,13 +310,14 @@ on its own once DNS is in place (`automaticChecks: false` means the hosting sett
 
 See docs/BRAND-KIT.md.
 
-## Media
+## Media and the Library
 
 `upload_media` adds images (PNG, JPEG, WebP, GIF, up to 15 MB) and videos (MP4, MOV, up to 50 MB) to a client
-account's media library and returns their public URLs for pages, emails, lessons, course covers and products.
+account's Library and returns their public URLs for pages, emails, lessons, course covers and products.
 
-- One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (brand, product_boxes,
-  lms_banners, image_ads, testimonials, emails, social, other) and `funnel_id`.
+- One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (the category pickers and
+  generators use: brand, coach_images, testimonials, case_studies, product_boxes, lms_banners, image_ads, emails,
+  social, other), `folder_path` (the Library folder, made if missing) and `funnel_id`.
 - Up to 20 files: `files: [{ url | base64, name?, folder? }]`. One bad file doesn't stop the others; each result
   says `ok` with its `id` and `url`, or the `error`.
 - Links must be public https addresses. Google Drive share links (Share → Copy link, shared as "Anyone with the
@@ -286,10 +326,29 @@ account's media library and returns their public URLs for pages, emails, lessons
 - The type comes from the file's bytes, not its name. Files are named by their content, so the same file added
   again returns the same library item (`existing: true`).
 
-Access is the media library's: the person must be able to add files there (`app.media_can`: Project Studio, Pages &
-websites, Conversations, Automations, the social planner or Meta Ads). MCP requests have no Supabase session, so
-after that check the file is stored with the server key (a CLAUDE.md exception) and the library row is added as
-the person (RLS, audit). If the row is refused, the file is removed again.
+The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the top tab, e.g.
+`05 Strategy and Copy/Landing page copy` (names compare case-insensitively):
+
+| Tool | What it does |
+|---|---|
+| `list_library` | Without `path`: every folder (with `fixed` for the agency's fixed folders) and the Unfiled count. With `path` (or `Unfiled`): its folders and files. `archived: true`: deleted files. |
+| `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
+| `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
+| `delete_library_folder` | `path` of an empty custom folder. |
+| `upload_library_file` | `folder_path` (made if missing) and `url` / `base64` / `files`: PDF, DOCX, PPTX, PPT, XLSX (50 MB, checked by their bytes, no macros) plus images and videos. |
+| `get_library_file` | `file_id`: details and a link (documents: a private link for 10 minutes). |
+| `move_library_files` | `file_ids`, `to_path` (`""` / `Unfiled` = no folder). |
+| `rename_library_file` | `file_id`, `name`. |
+| `delete_library_file` | `file_id` (archived), `restore: true` brings it back. |
+| `get_client_delivery` | `agency_id`: the agency's Library folder template. |
+| `start_client_delivery` | `agency_id`, `starter` (`coaching_funnels` or null for blank). |
+| `set_library_template` | `agency_id`, `folders: [{ key?, name, files?, funnels?, responses?, children: [{ key?, name, files? }] }]`. Keep a folder's `key` when renaming it. |
+| `apply_library_template` | `agency_id`: adds missing template folders to existing accounts (never removes or renames). |
+
+Access is the Library's: `app.library_can` (the media library's modules, the Media permission, or Client
+onboarding). MCP requests have no Supabase session, so after that check files are stored with the server key (a
+CLAUDE.md exception) and the library row is added as the person (RLS, audit). If the row is refused, the file is
+removed again. Document links are signed with the server key only after the person's own read of the row passed RLS.
 
 ## Goals
 
@@ -312,6 +371,92 @@ behind, not_started or ended) and `url` (Reporting).
 Goals inside automations (the workflow `goal` step and exit goals) and A/B test goals are separate: they're set
 with `create_workflow` / `update_workflow` and the A/B test tools.
 
+## Lead scoring rules
+
+"When a contact does X, add or take away N points" (docs/CONTACTS.md "Scoring rules"). Each rule is an automation in
+the **Lead scoring** folder; these tools only change rules, never other automations (use `update_workflow` for those).
+Changing rules needs an admin with Automations, the same as the rules page.
+
+| Tool | What it does |
+|---|---|
+| `list_lead_scoring_rules` | The rules (`id`, `name`, `event`, `ref`, `points`, `on`), automations in the folder that were edited into something else (`other`), the `events` and the page `url`. |
+| `save_lead_scoring_rule` | `event`, `points` (-1000 to 1000, not 0), optional `ref` (the form / calendar / product / page / trigger link / webinar / course id, or the tag for `tag_added`; empty = any) and `ref_label` (its name, for the rule's name). With `rule_id` it changes that rule. Turned on straight away. |
+| `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
+| `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
+
+## Contact activity
+
+| Tool | What it does |
+|---|---|
+| `get_contact_activity` | `contact_id`, optional `kinds` (message, call, note, task, appointment, deal, payment, form, automation) and `limit` (1-200, default 50): the contact's Activity timeline, newest first, each item with `title`, `detail`, `by` and its app `url`. Each kind follows its module and RLS (docs/CONTACTS.md "Activity"). |
+
+## Smart lists, tags, trigger links and the chat widget
+
+Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS),
+renaming and deleting tags is admin-only;
+trigger links need Automations (creating and deleting are admin-only); the chat widget needs Conversations (changing
+it is admin-only).
+
+| Tool | What it does |
+|---|---|
+| `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
+| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. |
+| `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
+| `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
+| `delete_tag` | Takes it off every contact (admins); other uses stay. |
+| `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
+| `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
+| `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
+| `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
+| `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
+| `delete_trigger_link` | Deletes it; links already sent stop working. |
+| `get_chat_widget` | The widget's settings and `embedCode` (paste before `</body>`), or `widget: null` if it isn't set up. |
+| `update_chat_widget` | Sets it up or changes it; only what's passed changes: `enabled`, `title`, `greeting`, `color` (#rrggbb), `ask_phone`, `hours` (`on`, `days`, `from`, `to` in the account's time zone), `away_message`, `position` (left / right). Returns the `embedCode`. |
+
+## Social planner
+
+Needs the Social planner module. Every change runs as the connected person, so the planner's rules apply (RLS and
+`app.social_post_rules`; approval when the account requires it). Accounts are connected in the app, and posts go out
+from the planner's publisher at their time. There's no "post now".
+
+| Tool | What it does |
+|---|---|
+| `list_social_accounts` | Connected Facebook Pages and Instagram accounts (`id`, `platform`, `name`, `followers`, `status`) and `requireApproval`. |
+| `list_social_posts` | Posts between `from` and `to` (default: the last 7 days to 30 days ahead; at most 120 days), plus drafts without a date (`include_undated`, default true), optionally one `status`. Each has its accounts' status, link and insights. |
+| `create_social_post` | `body`, `media_ids` (media library ids from `upload_media`; several images make a carousel), `format` post / reel, `first_comment`, `account_ids`, `account_texts` (account id → its own text), `scheduled_at` (ISO with offset) and `action`: `draft`, `approval` or `schedule`. Checked against Meta's limits first. |
+| `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
+| `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
+| `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
+| `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
+| `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
+| `delete_social_feed` | Removes the feed; posts it made stay. |
+
+## Email signature and agency menu links
+
+Both run as the connected person: the signature is their own profile row; menu links need an agency owner
+(`white_label.manage`; others are refused by RLS).
+
+| Tool | What it does |
+|---|---|
+| `get_email_signature` | The person's email signature (null when none) and the page link. |
+| `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
+| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
+| `move_menu_link` | `direction` up or down. |
+| `delete_menu_link` | Removes it from every client account. |
+
+## Website audits (agency Prospecting)
+
+For agency members (docs/PROSPECTING.md). Audits are saved for the agency team.
+
+| Tool | What it does |
+|---|---|
+| `run_website_audit` | `agency_id`, `business_name`, `url`: reads the public home page, robots.txt and sitemap.xml and scores 25 checks in four areas. Returns `score`, `scores` per area, `failed` checks with `fix`, `passed` and the shareable `reportUrl`. |
+| `list_website_audits` | The agency's audits, newest first. |
+| `get_website_audit` | One audit in full. |
+
 ## Attribution
 
 Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md).
@@ -327,6 +472,14 @@ Read-only; needs Reporting, and counts only what the person can see in Calendars
 | Tool | What it does |
 |---|---|
 | `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
+
+## Pipeline report
+
+Read-only; needs Reporting, and counts only the deals the person can see (docs/REPORTING.md "Pipeline").
+
+| Tool | What it does |
+|---|---|
+| `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
 ## Conversation and email reports
 

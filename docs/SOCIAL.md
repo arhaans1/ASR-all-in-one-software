@@ -73,6 +73,10 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 - Alerts (bell and email, `team_notifications`): `social_approval_requested` to approvers, `social_approval_decided` to
   the author, `social_post_failed` to the author (then the account's admins) when a post fails fully or partly.
 
+The AI connector can list accounts and posts, create and change drafts, send them for approval, schedule, approve and
+delete them (`list_social_accounts`, `list_social_posts`, `create_social_post`, `update_social_post`,
+`review_social_post`, `delete_social_post`; docs/MCP-TOOLS.md "Social planner").
+
 ## Bulk upload (CSV)
 
 **Social planner → Bulk upload** (needs `social.create`) adds many posts at once, like GoHighLevel's CSV upload:
@@ -122,6 +126,8 @@ posting). Needs "Write and edit social posts" (`social.create`); scheduling need
   the planner. Each feed lists its latest items: already there, post made (with a link) or skipped (and why).
 - Feeds are read about once an hour by the jobs tick (`runSocialFeeds`), **Check now** reads it within a minute, and
   **Turn off** stops it. A feed that can't be read shows why; it's tried again an hour later.
+- The AI connector manages feeds too: `list_social_feeds`, `save_social_feed`, `set_social_feed_status`,
+  `delete_social_feed` (docs/MCP-TOOLS.md "Social planner").
 - Reading: public https addresses only (private and internal addresses are refused, redirects are checked again, at
   most 3), 10 seconds and 2 MB at most (`fetchFeed` in `packages/core/src/social-feeds.ts`; RSS 2.0, RSS 1.0 and Atom).
 - Database (0631–0632): `social_feeds` (RLS: everyone with the planner sees them; `social.create` adds, changes and

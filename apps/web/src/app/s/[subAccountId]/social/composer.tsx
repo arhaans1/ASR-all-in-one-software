@@ -317,7 +317,7 @@ function InstagramPreview({ account, text, media, reel }: { account: SocialAccou
   );
 }
 
-/** Pick from the media library (images and videos) or upload new files into its "Social" folder. */
+/** Pick from the Library (images and videos) or upload new files into its "Social" folder. */
 function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string; onPick: (m: Media) => void; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<MediaItem[] | null>(null);
@@ -362,7 +362,7 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
         open={open}
         onOpenChange={setOpen}
         wide
-        title="Media library"
+        title="Library"
         description="Click images or a video to add them. Videos can be MP4 or MOV up to 50 MB."
         trigger={
           <Button size="sm" variant="secondary" disabled={disabled}>
@@ -371,7 +371,7 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
         }
       >
         {loading && !items ? <p className="text-sm text-muted">Loading…</p> : null}
-        {items && !items.length ? <p className="text-sm text-muted">Nothing in the media library yet. Use Upload.</p> : null}
+        {items && !items.length ? <p className="text-sm text-muted">Nothing in the Library yet. Use Upload.</p> : null}
         <ul className="grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
           {items
             ?.filter((m) => m.mime.startsWith("image/") || isVideoMime(m.mime))

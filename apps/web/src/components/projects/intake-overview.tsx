@@ -52,43 +52,7 @@ export function IntakeOverviewView({
             </CardBody>
           </Card>
         ) : null}
-        {intake.sections.map((s) => (
-          <Card key={s.key}>
-            <CardHeader
-              title={s.title}
-              actions={s.total ? <Badge tone={s.complete ? "success" : "neutral"}>{s.answered}/{s.total}</Badge> : null}
-            />
-            <CardBody>
-              {s.items.length ? (
-                <dl className="space-y-3 text-sm">
-                  {s.items.map((it) => (
-                    <div key={it.key}>
-                      <dt className="text-xs font-medium text-muted">{it.label}</dt>
-                      {"value" in it ? (
-                        <dd className="mt-0.5 break-words whitespace-pre-wrap text-ink">{/^https?:\/\//.test(it.value) && !/\s/.test(it.value) ? <a href={it.value} target="_blank" rel="noreferrer" className="text-brand hover:underline">{it.value}</a> : it.value}</dd>
-                      ) : (
-                        <dd className="mt-1 overflow-x-auto">
-                          <table className="w-full min-w-[560px] text-left text-xs">
-                            <thead>
-                              <tr className="border-b border-line text-muted">{it.columns.map((c) => <th key={c.key} className="py-1.5 pr-3 font-medium">{c.label}</th>)}</tr>
-                            </thead>
-                            <tbody>
-                              {it.rows.map((r, i) => (
-                                <tr key={i} className="border-b border-line last:border-0">{it.columns.map((c) => <td key={c.key} className="py-1.5 pr-3 align-top text-ink">{r[c.key]}</td>)}</tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </dd>
-                      )}
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <p className="text-sm text-muted">Nothing answered yet.</p>
-              )}
-            </CardBody>
-          </Card>
-        ))}
+        <IntakeAnswerSections sections={intake.sections} />
       </div>
 
       <div className="space-y-6">
@@ -160,7 +124,7 @@ export function IntakeOverviewView({
         </Card>
 
         <Card>
-          <CardHeader title="Files" description="In the media library (Brand and Testimonials)." actions={<Link href={`/s/${subAccountId}/media`} className="text-sm font-medium text-brand hover:underline">Library</Link>} />
+          <CardHeader title="Files" description="In the Library: Logos, Coach Images and Testimonials." actions={<Link href={`/s/${subAccountId}/dashboard/library`} className="text-sm font-medium text-brand hover:underline">Open the Library</Link>} />
           <CardBody className="space-y-3 text-sm">
             {INTAKE_UPLOAD_KINDS.map((k) => {
               const files = intake.uploads.filter((u) => u.kind === k);
@@ -199,5 +163,50 @@ export function IntakeOverviewView({
         </Card>
       </div>
     </div>
+  );
+}
+
+/** The client's answers, section by section (pillar map as a table). Also Space's "Onboarding responses". */
+export function IntakeAnswerSections({ sections }: { sections: IntakeOverview["sections"] }) {
+  return (
+    <>
+    {sections.map((s) => (
+      <Card key={s.key}>
+        <CardHeader
+          title={s.title}
+          actions={s.total ? <Badge tone={s.complete ? "success" : "neutral"}>{s.answered}/{s.total}</Badge> : null}
+        />
+        <CardBody>
+          {s.items.length ? (
+            <dl className="space-y-3 text-sm">
+              {s.items.map((it) => (
+                <div key={it.key}>
+                  <dt className="text-xs font-medium text-muted">{it.label}</dt>
+                  {"value" in it ? (
+                    <dd className="mt-0.5 break-words whitespace-pre-wrap text-ink">{/^https?:\/\//.test(it.value) && !/\s/.test(it.value) ? <a href={it.value} target="_blank" rel="noreferrer" className="text-brand hover:underline">{it.value}</a> : it.value}</dd>
+                  ) : (
+                    <dd className="mt-1 overflow-x-auto">
+                      <table className="w-full min-w-[560px] text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-line text-muted">{it.columns.map((c) => <th key={c.key} className="py-1.5 pr-3 font-medium">{c.label}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {it.rows.map((r, i) => (
+                            <tr key={i} className="border-b border-line last:border-0">{it.columns.map((c) => <td key={c.key} className="py-1.5 pr-3 align-top text-ink">{r[c.key]}</td>)}</tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </dd>
+                  )}
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-sm text-muted">Nothing answered yet.</p>
+          )}
+        </CardBody>
+      </Card>
+    ))}
+    </>
   );
 }

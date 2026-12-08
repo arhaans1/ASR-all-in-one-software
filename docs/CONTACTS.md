@@ -46,6 +46,8 @@ Code: `packages/core/src/contact-filter-ai.ts` (`findContactsWithAi`, `checkAiFi
 
 A smart list is a saved filter (`contact_smart_lists`), shown as tabs above the table with a live count. Members are
 worked out each time the list opens, so contacts join and leave as their tags, fields and details change.
+The AI connector has `list_smart_lists`, `save_smart_list`, `delete_smart_list` and `search_contacts` with
+`smart_list_id` (docs/MCP-TOOLS.md).
 
 - Everyone with the Contacts module sees the account's lists; saving, renaming, reordering and deleting needs
   **Edit contacts** (RLS: `app.has_module(…, 'contacts')` to read, `app.can(…, 'contacts.edit')` to write).
@@ -131,6 +133,8 @@ contacts** and **Delete contacts**.
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
 
+The AI connector has `find_duplicate_contacts` and `merge_contacts` (docs/MCP-TOOLS.md).
+
 ## Summarise with AI
 
 The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the
@@ -213,7 +217,8 @@ messages sent and received (and internal notes), logged calls, notes, tasks adde
 (with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
 filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
 in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
-Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is.
+Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
+`get_contact_activity` (optional `kinds`, up to 200 items, each with its app link).
 
 ## Lead score
 
@@ -228,7 +233,8 @@ automations do.
   automation in the **Lead scoring** folder (that event as the trigger, one **Change lead score** step) and turned on,
   so it logs, pauses and runs like any other; edit, turn off or delete it on the rules page. One changed in the builder
   into something more is listed apart and edited there. A contact counts once per rule while a run of it is still
-  going (runs finish within a minute). Admins only (`packages/core/src/lead-scoring.ts`).
+  going (runs finish within a minute). Admins only (`packages/core/src/lead-scoring.ts`). MCP: `list_lead_scoring_rules`,
+  `save_lead_scoring_rule`, `set_lead_scoring_rule_status`, `delete_lead_scoring_rule` (docs/MCP-TOOLS.md).
 - Change it on the contact's page (**Lead score** card) or with the **Change lead score** automation step (add,
   subtract or set). `{{contact.lead_score}}` works in messages.
 - **Lead score reached** (automation trigger) starts when the score rises to a level or past it, e.g. 50 to hand a

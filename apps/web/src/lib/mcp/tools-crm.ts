@@ -1,6 +1,10 @@
 import "server-only";
 import {
+  ACTIVITY_KINDS,
+  contactActivity,
+  type ActivityKind,
   finishManualActions,
+  getSmartList,
   listManualActions,
   MANUAL_ACTION_VIEWS,
   type ManualActionView,
@@ -108,12 +112,27 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         .object({ pipeline_id: z.uuid().optional(), stage_id: z.uuid().optional(), status: z.enum(DEAL_STATUSES).optional(), none: z.boolean().optional() })
         .optional()
         .describe("Only contacts with a deal matching every part given (pipeline, stage, status); with none: true, only contacts without one. {} = has any deal."),
+      smart_list_id: z.uuid().optional().describe("Only contacts in this smart list (list_smart_lists); the other filters narrow it further"),
       limit: z.number().int().min(1).max(200).default(25),
       offset: z.number().int().min(0).default(0),
     },
-    async ({ sub_account_id, query, tag, field_conditions, deal, limit, offset }) => {
+    async ({ sub_account_id, query, tag, field_conditions, deal, smart_list_id, limit, offset }) => {
       const a = await ctx.account(sub_account_id);
-      const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, deal: deal && { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none }, limit, offset }));
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as(async (tx) => {
+        const list = smart_list_id ? await getSmartList(tx, sub, smart_list_id) : null;
+        if (smart_list_id && !list) throw new UserFacingError("No smart list with that id (list_smart_lists shows them).");
+        const base = list?.filter ?? {};
+        return listContacts(tx, sub, {
+          ...base,
+          ...(query ? { q: query } : {}),
+          tag,
+          fields: [...(base.fields ?? []), ...(field_conditions ?? [])].slice(0, 20),
+          deal: deal ? { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none } : base.deal,
+          limit,
+          offset,
+        });
+      });
       return {
         total: r.total,
         contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, leadScore: c.leadScore, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
@@ -276,6 +295,25 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       const id = await ctx.as((tx) => logCall(tx, a.scope, contact_id, { outcome, direction, durationMinutes: minutes, notes, calledAt: called_at ? new Date(called_at) : undefined }));
       return { id };
     },
+  );
+
+  tool(
+    "get_contact_activity",
+    "A contact's Activity timeline, newest first (like the Activity card on the contact page): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations, each with a one-line title, a short excerpt, who did it and an app link. Parts whose module the person doesn't have are empty. Optionally only some kinds; up to 200 items (default 50).",
+    { ...subArg, contact_id: z.uuid(), kinds: z.array(z.enum(Object.keys(ACTIVITY_KINDS) as [ActivityKind, ...ActivityKind[]])).max(9).optional(), limit: z.number().int().min(1).max(200).default(50) },
+    async ({ sub_account_id, contact_id, kinds, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getContact(tx, sub, contact_id))) throw new UserFacingError("No contact with that id.");
+        const items = await contactActivity(tx, sub, contact_id, { kinds, limit });
+        return {
+          items: items.map((i) => ({ kind: i.kind, at: i.at, title: i.title, detail: i.detail, by: i.by, startsAt: i.startsAt, url: i.href ? `${ctx.origin}/s/${sub}${i.href}` : null })),
+          url: contactUrl(sub, contact_id),
+        };
+      });
+    },
+    { readOnly: true },
   );
 
   tool("list_contact_calls", "A contact's logged calls, newest first: direction, outcome, duration_seconds, notes, called_at, logged_by.", { ...subArg, contact_id: z.uuid() }, async ({ sub_account_id, contact_id }) => {

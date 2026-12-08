@@ -6,11 +6,18 @@ import {
   createCommunity,
   createCourse,
   createCourseGroup,
+  courseAssignmentSubmissions,
+  courseProgress,
+  courseQuizResults,
+  deleteLessonComment,
   getCommunity,
   getCourse,
   linkGroupToCourse,
   listCommunities,
+  listCourseComments,
   listCourses,
+  replyToLessonComment,
+  reviewAssignment,
   saveChannel,
   updateCommunity,
   updateCourse,
@@ -299,6 +306,103 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       requireModuleAccess(a, "community");
       const sub = a.scope.subAccountId;
       return (await ctx.as((tx) => listCommunities(tx, sub))).map((c) => ({ ...c, portalUrl: `${ctx.origin}/learn/${sub}/community/${c.id}` }));
+    },
+    { readOnly: true },
+  );
+
+  // ── Assignment answers (docs/COURSES.md "Assignments") ──
+  tool(
+    "list_assignment_submissions",
+    "A course's assignment answers for the team to review, waiting ones first (up to 500): lesson, student, answer, status (submitted, approved, changes) and feedback.",
+    { ...subArg, course_id: z.uuid(), status: z.enum(["submitted", "approved", "changes"]).optional() },
+    async ({ sub_account_id, course_id, status }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getCourse(tx, sub, course_id))) throw new UserFacingError("No course with that id (list_courses shows them).");
+        const rows = await courseAssignmentSubmissions(tx, course_id);
+        return { submissions: rows.filter((r) => !status || r.status === status), url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=assignments` };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "review_assignment",
+    'Review an assignment answer (needs "Edit courses"): approve it (the lesson is completed for the student) or ask for changes with feedback the student sees. Show the user the answer and your feedback before sending.',
+    { ...subArg, submission_id: z.uuid(), decision: z.enum(["approved", "changes"]), feedback: z.string().max(5000).optional() },
+    async ({ sub_account_id, submission_id, decision, feedback }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      await ctx.as((tx) => reviewAssignment(tx, a.scope.subAccountId, submission_id, { status: decision, feedback: feedback ?? null }));
+      return { ok: true, status: decision };
+    },
+  );
+
+  // ── Lesson comments (docs/COURSES.md "Lesson comments") ──
+  tool(
+    "list_lesson_comments",
+    "A course's lesson comments from students (the newest 100 threads, newest first) with their replies: lesson, author (student or team), text and time.",
+    { ...subArg, course_id: z.uuid() },
+    async ({ sub_account_id, course_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const course = await getCourse(tx, sub, course_id);
+        if (!course) throw new UserFacingError("No course with that id (list_courses shows them).");
+        const threads = await listCourseComments(tx, course_id);
+        return { commentsOn: course.commentsEnabled, threads, url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=comments` };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "reply_lesson_comment",
+    'Reply to a student\'s lesson comment as the connected person (needs "Edit courses"); the student sees it under their comment in the portal. Show the user the reply before sending.',
+    { ...subArg, comment_id: z.uuid(), text: z.string().min(1).max(2000) },
+    async ({ sub_account_id, comment_id, text }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const id = await ctx.as((tx) => replyToLessonComment(tx, a.scope, comment_id, text));
+      return { id };
+    },
+  );
+
+  tool(
+    "delete_lesson_comment",
+    'Remove a lesson comment and its replies (needs "Edit courses", or it\'s your own reply). Ask the user first.',
+    { ...subArg, comment_id: z.uuid() },
+    async ({ sub_account_id, comment_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      await ctx.as((tx) => deleteLessonComment(tx, a.scope.subAccountId, comment_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  // ── Progress and quiz results (docs/COURSES.md "Progress", "Quizzes") ──
+  tool(
+    "get_course_progress",
+    "A course's progress: students with access now, how many started and finished, the average progress, how many finished each lesson in course order (where students drop off), and each student's best result on each quiz (attempts, best score, passed). Needs Courses.",
+    { ...subArg, course_id: z.uuid() },
+    async ({ sub_account_id, course_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getCourse(tx, sub, course_id))) throw new UserFacingError("No course with that id (list_courses shows them).");
+        const [progress, quizzes] = await Promise.all([courseProgress(tx, course_id), courseQuizResults(tx, course_id)]);
+        return {
+          ...progress,
+          average: progress.average == null ? null : Math.round(progress.average * 1000) / 1000,
+          quizResults: quizzes.slice(0, 500),
+          url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=progress`,
+        };
+      });
     },
     { readOnly: true },
   );
