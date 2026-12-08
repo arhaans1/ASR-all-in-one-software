@@ -2,6 +2,9 @@
 
 import {
   createSheet,
+  downloadSheetFile,
+  importSheetFile,
+  SHEET_FILE_MAX_BYTES,
   deleteSheetForever,
   duplicateSheet,
   getSheet,
@@ -58,6 +61,32 @@ export async function createSheetAction(sub: string, _: ActionState, form: FormD
   if (result?.error || !id) return result;
   revalidatePath(base(sub));
   redirect(`${base(sub)}/${id}`);
+}
+
+/**
+ * "Import": an Excel (.xlsx) or CSV file, a Google Sheets link (shared as "Anyone with the link"), or a Google Sheet
+ * picked from Drive (sent as its Excel export) becomes a new sheet, then its editor.
+ */
+export async function importSheetAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let id = "";
+  let warnings: string[] = [];
+  const result = await runAction(async () => {
+    const scope = await access(sub, "edit");
+    const file = form.get("file");
+    const link = formText(form, "link");
+    let got: { data: Buffer; name: string };
+    if (file instanceof File && file.size > 0) {
+      if (file.size > SHEET_FILE_MAX_BYTES) throw new UserFacingError("Spreadsheet files can be up to 10 MB.");
+      got = { data: Buffer.from(await file.arrayBuffer()), name: file.name || "Spreadsheet.xlsx" };
+    } else if (link) got = await downloadSheetFile(link);
+    else throw new UserFacingError("Choose an Excel or CSV file, or paste a Google Sheets link.");
+    const imported = await importSheetFile(got.data, got.name);
+    warnings = imported.warnings;
+    id = (await asUser((tx) => createSheet(tx, scope, { title: imported.title, data: imported.data, source: imported.source }))).id;
+  }, "importSheet");
+  if (result?.error || !id) return result;
+  revalidatePath(base(sub));
+  redirect(`${base(sub)}/${id}${warnings.length ? `?imported=${encodeURIComponent(warnings.join(" "))}` : ""}`);
 }
 
 export type SaveSheetResult = Result<{ revision: number; editedAt: string; title: string }>;

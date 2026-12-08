@@ -231,7 +231,11 @@ without it; subscriptions and instalments need the webhook secret.
 
 ## Funnels: settings and publishing
 
-Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md); these finish them without the app.
+Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md; types include `lead_gen`, an opt-in
+page with an inline form and a download page, and `blank`, "Start from scratch" with no steps); these finish them
+without the app. Steps: `list_funnel_steps`, `add_funnel_step` (`page_id`, or `name` / `page_type` with `start` blank,
+layout or copy + `copy_page_id`, or `name` + `url`), `update_funnel_step`, `duplicate_funnel_step` and
+`remove_funnel_step` (`force`).
 
 | Tool | What it does |
 |---|---|
@@ -603,6 +607,7 @@ The rest of what the page and funnel editors do. Needs the Funnels module; delet
 |---|---|
 | `update_page_details` | `page_id`, `title` and/or `slug` (lowercase letters, numbers and dashes), like Page details in the editor; a live page moves at once. A funnel step's address is refused here: use `update_funnel_step`, which keeps the old address working (308). |
 | `duplicate_page` | `page_id`: a draft copy, "<title> (copy)" at "<address>-copy", with its sections or HTML, SEO and popup form; its tracking code only for people with the custom code permission. Returns the copy's id and links. |
+| `set_page_popup` | A section page's pop-up form (buttons linking to `#popup`): `form_id`, or `new_form: true` to create the usual opt-in form (name, email, phone) like "Add a pop-up form" in the editor; the header (`heading`, `image_url`, `kicker`, `price`, `offer`, `subheading`; null clears one, left out keeps it) and `auto_open` / `auto_delay_seconds` / `auto_scroll_percent` / `auto_repeat`. `form_id: null` removes the pop-up. Not for HTML pages (they use `data-asr-popup`). |
 | `delete_page` | `page_id`: deletes it for good. When it was a funnel step, `note` says which step is left without a page (attach another with `add_funnel_step` or remove the step). |
 | `set_page_code` | `page_id`, `head_code` and/or `body_code` (only what's passed changes, `""` removes it): the page's own code after the site's and funnel's. Needs "Custom JS/CSS on pages". Live after `publish_page`. |
 | `delete_funnel` | `funnel_id` (admins): deletes the funnel record. Its pages, forms, automations, pipeline and webinar stay; `kept` lists the pages, forms and automations so they can be deleted or reused. |

@@ -1,13 +1,13 @@
 ---
 title: Sheets
-summary: Spreadsheets inside the account, Google Sheets style, with tabs, formulas, formatting, sort and filter, find and replace, autosave that merges other people's changes, version history and a bin.
+summary: Spreadsheets inside the account, Google Sheets style, with tabs, formulas, formatting, sort and filter, find and replace, Excel and CSV import and download, autosave that merges other people's changes, version history and a bin.
 area: docs
 position: 285
 ---
 
 Sheets is a spreadsheet editor inside the client account, like Google Sheets. Keep lead lists, budgets, content
-calendars, price lists or reports, paste data from Excel or Google Sheets, and let AI apps connected to the account
-read and update cells.
+calendars, price lists or reports, import or paste data from Excel or Google Sheets, download sheets as Excel or CSV,
+and let AI apps connected to the account read and update cells.
 
 Open it from **Docs** in the left menu of a client account, then switch to **Sheets** at the top. The list shows
 **All sheets** with their **Title**, number of **Tabs** and **Last edited** time, a **Search sheets** box (it searches
@@ -33,6 +33,31 @@ People who can only view see the sheet marked **View only**: they can select, co
    formatting come with it.
 
 To start from an existing sheet, open it and click **Make a copy**.
+
+## Import Excel, CSV or Google Sheets
+
+1. Go to **Docs**, switch to **Sheets** and click **Import**.
+2. Choose an **Excel or CSV file (.xlsx, .csv)** (up to 10 MB), or paste a **Google Sheets link**. The Google sheet
+   must be shared as "Anyone with the link". If Google Drive is set up for your agency, you can also click **Pick a
+   Google Sheet from Drive** (any sharing; you sign in to Google).
+3. Click **Import**. The new sheet opens, named after the file.
+
+What comes in: every tab, values, formulas (they keep working), number, currency, date and percent formats, bold,
+italic and colours, borders, alignment, wrap, merged cells, column widths and row heights, hidden rows and columns,
+frozen rows and columns, tab colours and links. Charts and images don't come in (a note at the top says so).
+
+In a CSV file, numbers become numbers, but numbers that start with 0 (like PIN codes or 007) and very long numbers stay
+as text, so nothing is lost.
+
+## Download as Excel or CSV
+
+Open a sheet, click **Download** at the top right, then:
+
+- **Excel (.xlsx)**: every tab, with formulas and formatting.
+- **CSV (this tab)**: the tab you have open, as the cells show (with number formats). Text that starts with `=`, `+`,
+  `-` or `@` gets a `'` in front so spreadsheet apps don't run it as a formula.
+
+Unsaved changes are saved first, so the file has what you see.
 
 ## What you can do
 
@@ -89,6 +114,8 @@ An AI app connected with the [MCP connector](/help/mcp-connector) can work with 
 
 - `list_sheets` and `get_sheet`: sheets, their tabs and used ranges.
 - `create_sheet`: a new sheet, with tab names and starting rows, optionally in a Library folder.
+- `import_sheet`: a new sheet from an Excel or CSV file (a link, such as a Google Sheets link, the file itself, or CSV
+  text). `export_sheet`: the sheet as an Excel file or one tab as CSV.
 - `read_range`: values, what cells show, and formulas.
 - `write_range` and `append_rows`: write values and formulas, or add rows at the end (for example, new leads).
 - `clear_range`, `format_range`, `set_sheet_layout` (freeze, widths, merge, hide), `sort_range`,
@@ -109,3 +136,8 @@ same permissions apply as in the app.
   another browser.
 - **"Only people who can delete docs and sheets can move them to the bin."** Ask an account admin.
 - **"Move the sheet to the bin first."** Sheets must be in the bin before they can be deleted forever.
+- **"That's an old Excel file (.xls)."** Open it in Excel or Google Sheets, save it as .xlsx, and import that.
+- **"That Excel file couldn't be read. Is it damaged, or protected with a password?"** Remove the password in Excel
+  (File, Info, Protect Workbook) and save it again.
+- **Google Sheets link doesn't import.** Share the sheet as "Anyone with the link" (Viewer is enough), or download it
+  as Excel from Google Sheets (File, Download, Microsoft Excel) and import the file.
