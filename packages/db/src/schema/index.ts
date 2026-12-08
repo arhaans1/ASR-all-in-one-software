@@ -28,3 +28,4 @@ export * from "./delivery";
 export * from "./custom-reports";
 export * from "./docs";
 export * from "./prospecting";
+export * from "./support";

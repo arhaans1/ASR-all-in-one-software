@@ -1,0 +1,197 @@
+---
+title: Client onboarding and projects
+summary: The client fills in the onboarding form (details, domain, payment gateway, Meta access, business questions and files), and the agency tracks the build in a project with tasks, a board and a timeline that unlocks for the client after onboarding.
+area: onboarding
+position: 250
+---
+
+When an agency builds something for a client (for example a webinar or VSL funnel), two things happen in the client
+account:
+
+1. **Onboarding**: the client fills in one step-by-step form with everything the team needs: their details, business,
+   domain access, payment gateway, Meta access, questions about their offer, and their logo, photos and testimonials.
+2. **Project overview**: the agency tracks the build as a project with phases and tasks. The client sees what is
+   waiting on them, what the team is doing and the road to launch.
+
+Both live on the account's **Dashboard** as tabs: **Dashboard | Onboarding | Project overview** (plus **Library**).
+There are no separate menu items for them.
+
+## Who can use it
+
+- **Client onboarding** module (`onboarding.view`, plus `onboarding.manage`): the client's people fill in the form and
+  see their project. Give it to the client's team members on the Team page.
+- **Projects** module (`projects.view` to see, `projects.edit` to change): the agency team's side. Team people see the
+  answers, shared logins, the full project and the tools to edit it.
+- The Onboarding and Project overview tabs show for anyone with either module. Someone with Projects sees the team
+  view; the client's own people (without Projects) see the client view.
+- **Shared logins** (domain and payment gateway) can only be shown by agency people with "See logins clients share in
+  onboarding" (agency owners and admins by default).
+
+## For the client: fill in the onboarding form
+
+1. Open **Dashboard** and click the **Onboarding** tab. A badge shows how many steps are done (for example 3/7).
+2. The steps run across the top: **Your details**, **Your business**, **Your domain**, **Payment gateway**, **Meta
+   (Facebook and Instagram) access**, **A. Who you help**, **B. How you get them there**, **C. What makes you
+   different**, **D. Your offer and proof**, **E. If you don't have a paid programme yet** (only if you said you have no
+   paid programme), and **Your files**.
+3. Use **Next** and **Back**, or click any step. The form opens at the first step that isn't complete, so you pick up
+   where you left off.
+4. Your answers save as you type ("Saving", then "Saved"). Questions from Section A on show examples to guide you. The
+   pillar table starts with four rows and you can add more (up to 12).
+5. On the last step click **Submit**. You see "Thank you! Our team has your answers. You can still change them here."
+   You can change answers later and click **Submit again**.
+
+### Logins and keys
+
+- **Domain and payment gateway logins** have their own **Save** button. They are encrypted when you save ("Saved
+  securely. Only our team can see it."). Nobody can read them back in the form, including you.
+- **Razorpay**: enter the Key ID (starts with `rzp_live_`, or `rzp_test_` for test keys) and Key Secret (Razorpay ›
+  Account & Settings › API Keys) and click **Connect**. They are checked with Razorpay and saved in Payments. If you
+  can't connect payment accounts yourself, the Key Secret is sent encrypted to the team instead ("Sent securely to our
+  team"), and they connect it. Instamojo and Cashfree use the login.
+- **GST**: a GSTIN is checked (15 letters and numbers, like 29ABCDE1234F1ZW) and, with the legal name, added to the
+  account's business profile for GST invoices. If you can't edit settings, it waits for the team.
+
+### Meta access
+
+The Meta step asks you to add your agency as a partner in Meta Business settings.
+
+1. Click **Open Meta Business settings**, or **Show me the process** for an illustrated guide.
+2. In Business settings, under Users, choose **Partners**, press Add, then "Give a partner access to your assets".
+3. Enter the agency's **Partner business ID** (shown in the guide, with a copy button).
+4. For each kind of asset (Pages, Instagram accounts, Ad accounts and Datasets), pick yours and turn on full control
+   ("Everything"), then **Save changes**.
+5. Back in the form, tick "I've added you as a partner". The team checks the access on their side.
+
+### Your files
+
+Add your logo, photos of you, and testimonials and case studies. They go straight to the team, so there's no need for
+Google Drive.
+
+- **Your logo**: the best-quality file you have (a PNG with a transparent background is ideal).
+- **Photos of you**: for the "About" and "Meet the founder" parts of your pages.
+- **Testimonials and case studies**: screenshots, before-and-after results, or short videos.
+- Images: PNG, JPEG, WebP or GIF up to 15 MB. Testimonial videos: MP4 or MOV up to 50 MB.
+- Files land in the account's [Library](/help/library) (Logos, Coach Images and Testimonials folders). You can remove
+  files you added yourself.
+
+### Steps tick themselves
+
+As you complete the form, the matching onboarding steps on your project tick themselves: the form (once every section
+that applies is complete, or you press Submit), logo, photos, testimonials, Meta access (when you confirm partner
+access), payment gateway (Razorpay connected, the Key Secret sent, or the gateway login saved) and domain access.
+
+## For the client: the project overview
+
+- Until onboarding is complete, the **Project overview** tab shows a lock and "Your project overview unlocks after
+  onboarding", with the seven steps (**Onboarding form (worksheet)**, **Logo**, **Coach photos**, **Testimonials &
+  case studies**, **Meta (Facebook + Instagram) access**, **Razorpay keys or login**, **Domain / DNS access**) and a
+  link to each.
+- If the team hasn't started a project yet, you see "Your project will appear here".
+- Once unlocked, you see the project's progress, a **Waiting on you** list (approvals and other things only you can
+  do, each with a short guide), the tasks as a **List**, **Board** or **Timeline**, and the **Road to launch**.
+- Your **Dashboard** tab also shows a project card: progress, what's waiting on you, and updates.
+
+## For the team: review answers and logins
+
+1. Open the **Onboarding** tab. You see "You're seeing the client's form. Changes you make here save to their
+   answers."
+2. Click **Responses & logins** to see:
+   - **Onboarding form**: the status (Not started, In progress, Submitted), completion and every answer by section.
+   - **For the team to finish**: GST details waiting to go into the business profile (**Add to business profile**),
+     and Razorpay keys the client sent (**Connect Razorpay**, needs an agency owner or admin). Connecting checks them
+     with Razorpay, saves them in Payments and deletes the sealed copy.
+   - **Shared logins**: domain registrar and payment gateway logins and passwords. Agency owners and admins can press
+     Show and **Copy** each one. Everyone else sees only when it was saved.
+   - **Files**: uploads by kind, with **Open the Library**.
+   - **CAM inputs**: **Use for CAM inputs** copies the founder's name, story, credentials, guarantee, buyer notes, logo
+     and photos into a funnel's CAM inputs in [Project Studio](/help/project-studio) (or the whole account's). Only
+     empty fields are filled.
+3. **Email the form link**: pick a person under **Send the link to** (the account's admins and members with Client
+   onboarding) and send a one-time sign-in link that opens the form ("Sign-in link sent. It opens the form and works
+   once."). It never creates an account: invite the person from the Team page first. Available while the form isn't
+   submitted.
+
+## For the team: launch and run the project
+
+### Pick the funnel type and launch
+
+When the client account is created, the agency picks a **Funnel type** (Free webinar, Paid webinar, VSL call booking,
+Paid VSL call booking, Long-form call booking, CAM, Lead magnet, or decide later). No project is made yet.
+
+1. Open **Dashboard → Project overview**.
+2. In the **Funnel type** card, pick the type and click **Save** (or leave it as **Not decided yet**).
+3. Click **Launch project**. The project is named after the type (for example "Paid Webinar Funnel"), starts in
+   **Onboarding** with that type's tasks, and is managed by you. Onboarding steps the form already covers are ticked.
+
+The client can start onboarding before you launch. To change the type later, pick a new one; tick **Also rebuild the
+project's tasks (replaces every phase except Client Onboarding)** to rebuild the board.
+
+Need a different board? **New project** lets you name it, choose **Start from** (a template or **Empty board**), the
+**Status** and the **Project manager**.
+
+### Work the tasks
+
+- **List** view: phases and tasks. Add a task ("Add a task…"), edit phases and tasks, move them up and down, set a
+  **Due date**, **Assign to** a team member, and switch **Who does it** (Team or Client). Tick tasks as they are done.
+  Due dates can count in business days after onboarding is complete or after the client approves (Saturdays and
+  Sundays are skipped). Later phases can be locked until the phase above is complete.
+- **Client approval** tasks: the client signs off on the work listed before it. The project shows "Waiting for client
+  approval" until they do.
+- **Board** view: columns **To do**, **In progress**, **Waiting on client** and **Done**.
+- **Timeline** view: phases as bars against their due dates.
+- **Status** menu: **Onboarding**, **In progress**, **Pending approval**, **Ready to launch**, **Launched**, **On hold**,
+  **Closed** and **Archived**. Closed and archived projects stop showing on the client's Dashboard.
+- **Where it stands**: progress, what's waiting on the client, team to-dos and the manager, plus **New project** and
+  **Edit project**.
+- **Team notes**: notes and **Important links** only your team sees. Click **Save notes**.
+- **Delete project**: removes its phases, tasks and notes (the client's onboarding answers and files stay). It can't be
+  undone.
+
+While onboarding isn't complete, the team sees a banner: "Locked for the client until onboarding is complete … still
+missing …". If a step was covered another way (for example access given on a call), tick it on the list.
+
+Several projects? A switcher at the top lets you move between them.
+
+The agency's own **Projects** page lists every client's project with a table, board and side panel. See
+[Agency board, chat and projects](/help/agency-board-chat-and-projects).
+
+## How it connects
+
+- **Library**: onboarding files go to the [Library](/help/library) and are filed into the right folders.
+- **Payments**: a connected Razorpay key appears in [Payments](/help/payments).
+- **Account settings**: GST details go into the business profile ([Account settings](/help/account-settings)).
+- **Project Studio**: answers can fill the CAM inputs ([Project Studio](/help/project-studio)).
+- **Team**: give client users the Client onboarding module from [Account team](/help/account-team).
+
+## Use it from AI apps (MCP)
+
+- `get_client_intake`: the answers, completion, files and what's waiting (logins are listed by kind only, never their
+  values).
+- `use_intake_for_cam_inputs`: fill CAM inputs from the answers (empty fields only).
+- `list_projects` and `get_project`: projects with their phases, tasks, notes and links.
+- `set_funnel_type`: set the funnel type, optionally rebuilding a project.
+- `launch_project`: launch the project for the funnel type.
+- `create_project`: a new project from a template.
+- `set_project_status`: change the status.
+- `edit_project_board`: add, edit, tick, move and assign tasks and phases.
+- `save_project_notes`: replace the team notes and links.
+
+No AI tool emails the form link to the client.
+
+## Troubleshooting
+
+- **"Some answers couldn't be saved. Check the sections marked in red."** Fix the marked answers; they save again on
+  their own.
+- **"That GSTIN doesn't look right. It's 15 letters and numbers, like 29ABCDE1234F1ZW."** Check the GSTIN.
+- **"Razorpay Key IDs start with rzp_live_ (or rzp_test_ for test keys)."** Copy the Key ID from Razorpay again.
+- **"Images can be up to 15 MB."** or **"Videos can be up to 50 MB."** Use a smaller file.
+- **"You can only remove files you added yourself."** Ask the team to remove it.
+- **"Only agency owners and admins can see shared logins."** Ask an agency owner or admin.
+- **"The business profile couldn't be saved. Open Settings › Business profile to finish it (an address and an invoice
+  prefix are needed)."** Complete the business profile in settings.
+- **"Pick the client's funnel type first."** Choose a funnel type before launching.
+- **"Our team ticks this one off."** That step is for the team; the client can't tick it.
+- **The client can't see the Onboarding tab.** Give them the Client onboarding module on the Team page.
+- **The client says the project is locked.** It unlocks when all seven onboarding steps are done. The team can tick a
+  step by hand if it was handled another way.
