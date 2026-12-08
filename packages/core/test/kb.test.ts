@@ -76,6 +76,10 @@ describe("help articles", () => {
     const [a] = await t.admin.select().from(kbArticles).where(eq(kbArticles.slug, "sync-a"));
     expect([a!.bodyMd, a!.published]).toEqual(["Version two", true]);
     expect((await as(staff, (tx) => getKbArticle(tx, "sync-b")))!.bodyMd).toBe("Our own words");
+    // An article staff wrote themselves at an address a built-in one later uses is kept too.
+    await as(staff, (tx) => createKbArticle(tx, { ...article("sync-c", "Staff wrote this"), published: true }));
+    expect(await as(staff, (tx) => syncKbArticles(tx, [...v2, article("sync-c", "Built in")]))).toMatchObject({ edited: ["sync-b", "sync-c"] });
+    expect((await as(staff, (tx) => getKbArticle(tx, "sync-c")))!.bodyMd).toBe("Staff wrote this");
     await expect(as(customer, (tx) => syncKbArticles(tx, v2))).rejects.toThrow("Only support staff");
   });
 

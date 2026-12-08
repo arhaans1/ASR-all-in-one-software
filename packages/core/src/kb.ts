@@ -194,8 +194,8 @@ export async function syncKbArticles(tx: UserTx, builtIn: readonly KbArticleInpu
       out.added.push(a.slug);
     } else if (row.seedHash === hash) {
       out.unchanged++;
-    } else if (!row.seedHash || row.seedHash === kbArticleHash({ ...row, audience: row.audience as KbAudience })) {
-      // Untouched since the last sync (or written by staff with the same text): take the new built-in text.
+    } else if (row.seedHash && row.seedHash === kbArticleHash({ ...row, audience: row.audience as KbAudience })) {
+      // Untouched since the last sync: take the new built-in text. Staff's own articles (no seedHash) are kept.
       const v = cleanInput(a);
       await tx.update(kbArticles).set({ ...v, seedHash: hash }).where(eq(kbArticles.id, row.id)).catch(denied);
       out.updated.push(a.slug);
