@@ -4,6 +4,7 @@ import { popupHeaderSchema } from "./popup-header";
 import { isValidMetaEventName } from "./meta-event-names";
 import type { CustomFieldType } from "./field-types";
 import { MAX_FORM_CSS, visibleFields, type FormValues } from "./form-steps";
+import { isCountryCode } from "./phone";
 
 export { formSteps, JUMP_KINDS, JUMP_TO_END, LAYOUT_KINDS, MAX_FORM_CSS, missingInStep, safeFormCss, visibleFields } from "./form-steps";
 export type { FormStep, FormValues } from "./form-steps";
@@ -217,6 +218,18 @@ export const formSettingsSchema = z.object({
   theme: formThemeSchema.catch(DEFAULT_FORM_THEME).default(DEFAULT_FORM_THEME),
   /** The header above the form in a pop-up (docs/FORMS.md "Pop-up header"); pages and buttons can override it. */
   popup: popupHeaderSchema.catch({}).default({}),
+  /**
+   * The country phone fields start on (docs/FORMS.md "Phone country"), e.g. "IN". Null: the client account's country
+   * (from its time zone), else the visitor's.
+   */
+  phoneCountry: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((v) => isCountryCode(v), "Use a two-letter country code such as IN")
+    .nullable()
+    .catch(null)
+    .default(null),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -240,6 +253,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   scoring: DEFAULT_SCORING,
   theme: DEFAULT_FORM_THEME,
   popup: {},
+  phoneCountry: null,
 };
 
 /** What a brand-new form starts with: as the defaults, with saving answers on. */

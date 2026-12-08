@@ -1,8 +1,9 @@
 "use client";
 
 import { availableSlots, collectiveAvailableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
-import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Users, Video } from "lucide-react";
-import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { countryFromTimeZone } from "@asr/core/phone";
+import { CalendarCheck, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, Users, Video } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { PhoneInput } from "../forms/phone-input";
 import { cn } from "../ui/cn";
@@ -60,6 +61,56 @@ function goTo(url: string) {
  */
 function buttonStyle(color: string): CSSProperties {
   return { backgroundColor: color, backgroundImage: "var(--btn-bg, none)", color: "var(--btn-text, #fff)", borderRadius: "var(--btn-r, 0.75rem)" };
+}
+
+/**
+ * The row of days: scrolls sideways inside the card (swipe on phones, arrows everywhere) so every day can be reached,
+ * however narrow the card. The arrows show only when there is more to see that way.
+ */
+function DayStrip({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: true, end: true });
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (el) setEdges({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
+  }, []);
+  useEffect(() => {
+    update();
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [update]);
+  const move = (dir: 1 | -1) => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.8), behavior: "smooth" });
+  };
+  const scrolls = !(edges.start && edges.end);
+  const arrow = "flex size-9 shrink-0 items-center justify-center rounded-full border border-current/15 transition hover:border-current/40 disabled:pointer-events-none disabled:opacity-30";
+  return (
+    <div data-day-strip className="mb-5 flex w-full min-w-0 items-center gap-1.5">
+      {scrolls ? (
+        <button type="button" aria-label="Earlier days" disabled={edges.start} onClick={() => move(-1)} className={arrow}>
+          <ChevronLeft className="size-4" />
+        </button>
+      ) : null}
+      <div
+        ref={ref}
+        onScroll={update}
+        role="group"
+        aria-label="Days"
+        className="flex min-w-0 flex-1 snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {children}
+      </div>
+      {scrolls ? (
+        <button type="button" aria-label="Later days" disabled={edges.end} onClick={() => move(1)} className={arrow}>
+          <ChevronRight className="size-4" />
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function BookingWidget({
@@ -216,7 +267,7 @@ export function BookingWidget({
         <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
         <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
         <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={cn(inputCls, "mt-1.5")} /></label>
-        <PhoneInput id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} />
+        <PhoneInput id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} defaultCountry={countryFromTimeZone(calendar.timezone)} />
         {(calendar.bookingQuestions ?? []).map((q) => (
           <label key={q.id} className="block text-sm font-medium">
             {q.label}
@@ -253,23 +304,27 @@ export function BookingWidget({
   }
   const [, times] = days[Math.min(day, days.length - 1)]!;
   return (
-    <div className="text-left" style={style}>
+    <div className="w-full min-w-0 max-w-full text-left" style={style}>
       {header}
       <p className="mb-2 text-sm font-medium">Pick a day</p>
-      <div className="-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
+      <DayStrip>
         {days.slice(0, 21).map(([ymd, slots], i) => (
           <button
             key={ymd}
             type="button"
-            onClick={() => setDay(i)}
+            onClick={(e) => {
+              setDay(i);
+              // The chosen day slides fully into view (a half-hidden chip at the edge).
+              e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+            }}
             aria-pressed={i === day}
-            className={cn("shrink-0 rounded-xl border px-3 py-2 text-sm transition", i === day ? "border-transparent text-white" : "border-current/15 hover:border-current/40")}
+            className={cn("shrink-0 snap-start rounded-xl border px-3 py-2 text-sm whitespace-nowrap transition", i === day ? "border-transparent text-white" : "border-current/15 hover:border-current/40")}
             style={i === day ? buttonStyle(color) : undefined}
           >
             {dayFmt.format(slots[0]!)}
           </button>
         ))}
-      </div>
+      </DayStrip>
       <p className="mb-2 text-sm font-medium">Pick a time <span className="font-normal opacity-60">({viewerTz.replace("_", " ")})</span></p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
         {times.map((t) => (

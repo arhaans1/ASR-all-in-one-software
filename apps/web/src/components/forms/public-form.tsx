@@ -6,7 +6,7 @@ import type { PopupHeader } from "@asr/core/popup-header";
 import { formButtonStyle, formThemeCss, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme, type FormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme";
 import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
-import { getCountryCallingCode, normalizePhone, type CountryCode } from "@asr/core/phone";
+import { getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { browserTracking, firePixelEvent, sendFormEvent } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
@@ -17,7 +17,7 @@ export type PublicFormData = {
   id: string;
   fields: FormField[];
   /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string; theme?: Partial<FormTheme>; popup?: PopupHeader };
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string; theme?: Partial<FormTheme>; popup?: PopupHeader; phoneCountry?: string | null };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
@@ -68,7 +68,9 @@ export function PublicForm({
   theme?: ResolvedFormTheme | null;
 }) {
   // Phone fields default to the visitor's country (from the hosting header), else India.
-  const [country, setCountry] = useVisitorCountry(defaultCountry, !preview && form.fields.some((f) => f.kind === "phone"));
+  // (or the form's / client account's country when the page passes one: docs/FORMS.md "Phone country").
+  const formCountry = isCountryCode(form.settings.phoneCountry) ? (form.settings.phoneCountry!.toUpperCase() as CountryCode) : undefined;
+  const [country, setCountry] = useVisitorCountry(defaultCountry ?? formCountry, !preview && form.fields.some((f) => f.kind === "phone"));
   const [values, setValues] = useState<FormValues>(() => {
     const init: FormValues = {};
     if (typeof window !== "undefined") {

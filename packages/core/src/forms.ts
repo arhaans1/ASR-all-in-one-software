@@ -1,4 +1,4 @@
-import { DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
+import { countryFromTimeZone, DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { formSubmissions, forms, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -238,6 +238,16 @@ export async function getPublicForm(tx: UserTx, formId: string): Promise<PublicF
 }
 
 /** Several public forms in one query (the same function per id); ids that aren't a live form are left out. */
+/**
+ * The country a client account's phone fields start on when a form doesn't set its own (docs/FORMS.md "Phone
+ * country"): from the account's time zone (Asia/Kolkata → India). Null when the zone names no country. `run` is
+ * withService (app.account_time_zones).
+ */
+export async function accountPhoneCountry(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, subAccountId: string): Promise<CountryCode | null> {
+  const tz = (await accountTimeZones(run, [subAccountId]).catch(() => new Map<string, string>())).get(subAccountId);
+  return countryFromTimeZone(tz);
+}
+
 export async function getPublicForms(tx: UserTx, formIds: string[]): Promise<PublicForm[]> {
   const ids = [...new Set(formIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
   if (ids.length === 0) return [];

@@ -1,20 +1,23 @@
-import { getPublicProduct, portalReturnPath } from "@asr/core";
+import { accountPhoneCountry, getPublicProduct, portalReturnPath, productFunnelLook } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { CheckoutCard } from "@/components/checkout-card";
 import { TrackerScript } from "@/components/tracker-script";
+import { checkoutLook } from "@/lib/checkout-look";
 
 export const dynamic = "force-dynamic";
 const load = cache((id: string) => withService(getDatabase(), (tx) => getPublicProduct(tx, id)));
+// A funnel's product: its checkout takes the funnel page's look (docs/FUNNELS.md "Checkout on your domain").
+const loadLook = cache((id: string) => withService(getDatabase(), (tx) => productFunnelLook(tx, id)).catch(() => null));
 
 export async function generateMetadata({ params }: { params: Promise<{ productId: string }> }): Promise<Metadata> {
   const p = await load((await params).productId);
   return p ? { title: { absolute: `${p.name} · ${p.businessName}` }, robots: { index: false } } : {};
 }
 
-/** Public checkout: buyer details, then the client's Razorpay / Stripe payment page. */
+/** Public checkout: buyer details, then the payment page of the gateway the product uses (Razorpay, PayU, …). */
 export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ productId: string }>; searchParams: Promise<{ coupon?: string | string[]; back?: string | string[] }> }) {
   const p = await load((await params).productId);
   const sp = await searchParams;
@@ -23,10 +26,12 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   // A link like /pay/<id>?coupon=DIWALI20 fills in the code (it's still checked on the server).
   const couponParam = typeof sp.coupon === "string" && /^[A-Za-z0-9_-]{3,30}$/.test(sp.coupon) ? sp.coupon.toUpperCase() : "";
   if (!p) notFound();
+  const [theme, phoneCountry] = await Promise.all([loadLook(p.id), accountPhoneCountry((fn) => withService(getDatabase(), fn), p.subAccountId)]);
+  const look = checkoutLook(theme);
   return (
     <>
       <TrackerScript />
-      <CheckoutCard p={p} couponParam={couponParam} back={back ?? undefined} />
+      <CheckoutCard p={p} couponParam={couponParam} back={back ?? undefined} look={look} phoneCountry={phoneCountry} />
     </>
   );
 }
