@@ -316,6 +316,8 @@ export const EXIT_GOALS = {
   tag_added: "They get a tag",
   form_submitted: "They submit a form",
 } as const;
+/** A Goal event step's goal, as words ("Goal: they book an appointment"). */
+export const GOAL_WORDS: Record<keyof typeof EXIT_GOALS, string> = { appointment_booked: "they book an appointment", order_paid: "they pay", replied: "they reply", tag_added: "they get the tag", form_submitted: "they submit a form" };
 export const exitGoalSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("appointment_booked") }),
   z.object({ type: z.literal("order_paid") }),
@@ -324,6 +326,21 @@ export const exitGoalSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("form_submitted") }),
 ]);
 export type ExitGoal = z.infer<typeof exitGoalSchema>;
+
+/**
+ * A workflow's "Time window" (docs/AUTOMATIONS-MCP.md): its email and WhatsApp steps only send on these days between
+ * from and to in the client account's time zone; one reached outside it waits until the window opens.
+ */
+export const sendWindowSchema = z
+  .object({
+    days: z.array(z.enum(WEEKDAYS)).min(1, "Pick at least one day for the time window").max(7),
+    from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00").default("09:00"),
+    to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, "Use a time like 18:00").default("18:00"),
+  })
+  .refine((w) => w.from < w.to, { path: ["to"], message: "The time window must end after it starts" });
+export type SendWindow = z.infer<typeof sendWindowSchema>;
+/** The steps a time window holds back. */
+export const WINDOWED_STEPS = new Set(["send_email", "send_whatsapp", "send_whatsapp_template"]);
 
 export const STOP_CONDITIONS = {
   booked: "they've booked an appointment",
@@ -388,6 +405,7 @@ export const STEP_TYPES = {
   start_workflow: "Start another automation",
   end_workflow: "End another automation",
   go_to: "Go to step",
+  goal: "Goal event (jump here when they reach a goal)",
   update_custom_value: "Update custom value",
   save_object_record: "Create or update custom object record",
   ai_prompt: "Ask AI (your own AI key)",
@@ -741,6 +759,18 @@ const simpleSteps = [
     saveTo: z.enum(["none", "field", "custom_value"]).default("none"),
     target: z.string().trim().max(60).default(""),
   }),
+  /**
+   * Goal event (GHL's Goal Event, docs/AUTOMATIONS-MCP.md `goal`): when the contact reaches the goal while they're on an
+   * earlier step (waiting included), they jump straight here and go on from the next step. Reached the normal way
+   * without the goal: go on (continue), wait here until they reach it (wait), or end the run (end). Main steps only.
+   */
+  z.object({
+    id,
+    type: z.literal("goal"),
+    goal: z.enum(Object.keys(EXIT_GOALS) as [keyof typeof EXIT_GOALS, ...(keyof typeof EXIT_GOALS)[]]),
+    tag: z.string().trim().max(50).default(""),
+    ifNotMet: z.enum(["continue", "wait", "end"]).default("continue"),
+  }),
   z.object({ id, type: z.literal("go_to"), stepId: z.string().trim().min(1, "Choose the step to go to").max(40), times: z.coerce.number().int().min(1).max(100).default(3) }),
   /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
   z.object({
@@ -1014,6 +1044,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, workflowId: "" };
     case "go_to":
       return { id: stepId, type, stepId: "", times: 3 };
+    case "goal":
+      return { id: stepId, type, goal: "appointment_booked", tag: "", ifNotMet: "continue" };
     case "update_custom_value":
       return { id: stepId, type, key: "", value: "" };
     case "save_object_record":
@@ -1175,6 +1207,8 @@ export function describeStep(s: WorkflowStep): string {
       return s.mode === "create" ? "Create custom object record" : "Create or update custom object record";
     case "ai_prompt":
       return s.saveTo === "field" ? `Ask AI → ${fieldName(s.target)}` : s.saveTo === "custom_value" ? `Ask AI → {{custom_values.${s.target || "…"}}}` : "Ask AI";
+    case "goal":
+      return `Goal: ${GOAL_WORDS[s.goal]}${s.goal === "tag_added" ? ` “${s.tag || "…"}”` : ""}${s.ifNotMet === "wait" ? " (waits for it)" : s.ifNotMet === "end" ? " (else ends)" : ""}`;
     case "go_to":
       return `Go to another step (at most ${s.times} ${s.times === 1 ? "time" : "times"})`;
     case "webhook":

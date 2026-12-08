@@ -52,6 +52,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   ai_prompt: { type: "ai_prompt", prompt: "Summarise this enquiry in one line: {{webhook.message}}", saveTo: "field", target: "enquiry_summary" },
   drip: { type: "drip", batchSize: 50, every: 1, unit: "hours" },
   go_to: { type: "go_to", stepId: "<id of a main step>", times: 3 },
+  goal: { type: "goal", goal: "appointment_booked", tag: "", ifNotMet: "continue" },
   if_else: { type: "if_else", condition: "has_tag", tag: "vip", yes: [{ type: "add_tag", tag: "priority" }], no: [{ type: "wait", amount: 1, unit: "days" }] },
   webhook: { type: "webhook", url: "https://hooks.example.com/lead", secret: "" },
   custom_webhook: {
@@ -99,6 +100,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "Formats input (merge fields allowed) with action: upper | lower | title (capitalise each word) | trim (remove extra spaces) | first_word | replace (option = text to find, option2 = replace with) | truncate (option = characters to keep) | number_format (option = decimals 0-6; Indian commas 1,23,456) | currency (option = currency code, default INR: ₹1,999.00) | round (option = decimals) | date_format (option: 'd MMM yyyy' (4 Dec 2026) | 'd MMMM yyyy' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd' | 'EEEE' (Friday) | 'EEEE, d MMMM') | date_add (option = whole number, negative takes away; option2 = days | weeks | months; gives yyyy-MM-dd). Dates may be 2026-12-04, 04/12/2026 (day first), 4 Dec 2026 or a date-time. The result is {{formatter.result}} in later steps of the run; field (a contact field key) also saves it there. Skipped when the input isn't a number / date.",
   drip:
     "Lets contacts through in batches (GHL's Drip mode): at most batchSize (1-100000) contacts every `every` (1-720) unit (minutes | hours | days). The first batch goes straight on; later contacts wait for the next free batch, then carry on. Batches are counted per step, across all runs of this workflow.",
+  goal:
+    "Goal event (main steps only, not inside an If / else): when the contact reaches the goal (appointment_booked, order_paid, replied, form_submitted, or tag_added with tag) while on an earlier step, waits included, they jump here and go on from the next step. Reached the normal way without the goal, ifNotMet decides: continue (go on), wait (wait here until they reach it), end (end the run). E.g. send_email → wait 2 days → send_email → goal appointment_booked → send_whatsapp \"see you soon\".",
   go_to:
     "Jumps to a main (top-level) step of this workflow, back to repeat steps or ahead; give that step an id (e.g. \"id\":\"follow_up\") and use it as stepId. times 1-100: how often per run, then it carries on with the next step. Put a wait in the loop, e.g. wait 1 day → send_email → go_to (times 3) for three daily reminders.",
   notify_team: "to: admins | emails (emails: comma-separated addresses).",

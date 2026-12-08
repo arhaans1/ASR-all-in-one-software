@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL, type SendWindow } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -83,12 +83,13 @@ function conditionPatch(s: { condition: BranchCondition; field: string; value: s
   return patch;
 }
 
-export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean }; canEdit: boolean; progress: Progress; options: Options }) {
+export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean; sendWindow?: SendWindow | null }; canEdit: boolean; progress: Progress; options: Options }) {
   const [name, setName] = useState(workflow.name);
   const [trigger, setTrigger] = useState<WorkflowTrigger>(workflow.trigger);
   const [steps, setSteps] = useState<WorkflowStep[]>(workflow.steps);
   const [exitOn, setExitOn] = useState<ExitGoal[]>(workflow.exitOn);
   const [allowReentry, setAllowReentry] = useState(workflow.allowReentry ?? true);
+  const [sendWindow, setSendWindow] = useState<SendWindow | null>(workflow.sendWindow ?? null);
   const [status, setStatus] = useState(workflow.status);
   const [dirty, setDirty] = useState(false);
   const [savedTick, setSavedTick] = useState(0);
@@ -212,7 +213,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{addSuffix}</Button>}>
           {(Object.keys(STEP_TYPES) as StepType[])
             .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
-            .filter((k) => key.parent === null || k !== "if_else") // one level of branching
+            .filter((k) => key.parent === null || (k !== "if_else" && k !== "goal")) // one level of branching; goals are main steps
             .map((k) => (
               <DropdownItem key={k} onSelect={() => add(key, k)}>
                 {STEP_TYPES[k]}
@@ -224,7 +225,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   );
   const save = () =>
     start(async () => {
-      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
+      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry, sendWindow });
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
       setSavedTick((n) => n + 1);
@@ -233,7 +234,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     });
   /** Saves unsaved changes before a test run; false (with an error shown) when the save fails. */
   const saveFirst = async () => {
-    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
+    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry, sendWindow });
     if (!res.ok) {
       toast.error(res.error);
       return false;
@@ -245,7 +246,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const toggle = () =>
     start(async () => {
       if (dirty) {
-        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
+        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry, sendWindow });
         if (!saved.ok) return void toast.error(saved.error);
         setDirty(false);
         setSavedTick((n) => n + 1);
@@ -385,7 +386,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         <Input value={name} disabled={!canEdit} onChange={(e) => { setName(e.target.value); touch(); }} aria-label="Workflow name" className="h-10 max-w-sm text-base font-semibold" />
         {status === "active" ? <Badge tone="success">On</Badge> : status === "paused" ? <Badge tone="warning">Paused</Badge> : <Badge>Draft</Badge>}
         {canEdit ? (
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
             <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
             <VersionHistory
               subAccountId={subAccountId}
@@ -827,6 +828,35 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   <span className="block text-xs text-muted">Off: a contact who already went through it (finished, stopped or still in it) isn&apos;t started again. Test runs don&apos;t count.</span>
                 </span>
               </label>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Time window" description="Send this workflow's emails and WhatsApp messages only at certain times. A message that comes up outside the window waits until it opens; other steps run straight away." />
+            <CardBody className="space-y-3 text-sm">
+              <label className="flex items-center gap-2 text-ink">
+                <input type="checkbox" disabled={!canEdit} checked={!!sendWindow} onChange={(e) => { setSendWindow(e.target.checked ? { days: ["mon", "tue", "wed", "thu", "fri", "sat"], from: "09:00", to: "20:00" } : null); touch(); }} className="size-4 accent-brand" />
+                Only send messages in a time window
+              </label>
+              {sendWindow && (
+                <>
+                  <fieldset>
+                    <legend className="font-medium">Days</legend>
+                    <div className="mt-1 flex flex-wrap gap-3">
+                      {WEEKDAYS.map((d) => (
+                        <label key={d} className="flex items-center gap-1.5 capitalize">
+                          <input type="checkbox" aria-label={`Time window: ${d}`} className="size-4 accent-brand" checked={sendWindow.days.includes(d)} disabled={!canEdit || (sendWindow.days.length === 1 && sendWindow.days.includes(d))} onChange={(e) => { setSendWindow({ ...sendWindow, days: e.target.checked ? WEEKDAYS.filter((x) => x === d || sendWindow.days.includes(x)) : sendWindow.days.filter((x) => x !== d) }); touch(); }} />
+                          {d}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="w-32"><Label htmlFor="send-window-from">From</Label><Input id="send-window-from" type="time" value={sendWindow.from} disabled={!canEdit} onChange={(e) => { setSendWindow({ ...sendWindow, from: e.target.value || "09:00" }); touch(); }} /></div>
+                    <div className="w-32"><Label htmlFor="send-window-to" hint={`in ${timeZone}`}>Until</Label><Input id="send-window-to" type="time" value={sendWindow.to === "24:00" ? "23:59" : sendWindow.to} disabled={!canEdit} onChange={(e) => { setSendWindow({ ...sendWindow, to: e.target.value || "20:00" }); touch(); }} /></div>
+                  </div>
+                  <p className="text-xs text-muted">Test runs send straight away.</p>
+                </>
+              )}
             </CardBody>
           </Card>
           <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, {"{{appointment.start_time}}"} and {"{{appointment.meeting_location}}"} for the contact's next booked appointment, and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>
@@ -1355,6 +1385,29 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
         </div>
       );
     }
+    case "goal":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("goal")}>Goal</Label>
+              <Select id={f("goal")} value={s.goal} disabled={disabled} onChange={(e) => onChange({ goal: e.target.value as "appointment_booked" })}>
+                {Object.entries(EXIT_GOALS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </div>
+            {s.goal === "tag_added" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} placeholder="e.g. booked-call" /></div> : null}
+            <div>
+              <Label htmlFor={f("notmet")}>If they get here without it</Label>
+              <Select id={f("notmet")} value={s.ifNotMet} disabled={disabled} onChange={(e) => onChange({ ifNotMet: e.target.value as "continue" })}>
+                <option value="continue">Go on with the next step</option>
+                <option value="wait">Wait here until they reach it</option>
+                <option value="end">End the workflow</option>
+              </Select>
+            </div>
+          </div>
+          <p className="text-xs text-muted">When the contact reaches the goal while on an earlier step (a wait included), they jump straight here and go on with the step after it, skipping the rest in between. Use it to stop reminders once they book or pay, and continue with what comes next.</p>
+        </div>
+      );
     case "go_to":
       return (
         <div className={cn(box, "space-y-3")}>

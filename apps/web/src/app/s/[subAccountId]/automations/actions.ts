@@ -1,6 +1,6 @@
 "use server";
 
-import { applyWorkflowRecipe, buildWorkflowWithAi, canManage, createAiClient, loadWorkflowCatalog, prepareAiRequest, recordAiUsage, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { applyWorkflowRecipe, buildWorkflowWithAi, canManage, createAiClient, loadWorkflowCatalog, prepareAiRequest, recordAiUsage, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type SendWindow, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -60,7 +60,7 @@ export async function moveWorkflowFolderAction(subAccountId: string, workflowId:
   });
 }
 
-export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean }): Promise<DataResult<{ warning: string | null }>> {
+export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean; sendWindow?: SendWindow | null }): Promise<DataResult<{ warning: string | null }>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "automations");
     const saved = await asUser((tx) => saveWorkflow(tx, subAccountId, workflowId, data));

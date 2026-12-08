@@ -36,6 +36,13 @@ vi.mock("@asr/core", async (importOriginal) => {
       return { id: "r2", path: real.normalizeRedirectPath(input.path), target: real.normalizeRedirectTarget(input.target), permanent: input.permanent ?? true };
     },
     removeRedirect: async (_tx: unknown, _s: string, id: string) => void calls.push(["remove_redirect", id]),
+    removeDomain: async (_tx: unknown, _s: string, id: string) => {
+      calls.push(["remove_domain", id]);
+      const d = domains.find((x) => x.id === id);
+      domains = domains.filter((x) => x.id !== id);
+      return d ? { hostname: d.hostname } : null;
+    },
+    removeDomainFromVercel: async (host: string) => void calls.push(["vercel_remove", host]),
     getRobotsTxt: async () => robots,
     getDomainSiteSettings: async () => ({ robotsTxt: robots, notFoundPageId: site.notFoundPageId, faviconUrl: site.faviconUrl }),
     setDomainSiteSettings: async (_tx: unknown, _s: string, id: string, input: { notFoundPageId?: string | null; faviconUrl?: string | null }) => {
@@ -184,5 +191,12 @@ describe("MCP domain tools", () => {
     await expect(setup("user")("list_redirects")({ domain_id: "d1" })).rejects.toThrow("Only admins can manage domains.");
     await expect(tool("add_redirect")({ hostname: "other.example.com", path: "/a", target: "/b" })).rejects.toThrow("isn't connected");
     expect(calls).toEqual([]);
+  });
+  it("remove_domain disconnects by hostname, then releases it at the host; admin-only", async () => {
+    domains = [{ id: "d9", hostname: "offers.example.com", status: "active", statusDetail: null, verification: [], checkedAt: null, homePageId: null, homePageTitle: null }];
+    await expect(setup("user")("remove_domain")({ sub_account_id: SUB, hostname: "offers.example.com" })).rejects.toThrow(/Only admins/);
+    expect(await setup("admin")("remove_domain")({ sub_account_id: SUB, hostname: "Offers.Example.com" })).toEqual({ ok: true, removed: "offers.example.com" });
+    expect(calls).toEqual([["remove_domain", "d9"], ["vercel_remove", "offers.example.com"]]);
+    await expect(setup("admin")("remove_domain")({ sub_account_id: SUB, hostname: "offers.example.com" })).rejects.toThrow(/isn't connected/);
   });
 });

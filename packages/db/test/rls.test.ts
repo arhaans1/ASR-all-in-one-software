@@ -5238,6 +5238,14 @@ describe("manual actions", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(manualActions).where(eq(manualActions.id, r.id))))).toBe("42501");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(manualActions).set({ title: "Hacked" }).where(eq(manualActions.id, r.id))))).toBe("42501");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_manual_action(${e!.id}::uuid, 0, 'call', 'x', '', null, false, 'x')`)))).toBe("42501");
+    // The Goal event step's runner functions (0828) are for the runner only.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_goal_take(${e!.id}::uuid)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_goal_jump(${e!.id}::uuid, 0, 'x')`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.workflow_goal_take(${e!.id}::uuid)`)))).toBe("42501");
+    // The time window lookup (0830) too: the runner's only; people read it from the workflow (RLS).
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_send_window(${e!.id}::uuid)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.workflow_send_window(${e!.id}::uuid)`)))).toBe("42501");
+    expect((await withService(t.admin, (tx) => tx.execute<{ w: unknown }>(sql`select app.workflow_send_window(${e!.id}::uuid) as w`)))[0]!.w).toBeNull();
 
     expect(await as(ids.clientUser, (tx) => tx.select().from(manualActions))).toHaveLength(1);
     expect(await as(ids.ownerB, (tx) => tx.select().from(manualActions))).toHaveLength(0);
