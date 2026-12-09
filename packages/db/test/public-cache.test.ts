@@ -118,4 +118,24 @@ describe("public cache tags", () => {
     expect(await denied(sql`select * from app.public_warm_all(5)`)).toBe("denied");
     expect(await denied(sql`select * from app.deploy_warm`)).toBe("denied");
   });
+
+  it("warms app addresses (/p) of built pages in accounts without an active domain (0849, app_service only)", async () => {
+    const noDomain = (await t.admin.insert(subAccounts).values({ agencyId: agency, name: "No domain client" }).returning())[0]!.id;
+    const live = { sections: [] };
+    await t.admin.insert(pages).values({ agencyId: agency, subAccountId: noDomain, title: "Webinar", slug: "webinar", content: live, publishedContent: live, publishedAt: new Date() });
+    await t.admin.insert(pages).values({ agencyId: agency, subAccountId: noDomain, title: "Site", slug: "site", content: { html: "<p>x</p>", sections: [] }, publishedContent: { html: "<p>x</p>", sections: [] }, publishedAt: new Date() });
+    await t.admin.insert(pages).values({ agencyId: agency, subAccountId: noDomain, title: "Draft", slug: "draft", content: live });
+    const list = (ids: string[] | null) =>
+      withService(t.admin, async (tx) =>
+        (await tx.execute<{ sub_account_id: string; slug: string }>(ids ? sql`select * from app.public_warm_app_pages(${`{${ids.join(",")}}`}::uuid[], 50)` : sql`select * from app.public_warm_app_pages(null, 500)`)).map((r) => `${r.sub_account_id}/${r.slug}`).sort(),
+      );
+    // Website pages are drawn per visit there, drafts aren't live, and an account with a domain is visited on it.
+    expect(await list([noDomain, sub])).toEqual([`${noDomain}/webinar`]);
+    const all = await list(null);
+    expect(all).toContain(`${noDomain}/webinar`);
+    expect(all.some((x) => x.startsWith(sub))).toBe(false);
+    const denied = withAnon(t.admin, (tx) => tx.execute(sql`select * from app.public_warm_app_pages(null, 5)`)).then(() => "ok", () => "denied");
+    expect(await denied).toBe("denied");
+    await claim();
+  });
 });

@@ -240,7 +240,14 @@ export async function proxy(request: NextRequest) {
     }
     // A light section page (plain page loads only: the app's own navigations and server actions stay with /p).
     const plainLoad = (request.method === "GET" || request.method === "HEAD") && !request.headers.has("rsc") && !request.headers.has("next-action");
-    if (kind === "sections" && plainLoad && process.env.PAGE_LITE !== "off" && (await pageLight(pagePath[1]!, pagePath[2]!))) {
+    const light = kind === "sections" && plainLoad && process.env.PAGE_LITE !== "off" && (await pageLight(pagePath[1]!, pagePath[2]!));
+    // The edge-cached copy for a plain visit (docs/FUNNELS.md "Speed"), as on clients' domains: accounts without their own
+    // domain share these addresses. Per visit: split-test visitors, thank-you pages and watch links (and website pages,
+    // whose sandbox can't read the visit's cookie).
+    if (kind === "sections" && plainLoad && !request.cookies.has(AB_COOKIE) && !hasPersonalParams(request.nextUrl.searchParams)) {
+      return cachedRewrite(request, `${light ? "/cdn/p" : "/cdn/p-page"}/${pagePath[1]}/${pagePath[2]}`, pageVisit(request, host));
+    }
+    if (light) {
       const url = request.nextUrl.clone();
       url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
       const visit = pageVisit(request, host);

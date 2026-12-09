@@ -47,7 +47,7 @@ export function warmAccountPages(subAccountIds: string[]) {
   try {
     after(async () => {
       await new Promise((r) => setTimeout(r, WARM_DELAY_MS));
-      const urls = await withService(getDatabase(), (tx) => publicWarmUrls(tx, ids)).catch(() => [] as string[]);
+      const urls = await withService(getDatabase(), (tx) => publicWarmUrls(tx, ids, 40, process.env.APP_URL)).catch(() => [] as string[]);
       await warmUrls(urls);
     });
   } catch {

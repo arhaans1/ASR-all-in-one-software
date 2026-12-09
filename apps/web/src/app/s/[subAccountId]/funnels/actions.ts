@@ -155,6 +155,8 @@ export async function setFunnelStepPathAction(subAccountId: string, funnelId: st
   return runDataAction(async () => {
     await adminScope(subAccountId);
     const r = await asUser((tx) => setFunnelStepPath(tx, subAccountId, funnelId, stepId, slug));
+    // The old address redirects now, not when the edge-cached copy runs out (docs/FUNNELS.md "Speed").
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return r.slug;
   });

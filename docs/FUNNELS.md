@@ -922,6 +922,13 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   rewritten by Vercel's routing (`clientDomainRewrites`, before the proxy) to `/cdn/site/<host>/<slug>` (`_` is the
   home page). That route is static (ISR): on a cache HIT the visitor gets the stored copy and nothing else runs. The
   proxy's matcher skips those visits, so it never starts for them either.
+- **App addresses too:** a built page's `/p/<account>/<slug>` address (what accounts without their own domain share, for
+  every funnel type) comes from the edge cache for a plain visit: the proxy sends it to `/cdn/p/<account>/<slug>` (light
+  pages) or `/cdn/p-page/<account>/<slug>` (pages with an Order form section), with the visit's tracking in `_asr_pv`.
+  These copies never run the Meta Pixel or custom code (only clients' domains do). Per visit, as on domains: split-test
+  visitors, thank-you pages, watch links, the app's own navigations and server actions, and website (HTML) pages, whose
+  sandbox can't read the visit's cookie on the app's addresses. They're purged with the account (`site:<account>`) and
+  warmed with it, for accounts without an active domain (`app.public_warm_app_pages`, migration 0849, given `APP_URL`).
 - **Still through the proxy** (each rule is listed in `NEEDS_PROXY`): visitors in an A/B test (cookie `_asr_ab`), a
   thank-you page after paying (`?asr_ty=`), a paid video's watch link (`?v=`), Next's own navigation requests, form
   posts (`next-action`), anyone signed in to the app, every other path (`/f/…`, `/pay/…`, `/robots.txt`…) and slugs that

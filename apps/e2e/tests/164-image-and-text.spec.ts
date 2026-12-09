@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace } from "./helpers";
+import { db, eventually, newWorkspace, tick } from "./helpers";
 
 // docs/FUNNELS.md "Image and text section": a picture beside a heading, text, ticked lines and a button.
 test("pages: Image and text section: ticked lines, picture side and button, shown on the live page", async ({ page, browser }) => {
@@ -52,6 +52,8 @@ test("pages: Image and text section: ticked lines, picture side and button, show
   await expect(live.locator("img")).toHaveCount(0);
 
   await db`update pages set published_content = jsonb_set(published_content, '{sections,1,imageUrl}', '"https://images.example.com/coach.jpg"'::jsonb) where id = ${pageId}`;
+  // The live page is an edge-cached copy (docs/FUNNELS.md "Speed"): the tick purges it after a change, as within a minute live.
+  await tick();
   await visitor.reload();
   const img = live.locator("img");
   await expect(img).toHaveAttribute("src", "https://images.example.com/coach.jpg");

@@ -792,6 +792,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         if (url !== undefined) await setFunnelStepUrl(tx, sub, funnel_id, step_id, url);
         if (position !== undefined) await moveFunnelStep(tx, sub, funnel_id, step_id, position - 1);
       });
+      // A new address or page is live at once, and the old address redirects (docs/FUNNELS.md "Speed").
+      if (path !== undefined || page_id !== undefined) purgeAccountPages(sub);
       const f = await ctx.as((tx) => getFunnel(tx, sub, funnel_id));
       return {
         steps: f?.steps.map((s, i) => ({ position: i + 1, id: s.id, name: s.name, kind: s.kind, slug: s.slug, url: s.url, liveUrl: s.slug ? urls(sub).live(s.slug) : null })),
