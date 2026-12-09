@@ -11,7 +11,7 @@ import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking, firePixelEvent, sendFormEvent } from "@/lib/tracker-client";
+import { browserTracking, firePixelEvent, sendFormEvent, syncParentTracking } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
@@ -203,6 +203,8 @@ export function PublicForm({
     try {
       if (!(await checkStep())) return;
       const hp = (new FormData(formEl).get("company_website") as string) ?? "";
+      // In a pop-up or embed, the page's tracking as it is now (not as it was when the frame loaded).
+      if (parent) await syncParentTracking();
       const tracking = browserTracking();
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",

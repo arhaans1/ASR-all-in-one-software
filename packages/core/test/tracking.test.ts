@@ -409,6 +409,76 @@ describe("tracker on pages from the edge cache", () => {
   });
 });
 
+describe("a pop-up preloaded before the page had its visit (forms.js frame)", () => {
+  const PAGE = "https://lp.example.com/?utm_source=pmtest";
+  const FRAME = "https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788?embed=1&asr_parent=1&asr_popup=1&asr_style=eyJ4IjoxfQ";
+  const fresh = { visitor_id: "9de3f1e8-0000-4000-8000-000000000001", session_id: "9de3f1e8-0000-4000-8000-000000000002", utm_source: "pmtest", fbclid: "PMCLICK", fbc: "fb.1.1796773828367.PMCLICK", fbp: "fb.1.1796773828367.5494685112", event_source_url: PAGE };
+  type Tr = { get: () => Record<string, string>; sync?: (ms?: number) => Promise<Record<string, string>>; data: Record<string, string> };
+  // The frame as forms.js loaded it early: only the page's address came with #asr_trk.
+  const inFrame = () => {
+    const listeners: ((e: { data: unknown; source: unknown }) => void)[] = [];
+    const asked: unknown[] = [];
+    const parent = { postMessage: (m: unknown) => asked.push(m) };
+    const w: Record<string, unknown> = { parent, addEventListener: (n: string, f: (e: { data: unknown; source: unknown }) => void) => n === "message" && listeners.push(f) };
+    const g = globalThis as unknown as { location?: unknown };
+    const saved = g.location;
+    const hash = `#asr_trk=${encodeFields({ event_source_url: PAGE })}`;
+    g.location = { hash, href: FRAME + hash };
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie: "" });
+    } finally {
+      g.location = saved;
+    }
+    const post = (data: unknown, source: unknown = parent) => listeners.forEach((f) => f({ data, source }));
+    return { t: w.asrTracking as Tr, post, asked, parent };
+  };
+
+  it("takes the page's tracking when the page sends it later", () => {
+    const { t, post } = inFrame();
+    expect(t.get().visitor_id).toBeUndefined();
+    post({ type: "asr:trk", trk: fresh });
+    expect(t.get()).toMatchObject({ visitor_id: fresh.visitor_id, session_id: fresh.session_id, utm_source: "pmtest", fbclid: "PMCLICK", fbc: fresh.fbc, fbp: fresh.fbp, event_source_url: PAGE });
+  });
+
+  it("sync asks the page right before a submission and waits for its answer", async () => {
+    const { t, post, asked } = inFrame();
+    const p = t.sync!(2000);
+    expect(asked).toEqual([{ type: "asr:trk:get" }]);
+    post({ type: "asr:trk", trk: fresh });
+    expect(await p).toMatchObject({ visitor_id: fresh.visitor_id, utm_source: "pmtest", fbp: fresh.fbp });
+  });
+
+  it("only the page around the frame can send it; without an answer, sync goes on with what it has", async () => {
+    const { t, post } = inFrame();
+    post({ type: "asr:trk", trk: { visitor_id: "6601bc94-0000-4000-8000-000000000003" } }, {});
+    expect(t.get().visitor_id).toBeUndefined();
+    const out = await t.sync!(20);
+    expect(out.event_source_url).toBe(PAGE);
+    expect(out.visitor_id).toBeUndefined();
+  });
+
+  it("an edge-cached page says it's still getting its visit (forms.js waits for it)", async () => {
+    const w: Record<string, unknown> = { dispatchEvent: () => true };
+    let answer: (v: unknown) => void = () => {};
+    const g = globalThis as unknown as { location?: unknown; fetch?: unknown };
+    const saved = { location: g.location, fetch: g.fetch };
+    g.location = { hash: "", href: PAGE };
+    g.fetch = () => new Promise((r) => (answer = r));
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie: "", referrer: "" });
+      const t = w.asrTracking as Tr & { pending?: boolean };
+      expect(t.pending).toBe(true);
+      answer({ ok: true, json: async () => ({ fields: fresh }) });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(t.pending).toBe(false);
+      expect(t.get().visitor_id).toBe(fresh.visitor_id);
+    } finally {
+      g.location = saved.location;
+      g.fetch = saved.fetch;
+    }
+  });
+});
+
 describe("launch fixes: pop-up page address, Cloudflare IP, direct visits", () => {
   const FRAME = "https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788?embed=1&asr_parent=1&asr_popup=1&asr_style=eyJ4IjoxfQ";
   const getIn = (href: string, hash = "") => {

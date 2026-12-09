@@ -154,7 +154,8 @@ export const paidVslCall: FunnelTemplate = {
         exitOn: [{ type: "tag_added", tag: T.watched }, { type: "appointment_booked" }],
         steps: [
           tag("w2-tag", T.paid),
-          ...move(ctx, "w2-deal", "paid"),
+          // The paid stage is "Paid", not "Won": the payment wins the deal (with the order's amount).
+          ...move(ctx, "w2-deal", "paid", true, { markWon: true }),
           email("w2-link", "Your video is ready", `${hi}\n\nThanks for your payment! Watch the video here (this link is just for you): {{funnel.watch_link}}\n\nAfter the video you can book your call.`),
           ...whatsappQr(ctx.settings, "w2-link-wa", `${hi} thanks for your payment! Watch the video here: {{funnel.watch_link}}`),
           ...emailSeries("w2-r", [3, 24, 72], (n) => `[Reminder ${n}] Have you watched the video?`, (n) => `${hi}\n\n[Reminder ${n}.] Pick up where you left off: {{funnel.watch_link}}`),

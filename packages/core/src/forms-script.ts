@@ -222,6 +222,15 @@ function look(at,popup){var o={};try{
 // visitor of the page and comes from the edge cache.
 function frameUrl(id,popup,at){var t=tracking();delete t.event_id;return O+'/f/'+id+'?embed=1&asr_parent=1'+(popup?'&asr_popup=1':'')+'&asr_style='+b64(look(at,popup))+'#asr_trk='+b64(t)}
 var frames=[];
+// The frame's tracking came with its address when it loaded (often before an edge-cached page has this visit): it
+// gets the page's tracking again when the page has it ('asr:tracking'), and on asking right before a submission.
+// While the page is still getting its visit, the answer waits for it (at most 2.5 s).
+function trkTo(fr){
+  var send=function(){try{var t=tracking();delete t.event_id;if(fr.el.contentWindow)fr.el.contentWindow.postMessage({type:'asr:trk',trk:t},fr.org==='null'?'*':O)}catch(e){}};
+  var t=w.asrTracking;if(!(t&&t.pending)){send();return}
+  var done=0,fin=function(){if(done)return;done=1;w.removeEventListener('asr:tracking',fin);send()};
+  w.addEventListener('asr:tracking',fin);setTimeout(fin,2500)}
+w.addEventListener('asr:tracking',function(){for(var i=0;i<frames.length;i++)if(frames[i].org)trkTo(frames[i])});
 function frame(id,popup,at){
   var f=d.createElement('iframe');f.src=frameUrl(id,popup,at);f.title='Form';f.loading=popup?'eager':'lazy';
   // A first guess; the form reports its real height as soon as it loads.
@@ -243,6 +252,10 @@ w.addEventListener('message',function(e){
   // sandbox and post as "null". The frame check below (the message's window is a frame this script made) still applies.
   if(e.origin!==O&&e.origin!=='null')return;
   for(var i=0;i<frames.length;i++){var fr=frames[i];if(fr.el.contentWindow!==e.source)continue;
+    var first=!fr.org;fr.org=e.origin;
+    if(m.type==='asr:trk:get'){trkTo(fr);continue}
+    // Once loaded, the frame gets the page's tracking as it is now (as soon as the page has its visit, if still getting it).
+    if(first)trkTo(fr);
     if(m.type==='asr:form:height'&&typeof m.height==='number'){fr.el.style.height=Math.max(60,Math.min(m.height,5000))+'px';
       var hex=/^#[0-9a-f]{3,8}$/i;
       if(fr.box&&hex.test(String(m.background)))fr.box.style.background=m.background;
@@ -346,7 +359,12 @@ function preload(){
 // Loaded at the visitor's first sign of life (scroll, touch, key, mouse; hovering or focusing a pop-up button at once),
 // else a few seconds after the page has loaded, when the browser is idle: never while the page itself is loading.
 function later(){var done=0,ev=['scroll','pointerdown','touchstart','keydown','mousemove'];
-  var go=function(){if(done)return;done=1;ev.forEach(function(n){w.removeEventListener(n,go,true)});try{preload()}catch(e){}};
+  // An edge-cached page still getting this visit from the server: the frames load once it has it (at most 2.5 s), so
+  // they ask with the visit's cookies and never start a second visitor of their own.
+  var run=function(){try{preload()}catch(e){}};
+  var go=function(){if(done)return;done=1;ev.forEach(function(n){w.removeEventListener(n,go,true)});
+    var t=w.asrTracking;if(!(t&&t.pending)){run();return}
+    var ok=0,fin=function(){if(ok)return;ok=1;w.removeEventListener('asr:tracking',fin);run()};w.addEventListener('asr:tracking',fin);setTimeout(fin,2500)};
   ev.forEach(function(n){w.addEventListener(n,go,{capture:true,passive:true,once:true})});
   d.addEventListener('pointerover',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
   d.addEventListener('focusin',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
