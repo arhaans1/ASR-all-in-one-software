@@ -33,7 +33,7 @@ const decode = (s: string) => JSON.parse(Buffer.from(s.replace(/-/g, "+").replac
 // Pop-up tracking on a client's domain (docs/FUNNELS.md "Speed"): the page comes from the edge cache and gets this visit
 // from the server after it loads, and forms.js preloads the pop-up form at the visitor's first move. Whatever the
 // order, the submission carries the visit: the page's visitor and session ids, the ad's UTMs and click id, Meta's fbc
-// and fbp. A headless browser (an automated test) counts as a robot and gets no visitor id, but keeps the ad's UTMs.
+// and fbp. Headless Chromium (how launch retests run) is a browser like any other: the same, whenever it submits.
 test("a pop-up preloaded while the page's tracker is still loading submits with the visit's tracking", async ({ page, request, baseURL }) => {
   test.setTimeout(180_000);
   const { subAccountId: sub } = await newWorkspace(page, "LateTrk");
@@ -105,17 +105,63 @@ test("a pop-up preloaded while the page's tracker is still loading submits with 
   expect(contact!.cf).toMatchObject({ visitor_id: pageTrk.visitor_id, session_id: pageTrk.session_id, utm_source: "pmtest", fbclid: "LATECLICK123", fbc: t.fbc, fbp: t.fbp });
   await ctx.close();
 
-  // 2. A headless browser (how the 9 Dec retest ran): a robot to the tracker, so no visitor id or cookies, but the
-  // submission still has the ad's UTMs and click id from the page's address.
-  const bot = await browser.newContext({ baseURL: origin, userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36" });
-  await bot.route("https://cdn.e2e.test/**", (r) => r.fulfill({ status: 404, body: "" }));
-  const robot = await bot.newPage();
-  await robot.goto(AD);
-  await robot.getByRole("link", { name: "Watch now" }).click();
-  const b = await submit(robot.frameLocator("[data-asr-popup-box] iframe"), `${unique("headless")}@gmail.com`);
-  expect(b.visitor_id).toBeUndefined();
-  expect(b).toMatchObject({ utm_source: "pmtest", utm_campaign: "late-launch", fbclid: "LATECLICK123" });
-  expect(b.fbc).toMatch(/^fb\.1\.\d+\.LATECLICK123$/);
-  await bot.close();
+  // 2. Headless Chromium, as the launch retests run (a fresh context each time, the ad's address, no prior visit): the
+  // pop-up submitted as soon as it can, a few seconds in, and well after the idle preload. Every one carries this
+  // visit: the visitor id the server gave this page load (its page visit), the session id, Meta's fbp, the UTMs and click id;
+  // the submission keeps the page's referrer, and the contact (the same email twice) follows its latest visit.
+  const HEADLESS = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36";
+  const email = `${unique("headless")}@gmail.com`;
+  const headless = async (n: number, when: "asap" | "mid" | "after-preload", mail: string, referer?: string) => {
+    const hc = await browser.newContext({ baseURL: origin, userAgent: HEADLESS });
+    await hc.route("https://cdn.e2e.test/**", (r) => r.fulfill({ status: 404, body: "" }));
+    const pg = await hc.newPage();
+    const ad = `/${slug}?utm_source=pmtest&utm_medium=cpc&utm_campaign=c${n}&fbclid=PMTEST${n}`;
+    const started = Date.now();
+    await pg.goto(ad, referer ? { referer } : {});
+    if (when === "mid") await pg.waitForTimeout(Math.max(0, 5_000 - (Date.now() - started)));
+    if (when === "after-preload") {
+      await expect(pg.locator("[data-asr-overlay] iframe")).toHaveCount(1, { timeout: 15_000 });
+      await pg.waitForTimeout(Math.max(0, 10_000 - (Date.now() - started)));
+    }
+    await pg.getByRole("link", { name: "Watch now" }).click();
+    await pg.frameLocator("[data-asr-popup-box] iframe").getByRole("button", { name: "Continue to payment" }).waitFor();
+    const form = pg.frameLocator("[data-asr-popup-box] iframe");
+    await form.getByRole("textbox", { name: /^Name/ }).fill("Headless Visitor");
+    await form.getByRole("textbox", { name: /^WhatsApp number/ }).fill("98450 77777");
+    await form.getByRole("textbox", { name: /^Email/ }).fill(mail);
+    await form.getByRole("checkbox").check();
+    await form.getByRole("button", { name: "Continue to payment" }).click();
+    const sub_ = await eventually(
+      async () => (await db`select s.tracking, s.meta, s.contact_id from form_submissions s join contacts c on c.id = s.contact_id where c.sub_account_id = ${sub} and c.email = ${mail} and s.tracking->>'utm_campaign' = ${`c${n}`}`)[0],
+      `headless submission ${n}`,
+    );
+    await hc.close();
+    return { t: sub_.tracking as Record<string, string>, meta: sub_.meta as Record<string, string>, contactId: sub_.contact_id as string, ad };
+  };
+  const runs = [await headless(1, "asap", email, "https://l.facebook.com/"), await headless(2, "mid", `${unique("headless-mid")}@gmail.com`), await headless(3, "after-preload", email)];
+  for (const [i, r] of runs.entries()) {
+    const n = i + 1;
+    expect(r.t, `run ${n}`).toMatchObject({
+      visitor_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      session_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      fbp: expect.stringMatching(/^fb\.1\.\d+\.\d+$/),
+      utm_source: "pmtest",
+      utm_medium: "cpc",
+      utm_campaign: `c${n}`,
+      fbclid: `PMTEST${n}`,
+    });
+    expect(r.t.fbc, `run ${n}`).toMatch(new RegExp(`^fb\\.1\\.\\d+\\.PMTEST${n}$`));
+    expect(r.t.event_source_url).toContain(r.ad);
+    // The visitor id is the one the server gave this page load (its visit is recorded under it), not one made up later.
+    const [visit] = await db`select 1 as ok from page_visits where page_id = ${landing.id} and visitor_id = ${r.t.visitor_id!}`;
+    expect(visit, `run ${n}: the landing page's visit has the submission's visitor id`).toBeTruthy();
+    // The page's referrer, not the page itself.
+    expect(r.meta.referrer, `run ${n}`).toBe(n === 1 ? "https://l.facebook.com/" : "direct");
+  }
+  expect(new Set(runs.map((r) => r.t.visitor_id)).size).toBe(3);
+  // The same person twice (runs 1 and 3): the contact now has the latest visit.
+  const [again] = await db`select custom_fields as cf from contacts where id = ${runs[2]!.contactId}`;
+  expect(runs[0]!.contactId).toBe(runs[2]!.contactId);
+  expect(again!.cf).toMatchObject({ visitor_id: runs[2]!.t.visitor_id, session_id: runs[2]!.t.session_id, fbp: runs[2]!.t.fbp, utm_campaign: "c3", fbclid: "PMTEST3" });
   await browser.close();
 });

@@ -3438,6 +3438,13 @@
       "when": 1796741377151,
       "tag": "0850_deal_forward_won",
       "breakpoints": true
+    },
+    {
+      "idx": 491,
+      "version": "7",
+      "when": 1796741437151,
+      "tag": "0851_deal_forward_templates",
+      "breakpoints": true
     }
   ]
 }

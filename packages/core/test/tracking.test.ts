@@ -236,7 +236,13 @@ describe("shouldTrack", () => {
     expect(shouldTrack(headers({ "user-agent": CHROME, "next-router-prefetch": "1" }))).toBe(false);
     expect(shouldTrack(headers({ "user-agent": "facebookexternalhit/1.1" }))).toBe(false);
     expect(shouldTrack(headers({ "user-agent": "Googlebot/2.1" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36 Chrome-Lighthouse" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": "ASR-cache-warm/1.0" }))).toBe(false);
     expect(shouldTrack(headers({}))).toBe(false);
+  });
+
+  it("a headless Chrome is a browser, not a robot (automated launch tests)", () => {
+    expect(shouldTrack(headers({ "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36" }))).toBe(true);
   });
 });
 
@@ -438,6 +444,18 @@ describe("a pop-up preloaded before the page had its visit (forms.js frame)", ()
     expect(t.get().visitor_id).toBeUndefined();
     post({ type: "asr:trk", trk: fresh });
     expect(t.get()).toMatchObject({ visitor_id: fresh.visitor_id, session_id: fresh.session_id, utm_source: "pmtest", fbclid: "PMCLICK", fbc: fresh.fbc, fbp: fresh.fbp, event_source_url: PAGE });
+  });
+
+  it("keeps the page's own referrer (an address or 'direct'), never anything else", () => {
+    const { t, post } = inFrame();
+    type R = Tr & { referrer?: string };
+    expect((t as R).referrer).toBeUndefined();
+    post({ type: "asr:trk", trk: fresh, ref: "javascript:alert(1)" });
+    expect((t as R).referrer).toBeUndefined();
+    post({ type: "asr:trk", trk: fresh, ref: "direct" });
+    expect((t as R).referrer).toBe("direct");
+    post({ type: "asr:trk", trk: fresh, ref: "https://l.facebook.com/" });
+    expect((t as R).referrer).toBe("https://l.facebook.com/");
   });
 
   it("sync asks the page right before a submission and waits for its answer", async () => {

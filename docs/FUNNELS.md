@@ -950,9 +950,12 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   starts a second visitor. The page also sends its tracking to each loaded frame (`asr:trk`), and right before a
   submission the form asks for it again (`asrTracking.sync`, `asr:trk:get`; the page answers once it has the visit, at
   most 2.5 s; the form waits at most 3 s). With no ad parameters from the server, the form takes the UTMs and click
-  ids from the page's address. Robots get no visit: the tracker treats user agents with `bot`, `crawl`, `headless`,
-  `lighthouse`, `preview` and the like as robots (`shouldTrack`), so an automated test in a headless browser saves no
-  visitor or session id (it still keeps the address's UTMs and fbclid). Test tracking in a normal browser.
+  ids from the page's address. With that tracking the page sends its own referrer (`'direct'` if none), which the
+  submission keeps as `meta.referrer` (inside the frame, `document.referrer` is the page itself). Robots get no visit:
+  the tracker treats user agents with `bot`, `crawl`, `lighthouse`, `preview`, our own `ASR-cache-warm` and the like as
+  robots (`shouldTrack`). Headless Chrome is not one: it runs the page like a person's browser, and launch tests use it
+  (e2e 206 submits a pop-up from headless Chromium at once, a few seconds in and after the preload, and checks the
+  visitor and session ids, fbp, UTMs, fbclid and referrer on the submission and the contact).
 - **Refreshing:** cached copies carry the tags `site:<client account>` and `domain:<host>`. Database triggers on pages,
   funnels, forms, domains, tracking, custom values, calendars and the rest queue the tags in `app.public_cache_dirty`.
   The every-minute tick claims them (`app.public_cache_claim`) and purges them, so a change is live within about a

@@ -11,7 +11,7 @@ import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking, firePixelEvent, sendFormEvent, syncParentTracking } from "@/lib/tracker-client";
+import { browserTracking, firePixelEvent, parentReferrer, sendFormEvent, syncParentTracking } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
@@ -38,12 +38,15 @@ const TAP_WINDOW_MS = 800;
 
 /**
  * The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). In a forms.js pop-up
- * or embed the page is the one around the form (`parentPage`), not the frame's own address.
+ * or embed the page is the one around the form (`parentPage`), not the frame's own address, and the referrer is that
+ * page's (sent by the page; inside the frame document.referrer is the page itself, so it's never used there).
  */
-function captureMeta(parentPage?: string): Record<string, string> {
+function captureMeta(parentPage?: string, parentRef?: string): Record<string, string> {
   if (typeof window === "undefined") return {};
   const meta: Record<string, string> = { page: (parentPage || window.location.href).slice(0, 300) };
-  if (document.referrer) meta.referrer = document.referrer.slice(0, 300);
+  if (parentPage) {
+    if (parentRef) meta.referrer = parentRef.slice(0, 300);
+  } else if (document.referrer) meta.referrer = document.referrer.slice(0, 300);
   return meta;
 }
 
@@ -209,7 +212,7 @@ export function PublicForm({
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined), tracking, hp }),
+        body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined, parent ? parentReferrer() : undefined), tracking, hp }),
       });
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {

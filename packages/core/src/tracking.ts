@@ -389,7 +389,9 @@ export function linkClickTracking(input: { headers: { get(name: string): string 
 
 export type CookieSpec = { name: string; value: string; maxAge: number; httpOnly: boolean };
 
-const BOT = /bot|crawl|spider|slurp|facebookexternalhit|facebookcatalog|whatsapp|telegram|preview|headless|lighthouse|pingdom|monitor|curl|wget|python-requests|httpclient/i;
+// Headless browsers are not on the list: a headless Chrome runs the page like a person's browser (pop-ups, forms), and
+// automated launch tests use one; they get a visit like anyone else. Our own cache warming (`ASR-cache-warm`) doesn't.
+const BOT = /bot|crawl|spider|slurp|facebookexternalhit|facebookcatalog|whatsapp|telegram|preview|lighthouse|pingdom|monitor|curl|wget|python-requests|httpclient|cache-warm/i;
 
 /** Prefetches and robots don't count as visits: no cookies for them. */
 export function shouldTrack(headers: { get(name: string): string | null }): boolean {
@@ -551,9 +553,12 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "send(c.u,b);return e}};" +
     // In a pop-up or embed the page around the frame may get its visit later (an edge-cached page asks the server after
     // it loads, and forms.js can load the frame before that): the page sends its tracking again ('asr:trk') when it has
-    // it, and `sync` asks for it right before a submission (waits at most `ms`, then goes on with what it has).
+    // it, and `sync` asks for it right before a submission (waits at most `ms`, then goes on with what it has). It also
+    // sends its referrer (`t.referrer`), which the submission keeps as the page's referrer.
     "if(P&&w.parent&&w.parent!==w){var Q=[];w.addEventListener('message',function(e){var m=e.data;if(e.source!==w.parent||!m||m.type!=='asr:trk'||!m.trk||typeof m.trk!=='object')return;" +
-    "put(m.trk);if(typeof m.trk.event_source_url==='string'&&/^https?:/.test(m.trk.event_source_url))P=m.trk.event_source_url.slice(0,1000);var f=Q;Q=[];for(var i=0;i<f.length;i++)f[i]()});" +
+    "put(m.trk);if(typeof m.trk.event_source_url==='string'&&/^https?:/.test(m.trk.event_source_url))P=m.trk.event_source_url.slice(0,1000);" +
+    // The page's own referrer (inside the frame, document.referrer is the page itself): an http(s) address or 'direct'.
+    "if(typeof m.ref==='string'&&(m.ref==='direct'||/^https?:/.test(m.ref)))t.referrer=m.ref.slice(0,300);var f=Q;Q=[];for(var i=0;i<f.length;i++)f[i]()});" +
     "t.sync=function(ms){return new Promise(function(r){var done=0,fin=function(){if(!done){done=1;r(t.get())}};Q.push(fin);setTimeout(fin,ms>0?ms:3000);try{w.parent.postMessage({type:'asr:trk:get'},'*')}catch(x){fin()}})}}" +
     // A published page (it has a token) counts one view per load for funnel stats.
     "function view(){if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}))}" +
