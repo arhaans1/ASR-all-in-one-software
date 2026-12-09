@@ -20,7 +20,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   add_tag: { type: "add_tag", tag: "registered" },
   remove_tag: { type: "remove_tag", tag: "cold" },
   create_opportunity: { type: "create_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", title: "{{contact.name}}", value: 0 },
-  move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true },
+  move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true, title: "{{contact.name}}" },
   remove_opportunity: { type: "remove_opportunity", pipelineId: "", all: false, openOnly: true },
   set_opportunity_status: { type: "set_opportunity_status", pipelineId: "<pipeline id or empty for any>", status: "won" },
   update_opportunity: { type: "update_opportunity", pipelineId: "", openOnly: true, title: "", value: "{{webhook.amount}}", valueMode: "add", owner: "keep", userId: "" },

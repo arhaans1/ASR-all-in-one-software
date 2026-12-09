@@ -42,8 +42,8 @@ const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 describe("tracking fields catalog", () => {
   it("has the brief's keys exactly: 16 touch keys, their first_ copies, Meta ids, page/visit and event id", () => {
     expect(TOUCH_KEYS).toEqual(["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id", "utm_campaign_id", "utm_adset", "utm_adset_id", "utm_ad", "utm_ad_id", "placement", "device", "fbclid", "gclid", "msclkid"]);
-    expect(TRACKING_KEYS).toHaveLength(42);
-    expect(new Set(TRACKING_KEYS).size).toBe(42);
+    expect(TRACKING_KEYS).toHaveLength(43);
+    expect(new Set(TRACKING_KEYS).size).toBe(43);
     for (const k of TOUCH_KEYS) expect(TRACKING_KEYS).toContain(`first_${k}`);
     for (const k of ["fbc", "fbp", "landing_page_url", "event_source_url", "initial_referrer", "visitor_id", "session_id", "user_agent", "ip_address", "event_id"]) expect(TRACKING_KEYS).toContain(k);
     expect(TRACKING_FIELDS.filter((f) => f.type === "url").map((f) => f.key)).toEqual(["landing_page_url", "event_source_url", "initial_referrer"]);
