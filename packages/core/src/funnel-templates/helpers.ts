@@ -39,10 +39,14 @@ export function untilCall(ctx: TemplateContext, id: string, amount: number, unit
 }
 
 /** Moves (or creates) the contact's deal in the funnel's pipeline. `create: false` only moves an existing deal. */
-export function move(ctx: TemplateContext, id: string, stage: string, create = true): WorkflowStep[] {
+/**
+ * The deal to a stage of the funnel's pipeline. A step that creates the deal (a registration, a payment) only moves it
+ * forward: someone who fills the form again after buying stays in the later stage. `markWon`: also mark it won.
+ */
+export function move(ctx: TemplateContext, id: string, stage: string, create = true, opts: { markWon?: boolean } = {}): WorkflowStep[] {
   const stageId = ctx.ids.stages[stage];
   if (!ctx.ids.pipelineId || !stageId) return [];
-  return [{ id, type: "move_opportunity", pipelineId: ctx.ids.pipelineId, stageId, createIfMissing: create, title: "{{contact.name}}: {{funnel.event_title}}" }];
+  return [{ id, type: "move_opportunity", pipelineId: ctx.ids.pipelineId, stageId, createIfMissing: create, title: "{{contact.name}}: {{funnel.event_title}}", forwardOnly: create, markWon: !!opts.markWon }];
 }
 
 /**

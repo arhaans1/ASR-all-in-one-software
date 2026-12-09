@@ -20,7 +20,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   add_tag: { type: "add_tag", tag: "registered" },
   remove_tag: { type: "remove_tag", tag: "cold" },
   create_opportunity: { type: "create_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", title: "{{contact.name}}", value: 0 },
-  move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true, title: "{{contact.name}}" },
+  move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true, title: "{{contact.name}}", forwardOnly: false, markWon: false },
   remove_opportunity: { type: "remove_opportunity", pipelineId: "", all: false, openOnly: true },
   set_opportunity_status: { type: "set_opportunity_status", pipelineId: "<pipeline id or empty for any>", status: "won" },
   update_opportunity: { type: "update_opportunity", pipelineId: "", openOnly: true, title: "", value: "{{webhook.amount}}", valueMode: "add", owner: "keep", userId: "" },
@@ -105,6 +105,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   go_to:
     "Jumps to a main (top-level) step of this workflow, back to repeat steps or ahead; give that step an id (e.g. \"id\":\"follow_up\") and use it as stepId. times 1-100: how often per run, then it carries on with the next step. Put a wait in the loop, e.g. wait 1 day → send_email → go_to (times 3) for three daily reminders.",
   notify_team: "to: admins | emails (emails: comma-separated addresses).",
+  move_opportunity:
+    "Moves the contact's latest deal in the pipeline to the stage (createIfMissing: makes one there if they have none; title: the new deal's name, merge fields allowed). forwardOnly: true = a deal already in a later stage (board order) stays there, e.g. a registration step that must never pull a paid buyer back. markWon: true = also mark the deal won (use it when the paid stage isn't named \"Won\"). In an Order paid workflow the deal also gets the order's amount, and a stage named \"Won\" marks it won.",
   remove_opportunity: "Deletes the contact's latest deal in the pipeline (pipelineId '' = any), or all of them (all: true, up to 50); openOnly: true = only open deals. Skipped when there's none. Can't be undone.",
   set_opportunity_status: "status: open | won | lost | abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline.",
   update_field:

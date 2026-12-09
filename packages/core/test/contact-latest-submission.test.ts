@@ -1,4 +1,5 @@
 import { contacts, opportunities, pipelineStages, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { readFileSync } from "node:fs";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -13,6 +14,7 @@ import {
   createSubAccount,
   createWorkflow,
   getForm,
+  instantiateFunnelTemplate,
   newField,
   publishPage,
   runDueWorkflows,
@@ -25,7 +27,8 @@ import {
   type WorkflowStep,
 } from "../src";
 
-// Contacts follow their latest submission, and a paid order gives its deal the amount (migration 0848).
+// Contacts follow their latest submission, and a paid order gives its deal the amount (migration 0848). Deals only move
+// forward from a registration, and "Move deal" can mark them won (0850).
 let t: TestDb;
 let owner: string;
 let agencyId: string;
@@ -158,7 +161,7 @@ describe("Move deal in an Order paid automation", () => {
   it("the deal gets the order's amount in rupees and a fresh title from the current name; stays open on a stage that isn't won", async () => {
     const p = await pipeline("Paid VSL", ["Registered", "Paid", "Watched", "Booked"]);
     const prod = await product("Strategy call ₹9");
-    await workflow("W2 Paid", { type: "order_paid", productId: prod }, { id: "d", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Paid"), createIfMissing: true, title: "{{contact.name}}: Paid VSL Strategy Call" });
+    await workflow("W2 Paid", { type: "order_paid", productId: prod }, { id: "d", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Paid"), createIfMissing: true, title: "{{contact.name}}: Paid VSL Strategy Call", forwardOnly: false, markWon: false });
     const c = (await as((tx) => createContact(tx, scope(), { firstName: "Asr", email: "buyer@example.com" }))).id;
     await t.admin.insert(opportunities).values({ agencyId, subAccountId, pipelineId: p.id, stageId: p.stage("Registered"), contactId: c, title: "ASR Test: Paid VSL Strategy Call", value: "0" });
 
@@ -170,7 +173,7 @@ describe("Move deal in an Order paid automation", () => {
   it("a deal made on a won stage is won, with paise kept; other automations' moves leave value and title alone", async () => {
     const p = await pipeline("Sales", ["New", "Closed Won"]);
     const prod = await product("Coaching");
-    await workflow("Bought", { type: "order_paid", productId: prod }, { id: "d", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Closed Won"), createIfMissing: true, title: "{{contact.name}}: {{funnel.event_title}}" });
+    await workflow("Bought", { type: "order_paid", productId: prod }, { id: "d", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Closed Won"), createIfMissing: true, title: "{{contact.name}}: {{funnel.event_title}}", forwardOnly: false, markWon: false });
     const c = (await as((tx) => createContact(tx, scope(), { firstName: "Bala", lastName: "S", email: "bala-buyer@example.com" }))).id;
 
     await pay(c, prod, 249950);
@@ -180,7 +183,7 @@ describe("Move deal in an Order paid automation", () => {
     expect(d!.wonAt).not.toBeNull();
 
     // A tag automation moving the deal back keeps its value and title (no paid order behind it).
-    await workflow("Tagged", { type: "tag_added", tag: "reopen" }, { id: "m", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("New"), createIfMissing: false, title: "Something else" });
+    await workflow("Tagged", { type: "tag_added", tag: "reopen" }, { id: "m", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("New"), createIfMissing: false, title: "Something else", forwardOnly: false, markWon: false });
     await t.admin.execute(sql`update contacts set tags = tags || '{reopen}' where id = ${c}`);
     await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${c}::uuid, 'tag_added', null, 'reopen')`);
     await runDueWorkflows(run);
@@ -188,11 +191,86 @@ describe("Move deal in an Order paid automation", () => {
     expect(d).toMatchObject({ stageId: p.stage("New"), title: "Bala S", value: "2499.50" });
   });
 
+  it("a paid buyer who registers again stays in Paid (only forward); a move without the option still goes back", async () => {
+    const p = await pipeline("Paid VSL 2", ["Registered", "Paid", "Watched", "Booked"]);
+    const prod = await product("Strategy call ₹9 (2)");
+    const w1 = await workflow("W1 Registered", { type: "form_submitted", formId: nameForm }, { id: "w1-deal", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Registered"), createIfMissing: true, title: "{{contact.name}}: Paid VSL", forwardOnly: true, markWon: false });
+    await t.admin.execute(sql`update workflows set allow_reentry = true where id = ${w1}`);
+    await workflow("W2 Paid", { type: "order_paid", productId: prod }, { id: "w2-deal", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Paid"), createIfMissing: true, title: "{{contact.name}}: Paid VSL", forwardOnly: true, markWon: true });
+
+    await visitor((tx) => submitForm(tx, nameForm, { n: "Yash Buyer", e: "again@example.com" }, {}, {}, {}));
+    await runDueWorkflows(run);
+    const c = (await contactByEmail("again@example.com")).id;
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Registered"), status: "open" });
+
+    // Paid: the "Paid" stage isn't named "Won", the step marks it won (with the order's amount).
+    await pay(c, prod, 900);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Paid"), status: "won", value: "9.00" });
+    expect((await deals(c))[0]!.wonAt).not.toBeNull();
+
+    // The form again (re-entry is on): W1 runs, the deal stays in Paid and won.
+    await visitor((tx) => submitForm(tx, nameForm, { n: "Yash Buyer", e: "again@example.com" }, {}, {}, {}));
+    await runDueWorkflows(run);
+    const all = await deals(c);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ stageId: p.stage("Paid"), status: "won", value: "9.00" });
+    const [ev] = (await t.admin.execute(sql`select detail from workflow_events where workflow_id = ${w1} and contact_id = ${c} and kind = 'step' order by created_at desc limit 1`)) as unknown as { detail: string }[];
+    expect(ev!.detail).toContain("kept in its later stage");
+
+    // A later stage still moves forward from there.
+    await workflow("W3 Watched", { type: "tag_added", tag: "watched-2" }, { id: "w3-deal", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Watched"), createIfMissing: false, title: "", forwardOnly: true, markWon: false });
+    await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${c}::uuid, 'tag_added', null, 'watched-2')`);
+    await runDueWorkflows(run);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Watched"), status: "won" });
+
+    // Without "only forward" a move goes back, as before.
+    await workflow("Back", { type: "tag_added", tag: "back-2" }, { id: "b", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Registered"), createIfMissing: false, title: "", forwardOnly: false, markWon: false });
+    await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${c}::uuid, 'tag_added', null, 'back-2')`);
+    await runDueWorkflows(run);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Registered") });
+  });
+
+  it("mark as won works without an order and on a deal it creates", async () => {
+    const p = await pipeline("Calls", ["Booked", "Closed"]);
+    await workflow("Closed", { type: "tag_added", tag: "closed-3" }, { id: "w", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Closed"), createIfMissing: true, title: "{{contact.name}}", forwardOnly: false, markWon: true });
+    const c = (await as((tx) => createContact(tx, scope(), { firstName: "Mira", email: "mira-won@example.com" }))).id;
+    await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${c}::uuid, 'tag_added', null, 'closed-3')`);
+    await runDueWorkflows(run);
+    const [d] = await deals(c);
+    expect(d).toMatchObject({ stageId: p.stage("Closed"), title: "Mira", status: "won", value: "0.00" });
+    expect(d!.wonAt).not.toBeNull();
+  });
+
+  it("the Paid VSL template: registration and payment only move forward, the payment marks the deal won; 0850 does the same for funnels made before", async () => {
+    const f = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "paid_vsl_call", name: "Forward VSL", settings: { price: "₹99", videoUrl: "https://youtu.be/dQw4w9WgXcQ", bookAfterMinutes: 2 } }));
+    const [row] = (await t.admin.execute(sql`select assets from funnels where id = ${f.id}`)) as unknown as { assets: { workflows: Record<string, string> } }[];
+    const ids = row!.assets.workflows;
+    const moveOf = async (key: string) => {
+      const [w] = (await t.admin.execute(sql`select steps from workflows where id = ${ids[key]!}`)) as unknown as { steps: Record<string, unknown>[] }[];
+      return w!.steps.find((s) => s.type === "move_opportunity")!;
+    };
+    expect(await moveOf("registered")).toMatchObject({ id: "w1-deal", forwardOnly: true, markWon: false });
+    expect(await moveOf("paid")).toMatchObject({ id: "w2-deal", forwardOnly: true, markWon: true });
+    expect(await moveOf("watched")).toMatchObject({ id: "w3-deal", createIfMissing: false, forwardOnly: false, markWon: false });
+
+    // As a funnel made before 0850 stored them (no options); the migration's update turns them on.
+    await t.admin.execute(sql`update workflows set steps = (select jsonb_agg(s - 'forwardOnly' - 'markWon' order by i) from jsonb_array_elements(steps) with ordinality t(s, i)) where id in (${sql.join(Object.values(ids).map((i) => sql`${i}::uuid`), sql`, `)})`);
+    expect(await moveOf("paid")).not.toHaveProperty("markWon");
+    const migration = readFileSync(new URL("../../db/migrations/0850_deal_forward_won.sql", import.meta.url), "utf8").split("--> statement-breakpoint");
+    await t.admin.execute(sql.raw(migration[migration.length - 1]!));
+    expect(await moveOf("registered")).toMatchObject({ forwardOnly: true });
+    expect(await moveOf("paid")).toMatchObject({ forwardOnly: true, markWon: true });
+    expect(await moveOf("watched")).not.toHaveProperty("forwardOnly");
+    // Its other steps are untouched, and the old steps are in the version history.
+    const [v] = (await t.admin.execute(sql`select count(*)::int as n from workflow_versions where workflow_id = ${ids.paid!}`)) as unknown as { n: number }[];
+    expect(v!.n).toBeGreaterThan(0);
+  });
+
   it("an Order paid run for another product's order doesn't take its amount", async () => {
     const p = await pipeline("Other", ["Paid"]);
     const prod = await product("Book");
     const other = await product("Course");
-    await workflow("Any buyer", { type: "order_paid", productId: prod }, { id: "d", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Paid"), createIfMissing: true, title: "{{contact.name}}" });
+    await workflow("Any buyer", { type: "order_paid", productId: prod }, { id: "d", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Paid"), createIfMissing: true, title: "{{contact.name}}", forwardOnly: false, markWon: false });
     const c = (await as((tx) => createContact(tx, scope(), { firstName: "Dev", email: "dev-buyer@example.com" }))).id;
     await pay(c, other, 500);
     expect(await deals(c)).toHaveLength(0);

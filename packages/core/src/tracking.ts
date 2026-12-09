@@ -549,12 +549,18 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "event:function(n,v){if(typeof n!=='string'||!N.test(n))return null;var e=id();v=v&&typeof v==='object'?v:{};t.track(n,v,e);if(!c.k)return e;" +
     "var b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get()});" +
     "send(c.u,b);return e}};" +
+    // In a pop-up or embed the page around the frame may get its visit later (an edge-cached page asks the server after
+    // it loads, and forms.js can load the frame before that): the page sends its tracking again ('asr:trk') when it has
+    // it, and `sync` asks for it right before a submission (waits at most `ms`, then goes on with what it has).
+    "if(P&&w.parent&&w.parent!==w){var Q=[];w.addEventListener('message',function(e){var m=e.data;if(e.source!==w.parent||!m||m.type!=='asr:trk'||!m.trk||typeof m.trk!=='object')return;" +
+    "put(m.trk);if(typeof m.trk.event_source_url==='string'&&/^https?:/.test(m.trk.event_source_url))P=m.trk.event_source_url.slice(0,1000);var f=Q;Q=[];for(var i=0;i<f.length;i++)f[i]()});" +
+    "t.sync=function(ms){return new Promise(function(r){var done=0,fin=function(){if(!done){done=1;r(t.get())}};Q.push(fin);setTimeout(fin,ms>0?ms:3000);try{w.parent.postMessage({type:'asr:trk:get'},'*')}catch(x){fin()}})}}" +
     // A published page (it has a token) counts one view per load for funnel stats.
     "function view(){if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}))}" +
     // An edge-cached page carries no visit (no proxy ran): the server sets this visit's cookies and sends its tracking back.
     // Scripts that need it can wait for the 'asr:tracking' event; forms get their inputs filled again.
-    "if(!data.visitor_id&&!P&&c.V){try{fetch(c.V,{method:'POST',credentials:'same-origin',headers:{'content-type':'text/plain'},body:JSON.stringify({u:here(),r:d.referrer||''})})" +
-    ".then(function(r){return r.ok?r.json():null}).then(function(o){if(!o||!o.fields)return;put(o.fields);view();if(t.refill)t.refill();try{w.dispatchEvent(new Event('asr:tracking'))}catch(x){}}).catch(function(){})}catch(x){view()}}else view();";
+    "if(!data.visitor_id&&!P&&c.V){t.pending=true;try{fetch(c.V,{method:'POST',credentials:'same-origin',headers:{'content-type':'text/plain'},body:JSON.stringify({u:here(),r:d.referrer||''})})" +
+    ".then(function(r){return r.ok?r.json():null}).then(function(o){t.pending=false;if(!o||!o.fields)return;put(o.fields);view();if(t.refill)t.refill();try{w.dispatchEvent(new Event('asr:tracking'))}catch(x){}}).catch(function(){t.pending=false})}catch(x){t.pending=false;view()}}else view();";
   const fill = options.autofill
     ? "var keys=" + scriptJson(PAGE_KEYS) + ";" +
       "function ours(f){return (f.getAttribute('action')||'').indexOf('/api/forms/site/')>=0}" +

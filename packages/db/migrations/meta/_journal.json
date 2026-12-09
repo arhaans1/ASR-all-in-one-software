@@ -3431,6 +3431,13 @@
       "when": 1796741317151,
       "tag": "0849_app_address_warm",
       "breakpoints": true
+    },
+    {
+      "idx": 490,
+      "version": "7",
+      "when": 1796741377151,
+      "tag": "0850_deal_forward_won",
+      "breakpoints": true
     }
   ]
 }
