@@ -224,9 +224,10 @@ function frameUrl(id,popup,at){var t=tracking();delete t.event_id;return O+'/f/'
 var frames=[];
 // The frame's tracking came with its address when it loaded (often before an edge-cached page has this visit): it
 // gets the page's tracking again when the page has it ('asr:tracking'), and on asking right before a submission.
-// While the page is still getting its visit, the answer waits for it (at most 2.5 s).
+// While the page is still getting its visit, the answer waits for it (at most 2.5 s). With it goes the page's referrer
+// ('direct' if none), since inside the frame document.referrer is the page itself.
 function trkTo(fr){
-  var send=function(){try{var t=tracking();delete t.event_id;if(fr.el.contentWindow)fr.el.contentWindow.postMessage({type:'asr:trk',trk:t},fr.org==='null'?'*':O)}catch(e){}};
+  var send=function(){try{var t=tracking();delete t.event_id;if(fr.el.contentWindow)fr.el.contentWindow.postMessage({type:'asr:trk',trk:t,ref:cut(d.referrer,300)||'direct'},fr.org==='null'?'*':O)}catch(e){}};
   var t=w.asrTracking;if(!(t&&t.pending)){send();return}
   var done=0,fin=function(){if(done)return;done=1;w.removeEventListener('asr:tracking',fin);send()};
   w.addEventListener('asr:tracking',fin);setTimeout(fin,2500)}

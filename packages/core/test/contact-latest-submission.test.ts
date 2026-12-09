@@ -28,7 +28,8 @@ import {
 } from "../src";
 
 // Contacts follow their latest submission, and a paid order gives its deal the amount (migration 0848). Deals only move
-// forward from a registration, and "Move deal" can mark them won (0850).
+// forward from a registration, and "Move deal" can mark them won (0850); every template move only goes forward, and a
+// lost deal always moves (0851).
 let t: TestDb;
 let owner: string;
 let agencyId: string;
@@ -230,6 +231,64 @@ describe("Move deal in an Order paid automation", () => {
     expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Registered") });
   });
 
+  it("re-submitting while the W1 run is still active starts no run and leaves the paid deal alone; a finished run's re-entry keeps it", async () => {
+    const p = await pipeline("Paid VSL 4", ["Registered", "Paid", "Watched", "Booked"]);
+    const prod = await product("Strategy call ₹9 (4)");
+    const form = await makeForm("Strategy call 4", [newField("full_name", "n"), newField("email", "e")]);
+    const w1 = await as((tx) => createWorkflow(tx, scope(), "W1 Registered (waits)"));
+    await as((tx) => saveWorkflow(tx, subAccountId, w1, { name: "W1 Registered (waits)", trigger: { type: "form_submitted", formId: form } as never, steps: [
+      { id: "w1-deal", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Registered"), createIfMissing: true, title: "{{contact.name}}", forwardOnly: true, markWon: false },
+      { id: "w1-wait", type: "wait", amount: 1, unit: "days" },
+    ] }));
+    await as((tx) => setWorkflowStatus(tx, subAccountId, w1, "active"));
+    await workflow("W2 Paid (4)", { type: "order_paid", productId: prod }, { id: "w2-deal", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Paid"), createIfMissing: true, title: "{{contact.name}}", forwardOnly: true, markWon: true });
+    const runs = async (c: string) => ((await t.admin.execute(sql`select status from workflow_enrollments where workflow_id = ${w1} and contact_id = ${c} order by enrolled_at`)) as unknown as { status: string }[]).map((r) => r.status);
+
+    await visitor((tx) => submitForm(tx, form, { n: "Active Run", e: "active-run@example.com" }, {}, {}, {}));
+    await runDueWorkflows(run);
+    const c = (await contactByEmail("active-run@example.com")).id;
+    await pay(c, prod, 900);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Paid"), status: "won" });
+    expect(await runs(c)).toEqual(["active"]);
+
+    // Still waiting: the form again starts nothing, the deal stays in Paid.
+    await visitor((tx) => submitForm(tx, form, { n: "Active Run", e: "active-run@example.com" }, {}, {}, {}));
+    await runDueWorkflows(run);
+    expect(await runs(c)).toEqual(["active"]);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Paid"), status: "won" });
+
+    // The run ends; the form again starts a new run, whose move keeps the deal in Paid.
+    await t.admin.execute(sql`update workflow_enrollments set next_run_at = now() - interval '1 minute' where workflow_id = ${w1} and contact_id = ${c}`);
+    await runDueWorkflows(run);
+    await visitor((tx) => submitForm(tx, form, { n: "Active Run", e: "active-run@example.com" }, {}, {}, {}));
+    await runDueWorkflows(run);
+    expect(await runs(c)).toHaveLength(2);
+    expect(await deals(c)).toHaveLength(1);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Paid"), status: "won" });
+  });
+
+  it("a lost deal isn't further along: registering again brings it back, from a lost status or a stage named Lost", async () => {
+    const p = await pipeline("Calls 5", ["Applied", "Call booked", "Won", "Lost"]);
+    const w1 = await workflow("W1 Applied (5)", { type: "tag_added", tag: "applied-5" }, { id: "w1-deal", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Applied"), createIfMissing: true, title: "{{contact.name}}", forwardOnly: true, markWon: false });
+    await t.admin.execute(sql`update workflows set allow_reentry = true where id = ${w1}`);
+    const again = async (c: string) => {
+      await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${c}::uuid, 'tag_added', null, 'applied-5')`);
+      await runDueWorkflows(run);
+      await t.admin.execute(sql`update workflow_enrollments set status = 'completed' where workflow_id = ${w1} and contact_id = ${c}`);
+    };
+    const inLost = (await as((tx) => createContact(tx, scope(), { firstName: "Lost", email: "lost-stage@example.com" }))).id;
+    await t.admin.insert(opportunities).values({ agencyId, subAccountId, pipelineId: p.id, stageId: p.stage("Lost"), contactId: inLost, title: "Lost", value: "0" });
+    const markedLost = (await as((tx) => createContact(tx, scope(), { firstName: "Marked", email: "lost-status@example.com" }))).id;
+    await t.admin.insert(opportunities).values({ agencyId, subAccountId, pipelineId: p.id, stageId: p.stage("Call booked"), contactId: markedLost, title: "Marked", value: "0", status: "lost", lostReason: "No budget" });
+    const booked = (await as((tx) => createContact(tx, scope(), { firstName: "Booked", email: "still-booked@example.com" }))).id;
+    await t.admin.insert(opportunities).values({ agencyId, subAccountId, pipelineId: p.id, stageId: p.stage("Call booked"), contactId: booked, title: "Booked", value: "0" });
+
+    for (const c of [inLost, markedLost, booked]) await again(c);
+    expect((await deals(inLost))[0]).toMatchObject({ stageId: p.stage("Applied") });
+    expect((await deals(markedLost))[0]).toMatchObject({ stageId: p.stage("Applied") });
+    expect((await deals(booked))[0]).toMatchObject({ stageId: p.stage("Call booked") });
+  });
+
   it("mark as won works without an order and on a deal it creates", async () => {
     const p = await pipeline("Calls", ["Booked", "Closed"]);
     await workflow("Closed", { type: "tag_added", tag: "closed-3" }, { id: "w", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("Closed"), createIfMissing: true, title: "{{contact.name}}", forwardOnly: false, markWon: true });
@@ -251,7 +310,8 @@ describe("Move deal in an Order paid automation", () => {
     };
     expect(await moveOf("registered")).toMatchObject({ id: "w1-deal", forwardOnly: true, markWon: false });
     expect(await moveOf("paid")).toMatchObject({ id: "w2-deal", forwardOnly: true, markWon: true });
-    expect(await moveOf("watched")).toMatchObject({ id: "w3-deal", createIfMissing: false, forwardOnly: false, markWon: false });
+    expect(await moveOf("watched")).toMatchObject({ id: "w3-deal", createIfMissing: false, forwardOnly: true, markWon: false });
+    expect(await moveOf("booked")).toMatchObject({ id: "w4-deal", createIfMissing: false, forwardOnly: true });
 
     // As a funnel made before 0850 stored them (no options); the migration's update turns them on.
     await t.admin.execute(sql`update workflows set steps = (select jsonb_agg(s - 'forwardOnly' - 'markWon' order by i) from jsonb_array_elements(steps) with ordinality t(s, i)) where id in (${sql.join(Object.values(ids).map((i) => sql`${i}::uuid`), sql`, `)})`);
@@ -261,9 +321,32 @@ describe("Move deal in an Order paid automation", () => {
     expect(await moveOf("registered")).toMatchObject({ forwardOnly: true });
     expect(await moveOf("paid")).toMatchObject({ forwardOnly: true, markWon: true });
     expect(await moveOf("watched")).not.toHaveProperty("forwardOnly");
+    // 0851: every template move only goes forward too (W3 Watched, W4 Booked).
+    const m0851 = readFileSync(new URL("../../db/migrations/0851_deal_forward_templates.sql", import.meta.url), "utf8").split("--> statement-breakpoint");
+    await t.admin.execute(sql.raw(m0851[m0851.length - 1]!));
+    expect(await moveOf("watched")).toMatchObject({ forwardOnly: true });
+    expect(await moveOf("booked")).toMatchObject({ forwardOnly: true });
+    expect(await moveOf("paid")).toMatchObject({ forwardOnly: true, markWon: true });
     // Its other steps are untouched, and the old steps are in the version history.
     const [v] = (await t.admin.execute(sql`select count(*)::int as n from workflow_versions where workflow_id = ${ids.paid!}`)) as unknown as { n: number }[];
     expect(v!.n).toBeGreaterThan(0);
+  });
+
+  it("call funnels: booking again after a no-show still comes back to Call booked (template and 0851)", async () => {
+    const f = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "vsl_call", name: "Back VSL call", settings: {} }));
+    const [row] = (await t.admin.execute(sql`select assets from funnels where id = ${f.id}`)) as unknown as { assets: { workflows: Record<string, string> } }[];
+    const wfIds = Object.values(row!.assets.workflows);
+    const moves = async () => {
+      const rows = (await t.admin.execute(sql`select steps from workflows where id in (${sql.join(wfIds.map((i) => sql`${i}::uuid`), sql`, `)})`)) as unknown as { steps: Record<string, unknown>[] }[];
+      return Object.fromEntries(rows.flatMap((r) => r.steps.filter((s) => s.type === "move_opportunity").map((s) => [s.id as string, s.forwardOnly])));
+    };
+    const expected = { "w1-deal": true, "w2-deal": false, "w3-deal": true, "w4-deal": true, "w5-deal": true };
+    expect(await moves()).toEqual(expected);
+    // Stored the other way round (as after 0850, or before it): 0851 sets them to the template's.
+    await t.admin.execute(sql`update workflows set steps = (select jsonb_agg(case when s->>'type' = 'move_opportunity' then s || jsonb_build_object('forwardOnly', s->>'id' = 'w2-deal') else s end order by i) from jsonb_array_elements(steps) with ordinality t(s, i)) where id in (${sql.join(wfIds.map((i) => sql`${i}::uuid`), sql`, `)})`);
+    const m0851 = readFileSync(new URL("../../db/migrations/0851_deal_forward_templates.sql", import.meta.url), "utf8").split("--> statement-breakpoint");
+    await t.admin.execute(sql.raw(m0851[m0851.length - 1]!));
+    expect(await moves()).toEqual(expected);
   });
 
   it("an Order paid run for another product's order doesn't take its amount", async () => {

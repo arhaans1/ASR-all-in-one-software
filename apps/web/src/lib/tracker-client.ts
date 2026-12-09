@@ -5,6 +5,8 @@ type AsrTracking = {
   get?: () => TrackingValues;
   /** In a forms.js pop-up or embed: asks the page around the frame for its tracking now (resolves within `ms`). */
   sync?: (ms?: number) => Promise<TrackingValues>;
+  /** In a forms.js pop-up or embed: the page's own referrer (an address or "direct"), sent by the page. */
+  referrer?: string;
   track?: (name: string, data?: Record<string, unknown>, eventId?: string) => void;
   lead?: (name: string, eventId?: string) => void;
   name?: (defaultName: string) => string;
@@ -48,6 +50,12 @@ export function browserTracking(): TrackingValues {
  * In a forms.js pop-up or embed: gets the page's tracking again right before a submission (the frame may have loaded
  * before the page had this visit). Waits at most `ms`; never throws.
  */
+/** In a forms.js pop-up or embed: the page's referrer as the page sent it (an address or "direct"), if it did. */
+export function parentReferrer(): string | undefined {
+  const r = tracker()?.referrer;
+  return typeof r === "string" && r ? r : undefined;
+}
+
 export async function syncParentTracking(ms = 3000): Promise<void> {
   try {
     const t = tracker();
