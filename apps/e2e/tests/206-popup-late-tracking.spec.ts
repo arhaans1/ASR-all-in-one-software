@@ -101,7 +101,7 @@ test("a pop-up preloaded while the page's tracker is still loading submits with 
   expect(t.fbc).toMatch(/^fb\.1\.\d+\.LATECLICK123$/);
   expect(t.event_source_url).toContain(AD);
   // The contact has the visit too (Meta's Conversions API and attribution read it from there).
-  const [contact] = await db`select custom_fields as cf from contacts c join form_submissions s on s.contact_id = c.id where c.sub_account_id = ${sub} and s.tracking->>'event_id' = ${t.event_id}`;
+  const [contact] = await db`select custom_fields as cf from contacts c join form_submissions s on s.contact_id = c.id where c.sub_account_id = ${sub} and s.tracking->>'event_id' = ${t.event_id!}`;
   expect(contact!.cf).toMatchObject({ visitor_id: pageTrk.visitor_id, session_id: pageTrk.session_id, utm_source: "pmtest", fbclid: "LATECLICK123", fbc: t.fbc, fbp: t.fbp });
   await ctx.close();
 
