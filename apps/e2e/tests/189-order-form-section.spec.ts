@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique } from "./helpers";
+import { db, newWorkspace, tick, unique } from "./helpers";
 
 // docs/FUNNELS.md "Order form section".
 test("pages: an Order form section sells a product on the page itself", async ({ page, browser }) => {
@@ -78,6 +78,8 @@ test("pages: an Order form section sells a product on the page itself", async ({
 
   // An archived product stops selling: the live page leaves the section out.
   await db`update products set status = 'archived' where id = ${product!.id}`;
+  // The live page is an edge-cached copy (docs/FUNNELS.md "Speed"): the tick purges it after a change, as within a minute live.
+  await tick();
   const later = await browser.newPage();
   await later.goto(`/p/${subAccountId}/coaching-order`);
   await expect(later.getByRole("heading", { name: "One call, a clear plan" })).toBeVisible();

@@ -238,6 +238,8 @@ export async function updatePageDetailsAction(subAccountId: string, pageId: stri
   return runAction(async () => {
     await scopeFor(subAccountId);
     await asUser((tx) => updatePageDetails(tx, subAccountId, pageId, { title: formText(form, "title"), slug: formText(form, "slug") }));
+    // A new address is live at once, and the old one's cached copy goes (docs/FUNNELS.md "Speed").
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${pageId}`);
   });
 }
@@ -277,6 +279,7 @@ export async function deletePageAction(subAccountId: string, pageId: string, _: 
     await asUser((tx) => deletePage(tx, subAccountId, pageId));
   });
   if (state?.error) return state;
+  purgeAccountPages(subAccountId);
   revalidatePath(base(subAccountId));
   redirect(base(subAccountId));
 }

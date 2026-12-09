@@ -59,19 +59,39 @@ describe("proxy: old page addresses (funnel editor)", () => {
     expect(domain.headers.get("x-middleware-rewrite")).toContain(`/p/${SUB}/nothing-here`);
   });
 
-  it("light section pages are drawn by /site; app navigations, server actions and Order form pages stay with /p", async () => {
+  it("a plain visit to a built page's app address comes from the edge cache: light (/cdn/p) or Order form pages (/cdn/p-page)", async () => {
+    live.set(`${SUB}/light-offer`, "sections");
+    const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+    const res = await proxy(new NextRequest(`https://crm.example.test/p/${SUB}/light-offer?utm_source=fb&fbclid=AbC`, { headers: { host: "crm.example.test", "user-agent": ua } }));
+    // The query is read by the page itself (every visitor shares one copy); the visit's tracking rides in _asr_pv.
+    const to = new URL(res.headers.get("x-middleware-rewrite")!);
+    expect(to.pathname + to.search).toBe(`/cdn/p/${SUB}/light-offer`);
+    const pv = JSON.parse(Buffer.from(decodeURIComponent(res.cookies.get("_asr_pv")!.value), "base64url").toString()) as Record<string, string>;
+    expect(pv).toMatchObject({ utm_source: "fb", fbclid: "AbC" });
+    live.set(`${SUB}/order-offer`, "sections");
+    withCheckout.add(`${SUB}/order-offer`);
+    expect((await get(`https://crm.example.test/p/${SUB}/order-offer`)).headers.get("x-middleware-rewrite")).toContain(`/cdn/p-page/${SUB}/order-offer`);
+    // PAGE_LITE=off: the Next.js app's copy.
+    process.env.PAGE_LITE = "off";
+    live.set(`${SUB}/light-two`, "sections");
+    expect((await get(`https://crm.example.test/p/${SUB}/light-two`)).headers.get("x-middleware-rewrite")).toContain(`/cdn/p-page/${SUB}/light-two`);
+    delete process.env.PAGE_LITE;
+  });
+
+  it("per visit: watch links, thank-you pages and split-test visitors (/site), app navigations and server actions (/p)", async () => {
     live.set(`${SUB}/light-offer`, "sections");
     const res = await get(`https://crm.example.test/p/${SUB}/light-offer?v=abc`);
     expect(res.headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/light-offer?v=abc`);
+    expect((await get(`https://crm.example.test/p/${SUB}/light-offer?asr_ty=ref`)).headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/light-offer?asr_ty=ref`);
+    const ab = await proxy(new NextRequest(`https://crm.example.test/p/${SUB}/light-offer`, { headers: { host: "crm.example.test", cookie: "_asr_ab=1" } }));
+    expect(ab.headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/light-offer`);
     const nav = await proxy(new NextRequest(`https://crm.example.test/p/${SUB}/light-offer`, { headers: { host: "crm.example.test", rsc: "1" } }));
     expect(nav.headers.get("x-middleware-rewrite")).toBeNull();
+    const action = await proxy(new NextRequest(`https://crm.example.test/p/${SUB}/light-offer`, { method: "POST", headers: { host: "crm.example.test", "next-action": "x" } }));
+    expect(action.headers.get("x-middleware-rewrite")).toBeNull();
     live.set(`${SUB}/order-offer`, "sections");
     withCheckout.add(`${SUB}/order-offer`);
-    expect((await get(`https://crm.example.test/p/${SUB}/order-offer`)).headers.get("x-middleware-rewrite")).toBeNull();
-    process.env.PAGE_LITE = "off";
-    live.set(`${SUB}/light-two`, "sections");
-    expect((await get(`https://crm.example.test/p/${SUB}/light-two`)).headers.get("x-middleware-rewrite")).toBeNull();
-    delete process.env.PAGE_LITE;
+    expect((await get(`https://crm.example.test/p/${SUB}/order-offer?asr_ty=ref`)).headers.get("x-middleware-rewrite")).toBeNull();
   });
 
   it("website (HTML) pages are still served raw from /site", async () => {
@@ -117,7 +137,9 @@ describe("proxy: native tracker cookies (T4)", () => {
     const c = setCookies(res);
     // The visit state is kept per client account on the shared address (docs/FORMS.md "Tracking").
     const stateCookie = `_asr_t_${SUB.replace(/-/g, "")}`;
-    expect(Object.keys(c).sort()).toEqual(["_asr_sid", "_asr_vid", "_fbc", "_fbp", stateCookie].sort());
+    // _asr_pv: the visit's tracking for the edge-cached copy of the page (its tracker reads it), not HttpOnly.
+    expect(Object.keys(c).sort()).toEqual(["_asr_pv", "_asr_sid", "_asr_vid", "_fbc", "_fbp", stateCookie].sort());
+    expect(c._asr_pv).not.toMatch(/HttpOnly/i);
     expect(value(c._fbc!)).toMatch(/^fb\.1\.\d{13}\.AbC$/);
     expect(value(c._fbp!)).toMatch(/^fb\.1\.\d{13}\.\d{10}$/);
     for (const line of Object.values(c)) expect(line).toMatch(/Path=\/;.*Secure;.*SameSite=lax/i);

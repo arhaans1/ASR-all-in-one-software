@@ -1,4 +1,5 @@
 import "server-only";
+import { purgeAccountPages } from "@/lib/public-cache";
 import {
   AB_GOALS,
   abTestResults,
@@ -69,7 +70,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
         await updatePageDetails(tx, sub, page_id, { title: title ?? page.title, slug: slug ?? page.slug });
         const s = slug ?? page.slug;
         return { id: page_id, title: title ?? page.title, slug: s, liveUrl: page.publishedAt ? live(sub, s) : null, editorUrl: editor(sub, page_id) };
-      });
+      }).then((r) => (purgeAccountPages(sub), r));
     },
   );
 
@@ -105,7 +106,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
           deleted: { id: page_id, title: page.title, slug: page.slug },
           ...(step ? { note: `The "${step.step}" step of the funnel "${step.funnel}" has no page now: attach one with add_funnel_step or remove the step.` } : {}),
         };
-      });
+      }).then((r) => (purgeAccountPages(sub), r));
     },
     { destructive: true },
   );

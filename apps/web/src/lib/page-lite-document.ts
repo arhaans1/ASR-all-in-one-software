@@ -32,7 +32,7 @@ const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").re
  * (forms, calendars, reviews, the Meta Pixel and head / body code on the client's own domain, the forms script).
  *
  * `cached`: the edge-cached copy, the same for every visitor (no visit's tracking; the tracker reads it from the proxy's
- * cookie). Otherwise rendered for this visit (`fields`), with a thank-you page's browser Purchase (`thankYou`) and a paid
+ * cookie), on the client's domain (/cdn/site) or an app address (/cdn/p: no Meta Pixel or custom code there). Otherwise rendered for this visit (`fields`), with a thank-you page's browser Purchase (`thankYou`) and a paid
  * video's watch state (`vsl`).
  */
 export async function litePageDocument(input: {
@@ -52,7 +52,7 @@ export async function litePageDocument(input: {
     loadPageForms(subAccountId, content),
     loadPageCalendars(subAccountId, content),
     loadPageReviews(subAccountId, content),
-    loadTracking(subAccountId, page.id, content, input.thankYou ?? null, input.clientDomain || !!input.cached),
+    loadTracking(subAccountId, page.id, content, input.thankYou ?? null, input.clientDomain),
   ]);
   const data: LitePageData = { content, businessName: page.businessName, forms, calendars, checkouts: {}, reviews, vsl: input.vsl ?? null };
   const rendered = await renderLitePage(data);

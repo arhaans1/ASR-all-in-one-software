@@ -154,15 +154,30 @@ export async function claimPublicCacheTags(tx: UserTx, limit = 200): Promise<str
 
 /**
  * For warming the edge cache (withService): the live addresses of these client accounts' published pages on their
- * verified domains, newest first (migration 0846). A domain's home page is listed at "/".
+ * verified domains, newest first (migration 0846). A domain's home page is listed at "/". With the app's origin, also the
+ * app addresses of built pages in accounts without a domain (0849).
  */
-export async function publicWarmUrls(tx: UserTx, subAccountIds: string[], limit = 40): Promise<string[]> {
+export async function publicWarmUrls(tx: UserTx, subAccountIds: string[], limit = 40, appOrigin?: string): Promise<string[]> {
   const ids = [...new Set(subAccountIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (!ids.length) return [];
   const rows = await tx.execute<{ hostname: string; slug: string; home: boolean }>(
     sql`select * from app.public_warm_targets(${`{${ids.join(",")}}`}::uuid[], ${limit})`,
   );
-  return [...new Set(rows.map((r) => `https://${r.hostname}/${r.home ? "" : r.slug}`))];
+  return [...new Set([...rows.map((r) => `https://${r.hostname}/${r.home ? "" : r.slug}`), ...(await appAddressUrls(tx, ids, limit, appOrigin))])];
+}
+
+/**
+ * Built pages' app addresses (/p/<account>/<slug>) of accounts without their own domain, also edge-cached (migration
+ * 0849). Nothing without an app origin, or before the migration is applied (in a savepoint, so the caller's work stays).
+ */
+async function appAddressUrls(tx: UserTx, ids: string[] | null, limit: number, appOrigin?: string): Promise<string[]> {
+  const origin = (appOrigin ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)) return [];
+  const list = ids ? sql`${`{${ids.join(",")}}`}::uuid[]` : sql`null::uuid[]`;
+  const rows = await tx
+    .transaction((sp) => sp.execute<{ sub_account_id: string; slug: string }>(sql`select * from app.public_warm_app_pages(${list}, ${limit})`))
+    .catch(() => [] as { sub_account_id: string; slug: string }[]);
+  return rows.map((r) => `${origin}/p/${r.sub_account_id}/${r.slug}`);
 }
 
 /** For the tick (withService): true once per new deployment, for whichever instance claims it first (migration 0847). */
@@ -173,7 +188,7 @@ export async function claimDeployWarm(tx: UserTx, deployment: string): Promise<b
 }
 
 /** For warming after a deploy (withService): every client account's live addresses, newest first (migration 0847). */
-export async function publicWarmAllUrls(tx: UserTx, limit = 500): Promise<string[]> {
+export async function publicWarmAllUrls(tx: UserTx, limit = 500, appOrigin?: string): Promise<string[]> {
   const rows = await tx.execute<{ hostname: string; slug: string; home: boolean }>(sql`select * from app.public_warm_all(${limit})`);
-  return [...new Set(rows.map((r) => `https://${r.hostname}/${r.home ? "" : r.slug}`))];
+  return [...new Set([...rows.map((r) => `https://${r.hostname}/${r.home ? "" : r.slug}`), ...(await appAddressUrls(tx, null, limit, appOrigin))])];
 }

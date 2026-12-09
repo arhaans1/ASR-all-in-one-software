@@ -19,7 +19,7 @@ function authorized(request: Request) {
 export async function POST(request: Request) {
   if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
   const started = Date.now();
-  const urls = await withService(getDatabase(), (tx) => publicWarmAllUrls(tx)).catch(() => [] as string[]);
+  const urls = await withService(getDatabase(), (tx) => publicWarmAllUrls(tx, 500, process.env.APP_URL)).catch(() => [] as string[]);
   const done = await warmUrls(urls, fetch, { parallel: 6, budgetMs: 270_000 });
   return Response.json({ urls: urls.length, warmed: done, ms: Date.now() - started });
 }
