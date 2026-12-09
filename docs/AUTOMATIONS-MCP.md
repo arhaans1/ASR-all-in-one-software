@@ -68,7 +68,7 @@ the current list.
 | `add_tag` (Add tag) | `{"type":"add_tag","tag":"registered"}` |  |
 | `remove_tag` (Remove tag) | `{"type":"remove_tag","tag":"cold"}` |  |
 | `create_opportunity` (Create deal) | `{"type":"create_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","title":"{{contact.name}}","value":0}` |  |
-| `move_opportunity` (Move deal to stage) | `{"type":"move_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","createIfMissing":true}` |  |
+| `move_opportunity` (Move deal to stage) | `{"type":"move_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","createIfMissing":true,"title":"{{contact.name}}: …"}` | Moves the contact's latest deal in the pipeline, or makes one (title, "New deal" when empty). In an **Order paid** automation (0848) it also sets the deal's value to the paid order's amount (paise to rupees, with the currency), renames it to the step's title with the contact's current name, and marks it won when the stage's name has the word "won" ("Won", "Closed won"); otherwise it stays open with the value. |
 | `set_opportunity_status` (Set deal status) | `{"type":"set_opportunity_status","pipelineId":"<pipeline id or empty for any>","status":"won"}` | status: open \| won \| lost \| abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline. |
 | `remove_opportunity` (Remove deal) | `{"type":"remove_opportunity","pipelineId":"","all":false,"openOnly":true}` | Deletes the contact's latest deal in the pipeline (pipelineId '' = any), or all of them (all: true, up to 50); openOnly: true = only open deals (won, lost and abandoned ones stay). Skipped when there's none. Can't be undone. |
 | `update_opportunity` (Update deal (name, value, owner)) | `{"type":"update_opportunity","pipelineId":"","openOnly":true,"title":"","value":"{{webhook.amount}}","valueMode":"add","owner":"keep","userId":""}` | Changes the contact's latest deal in the pipeline (empty = any; only open deals unless openOnly is false; GHL's "Update opportunity"). title and value may use merge fields; empty = keep. valueMode: set \| add (add can take away with a negative amount; the value never goes below 0). owner: keep \| contact (the contact's owner) \| user (userId, a team member of the account). Skipped when there's no such deal or nothing changes |
@@ -225,8 +225,8 @@ Empty id lists mean any form, calendar, product or webinar. The single-id key (`
 GHL's "Funnel / website page view" trigger. The page's tracker reports each view (`/api/track/view`, the signed page
 token), and `app.page_visited` (server only, migration 0615) counts it for funnel stats as before. On the visitor's
 **first view of that page in the day** (the account's time zone) it looks for the contact whose "Visitor id" tracking
-field is this browser's first-party id (`_asr_vid`, saved on the contact the first time they filled in a form, booked or
-bought from that browser) and starts the account's active "Visited a page" automations for that page or any page.
+field is this browser's first-party id (`_asr_vid`, saved on the contact each time they fill in a form, book or buy;
+the latest browser's id since 0848, the first one is kept in "First visitor id") and starts the account's active "Visited a page" automations for that page or any page.
 Visitors we don't know yet (no form, booking or order from this browser), drafts and other accounts' contacts never
 start anything. A contact already running the automation isn't started again; the next day's first view can start it
 again once the run is over. The builder's page list shows the account's published pages.

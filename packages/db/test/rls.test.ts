@@ -3054,7 +3054,7 @@ describe("native tracking (T4)", () => {
     for (const sub of [ids.subA1, ids.subA2]) { // (agency B is deleted earlier in this file)
       const sys = await t.admin.select({ key: d.key }).from(d).where(and(eq(d.subAccountId, sub), eq(d.isSystem, true), eq(d.readOnly, true)));
       expect(sys.map((r) => r.key)).toEqual(expect.arrayContaining(["utm_source", "fbc", "fbp", "ip_address", "event_id", "first_utm_campaign"]));
-      expect(sys).toHaveLength(42);
+      expect(sys).toHaveLength(43);
     }
     // Nobody calls the helpers directly: not visitors, not signed-in people.
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
