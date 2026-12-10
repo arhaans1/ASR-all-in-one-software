@@ -952,6 +952,67 @@ describe("payments", () => {
     expect(audited[0]!.n).toBeGreaterThan(0);
   });
 
+  it("failed recurring payments: payments users read them, only the server records them; payments.manage resends the pay link", async () => {
+    const { subscriptions, subscriptionPaymentFailures, products } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [plan] = await as(ids.clientAdmin, (tx) =>
+      tx
+        .insert(products)
+        .values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Coaching plan", amount: 49900, billing: "subscription", billingInterval: "month", billingIntervalCount: 1 })
+        .returning(),
+    );
+    const subId = crypto.randomUUID();
+    await service((tx) => tx.execute(sql`select app.create_subscription_checkout(${subId}, ${plan!.id}, 'sub_pf1', 'sub_pf1', '{"name":"Ravi","email":"ravi@example.com"}'::jsonb, 49900)`));
+    await service((tx) => tx.execute(sql`select * from app.subscription_charged(${ids.subA1}, 'razorpay', 'sub_pf1', null, 'pay_pf1', 'pay_pf1', 49900, null)`));
+
+    const failed = sql`select app.subscription_payment_failed(${ids.subA1}, 'razorpay', 'sub_pf1', null, 'pending:sub_pf1:1', null, null, 'https://rzp.io/i/abc') as id`;
+    for (const q of [failed, sql`select * from app.payment_failure_emails_due(10)`, sql`select app.payment_failure_mark_emailed(gen_random_uuid())`, sql`select * from app.subscription_retry_target(${subId})`]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // Another account's webhook can't touch it.
+    const [other] = await service((tx) => tx.execute<{ id: string | null }>(sql`select app.subscription_payment_failed(${ids.subB1}, 'razorpay', 'sub_pf1', ${subId}, 'x', null, null, null) as id`));
+    expect(other!.id).toBeNull();
+    const [r] = await service((tx) => tx.execute<{ id: string }>(failed));
+    expect(r!.id).toBe(subId);
+    await service((tx) => tx.execute(failed)); // the same failure again is recorded once
+
+    const rows = await as(ids.clientAdmin, (tx) => tx.select().from(subscriptionPaymentFailures));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ subscriptionId: subId, providerRef: "pending:sub_pf1:1", amount: 49900, resolvedAt: null });
+    const [s] = await as(ids.clientAdmin, (tx) => tx.select().from(subscriptions).where(eq(subscriptions.id, subId)));
+    expect(s).toMatchObject({ status: "past_due", payUrl: "https://rzp.io/i/abc" });
+    expect(s!.accessPausedAt).not.toBeNull();
+    expect(await as(ids.ownerB, (tx) => tx.select().from(subscriptionPaymentFailures))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(subscriptionPaymentFailures))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(subscriptionPaymentFailures)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(subscriptionPaymentFailures).set({ emailedAt: null })))).toBe("42501");
+    expect(
+      await pgError(
+        as(ids.clientAdmin, (tx) =>
+          tx.insert(subscriptionPaymentFailures).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, subscriptionId: subId, provider: "razorpay", providerRef: "y", amount: 1 }),
+        ),
+      ),
+    ).toBe("42501");
+
+    const resend = (user: string) => as(user, (tx) => tx.execute<{ id: string }>(sql`select app.request_payment_retry_email(${subId}) as id`));
+    expect(await pgError(resend(ids.ownerB))).toBe("42501");
+    expect(await pgError(resend(ids.clientUser))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.request_payment_retry_email(${subId})`)))).toBe("42501");
+    expect((await resend(ids.clientAdmin))[0]!.id).toBe(rows[0]!.id);
+    const [target] = await service((tx) => tx.execute<{ status: string; pay_url: string }>(sql`select * from app.subscription_retry_target(${subId})`));
+    expect(target).toMatchObject({ status: "past_due", pay_url: "https://rzp.io/i/abc" });
+
+    // Paid: the failure is resolved and a resend is refused.
+    await service((tx) => tx.execute(sql`select * from app.subscription_charged(${ids.subA1}, 'razorpay', 'sub_pf1', null, 'pay_pf2', 'pay_pf2', 49900, null)`));
+    const [after] = await as(ids.clientAdmin, (tx) => tx.select().from(subscriptionPaymentFailures));
+    expect(after!.resolvedAt).not.toBeNull();
+    expect(await pgError(resend(ids.clientAdmin))).toBe("22023");
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'subscription_payment_failures' and entity_id = ${rows[0]!.id}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+  });
+
   it("GST: settings.edit writes the business profile; invoices are issued by the database and only read by payments users", async () => {
     const { taxProfiles, invoices, products, orders } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

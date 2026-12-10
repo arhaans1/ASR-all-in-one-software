@@ -10,7 +10,6 @@ import { createHtmlPageAction, createPageAction } from "./actions";
 import { NewPageFields } from "./new-page-fields";
 
 export const metadata = { title: "Pages" };
-export const maxDuration = 300; // AI page generation can take a minute
 
 export default async function PagesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;

@@ -32,6 +32,7 @@ import {
   listCommunities,
   listOrders,
   listSubscriptions,
+  listPaymentFailures,
   oneByOne,
 } from "@asr/core";
 import { requestOrigin } from "@/lib/actions";
@@ -132,6 +133,7 @@ export default async function ContactPage({
         () => (canBook ? listHostCandidates(tx, subAccountId) : Promise.resolve([])),
         () => (canSeePayments ? listOrders(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
         () => (canSeePayments ? listSubscriptions(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
+        () => (canSeePayments ? listPaymentFailures(tx, subAccountId, { contactId, limit: 20 }) : Promise.resolve([])),
         () => (canSeeCourses ? contactCourses(tx, subAccountId, contactId) : Promise.resolve([])),
         () => (canSeeCommunity ? contactCommunities(tx, subAccountId, contactId) : Promise.resolve([])),
         () => (canSeeCourses ? listCourses(tx, subAccountId) : Promise.resolve([])),
@@ -151,7 +153,7 @@ export default async function ContactPage({
   ]);
   if (!base) notFound();
   const { contact: c, notes, tasks, fields, groups, records, billing, calls, activity } = base;
-  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, courseAccess, communityAccess, courseChoices, communityChoices] = cards;
+  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, paymentFailures, courseAccess, communityAccess, courseChoices, communityChoices] = cards;
   const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
   const recordGroups: [string, typeof recordChoices][] = [];
@@ -401,7 +403,7 @@ export default async function ContactPage({
             </Card>
           ) : null}
 
-          {canSeePayments ? <PaymentsCard subAccountId={subAccountId} timeZone={ctx.subAccount.timezone} orders={orders} subscriptions={subscriptions} /> : null}
+          {canSeePayments ? <PaymentsCard subAccountId={subAccountId} timeZone={ctx.subAccount.timezone} orders={orders} subscriptions={subscriptions} failures={paymentFailures} /> : null}
           {canSeeCourses || canSeeCommunity ? (
             <AccessCard
               subAccountId={subAccountId}
