@@ -154,12 +154,12 @@ export function CheckoutForm({
       {maxQty > 1 ? (
         <div data-quantity className="flex items-center justify-between gap-3">
           <span className="text-sm font-medium" id="co-qty-label">Quantity</span>
-          <div className="flex items-center rounded-xl border border-black/15 bg-white" role="group" aria-labelledby="co-qty-label">
+          <div className="flex items-center rounded-xl border border-black/15 bg-white">
             <button type="button" aria-label="One less" disabled={qty <= 1} onClick={() => changeQty(qty - 1)} className="grid size-10 place-items-center rounded-l-xl disabled:opacity-30">
               <Minus className="size-4" />
             </button>
             <input
-              aria-label="Quantity"
+              aria-labelledby="co-qty-label"
               name="quantity"
               inputMode="numeric"
               value={qty}
