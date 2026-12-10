@@ -44,6 +44,10 @@ vi.mock("@asr/core", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/portal-link", () => ({
+  emailPortalLink: async (_as: unknown, sub: string, email: string, target: unknown, opts: unknown) => (calls.push(["portalLink", sub, email, target, opts]), { status: "sent", reason: null, message: "sent" }),
+}));
+
 const { communityTools } = await import("../src/lib/mcp/tools-community");
 
 function setup(modules: string[] = ["community"]) {
@@ -110,6 +114,19 @@ describe("MCP community tools", () => {
     await setup()("add_community_member")({ community_id: COM, email: "new@x.test", name: "New Person" });
     await setup()("set_community_member_status")({ member_id: "m1", status: "removed" });
     expect(calls).toEqual([["addMember", COM, { email: "new@x.test", name: "New Person" }], ["memberStatus", "m1", "removed"]]);
+  });
+
+  it("emails the new member an invite to the portal, and a fresh sign-in link later", async () => {
+    const out = (await setup()("add_community_member")({ community_id: COM, email: "new@x.test", send_invite: true })) as { invite: { status: string }; portalUrl: string };
+    expect(out.invite.status).toBe("sent");
+    expect(out.portalUrl).toBe(`https://crm.example.test/learn/${SUB}`);
+    expect(await setup()("send_portal_link")({ email: "new@x.test", community_id: COM })).toMatchObject({ status: "sent" });
+    await expect(setup()("send_portal_link")({ email: "new@x.test" })).rejects.toThrow(/either course_id or community_id/);
+    expect(calls).toEqual([
+      ["addMember", COM, { email: "new@x.test", name: undefined }],
+      ["portalLink", SUB, "new@x.test", { communityId: COM }, { invite: true, origin: "https://crm.example.test" }],
+      ["portalLink", SUB, "new@x.test", { communityId: COM }, { invite: false, origin: "https://crm.example.test" }],
+    ]);
   });
 
   it("reads a post with comments, comments as the team (with the reply email) and deletes a comment", async () => {

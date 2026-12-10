@@ -1,0 +1,31 @@
+import "server-only";
+import { portalLinkMessage, portalTarget, sendStudentLink, UserFacingError, type PortalLinkResult } from "@asr/core";
+import { getDatabase, withService, type UserTx } from "@asr/db";
+
+export type PortalLinkOutcome = { status: PortalLinkResult | "blocked"; reason: string | null; message: string };
+
+/**
+ * Emails someone a sign-in link to the student portal after the team gave them access to a course or community
+ * (`invite`: a welcome email whose link works 7 days) or when the team sends one again. The course or community is
+ * read as the team member (`as`: RLS), so they must be able to see it; only then is the link sent the same way the
+ * portal's own sign-in form sends it (withService: app.student_lookup and app.queue_system_email).
+ */
+export async function emailPortalLink(
+  as: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  subAccountId: string,
+  email: string,
+  target: { courseId: string } | { communityId: string },
+  opts: { invite: boolean; origin: string },
+): Promise<PortalLinkOutcome> {
+  const t = await as((tx) => portalTarget(tx, subAccountId, target));
+  if (!t) throw new UserFacingError("courseId" in target ? "That course wasn't found." : "That community wasn't found.");
+  if (t.problem) return { status: "blocked", reason: t.problem, message: portalLinkMessage("no_access", t.problem, email, opts.invite) };
+  let status: PortalLinkResult;
+  try {
+    status = await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, opts.origin, {}, opts.invite ? { invite: t.name } : {}));
+  } catch (error) {
+    console.error("portal link failed", error);
+    status = "failed";
+  }
+  return { status, reason: null, message: portalLinkMessage(status, null, email, opts.invite) };
+}

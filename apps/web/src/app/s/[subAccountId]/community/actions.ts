@@ -40,6 +40,7 @@ import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { emailPortalLink } from "@/lib/portal-link";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string, id?: string) => `/s/${sub}/community${id ? `/${id}` : ""}`;
@@ -242,9 +243,21 @@ export async function deleteCommentAction(sub: string, id: string, postId: strin
 export async function addMemberAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    await asUser((tx) => addMemberByEmail(tx, s, id, { email: formText(form, "email"), name: formText(form, "name") }));
+    const email = formText(form, "email");
+    await asUser((tx) => addMemberByEmail(tx, s, id, { email, name: formText(form, "name") }));
     revalidatePath(path(sub, id));
-    return { message: "Member added. They sign in at the student portal." };
+    if (form.get("invite") !== "on") return { message: "Member added. No email was sent: use \"Email sign-in link\" in the list when they're ready." };
+    const r = await emailPortalLink(asUser, sub, email, { communityId: id }, { invite: true, origin: await requestOrigin() });
+    return r.status === "sent" ? { message: r.message } : { error: r.message };
+  });
+}
+
+/** "Email sign-in link" in the members list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
+export async function memberLinkAction(sub: string, id: string, email: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const r = await emailPortalLink(asUser, sub, email, { communityId: id }, { invite: false, origin: await requestOrigin() });
+    return r.status === "sent" ? { message: r.message } : { error: r.message };
   });
 }
 
