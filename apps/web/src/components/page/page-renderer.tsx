@@ -16,6 +16,7 @@ import type { BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
 import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
 import type { PageLook } from "@asr/core/form-theme";
+import { orderHeading, orderMoney, SAMPLE_ORDER, type OrderConfirmation } from "@asr/core/order-summary";
 import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { thumbSrcSet } from "@/lib/thumb";
@@ -144,7 +145,71 @@ const VslContext = createContext<VslWatchClient | null>(null);
 /** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
 export type PageReviews = { reviews: { name: string; rating: number; text: string | null; date: string }[] } | null;
 
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; checkouts?: Record<string, ReactNode>; color: string; look?: PageLook; reviews?: PageReviews }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; checkouts?: Record<string, ReactNode>; color: string; look?: PageLook; reviews?: PageReviews; order?: OrderConfirmation | null }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+
+const intervalWord = (b: NonNullable<OrderConfirmation["billing"]>) =>
+  b.interval ? (b.intervalCount && b.intervalCount > 1 ? `every ${b.intervalCount} ${b.interval}s` : `every ${b.interval}`) : "";
+
+/**
+ * The Order confirmation section (docs/FUNNELS.md "Order confirmation"): the order the visitor just paid for. Live, it
+ * shows only when the page was opened from a checkout (the signed thank-you reference); the editor shows a sample.
+ */
+function OrderConfirmationBlock({ heading, note }: { heading: string | null; note: string | null }) {
+  const { order: real } = useContext(FormsContext);
+  const editing = useEditing();
+  const order = real ?? (editing ? SAMPLE_ORDER : null);
+  if (!order) return null;
+  const money = (n: number) => orderMoney(n, order.currency);
+  const b = order.billing;
+  const date = new Date(order.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  return (
+    <section className="py-16" data-order-confirmation="">
+      <div className="mx-auto max-w-xl px-4">
+        <T as="h2" value={heading && !editing ? orderHeading(heading, order.firstName) : heading} path={["heading"]} optional className="mb-8 text-center text-3xl font-bold tracking-tight" />
+        <div className="rounded-2xl bg-current/[0.03] p-6 ring-1 ring-current/10 sm:p-8">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="font-semibold">Order #{order.number}</span>
+            <span className="opacity-70">{date}</span>
+          </div>
+          <ul className="divide-y divide-current/10 border-y border-current/10">
+            {[...order.lines, ...order.offers].map((l, i) => (
+              <li key={i} className="flex justify-between gap-4 py-3">
+                <span>{l.name}</span>
+                <span className="shrink-0 tabular-nums">{money(l.amount)}</span>
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-4 space-y-1.5 text-sm">
+            {order.discount > 0 ? (
+              <div className="flex justify-between gap-4">
+                <dt className="opacity-70">Discount{order.couponCode ? ` (${order.couponCode})` : ""}</dt>
+                <dd className="tabular-nums">−{money(order.discount)}</dd>
+              </div>
+            ) : null}
+            {order.tax > 0 ? (
+              <div className="flex justify-between gap-4">
+                <dt className="opacity-70">GST</dt>
+                <dd className="tabular-nums">{money(order.tax)}</dd>
+              </div>
+            ) : null}
+            <div className="flex justify-between gap-4 pt-2 text-lg font-bold">
+              <dt>{b?.trialEndsAt ? "Due after your trial" : "Total paid"}</dt>
+              <dd className="tabular-nums">{money(order.total)}</dd>
+            </div>
+          </dl>
+          {b ? (
+            <p className="mt-4 text-sm opacity-70">
+              {b.kind === "instalments" && b.totalCount ? `${b.totalCount} payments of ${money(order.total)} ${intervalWord(b)}.` : `Renews ${intervalWord(b)} until you cancel.`}
+              {b.trialEndsAt ? ` Your free trial ends on ${new Date(b.trialEndsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "Asia/Kolkata" })}.` : ""}
+            </p>
+          ) : null}
+        </div>
+        <T as="p" value={note} path={["note"]} optional multiline className="mt-6 text-center opacity-80" />
+        {editing && !real ? <p className="mt-3 text-center text-xs opacity-50">Sample order. Visitors see their own order after paying.</p> : null}
+      </div>
+    </section>
+  );
+}
 
 const reviewMonth = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
@@ -453,6 +518,8 @@ function SectionBody({ s }: { s: StoredSection }) {
       );
     case "reviews":
       return <ReviewsBlock heading={s.heading} limit={s.limit} />;
+    case "orderConfirmation":
+      return <OrderConfirmationBlock heading={s.heading} note={s.note} />;
     case "testimonials":
       return (
         <section className="py-20">
@@ -1008,6 +1075,7 @@ export function PageRenderer({
   vsl = null,
   checkouts = {},
   reviews = null,
+  order = null,
   fontLinks = true,
 }: {
   content: PageContent;
@@ -1019,6 +1087,8 @@ export function PageRenderer({
   /** "Order form" sections' checkouts by product id, rendered on the server. */
   checkouts?: Record<string, ReactNode>;
   reviews?: PageReviews;
+  /** The order behind the thank-you reference (the Order confirmation section). */
+  order?: OrderConfirmation | null;
   /** Google's stylesheets for the page fonts (off: the light page puts its own, from this site, in <head>). */
   fontLinks?: boolean;
 }) {
@@ -1055,7 +1125,7 @@ export function PageRenderer({
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
     <VslContext.Provider value={vsl}>
-    <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews }}>
+    <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}

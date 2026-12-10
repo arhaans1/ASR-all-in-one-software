@@ -49,6 +49,13 @@ if (typeof window !== "undefined") {
     if (document.readyState === "complete") register();
     else window.addEventListener("load", register, { once: true });
   }
+  // The app icon's badge counts waiting push notifications (public/sw.js); opening the app clears it.
+  const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+  if (nav.clearAppBadge) {
+    const clear = () => document.visibilityState === "visible" && nav.clearAppBadge!().catch(() => {});
+    clear();
+    document.addEventListener("visibilitychange", clear);
+  }
 }
 
 export function useInstallApp() {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy } from "lucide-react";
+import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy, History } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
@@ -116,6 +116,11 @@ export function HtmlPageEditor({
             </DropdownItem>
             <DropdownItem onSelect={() => void duplicate()}>
               <Copy /> Duplicate
+            </DropdownItem>
+            <DropdownItem asChild>
+              <Link href={`/s/${subAccountId}/pages/${pageId}/history`}>
+                <History /> Version history
+              </Link>
             </DropdownItem>
             <DropdownItem asChild>
               <Link href={`/s/${subAccountId}/pages/${pageId}/split-test`}>
