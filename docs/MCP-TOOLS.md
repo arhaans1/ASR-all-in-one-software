@@ -820,3 +820,14 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `resolve_upgrade_request` | Marks one handled. |
 | `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
 | `dismiss_client_onboarding` | Takes one off the attention list. |
+
+## Your notifications
+
+Your own phone and desktop notifications (docs/PUSH.md). Turning them on needs the browser, so that's done in the app
+at `/account/notifications`.
+
+| Tool | What it does |
+|---|---|
+| `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
+| `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
+| `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
