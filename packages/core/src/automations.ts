@@ -810,7 +810,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           return "waiting";
         }
         case "move_opportunity": {
-          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}, ${step.forwardOnly ?? false}, ${step.markWon ?? false}) as r`));
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}, ${step.forwardOnly ?? true}, ${step.markWon ?? false}) as r`));
           detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : row?.r === "kept" ? "kept in its later stage" : "no deal to move"}`;
           break;
         }
