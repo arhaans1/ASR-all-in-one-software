@@ -52,7 +52,7 @@ export function SendingDomainCard({ d, actions, badges }: { d: Domain; actions: 
             </tbody>
           </table>
           <p className="mt-2 text-xs text-muted">
-            Some DNS providers add your domain to the name automatically: then enter only the part before .{d.domain}. If you already have an SPF or DMARC record, keep it and don&apos;t add a second one.
+            Only the DKIM records are needed to verify; MAIL FROM and DMARC improve delivery. SPF goes on bounce.{d.domain}, so your domain&apos;s own SPF record doesn&apos;t change. Some DNS providers add your domain to the name automatically: then enter only the part before .{d.domain}. If you already have a DMARC record, keep it and don&apos;t add a second one.
           </p>
         </div>
       ) : null}

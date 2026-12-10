@@ -137,4 +137,11 @@ describe("the forms script", () => {
     expect(usesFormsScript('<a href="#popup:6f1d2b8e-5a4c-4d3e-9f2a-1b2c3d4e5f60">')).toBe(true);
     expect(usesFormsScript('<a href="#popup">')).toBe(false);
   });
+
+  it("listens to its own form frames inside a sandboxed HTML page (they post with origin \"null\"), and only to those", () => {
+    const js = formsScript("https://crm.example.test/");
+    expect(js).toContain("e.origin!==O&&e.origin!=='null'");
+    // The message's window must be a frame the script made, whatever the origin.
+    expect(js).toContain("fr.el.contentWindow!==e.source");
+  });
 });

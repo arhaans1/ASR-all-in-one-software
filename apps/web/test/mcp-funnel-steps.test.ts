@@ -12,6 +12,10 @@ vi.mock("@asr/core", async (importOriginal) => {
     setFunnelStepUrl: async (_tx: unknown, _s: string, _f: string, _id: string, url: string) => void calls.push(`url:${url}`),
     moveFunnelStep: async (_tx: unknown, _s: string, _f: string, _id: string, to: number) => (calls.push(`move:${to}`), []),
     getFunnel: async () => ({ steps: [{ id: "s1", name: "Thanks", kind: "page", slug: "thanks", url: null }] }),
+    replaceFunnelStepPage: async (_tx: unknown, _s: string, _f: string, stepId: string, pageId: string, opts: { keepAddress?: boolean }) => (
+      calls.push(`page:${pageId}:${opts.keepAddress ?? "default"}`),
+      { stepId, pageId, slug: "thanks", previousPageId: "old", previousSlug: "thanks-old", forms: [{ formId: "f1", shownOnNewPage: true }, { formId: "f2", shownOnNewPage: false }] }
+    ),
   };
 });
 
@@ -43,6 +47,18 @@ describe("MCP update_funnel_step", () => {
     expect(calls).toEqual(["name:Welcome", "path:welcome", "url:{{funnel.offer_link}}", "move:1"]);
     expect(out.redirect).toBe(`https://crm.example.test/p/${SUB}/old-thanks now sends visitors to the new address (308).`);
     expect(out.steps).toEqual([{ position: 1, id: "s1", name: "Thanks", kind: "page", slug: "thanks", url: null, liveUrl: `https://crm.example.test/p/${SUB}/thanks` }]);
+  });
+
+  it("puts another page on the step and says which forms the new page doesn't show yet", async () => {
+    const PAGE = "44444444-2222-4333-8444-555555555555";
+    const out = (await setup("admin")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP, page_id: PAGE })) as { replaced: { forms: { formId: string; hint?: string }[] } };
+    expect(calls).toEqual([`page:${PAGE}:default`]);
+    expect(out.replaced).toMatchObject({ pageId: PAGE, slug: "thanks", previousSlug: "thanks-old" });
+    expect(out.replaced.forms[0]).not.toHaveProperty("hint");
+    expect(out.replaced.forms[1]!.hint).toContain('data-asr-popup="f2"');
+    calls.length = 0;
+    await setup("admin")({ sub_account_id: SUB, funnel_id: FUNNEL, step_id: STEP, page_id: PAGE, keep_address: false });
+    expect(calls).toEqual([`page:${PAGE}:false`]);
   });
 
   it("refuses people who aren't admins, and calls with nothing to change", async () => {

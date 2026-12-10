@@ -1,0 +1,370 @@
+import "server-only";
+import {
+  applyLibraryTemplate,
+  archiveMedia,
+  canAddMedia,
+  checkLibraryDocument,
+  checkMediaFile,
+  countUnfiled,
+  decodeBase64File,
+  DELIVERY_STARTERS,
+  deleteLibraryFolder,
+  downloadPublicFile,
+  ensureLibraryPath,
+  findLibraryFolder,
+  findMediaByPath,
+  getAgencyAccess,
+  getAgencyDelivery,
+  getLibraryFile,
+  LIBRARY_BUCKET,
+  libraryImportPath,
+  libraryPaths,
+  listLibraryFilesPage,
+  listLibraryFolders,
+  MEDIA_IMPORT_MAX_FILES,
+  mediaImportPath,
+  mediaImportStore,
+  moveLibraryFiles,
+  registerLibraryDocument,
+  registerMediaUpload,
+  renameLibraryFile,
+  saveLibraryTemplate,
+  sniffLibraryDocument,
+  startAgencyDelivery,
+  templateKey,
+  updateLibraryFolder,
+  UserFacingError,
+  folderCategory,
+  type LibraryFile,
+  type LibraryFolder,
+  type MediaImportStore,
+} from "@asr/core";
+import { z } from "zod";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+type Deps = { store?: (bucket: "media" | "library") => MediaImportStore; download?: typeof downloadPublicFile };
+
+const pathArg = z.string().max(1000).describe('Folder path from the top tab, folders joined with "/", e.g. "05 Strategy and Copy/Landing page copy" (names compare case-insensitively)');
+
+const fileOut = (f: LibraryFile, paths: Map<string, string>) => ({
+  id: f.id,
+  name: f.name,
+  type: f.mime,
+  sizeBytes: f.sizeBytes,
+  folder: f.folderId ? (paths.get(f.folderId) ?? null) : null,
+  category: f.category,
+  url: f.url,
+  archived: f.archived,
+  createdAt: f.createdAt,
+});
+
+const folderOut = (f: LibraryFolder, paths: Map<string, string>) => ({ id: f.id, path: paths.get(f.id), name: f.name, fixed: !!f.systemKey, hidden: f.hidden, funnelId: f.funnelId });
+
+/**
+ * The Library by path (docs/ONBOARDING-REVAMP.md §4, §8): folders, files and moves in a client account, and the
+ * agency's Library folder template (Client delivery, §9). Rows are read and written as the person (RLS:
+ * app.library_can; the database guards fixed folders). MCP has no Supabase session, so after canAddMedia passes for
+ * the person (the buckets' insert rule) files are stored with the server key (CLAUDE.md exception, as upload_media),
+ * checked by their bytes first, and removed again if the library row is refused.
+ */
+/** Files per list_library call. */
+const MCP_PAGE = 200;
+
+export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
+  const store = deps.store ?? ((bucket) => mediaImportStore(process.env, fetch, bucket === "library" ? LIBRARY_BUCKET : "media"));
+  const download = deps.download ?? downloadPublicFile;
+
+  /** The folder a path names (made when `create`), or a clear error. Empty path: no folder (Unfiled). */
+  async function folderAt(a: Awaited<ReturnType<McpCtx["account"]>>, path: string | undefined, create: boolean): Promise<LibraryFolder | null> {
+    if (!path?.trim()) return null;
+    if (create) return ctx.as((tx) => ensureLibraryPath(tx, a.scope, path));
+    const folders = await ctx.as((tx) => listLibraryFolders(tx, a.scope.subAccountId));
+    const hit = findLibraryFolder(folders, path);
+    if (!hit) throw new UserFacingError(`There's no folder "${path}". Call list_library to see the folders.`);
+    return hit;
+  }
+
+  tool(
+    "list_library",
+    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) and how many files are Unfiled. With path: that folder's sub-folders and files, newest first, 200 at a time (nextCursor: pass it as cursor for the next ones). archived: true lists deleted (archived) files instead.",
+    { ...subArg, path: pathArg.optional(), archived: z.boolean().optional(), cursor: z.string().max(200).optional().describe("nextCursor from the previous call, for the next files.") },
+    async ({ sub_account_id, path, archived, cursor }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const folders = await ctx.as((tx) => listLibraryFolders(tx, sub));
+      const paths = libraryPaths(folders);
+      if (archived) {
+        const page = await ctx.as((tx) => listLibraryFilesPage(tx, sub, { folderId: null, archived: true, before: cursor, limit: MCP_PAGE }));
+        return { archived: page.files.map((f) => fileOut(f, paths)), nextCursor: page.next };
+      }
+      if (!path?.trim()) {
+        const unfiled = await ctx.as((tx) => countUnfiled(tx, sub));
+        return { folders: folders.map((f) => folderOut(f, paths)).sort((x, y) => (x.path ?? "").localeCompare(y.path ?? "", undefined, { numeric: true })), unfiledFiles: unfiled, libraryUrl: `${ctx.origin}/s/${sub}/media` };
+      }
+      const folder = path.trim().toLowerCase() === "unfiled" ? null : findLibraryFolder(folders, path);
+      if (!folder && path.trim().toLowerCase() !== "unfiled") throw new UserFacingError(`There's no folder "${path}". Call list_library without path to see the folders.`);
+      const page = await ctx.as((tx) => listLibraryFilesPage(tx, sub, { folderId: folder?.id ?? null, before: cursor, limit: MCP_PAGE }));
+      const files = page.files;
+      return {
+        folder: folder ? folderOut(folder, paths) : { path: "Unfiled" },
+        folders: folders.filter((f) => f.parentId === (folder?.id ?? "-")).map((f) => folderOut(f, paths)),
+        files: files.map((f) => fileOut(f, paths)),
+        nextCursor: page.next,
+        url: `${ctx.origin}/s/${sub}/media${folder ? `?f=${folder.id}` : "?f=unfiled"}`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_library_folder",
+    "Make a folder in a client account's Library by path; missing parent folders are made too. A path with one part makes a new top tab. Returns the folder (or the existing one, existing: true).",
+    { ...subArg, path: pathArg },
+    async ({ sub_account_id, path }) => {
+      const a = await ctx.account(sub_account_id);
+      const before = await ctx.as((tx) => listLibraryFolders(tx, a.scope.subAccountId));
+      const existing = findLibraryFolder(before, path);
+      const folder = existing ?? (await folderAt(a, path, true));
+      if (!folder) throw new UserFacingError("Give a folder path.");
+      const paths = libraryPaths(await ctx.as((tx) => listLibraryFolders(tx, a.scope.subAccountId)));
+      return { ...folderOut(folder, paths), existing: !!existing };
+    },
+  );
+
+  tool(
+    "update_library_folder",
+    "Rename a Library folder, move it (move_to: another folder's path, or \"\" to make it a top tab), or hide / show it from the client (agency people only). The agency's fixed folders can't be moved; only agency people rename or hide them.",
+    { ...subArg, path: pathArg, name: z.string().max(80).optional(), move_to: z.string().max(1000).optional(), hidden: z.boolean().optional() },
+    async ({ sub_account_id, path, name, move_to, hidden }) => {
+      const a = await ctx.account(sub_account_id);
+      const folder = await folderAt(a, path, false);
+      const parent = move_to === undefined ? undefined : await folderAt(a, move_to, false);
+      await ctx.as((tx) => updateLibraryFolder(tx, a.scope.subAccountId, folder!.id, { name, hidden, ...(move_to !== undefined ? { parentId: parent?.id ?? null } : {}) }));
+      const folders = await ctx.as((tx) => listLibraryFolders(tx, a.scope.subAccountId));
+      return folderOut(folders.find((f) => f.id === folder!.id)!, libraryPaths(folders));
+    },
+  );
+
+  tool(
+    "delete_library_folder",
+    "Delete an empty custom Library folder (move or delete what's inside first). The agency's fixed folders can't be deleted.",
+    { ...subArg, path: pathArg },
+    async ({ sub_account_id, path }) => {
+      const a = await ctx.account(sub_account_id);
+      const folder = await folderAt(a, path, false);
+      await ctx.as((tx) => deleteLibraryFolder(tx, a.scope.subAccountId, folder!.id));
+      return { deleted: true, path };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "upload_library_file",
+    `Add files to a client account's Library folder from public links (Google Drive / Dropbox share links work) or base64: PDF, Word (DOCX), PowerPoint (PPTX, PPT) and Excel (XLSX) up to 50 MB, images (PNG, JPEG, WebP, GIF, 15 MB) and videos (MP4, MOV, 50 MB). Files are checked by their bytes; macro files are refused. folder_path is made if missing (left out: images are filed by the agency's template, documents go to Unfiled). One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. The same file twice is the same item.`,
+    {
+      ...subArg,
+      folder_path: pathArg.optional(),
+      url: z.string().max(2000).optional(),
+      base64: z.string().max(70_000_000).optional(),
+      name: z.string().max(200).optional().describe("File name in the Library (default: the file's own name)"),
+      files: z
+        .array(z.strictObject({ url: z.string().max(2000).optional(), base64: z.string().max(70_000_000).optional(), name: z.string().max(200).optional() }))
+        .max(MEDIA_IMPORT_MAX_FILES)
+        .optional(),
+    },
+    async ({ sub_account_id, folder_path, url, base64, name, files }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const list = [...(url || base64 ? [{ url, base64, name }] : []), ...(files ?? [])];
+      if (!list.length) throw new UserFacingError("Pass url or base64, or a list of files.");
+      if (!(await ctx.as((tx) => canAddMedia(tx, sub)))) throw new UserFacingError("You can't add files to this client account's Library.");
+      const folder = await folderAt(a, folder_path, true);
+      const category = await ctx.as((tx) => folderCategory(tx, folder?.id ?? null));
+      const results = [];
+      for (const item of list) {
+        const source = item.url ? item.url.slice(0, 200) : "base64";
+        try {
+          if (!!item.url === !!item.base64) throw new UserFacingError("Give each file either url or base64.");
+          const got = item.url ? await download(item.url) : { data: decodeBase64File(item.base64!), name: "" };
+          const fileName = (item.name || got.name || "File").slice(0, 200);
+          const doc = sniffLibraryDocument(got.data, fileName);
+          if (doc) {
+            const problem = checkLibraryDocument(got.data, doc);
+            if (problem) throw new UserFacingError(problem);
+            const path = libraryImportPath(sub, got.data, doc);
+            const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
+            if (found) {
+              results.push({ ok: true, existing: true, id: found.id, name: found.name, source });
+              continue;
+            }
+            const s = store("library");
+            await s.put(path, got.data, doc);
+            try {
+              const id = await ctx.as((tx) => registerLibraryDocument(tx, a.scope, { path, name: fileName, mime: doc, sizeBytes: got.data.length, folderId: folder?.id ?? null }));
+              results.push({ ok: true, existing: false, id, name: fileName, type: doc, sizeBytes: got.data.length, source });
+            } catch (error) {
+              await s.remove(path).catch(() => {});
+              throw error;
+            }
+            continue;
+          }
+          const kind = await checkMediaFile(got.data);
+          const s = store("media");
+          const path = mediaImportPath(sub, category, got.data, kind.ext);
+          const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
+          if (found) {
+            results.push({ ok: true, existing: true, id: found.id, url: s.publicUrl(path), name: found.name, source });
+            continue;
+          }
+          await s.put(path, got.data, kind.mime);
+          try {
+            const id = await ctx.as((tx) =>
+              registerMediaUpload(tx, a.scope, { path, name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: category as "other", folderId: folder?.id ?? null }),
+            );
+            results.push({ ok: true, existing: false, id, url: s.publicUrl(path), name: fileName, type: kind.mime, sizeBytes: got.data.length, source });
+          } catch (error) {
+            await s.remove(path).catch(() => {});
+            throw error;
+          }
+        } catch (error) {
+          if (!(error instanceof UserFacingError)) console.error("upload_library_file failed", (error as Error)?.message);
+          results.push({ ok: false, source, error: error instanceof UserFacingError ? error.message : "Couldn't add this file. Try again." });
+        }
+      }
+      return { folder: folder ? folder_path : null, added: results.filter((r) => r.ok && !r.existing).length, existing: results.filter((r) => r.ok && r.existing).length, failed: results.filter((r) => !r.ok).length, files: results };
+    },
+    { strict: true },
+  );
+
+  tool(
+    "get_library_file",
+    "One Library file: its details and a link to open it (images and videos: the public address; documents: a private link that works for 10 minutes).",
+    { ...subArg, file_id: z.uuid() },
+    async ({ sub_account_id, file_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      // Read as the person first (RLS): only then is a signed link made with the server key.
+      const file = await ctx.as((tx) => getLibraryFile(tx, sub, file_id));
+      if (!file) throw new UserFacingError("That file isn't in this Library.");
+      const paths = libraryPaths(await ctx.as((tx) => listLibraryFolders(tx, sub)));
+      const link = file.bucket === "library" ? await store("library").signedUrl(file.path, 600) : file.url;
+      return { ...fileOut(file, paths), link };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "move_library_files",
+    "Move Library files into a folder (to_path; \"\" or \"Unfiled\" for no folder). Use update_library_folder to move a folder.",
+    { ...subArg, file_ids: z.array(z.uuid()).min(1).max(500), to_path: z.string().max(1000) },
+    async ({ sub_account_id, file_ids, to_path }) => {
+      const a = await ctx.account(sub_account_id);
+      const folder = to_path.trim().toLowerCase() === "unfiled" ? null : await folderAt(a, to_path, false);
+      await ctx.as((tx) => moveLibraryFiles(tx, a.scope.subAccountId, file_ids, folder?.id ?? null));
+      return { moved: file_ids.length, to: folder ? to_path : "Unfiled" };
+    },
+  );
+
+  tool(
+    "rename_library_file",
+    "Rename a Library file.",
+    { ...subArg, file_id: z.uuid(), name: z.string().min(1).max(200) },
+    async ({ sub_account_id, file_id, name }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => renameLibraryFile(tx, a.scope.subAccountId, file_id, name));
+      return { id: file_id, name: name.trim() };
+    },
+  );
+
+  tool(
+    "delete_library_file",
+    "Delete a Library file (it's archived: list_library with archived: true shows it, and restore: true brings it back).",
+    { ...subArg, file_id: z.uuid(), restore: z.boolean().optional() },
+    async ({ sub_account_id, file_id, restore }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => archiveMedia(tx, a.scope.subAccountId, file_id, !restore));
+      return { id: file_id, archived: !restore };
+    },
+    { destructive: true },
+  );
+
+  if (ctx.fixedSubAccountId) return; // old single-account keys stop here
+
+  // ── The agency's Library folder template (Client delivery) ─────────────────────────────────────────────────
+  async function manager(agencyId: string) {
+    const access = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
+    if (!access) throw new UserFacingError("You aren't in that agency.");
+    return access;
+  }
+
+  const templateFolder = z.strictObject({
+    key: z.string().max(40).optional().describe("Stable key (lower-case letters, digits, _). Keep it when renaming so accounts keep the folder; left out, made from the name"),
+    name: z.string().max(80),
+    files: z.array(z.string()).max(10).optional().describe("File categories filed here automatically: brand, coach_images, testimonials, case_studies, product_boxes, lms_banners, image_ads, emails, social, other"),
+  });
+
+  tool(
+    "get_client_delivery",
+    "An agency's Client delivery setup: the Library folder template every new managed client account gets (tabs, the folders inside them, which file categories each collects, the funnels tab, the onboarding-answers tab).",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await manager(agency_id);
+      const d = await ctx.as((tx) => getAgencyDelivery(tx, agency_id));
+      return { setUp: d.exists, starter: d.starter, starters: DELIVERY_STARTERS, libraryFolders: d.libraryFolders, settingsUrl: `${ctx.origin}/agency/${agency_id}/client-delivery` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "start_client_delivery",
+    "Start (or reset) an agency's Client delivery setup from a built-in starter (coaching_funnels: \"Coaching funnels agency\") or blank. Replaces the current folder template; client accounts keep their folders.",
+    { agency_id: z.uuid(), starter: z.enum(Object.keys(DELIVERY_STARTERS) as [keyof typeof DELIVERY_STARTERS]).nullable().describe("null starts blank") },
+    async ({ agency_id, starter }) => {
+      await manager(agency_id);
+      await ctx.as((tx) => startAgencyDelivery(tx, agency_id, starter));
+      return ctx.as((tx) => getAgencyDelivery(tx, agency_id));
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "set_library_template",
+    "Replace an agency's Library folder template (agency owners and admins). New managed client accounts get these folders; apply_library_template adds missing ones to existing accounts.",
+    {
+      agency_id: z.uuid(),
+      folders: z
+        .array(templateFolder.extend({ funnels: z.boolean().optional().describe("This tab holds a folder per funnel"), responses: z.boolean().optional().describe("This tab shows the onboarding answers"), children: z.array(templateFolder).max(30).optional() }))
+        .max(30),
+    },
+    async ({ agency_id, folders }) => {
+      await manager(agency_id);
+      // Keys left out are made from the names (kept stable afterwards).
+      const taken: string[] = folders.flatMap((t) => [t.key ?? "", ...(t.children ?? []).map((c) => c.key ?? "")]).filter(Boolean);
+      const withKeys = folders.map((t) => {
+        const key = t.key || templateKey(t.name, taken);
+        taken.push(key);
+        return {
+          ...t,
+          key,
+          children: (t.children ?? []).map((c) => {
+            const ck = c.key || templateKey(c.name, taken);
+            taken.push(ck);
+            return { ...c, key: ck };
+          }),
+        };
+      });
+      const saved = await ctx.as((tx) => saveLibraryTemplate(tx, agency_id, withKeys));
+      return { libraryFolders: saved };
+    },
+  );
+
+  tool(
+    "apply_library_template",
+    "Add the agency's Library template folders that its client accounts are missing (never removes, renames or moves anything). Returns how many accounts were checked.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await manager(agency_id);
+      return { accounts: await ctx.as((tx) => applyLibraryTemplate(tx, agency_id)) };
+    },
+  );
+}

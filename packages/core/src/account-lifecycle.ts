@@ -9,7 +9,7 @@ import { assertWithinLimit } from "./plans";
  * Deleting archives: the place is hidden, nobody can sign in to it and nothing more is sent from it. It can be
  * restored for {@link RESTORE_DAYS} days; then the jobs tick purges it for good, with everything in it.
  */
-export const RESTORE_DAYS = 30;
+export const RESTORE_DAYS = 7;
 
 export const agencyEditInput = z.object({
   name: z.string().trim().min(2, "The agency name is too short").max(100),
@@ -28,7 +28,7 @@ export async function archiveAgency(tx: UserTx, agencyId: string, confirm: strin
   await guarded(() => tx.execute(sql`select app.archive_agency(${agencyId}::uuid, ${confirm})`));
 }
 
-/** Platform admin: bring an archived agency back (within 30 days). */
+/** Platform admin: bring an archived agency back (within 7 days). */
 export async function restoreAgency(tx: UserTx, agencyId: string) {
   await guarded(() => tx.execute(sql`select app.restore_agency(${agencyId}::uuid)`));
 }
@@ -40,12 +40,26 @@ export const subAccountEditInput = z.object({
   timezone: z.string().trim().min(1, "Pick a time zone").max(64),
   /** Only agency staff who can create client accounts may change it; leave empty to keep it. */
   kind: z.enum(["client", "internal"]).optional(),
+  /** Managed by the agency or self-managed by the client (sub_accounts.create); leave empty to keep it. */
+  management: z.enum(["managed", "self"]).optional(),
 });
 
-/** A client account's name and time zone (settings.edit), and whether it's a client or the agency's own (sub_accounts.create). */
+/**
+ * A client account's name and time zone (settings.edit), whether it's a client or the agency's own, and who manages it
+ * (both sub_accounts.create).
+ */
 export async function updateSubAccount(tx: UserTx, subAccountId: string, input: z.input<typeof subAccountEditInput>) {
   const d = subAccountEditInput.parse(input);
   await guarded(() => tx.execute(sql`select app.update_sub_account(${subAccountId}::uuid, ${d.name}, ${d.timezone}, ${d.kind ?? null})`));
+  if (d.management) await setSubAccountManagement(tx, subAccountId, d.management);
+}
+
+/**
+ * Managed by the agency or self-managed by the client (docs/ONBOARDING-REVAMP.md §6; sub_accounts.create). To
+ * self-managed, the agency's fixed Library folders become ordinary folders; back to managed, the template is applied again.
+ */
+export async function setSubAccountManagement(tx: UserTx, subAccountId: string, management: "managed" | "self") {
+  await guarded(() => tx.execute(sql`select app.set_sub_account_management(${subAccountId}::uuid, ${management})`));
 }
 
 /** sub_accounts.delete: archive a client account. `confirm` must be its name, exactly. */
@@ -53,7 +67,7 @@ export async function archiveSubAccount(tx: UserTx, subAccountId: string, confir
   await guarded(() => tx.execute(sql`select app.archive_sub_account(${subAccountId}::uuid, ${confirm})`));
 }
 
-/** sub_accounts.delete: bring an archived client account back (within 30 days, and within the agency's plan). */
+/** sub_accounts.delete: bring an archived client account back (within 7 days, and within the agency's plan). */
 export async function restoreSubAccount(tx: UserTx, agencyId: string, subAccountId: string) {
   await assertWithinLimit(tx, agencyId, "subAccounts");
   await guarded(() => tx.execute(sql`select app.restore_sub_account(${subAccountId}::uuid)`));
@@ -69,9 +83,47 @@ export async function listArchivedSubAccounts(tx: UserTx, agencyId: string): Pro
   return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, deletedAt: new Date(r.deleted_at), purgeAt: new Date(r.purge_at) }));
 }
 
-/** Jobs tick (withService): hard-delete what was archived more than 30 days ago, a few at a time. */
+/** Jobs tick (withService): hard-delete what was archived 7 days ago, a few at a time. */
 export async function purgeArchived(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>): Promise<number> {
   return run(async (tx) => Number((await tx.execute<{ n: number }>(sql`select app.purge_archived() as n`))[0]?.n ?? 0));
+}
+
+export type StorageRemover = (bucket: string, paths: string[]) => Promise<void>;
+
+/** Deletes files with the server key (Storage API). Only for purging files of places that no longer exist. */
+export function storageRemover(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): StorageRemover | null {
+  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+  const key = env.SUPABASE_SECRET_KEY ?? "";
+  if (!base || !key) return null;
+  return async (bucket, paths) => {
+    const res = await f(`${base}/storage/v1/object/${encodeURIComponent(bucket)}`, {
+      method: "DELETE",
+      headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ prefixes: paths }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`Storage delete failed (${res.status})`);
+  };
+}
+
+/**
+ * Jobs tick (withService), after purgeArchived: deletes Storage files of client accounts and agencies that no longer
+ * exist (app.orphan_storage_files), up to `limit` per run, so nothing is kept beyond 7 days after deletion.
+ */
+export async function purgeOrphanFiles(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, remove: StorageRemover | null = storageRemover(), limit = 1000): Promise<number> {
+  if (!remove) return 0;
+  const rows = await run((tx) => tx.execute<{ bucket_id: string; name: string }>(sql`select * from app.orphan_storage_files(${limit}::int)`));
+  const byBucket = new Map<string, string[]>();
+  for (const r of rows) byBucket.set(r.bucket_id, [...(byBucket.get(r.bucket_id) ?? []), r.name]);
+  let n = 0;
+  for (const [bucket, paths] of byBucket) {
+    for (let i = 0; i < paths.length; i += 100) {
+      const chunk = paths.slice(i, i + 100);
+      await remove(bucket, chunk);
+      n += chunk.length;
+    }
+  }
+  return n;
 }
 
 /** Whether the signed-in person's access was closed because its agency or client account was deleted. */

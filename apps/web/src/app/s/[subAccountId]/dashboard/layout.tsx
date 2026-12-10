@@ -1,11 +1,11 @@
-import { funnelLabel, projectStatusLabel } from "@asr/core";
+import { projectStatusLabel } from "@asr/core";
 import type { ReactNode } from "react";
 import { DashboardTabs } from "@/components/dashboard/tabs";
 import { PageHeader } from "@/components/ui";
 import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs";
 import { requireSubAccount } from "@/lib/session";
 
-/** The client account's home: Dashboard | Onboarding | Project overview | Space | Docs (docs/ONBOARDING-REVAMP.md §2). */
+/** The client account's home: Dashboard | Onboarding | Project overview | Library | Docs (docs/ONBOARDING-REVAMP.md §2). */
 export default async function DashboardLayout({ children, params }: { children: ReactNode; params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
@@ -13,7 +13,7 @@ export default async function DashboardLayout({ children, params }: { children: 
   const ws = tabs.includes("project") ? await loadWorkspace(subAccountId) : null;
   const client = isClientView(ctx);
   const description = ws
-    ? [ws.project ? ws.project.name : funnelLabel(ws.funnelType) ? `${funnelLabel(ws.funnelType)} funnel` : null, ws.project ? projectStatusLabel(ws.project.status) : null, ws.project?.operatorName ? `Project manager: ${ws.project.operatorName}` : null]
+    ? [ws.project ? ws.project.name : ws.funnelTypeName ? `${ws.funnelTypeName} funnel` : null, ws.project ? projectStatusLabel(ws.project.status) : null, ws.project?.operatorName ? `Project manager: ${ws.project.operatorName}` : null]
         .filter(Boolean)
         .join(" · ")
     : `Today in ${ctx.subAccount.name}.`;

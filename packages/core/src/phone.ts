@@ -19,6 +19,34 @@ export function countryFromHeader(v: string | null | undefined): CountryCode {
   return isCountryCode(c) ? c : DEFAULT_COUNTRY;
 }
 
+/** Time zones that name one country (the rest of a zone's country comes from its city below). */
+const ZONE_COUNTRY: Record<string, CountryCode> = {
+  "Asia/Kolkata": "IN", "Asia/Calcutta": "IN", "Asia/Dubai": "AE", "Asia/Muscat": "OM", "Asia/Qatar": "QA", "Asia/Riyadh": "SA", "Asia/Bahrain": "BH", "Asia/Kuwait": "KW",
+  "Asia/Karachi": "PK", "Asia/Dhaka": "BD", "Asia/Kathmandu": "NP", "Asia/Colombo": "LK", "Asia/Singapore": "SG", "Asia/Kuala_Lumpur": "MY", "Asia/Bangkok": "TH",
+  "Asia/Jakarta": "ID", "Asia/Manila": "PH", "Asia/Ho_Chi_Minh": "VN", "Asia/Hong_Kong": "HK", "Asia/Shanghai": "CN", "Asia/Tokyo": "JP", "Asia/Seoul": "KR", "Asia/Taipei": "TW",
+  "Asia/Jerusalem": "IL", "Asia/Tel_Aviv": "IL", "Europe/London": "GB", "Europe/Dublin": "IE", "Europe/Paris": "FR", "Europe/Berlin": "DE", "Europe/Madrid": "ES", "Europe/Rome": "IT",
+  "Europe/Amsterdam": "NL", "Europe/Brussels": "BE", "Europe/Zurich": "CH", "Europe/Vienna": "AT", "Europe/Stockholm": "SE", "Europe/Oslo": "NO", "Europe/Copenhagen": "DK",
+  "Europe/Helsinki": "FI", "Europe/Warsaw": "PL", "Europe/Lisbon": "PT", "Europe/Athens": "GR", "Europe/Istanbul": "TR", "Europe/Moscow": "RU", "Europe/Prague": "CZ",
+  "Africa/Johannesburg": "ZA", "Africa/Lagos": "NG", "Africa/Nairobi": "KE", "Africa/Cairo": "EG", "Pacific/Auckland": "NZ", "America/Sao_Paulo": "BR", "America/Mexico_City": "MX",
+  "America/Argentina/Buenos_Aires": "AR", "America/Bogota": "CO", "America/Lima": "PE", "America/Santiago": "CL",
+};
+const ZONE_PREFIX: [string, CountryCode][] = [["Australia/", "AU"], ["Canada/", "CA"], ["US/", "US"]];
+const CANADA = /^America\/(Toronto|Vancouver|Edmonton|Winnipeg|Halifax|St_Johns|Regina|Montreal)$/;
+const USA = /^America\/(New_York|Chicago|Denver|Phoenix|Los_Angeles|Anchorage|Detroit|Boise|Indiana\/.+|Kentucky\/.+)$|^Pacific\/Honolulu$/;
+
+/**
+ * The country a client account's time zone points to (docs/FORMS.md "Phone country"): Asia/Kolkata → India. Null when
+ * the zone doesn't name one country (UTC, Etc/…), so the caller falls back to something else.
+ */
+export function countryFromTimeZone(tz: string | null | undefined): CountryCode | null {
+  const z = (tz ?? "").trim();
+  if (!z) return null;
+  if (ZONE_COUNTRY[z]) return ZONE_COUNTRY[z]!;
+  if (CANADA.test(z)) return "CA";
+  if (USA.test(z)) return "US";
+  return ZONE_PREFIX.find(([p]) => z.startsWith(p))?.[1] ?? null;
+}
+
 /** The flag emoji for a country code ("IN" → 🇮🇳). */
 export const flag = (cc: string) => String.fromCodePoint(...[...cc.toUpperCase()].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
 const names = typeof Intl !== "undefined" && "DisplayNames" in Intl ? new Intl.DisplayNames(["en"], { type: "region" }) : null;

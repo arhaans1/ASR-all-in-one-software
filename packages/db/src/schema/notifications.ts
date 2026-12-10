@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 /**
@@ -29,6 +29,8 @@ export const teamNotifications = pgTable(
     link: text("link"),
     email: boolean("email").notNull().default(true),
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    /** When the every-minute tick sent it to the person's devices as a push notification (docs/PUSH.md). */
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
     readAt: timestamp("read_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -38,5 +40,43 @@ export const teamNotifications = pgTable(
     check("team_notifications_link_check", sql`${t.link} is null or ${t.link} like '/%'`),
     index("team_notifications_user_idx").on(t.userId, t.subAccountId, t.createdAt.desc()).where(sql`${t.readAt} is null`),
     index("team_notifications_email_idx").on(t.createdAt).where(sql`${t.email} and ${t.emailedAt} is null`),
+    index("team_notifications_push_idx").on(t.createdAt).where(sql`${t.pushedAt} is null`),
   ],
 );
+
+/**
+ * Push notifications on a person's devices (docs/PUSH.md): one row per browser or installed app that allowed them.
+ * Personal, like a person's own calendar: each person sees and removes only their own devices. Saved through
+ * app.push_subscribe (a device moving to another person on the same browser takes the endpoint with it).
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    /** The push service's address for this device (https, one of the browsers' push services). */
+    endpoint: text("endpoint").notNull().unique(),
+    /** The device's public key and auth secret (base64url), for encrypting what we send. */
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** "Chrome on Android" and the like, so people can tell their devices apart. */
+    label: text("label").notNull().default("This device"),
+    failures: integer("failures").notNull().default(0),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("push_subscriptions_user_idx").on(t.userId),
+    check("push_subscriptions_endpoint_check", sql`${t.endpoint} like 'https://%' and length(${t.endpoint}) <= 1000`),
+    check("push_subscriptions_keys_check", sql`length(${t.p256dh}) between 80 and 100 and length(${t.auth}) between 16 and 32`),
+    check("push_subscriptions_label_check", sql`length(${t.label}) between 1 and 80`),
+  ],
+);
+
+/** Where the push tick has read new messages up to (one row). */
+export const pushState = pgTable("push_state", {
+  id: integer("id").primaryKey().default(1),
+  messagesUntil: timestamp("messages_until", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check("push_state_one_row", sql`${t.id} = 1`)]);

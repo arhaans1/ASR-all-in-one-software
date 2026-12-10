@@ -4,13 +4,44 @@ import { useState } from "react";
 import { Checkbox, Field, SelectField } from "@/components/ui";
 import { SubscriptionSetupHelp } from "./subscription-setup-help";
 
-/** New product: one-time, subscription or instalments, and how often it's charged. */
-export function BillingFields({ webhookMissing, webhookUrls, provider }: { webhookMissing: boolean; webhookUrls: { razorpay: string; stripe: string }; provider: string }) {
+export type GatewayChoice = { key: string; label: string; connected: boolean };
+const RECURRING = ["razorpay", "stripe"];
+
+/**
+ * New product: the gateway it's collected with, one-time, subscription or instalments, and how often it's charged.
+ * Subscriptions and instalments are Razorpay / Stripe only, so picking one of those narrows the gateway list.
+ */
+export function BillingFields({
+  webhookMissing,
+  webhookUrls,
+  provider: initialProvider,
+  gateways,
+}: {
+  webhookMissing: boolean;
+  webhookUrls: { razorpay: string; stripe: string };
+  provider: string;
+  gateways: GatewayChoice[];
+}) {
   const [billing, setBilling] = useState("one_time");
   const [period, setPeriod] = useState("month");
+  const [provider, setProvider] = useState(initialProvider);
   const recurring = billing !== "one_time";
+  const options = recurring ? gateways.filter((g) => RECURRING.includes(g.key)) : gateways;
+  // A one-time-only gateway can't stay picked for a subscription: fall back to Razorpay or Stripe.
+  const picked = options.some((g) => g.key === provider) ? provider : (options.find((g) => g.connected)?.key ?? options[0]?.key ?? "razorpay");
   return (
     <div className="space-y-3">
+      <SelectField label="Collect with" name="provider" value={picked} onChange={(e) => setProvider(e.target.value)}>
+        {options.map((g) => (
+          <option key={g.key} value={g.key}>
+            {g.label}
+            {g.connected ? "" : " (not connected yet)"}
+          </option>
+        ))}
+      </SelectField>
+      {recurring && gateways.some((g) => !RECURRING.includes(g.key)) ? (
+        <p className="-mt-2 text-xs text-muted">PayU, Cashfree and Instamojo take one-time payments only; subscriptions and instalments use Razorpay or Stripe.</p>
+      ) : null}
       <SelectField label="Billing" name="billing" value={billing} onChange={(e) => setBilling(e.target.value)}>
         <option value="one_time">One-time payment</option>
         <option value="subscription">Subscription (charged until cancelled)</option>
@@ -56,7 +87,7 @@ export function BillingFields({ webhookMissing, webhookUrls, provider }: { webho
               Renewals are confirmed by webhook. Save the webhook secret for this provider (above) before sharing the checkout link.
             </p>
           ) : null}
-          <SubscriptionSetupHelp webhookUrls={webhookUrls} provider={provider} />
+          <SubscriptionSetupHelp webhookUrls={webhookUrls} provider={picked} />
         </>
       ) : null}
     </div>

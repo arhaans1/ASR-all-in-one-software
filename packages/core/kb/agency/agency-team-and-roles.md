@@ -1,0 +1,208 @@
+---
+title: Agency team and roles
+summary: Invite people to your agency, choose whether they work in every client account or only some, and use built-in or custom roles to control exactly what they can do.
+area: team
+position: 30
+---
+
+Your agency team is the people who work for your agency, as opposed to each client's own team. You manage them on
+**Team** (`/agency/<your agency>/team`) and control what they can do on **Roles** (`/agency/<your agency>/roles`).
+
+Every person has:
+
+- an **agency role** on the Team page: **Owner** or **Admin**;
+- an **access scope**: every client account (with one agency role), or only the client accounts you choose (each with
+  its own role);
+- inside each client account, optional per-person exceptions and a records setting, set on that account's Team page.
+
+## Who can use it
+
+- **Invite, change Owner/Admin, remove:** agency owners only.
+- **Change where someone works (the Client accounts button):** people with "Invite and change agency staff" (agency
+  owners and admins by default). Never for yourself.
+- **Create and edit custom roles:** people with "Invite and change agency staff".
+- Everyone on the agency team can see the Team and Roles pages.
+
+Your agency plan limits how many team members you can have, and pending invitations count toward it (see
+[Plan and usage](/help/plan-and-usage)).
+
+## The built-in roles
+
+System roles come with the app and can't be changed or deleted, but you can clone them.
+
+**Agency roles (staff)**
+
+| Role | What they can do |
+|---|---|
+| **Agency owner** | Everything in the agency and all its client accounts, including agency billing, white-label branding and domains, and editing AI skills. |
+| **Agency admin** | Every client account, the agency team, templates, client plans, AI settings and client delivery. Not agency billing, white-label, moving accounts between agencies, exporting or permanently deleting agency data, or editing AI skills. |
+| **Agency manager** | Works as an admin inside the client accounts they're assigned to (including managing that account's team). No billing, and no "log in as". |
+| **Agency staff** | Works in the client accounts they're assigned to, with the non-sensitive rights of each module. No settings, no user management, no sensitive actions (deleting, exporting, refunds, connecting integrations and so on). |
+
+**Client account roles** (used for each client's own team; see [Account team](/help/account-team))
+
+| Role | What they can do |
+|---|---|
+| **Account owner** | The client's main login: everything in the account, including billing. |
+| **Account admin** | Everything except billing. |
+| **Team member** | The dashboard only; modules are added person by person. |
+| **Client reviewer** | Project Studio view, comment and approve; reports read-only; social posts view and approve. No CRM. |
+
+The Team page's **Owner** matches the Agency owner role, and **Admin** matches Agency admin.
+
+## Invite someone to the agency
+
+1. Go to **Team** and click **Invite**.
+2. Enter their **Email**.
+3. Pick a **Role**:
+   - **Admin: works in every client account**
+   - **Owner: also manages the agency and team**
+4. Click **Create invite link**.
+
+The invitation is emailed to them, and the link is shown so you can also send it yourself (handy if the email lands in
+spam). They must sign in with the same email address to join. The link works for 7 days.
+
+Pending invitations are listed under **Pending invitations** with their expiry date. For each one you can:
+
+- **Resend**: emails a fresh link.
+- **Copy new link**: makes a new link to send yourself. The old link stops working.
+- **Cancel invite**: the link stops working. You can invite them again later.
+
+## Change someone's agency role
+
+On **Team**, use the **Role** dropdown on the person's row to switch between **Owner** and **Admin**. It saves straight
+away. An agency must always keep at least one owner.
+
+## Choose which client accounts someone works in
+
+1. On **Team**, find the person. The **Client accounts** column shows "All · <role>" or "<n> assigned".
+2. Click the **Client accounts** button on their row.
+3. In **Where <name> works**, pick one:
+   - **Every client account** (including accounts created later). Choose the **Agency role** they have everywhere,
+     for example Agency admin or one of your custom agency roles.
+   - **Only the accounts I choose.** For each client account pick a role (for example **Agency manager** or **Agency
+     staff**) or **No access**. They can't see the agency's other accounts or the agency pages and settings.
+4. Click **Save**.
+
+Tip from the screen: Agency staff get module access only; Agency manager can also manage the account and its team.
+
+## Remove someone
+
+On **Team**, click **Remove** on their row and confirm. They lose access to the agency and every client account it
+covers straight away. You can invite them again later.
+
+## Custom roles
+
+On **Roles** you'll see two lists, **Agency roles (staff)** and **Client account roles**. Each role shows a **System** or
+**Custom** badge, how many permissions it has and how many people hold it.
+
+### Create a role
+
+1. Click **New role**.
+2. Enter a **Name** (up to 60 characters), for example "Front desk".
+3. In **Start from**, pick the role to copy. The list shows whether each is an agency or client account role; the new
+   role is the same kind.
+4. Click **Create role**, then open it to change its permissions.
+
+### Edit a role
+
+1. Click **Edit** next to a custom role (system roles only have **View**).
+2. Rename it with the name box and **Rename**.
+3. Switch permissions on or off in the grid. Each change saves straight away and applies to everyone with the role.
+   Agency roles show agency permissions and client account permissions; client account roles show client account
+   permissions only.
+
+Permissions marked **Sensitive** (deleting, exporting, refunds, billing, connecting integrations, managing the team)
+are off for staff unless you give them. You can only give permissions you hold yourself, and you can't make a role
+rank above your own.
+
+### Make a client account role a default
+
+On a custom **client account** role, use **Default in every client account**:
+
+1. Optionally tick **Also replace copies already in client accounts with this version**.
+2. Click **Push to all client accounts**. Every client account gets its own copy of the role (new accounts too), which
+   its admins can adjust. The message tells you how many copies were created and updated.
+3. To stop, click **Stop adding to new accounts**. Copies already made stay.
+
+### Delete a role
+
+1. Open the custom role and click **Delete role**.
+2. If people hold it, pick the role they move to in **Move them to**.
+3. Click **Delete role**.
+
+## The permissions catalog
+
+Permissions are named `<module>.<action>`. Viewing a module is its on/off switch: every other permission of that module
+also needs it.
+
+**Agency permissions**
+
+| Permission | What it allows |
+|---|---|
+| See client accounts | Open the client accounts list |
+| Create client accounts | New client accounts, changing an account's kind |
+| Delete client accounts (sensitive) | Delete and restore client accounts |
+| Invite and change agency staff (sensitive) | Team access, roles, support access |
+| Templates | Save, load, push and share templates |
+| Client plans | Plans & features, pausing accounts, selling client accounts |
+| White-label branding and domains (sensitive) | Agency branding, menu links, app domain |
+| Agency billing (sensitive) | Your agency's own subscription |
+| AI settings and keys (sensitive) | AI providers, models, prices, budgets |
+| Edit AI generator skills (owner only) | Save new versions of AI skills |
+| See logins clients share in onboarding (sensitive) | View client logins from onboarding |
+| Client delivery setup | Library folder template for new clients |
+
+**Client account permissions** cover each module (Contacts, Opportunities, Conversations and broadcasts, Calendars,
+Pages, funnels and forms, Automations, Payments, Webinars, Reporting, Courses, Community, Reputation, Social planner,
+Meta Ads, Client onboarding, Projects, Library, Docs, Settings, Users and Project Studio), with actions like view,
+edit, delete and export.
+
+### Super-admin-only permissions
+
+The bottom of the **Roles** page lists permissions that only the platform owner can switch on for your agency. Until
+then they show **Off** and do nothing for anyone. Once on, agency owner and admin roles carry them, and client roles
+get them one person at a time. They are:
+
+- Use unofficial WhatsApp (QR)
+- Custom JS/CSS on pages
+- Connect custom domains
+- Log in as a team member
+- Generate with AI
+- Edit copy in review
+- Move a client account to another agency
+- MCP and API write tokens
+- Export all agency data
+- Permanently delete agency data
+
+## Records each person sees
+
+Inside a client account, each person also has a records setting: **All records**, **Their team's records** or **Only
+records assigned to them**. With "assigned", they see only the contacts, deals and appointments they own or are
+assigned to, and those contacts' conversations. It applies to admins too. You set it, along with per-person exceptions
+(allow or deny one permission), on the client account's **Team** page under **Permissions**, where assigned agency
+staff are listed as well. See [Account team](/help/account-team).
+
+## Use it from AI apps (MCP)
+
+- `list_agency_team`: the agency's team (owners and staff).
+- `list_roles`, `create_role`, `invite_team_member`, `list_team`: roles and team inside one client account (see
+  [Account team](/help/account-team)).
+
+## Troubleshooting
+
+- **"Only agency owners can manage the agency team."** Admins can't invite, change Owner/Admin or remove people. Ask an
+  owner.
+- **"An agency must keep at least one owner."** Make someone else an owner before changing or removing the last one.
+- **"Your … plan allows … team members (including pending invitations). Ask your platform admin to upgrade."** Cancel
+  invitations you don't need or remove people, or ask for a bigger plan.
+- **"This invitation was sent to a different email address."** The person signed in with another email. They need to
+  sign in with the invited address, or you invite the address they use.
+- **"This invitation link is no longer valid. Ask for a new one."** Use **Copy new link** or **Resend**.
+- **"You can't give a permission you don't have."** or **"You can only give permissions you have"** Ask an agency owner
+  to make the change.
+- **"Move everyone off this role first."** Pick a replacement role when deleting it.
+- **A permission is greyed out with "Only the platform owner can switch this on for your agency".** It's a
+  super-admin-only permission. Ask the platform team.
+- **Someone can't see the agency pages.** They're set to **Only the accounts I choose**. Switch them to **Every client
+  account** if they need the agency pages.

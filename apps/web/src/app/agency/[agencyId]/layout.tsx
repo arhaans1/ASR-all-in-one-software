@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
-import { hasAgencyVisit, isPlatformOwner, oneByOne } from "@asr/core";
+import { hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
@@ -18,6 +18,8 @@ export default async function AgencyLayout({ children, params }: { children: Rea
   const { agencyId } = await params;
   preloadShellData(); // the frame's data loads alongside the access check
   const ctx = await requireAgency(agencyId);
+  // The Help chat (docs/SUPPORT.md "Support chat"): every agency member can contact ASR support.
+  const canAskSupport = asUser((tx) => supportCanOpen(tx, agencyId, null)).catch(() => false);
   // Platform staff need an open support grant or owner visit; without one the agency's data is hidden by RLS.
   const [visit, owner] =
     ctx.role === "platform_admin"
@@ -35,6 +37,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         { href: `${base}/roles`, label: "Roles", icon: "values" },
         { href: `${base}/features`, label: "Plans & features", icon: "payments" },
         { href: `${base}/templates`, label: "Templates", icon: "snapshots" },
+        ...(ctx.permissions.includes("client_delivery.manage") ? [{ href: `${base}/client-delivery`, label: "Client delivery", icon: "onboarding" as const }] : []),
         { href: `${base}/support`, label: "Support access", icon: "admin" },
         { href: `${base}/ai`, label: "AI settings", icon: "project_studio", exact: true },
         { href: `${base}/ai/spend`, label: "AI spend", icon: "usage" },
@@ -46,6 +49,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         { href: `${base}/usage`, label: "Plan & usage", icon: "usage" },
         ...(ctx.role !== "staff" ? [{ href: `${base}/email`, label: "Email sending", icon: "email" as const }] : []),
         ...(ctx.role !== "staff" ? [{ href: `${base}/settings`, label: "Settings", icon: "settings" as const }] : []),
+        { href: `${base}/help`, label: "Help", icon: "help" as const },
       ],
     },
   ];
@@ -55,6 +59,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       current={{ name: ctx.agency.name, subtitle: ROLE_LABEL[ctx.role] }}
       currentHref={base}
       branding={ctx.agency.branding}
+      support={(await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help` } : null}
     >
       {visit === "open" ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">

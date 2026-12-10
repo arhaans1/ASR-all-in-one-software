@@ -1,4 +1,4 @@
-import { agencies, platformAdmins, withUser, type UserTx } from "@asr/db";
+import { agencies, platformAdmins, subAccounts, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -50,6 +50,19 @@ describe("editing and archiving client accounts", () => {
     await as(u.owner, (tx) => updateSubAccount(tx, subId, { name: "Bakery Co", timezone: "Europe/London" }));
     expect(await as(u.owner, (tx) => getSubAccountAccess(tx, u.owner, subId))).toMatchObject({ subAccount: { name: "Bakery Co", timezone: "Europe/London", kind: "client" } });
     await expect(as(u.owner, (tx) => updateSubAccount(tx, subId, { name: "Bakery Co", timezone: "Nowhere/City" }))).rejects.toThrow(/time zone/);
+  });
+
+  it("switches who manages the account (docs/ONBOARDING-REVAMP.md §6)", async () => {
+    const management = async () => (await as(u.owner, (tx) => listSubAccounts(tx, agencyId))).find((s) => s.id === subId)!.management;
+    expect(await management()).toBe("managed");
+    await as(u.owner, (tx) => updateSubAccount(tx, subId, { name: "Bakery Co", timezone: "Europe/London", management: "self" }));
+    expect(await management()).toBe("self");
+    expect((await as(u.owner, (tx) => getSubAccountAccess(tx, u.owner, subId)))!.subAccount.management).toBe("self");
+    await as(u.owner, (tx) => updateSubAccount(tx, subId, { name: "Bakery Co", timezone: "Europe/London", management: "managed" }));
+    expect(await management()).toBe("managed");
+    const own = await as(u.owner, (tx) => createSubAccount(tx, { agencyId, name: "Solo", management: "self" }));
+    expect((await as(u.owner, (tx) => listSubAccounts(tx, agencyId))).find((s) => s.id === own)!.management).toBe("self");
+    await t.admin.delete(subAccounts).where(eq(subAccounts.id, own));
   });
 
   it("an archived account disappears from lists and can't be opened; restore brings it back", async () => {

@@ -22,8 +22,9 @@ const timestamps = {
 };
 
 /**
- * A client's own Razorpay or Stripe account (money goes straight to them). Secrets are encrypted
- * by the app (APP_ENCRYPTION_KEY) and aren't readable through the API roles.
+ * A client's own Razorpay, Stripe, PayU, Cashfree or Instamojo account (money goes straight to them). Secrets are
+ * encrypted by the app (APP_ENCRYPTION_KEY) and aren't readable through the API roles. `test_mode` picks the sandbox
+ * hosts of PayU, Cashfree and Instamojo (Razorpay / Stripe test keys say so themselves).
  */
 export const paymentAccounts = pgTable(
   "payment_accounts",
@@ -31,7 +32,7 @@ export const paymentAccounts = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
     provider: text("provider").notNull(),
-    /** Razorpay key id (public); null for Stripe. */
+    /** Razorpay key id, PayU merchant key, Cashfree App ID or Instamojo client id; null for Stripe. */
     publicKey: text("public_key"),
     encryptedSecret: text("encrypted_secret").notNull(),
     encryptedWebhookSecret: text("encrypted_webhook_secret"),
@@ -45,7 +46,7 @@ export const paymentAccounts = pgTable(
   (t) => [
     foreignKey({ name: "payment_accounts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("payment_accounts_provider_key").on(t.subAccountId, t.provider),
-    check("payment_accounts_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
+    check("payment_accounts_provider_check", sql`${t.provider} in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')`),
   ],
 );
 
@@ -136,7 +137,9 @@ export const products = pgTable(
     check("products_offers_not_self", sql`(${t.upsellProductId} is null or ${t.upsellProductId} <> ${t.id}) and (${t.downsellProductId} is null or ${t.downsellProductId} <> ${t.id})`),
     check("products_amount_check", sql`${t.amount} between 100 and 100000000`),
     check("products_currency_check", sql`${t.currency} in ('INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD')`),
-    check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
+    check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')`),
+    // Subscriptions and instalments are Razorpay / Stripe only (docs/PAYMENTS.md "PayU, Cashfree and Instamojo").
+    check("products_recurring_provider_check", sql`${t.billing} = 'one_time' or ${t.provider} in ('razorpay', 'stripe')`),
     check("products_status_check", sql`${t.status} in ('active', 'archived')`),
     check("products_sales_role_check", sql`${t.salesRole} is null or ${t.salesRole} in ('l1', 'course', 'upsell', 'bump', 'subscription', 'other')`),
     check("products_gst_check", sql`(not ${t.gstApplicable} or ${t.currency} = 'INR') and (${t.hsnSac} is null or ${t.hsnSac} ~ '^[0-9]{4,8}$')`),
@@ -218,6 +221,10 @@ export const subscriptions = pgTable(
     pauseRequestedBy: uuid("pause_requested_by").references(() => profiles.id, { onDelete: "set null" }),
     pauseSentAt: timestamp("pause_sent_at", { withTimezone: true }),
     lastError: text("last_error"),
+    /** A payment failed: the course and community access it gave is paused until it's paid (docs/PAYMENTS.md "When a recurring payment fails"). */
+    accessPausedAt: timestamp("access_paused_at", { withTimezone: true }),
+    /** The provider's page for paying the failed charge (Stripe hosted invoice, Razorpay subscription link). */
+    payUrl: text("pay_url"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     ...timestamps,
@@ -237,6 +244,42 @@ export const subscriptions = pgTable(
     check("subscriptions_cancel_mode_check", sql`${t.cancelMode} is null or ${t.cancelMode} in ('now', 'period_end')`),
     check("subscriptions_trial_check", sql`${t.trialDays} is null or ${t.trialDays} between 1 and 365`),
     check("subscriptions_change_mode_check", sql`${t.changeMode} is null or ${t.changeMode} in ('now', 'cycle_end')`),
+    check("subscriptions_pay_url_check", sql`${t.payUrl} is null or (${t.payUrl} like 'https://%' and length(${t.payUrl}) <= 2000)`),
+  ],
+);
+
+/**
+ * A recurring charge (instalment or renewal) that failed at the provider (docs/PAYMENTS.md "When a recurring payment
+ * fails"). Written only by the server after a signed webhook; resolved when the subscription is paid again.
+ */
+export const subscriptionPaymentFailures = pgTable(
+  "subscription_payment_failures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    subscriptionId: uuid("subscription_id").notNull(),
+    contactId: uuid("contact_id"),
+    provider: text("provider").notNull(),
+    /** Stripe invoice id, or "pending:<Razorpay subscription id>:<payments made>". */
+    providerRef: text("provider_ref").notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    reason: text("reason"),
+    failedAt: timestamp("failed_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** The buyer was emailed the "Pay now" link. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "subscription_payment_failures_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "subscription_payment_failures_subscription_fk", columns: [t.subscriptionId, t.subAccountId], foreignColumns: [subscriptions.id, subscriptions.subAccountId] }).onDelete("cascade"),
+    unique("subscription_payment_failures_ref_key").on(t.subscriptionId, t.providerRef),
+    index("subscription_payment_failures_sub_account_idx").on(t.subAccountId, t.failedAt.desc()),
+    index("subscription_payment_failures_contact_idx").on(t.contactId),
+    check("subscription_payment_failures_amount_check", sql`${t.amount} >= 0`),
+    check("subscription_payment_failures_reason_check", sql`${t.reason} is null or length(${t.reason}) <= 500`),
+    check("subscription_payment_failures_ref_check", sql`length(${t.providerRef}) between 1 and 200`),
   ],
 );
 
@@ -252,7 +295,10 @@ export const orders = pgTable(
     amount: integer("amount").notNull(),
     currency: text("currency").notNull(),
     provider: text("provider").notNull(),
-    /** Razorpay payment link id or Stripe checkout session id. */
+    /**
+     * Razorpay payment link id, Stripe checkout session id, PayU transaction id (txnid), Cashfree link id or
+     * Instamojo payment request id.
+     */
     providerRef: text("provider_ref").notNull(),
     providerPaymentId: text("provider_payment_id"),
     status: text("status").notNull().default("pending"),

@@ -1,7 +1,15 @@
 import { billingEvery, formatMoney, PAYMENT_PROVIDERS, priceLabel, type getPublicProduct } from "@asr/core";
-import { CheckoutForm } from "@/components/checkout-form";
+import { CheckoutForm, type CheckoutHandoffPrefill } from "@/components/checkout-form";
+import type { CheckoutLook } from "@/lib/checkout-look";
 
 type PublicProduct = NonNullable<Awaited<ReturnType<typeof getPublicProduct>>>;
+
+/** What a buyer sees when the product can't be bought (getPublicProduct's `unavailable`). */
+const UNAVAILABLE: Record<NonNullable<PublicProduct["unavailable"]>, string> = {
+  no_gateway: "Payments aren't set up for this checkout yet, so it can't take orders right now. Please contact the business, or try again later.",
+  inactive: "This product isn't available for purchase right now.",
+  no_webhook: "This subscription can't be bought right now: the business still has to finish setting up its payments.",
+};
 
 /**
  * The checkout card: product, price (GST, trial, instalments) and the buyer form. Used by the public
@@ -10,20 +18,27 @@ type PublicProduct = NonNullable<Awaited<ReturnType<typeof getPublicProduct>>>;
 /** A payment option on the checkout (docs/PAYMENTS.md "Payment options"): each opens that product's own checkout. */
 export type CheckoutChoiceLink = { productId: string; label: string; price: string; current: boolean; href: string };
 
-export function CheckoutCard({
-  p,
-  couponParam = "",
-  back,
-  prefill,
-  choices = [],
-}: {
-  p: PublicProduct;
-  couponParam?: string;
-  back?: string;
-  prefill?: { name: string; email: string };
-  choices?: CheckoutChoiceLink[];
-}) {
-  const color = p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5";
+export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCountry, handoff, choices = [] }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; look?: CheckoutLook | null; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[] }) {
+  return (
+    <main className="min-h-screen bg-[var(--ck-bg,#f6f6f8)] px-4 py-10 text-[var(--ck-text,#0b0b10)] sm:py-16" style={look?.style}>
+      {look?.fontHrefs.map((href) => <link key={href} rel="stylesheet" href={href} precedence="default" />)}
+      {back ? (
+        <a href={back} className="mx-auto mb-3 block w-full max-w-md text-sm text-[var(--ck-back,rgb(0_0_0/0.6))] hover:underline">
+          ← Back
+        </a>
+      ) : null}
+      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} color={look?.color} phoneCountry={phoneCountry} handoff={handoff} choices={choices} />
+    </main>
+  );
+}
+
+/**
+ * The white checkout card on its own: the /pay page's, and the "Order form" page section's (`embedded`: a smaller
+ * product heading, as the page around it has its own).
+ */
+export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false, color: themeColor, phoneCountry, handoff, choices = [] }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean; color?: string; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[] }) {
+  // A funnel's checkout takes the funnel page's brand colour (lib/checkout-look.ts); otherwise the account's.
+  const color = themeColor ?? (p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5");
   const price = priceLabel(p.amount, p.currency, p.billing);
   // What each payment comes to: GST is added to exclusive prices.
   const charge = p.gst?.charge ?? p.amount;
@@ -46,17 +61,13 @@ export function CheckoutCard({
             note: `${p.billing.instalmentCount} payments of ${each} in all: one now, then ${every}. They're charged automatically.`,
           }
         : null;
+  const Title = embedded ? "h3" : "h1";
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
-      {back ? (
-        <a href={back} className="mx-auto mb-3 block w-full max-w-md text-sm text-black/60 hover:text-black">
-          ← Back
-        </a>
-      ) : null}
-      <div className="mx-auto w-full max-w-md rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
-        <p className="text-sm text-black/50">{p.businessName}</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight">{p.name}</h1>
-        {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-black/70">{p.description}</p> : null}
+    <>
+      <div data-checkout-panel={p.id} className="mx-auto w-full max-w-md rounded-[var(--ck-card-r,1.5rem)] bg-[var(--ck-surface,#fff)] p-6 text-left text-[var(--ck-text,#0b0b10)] shadow-sm ring-1 ring-[var(--ck-ring,rgb(0_0_0/0.05))] sm:p-8">
+        {embedded ? null : <p className="text-sm text-[var(--ck-muted,rgb(0_0_0/0.5))]">{p.businessName}</p>}
+        <Title className={embedded ? "text-xl font-bold tracking-tight" : "mt-1 text-2xl font-bold tracking-tight text-[var(--ck-heading,inherit)] [font-family:var(--ck-heading-font,inherit)]"}>{p.name}</Title>
+        {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-[var(--ck-muted,rgb(0_0_0/0.7))]">{p.description}</p> : null}
         {choices.length > 1 ? (
           <nav data-payment-options aria-label="How to pay" className="mt-5 grid gap-2">
             {choices.map((c) => (
@@ -72,7 +83,7 @@ export function CheckoutCard({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold">{c.label}</span>
-                  <span className="block text-sm text-black/60">{c.price}</span>
+                  <span className="block text-sm text-[var(--ck-muted,rgb(0_0_0/0.6))]">{c.price}</span>
                 </span>
               </a>
             ))}
@@ -82,7 +93,7 @@ export function CheckoutCard({
           <p className="mt-4 inline-block rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{p.trialDays}-day free trial</p>
         ) : null}
         <p className={p.billing.billing === "subscription" && p.trialDays > 0 ? "mt-2 text-3xl font-bold" : "mt-4 text-3xl font-bold"}>{price}</p>
-        {gstNote ? <p className="mt-1 text-sm text-black/60">{gstNote}</p> : null}
+        {gstNote ? <p className="mt-1 text-sm text-[var(--ck-muted,rgb(0_0_0/0.6))]">{gstNote}</p> : null}
         {p.stock && !p.stock.soldOut && p.stock.showLeft ? (
           <p data-stock-left className="mt-3 inline-block rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-800">
             Only {p.stock.left} left
@@ -90,7 +101,7 @@ export function CheckoutCard({
         ) : null}
         <div className="mt-6">
           {p.stock?.soldOut ? (
-            <p data-sold-out className="rounded-xl bg-black/5 p-5 text-center text-sm font-medium text-black/70">
+            <p data-sold-out className="rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] p-5 text-center text-sm font-medium text-[var(--ck-muted,rgb(0_0_0/0.7))]">
               Sold out. All {p.stock.limit} have been taken.
             </p>
           ) : p.ready ? (
@@ -107,13 +118,19 @@ export function CheckoutCard({
               recurringNote={recurring?.note}
               back={back}
               prefill={prefill}
+              phoneRequired={p.phoneRequired}
+              phoneCountry={phoneCountry}
+              handoff={handoff}
             />
           ) : (
-            <p className="rounded-xl bg-black/5 p-5 text-center text-sm text-black/60">This product isn't available for purchase right now.</p>
+            <p data-checkout-unavailable={p.unavailable ?? ""} className="rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] p-5 text-center text-sm text-[var(--ck-muted,rgb(0_0_0/0.6))]">
+              {UNAVAILABLE[p.unavailable ?? "inactive"]}
+            </p>
           )}
         </div>
-        <p className="mt-5 text-center text-xs text-black/40">Secure payment by {PAYMENT_PROVIDERS[p.provider]}</p>
+        {/* Only the gateway that will take the payment, and only once it's connected. */}
+        {p.ready ? <p className="mt-5 text-center text-xs text-[var(--ck-muted,rgb(0_0_0/0.4))]">Secure payment by {PAYMENT_PROVIDERS[p.provider]}</p> : null}
       </div>
-    </main>
+    </>
   );
 }
