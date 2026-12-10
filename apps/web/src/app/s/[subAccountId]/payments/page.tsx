@@ -528,6 +528,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       ) : (
                         <Badge tone={SUB_TONE[x.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[x.status as "active"] ?? x.status}</Badge>
                       )}
+                      {x.accessPausedAt ? (
+                        <span className="mt-1 block" data-access-paused="">
+                          <Badge tone="warning">Access paused</Badge>
+                        </span>
+                      ) : null}
                       {x.cancelAtPeriodEnd && live ? <span className="block text-xs text-muted">Cancels at period end</span> : null}
                       {x.changeProductId ? (
                         <span className="block text-xs text-muted">

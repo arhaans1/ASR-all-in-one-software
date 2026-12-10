@@ -29,7 +29,15 @@ vi.mock("@asr/core", async (importOriginal) => {
     listPaymentAccounts: async () => gateways,
     disconnectPaymentAccount: async (tx: string, _s: string, p: string) => (calls.push(`${tx}:disconnect:${p}`), (gateways = [])),
     deleteMetaDataset: async (tx: string, _s: string, id: string) => void calls.push(`${tx}:deleteDataset:${id}`),
-    listSubscriptions: async () => [{ id: "s1", productId: "p1", productName: "Club", contactId: "c1", provider: "razorpay", billing: "subscription", status: "past_due", amount: 99900, currency: "INR", interval: "month", intervalCount: 1, paidCount: 3, totalCount: null, trialEndsAt: null, currentPeriodEnd: new Date("2027-01-01T00:00:00Z"), cancelAtPeriodEnd: false, createdAt: new Date("2026-09-01T00:00:00Z") }],
+    listSubscriptions: async () => [{ id: "s1", productId: "p1", productName: "Club", contactId: "c1", provider: "razorpay", billing: "subscription", status: "past_due", amount: 99900, currency: "INR", interval: "month", intervalCount: 1, paidCount: 3, totalCount: null, trialEndsAt: null, currentPeriodEnd: new Date("2027-01-01T00:00:00Z"), cancelAtPeriodEnd: false, accessPausedAt: new Date("2026-12-01T00:00:00Z"), createdAt: new Date("2026-09-01T00:00:00Z") }],
+    listPaymentFailures: async (tx: string, _s: string, o: { id?: string; openOnly?: boolean }) => (
+      calls.push(`${tx}:failures:${o.id ?? "all"}:${o.openOnly ?? false}`),
+      inAccount
+        ? [{ id: "f1", subscriptionId: "s1", contactId: "c1", productName: "Club", provider: "razorpay", amount: 99900, currency: "INR", reason: null, failedAt: new Date("2026-12-01T00:00:00Z"), resolvedAt: null, emailedAt: null, subscriptionStatus: "past_due" }]
+        : []
+    ),
+    requestPaymentRetryEmail: async (tx: string, id: string) => (calls.push(`${tx}:retryEmail:${id}`), "f1"),
+    retryLink: (origin: string, id: string) => `${origin}/pay/retry/${id}.sig`,
   };
 });
 
@@ -86,6 +94,23 @@ describe("MCP payments management tools", () => {
     expect(await run("duplicate_product", { product_id: "p1" })).toMatchObject({ id: "p2", checkoutUrl: "https://crm.example.test/pay/p2" });
     const [s] = (await run("list_subscriptions", { limit: 50 })) as { price: unknown; statusLabel: string; payments: unknown }[];
     expect(s).toMatchObject({ price: { amount: 999, currency: "INR" }, statusLabel: "Payment failed", payments: { made: 3, of: null } });
+  });
+
+  it("lists failed payments and access paused, and resends the pay link only for this account's failures", async () => {
+    const run = setup();
+    const [s] = (await run("list_subscriptions", { limit: 50 })) as { accessPaused: boolean }[];
+    expect(s).toMatchObject({ accessPaused: true, accessPausedAt: "2026-12-01T00:00:00.000Z" });
+    const [f] = (await run("list_payment_failures", { open_only: true, limit: 50 })) as Record<string, unknown>[];
+    expect(f).toMatchObject({ id: "f1", amount: { amount: 999, currency: "INR" }, status: "unpaid", failedAt: "2026-12-01T00:00:00.000Z" });
+    expect(await run("send_payment_retry_link", { failure_id: "f1" })).toMatchObject({ status: "queued", failureId: "f1", payLink: "https://crm.example.test/pay/retry/s1.sig" });
+    expect(await run("send_payment_retry_link", { subscription_id: "s1" })).toMatchObject({ failureId: "f1" });
+    expect(calls).toEqual(["user:failures:all:true", "user:failures:f1:false", "user:retryEmail:f1", "user:failures:f1:false", "user:retryEmail:s1", "user:failures:f1:false"]);
+    await expect(run("send_payment_retry_link", {})).rejects.toThrow(/failure_id or subscription_id/);
+    inAccount = false;
+    calls.length = 0;
+    await expect(run("send_payment_retry_link", { failure_id: "f1" })).rejects.toThrow(/No failed payment/);
+    await expect(run("send_payment_retry_link", { subscription_id: "s1" })).rejects.toThrow(/No subscription/);
+    expect(calls.filter((c) => c.includes("retryEmail"))).toEqual([]);
   });
 
   it("disconnects a connected gateway only, and deletes datasets for admins", async () => {

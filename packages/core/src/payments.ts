@@ -1279,7 +1279,13 @@ export async function handlePaymentWebhook(
   if (event.kind === "subscription_trial") {
     await startTrial(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event.trialEnd, afterPaid);
   }
-  if (event.kind === "subscription_status") {
+  if (event.kind === "subscription_status" && event.failure) {
+    // A failed charge: recorded, the subscription goes past due and its access is paused until it's paid.
+    const f = event.failure;
+    await tx.execute(
+      sql`select app.subscription_payment_failed(${subAccountId}, ${provider}, ${event.providerSubscriptionId}, ${event.ourId}::uuid, ${f.ref}, ${f.amount}::int, ${f.reason}, ${f.payUrl})`,
+    );
+  } else if (event.kind === "subscription_status") {
     await tx.execute(
       sql`select app.subscription_status(${subAccountId}, ${provider}, ${event.providerSubscriptionId}, ${event.ourId}::uuid, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.cancelAtPeriodEnd})`,
     );
