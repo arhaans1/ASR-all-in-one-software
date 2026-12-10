@@ -19,7 +19,7 @@ export async function emailPortalLink(
 ): Promise<PortalLinkOutcome> {
   const t = await as((tx) => portalTarget(tx, subAccountId, target));
   if (!t) throw new UserFacingError("courseId" in target ? "That course wasn't found." : "That community wasn't found.");
-  if (t.problem) return { status: "blocked", reason: t.problem, message: portalLinkMessage("no_access", t.problem, email, opts.invite) };
+  if (t.problem) return { status: "blocked", reason: t.problem, message: portalLinkMessage("no_access", t.problem, opts.invite) };
   let status: PortalLinkResult;
   try {
     status = await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, opts.origin, {}, opts.invite ? { invite: t.name } : {}));
@@ -27,5 +27,5 @@ export async function emailPortalLink(
     console.error("portal link failed", error);
     status = "failed";
   }
-  return { status, reason: null, message: portalLinkMessage(status, null, email, opts.invite) };
+  return { status, reason: null, message: portalLinkMessage(status, null, opts.invite) };
 }

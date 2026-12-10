@@ -376,18 +376,19 @@ export async function portalTarget(tx: UserTx, subAccountId: string, target: { c
   return { name: m.name, problem: null };
 }
 
-/** The team-side message after adding someone or sending a link. */
-export function portalLinkMessage(result: PortalLinkResult, problem: string | null, email: string, invite: boolean) {
-  if (problem) return `${invite ? "Added, but no email was sent: " : "Not sent: "}${problem}`;
+/** The team-side message after adding someone or sending a link (never repeats the email: the list shows it). */
+export function portalLinkMessage(result: PortalLinkResult, problem: string | null, invite: boolean) {
+  const not = invite ? "Added, but no email was sent: " : "Not sent: ";
+  if (problem) return `${not}${problem}`;
   switch (result) {
     case "sent":
-      return invite ? `Added. ${email} got an email with a link that signs them in to the portal.` : `Sign-in link sent to ${email}.`;
+      return invite ? "Added. They got an email with a link that signs them in to the portal." : "Sign-in link sent.";
     case "no_access":
-      return `${invite ? "Added, but no email was sent: " : "Not sent: "}${email} has no active access in this account's portal.`;
+      return `${not}they have no active access in this account's portal.`;
     case "invalid":
-      return `${invite ? "Added, but no email was sent: " : "Not sent: "}that isn't a valid email address.`;
+      return `${not}that isn't a valid email address.`;
     default:
-      return `${invite ? "Added, but " : ""}the email couldn't be sent. Check Settings → Email (the failed message is in the contact's conversation).`;
+      return `${invite ? "Added, but t" : "T"}he email couldn't be sent. Check Settings → Email (the failed message is in the contact's conversation).`;
   }
 }
 
