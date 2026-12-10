@@ -69,6 +69,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     // People's own Google calendars (token swaps, free/busy and events go to the mock; the consent screen is stubbed by the tests).
     GOOGLE_OAUTH_CLIENT_ID: "e2e-google-client",
     GOOGLE_OAUTH_CLIENT_SECRET: "e2e-google-secret",
+    // These specs cover ASR's own Google app; Google Calendar through Composio is covered by packages/core/test/google-composio.test.ts.
+    GOOGLE_CALENDAR_VIA_COMPOSIO: "off",
     // Agencies paying ASR for their plan (subscriptions and payments go to the Razorpay mock; Checkout is stubbed by the tests).
     PLATFORM_RAZORPAY_KEY_ID: PLATFORM_RAZORPAY.keyId,
     PLATFORM_RAZORPAY_KEY_SECRET: PLATFORM_RAZORPAY.secret,
