@@ -4,7 +4,6 @@ import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { decryptSecret, encryptSecret } from "./ai";
 import { mediaPublicUrl } from "./ai-gen/images";
 import {
-  INTAKE_SECTIONS,
   INTAKE_UPLOAD_KINDS,
   INTAKE_UPLOADS,
   intakeProgress,
@@ -28,6 +27,7 @@ import { getCamInputs, patchCamInputs } from "./ai-gen/jobs";
 import { listSubAccountTeam } from "./team";
 import { MEDIA_MAX_BYTES, MEDIA_MIME, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_MIME } from "./media";
 import { connectPaymentAccount } from "./payments";
+import { accountIntakeForm } from "./delivery";
 
 export * from "./client-intake-form";
 
@@ -67,7 +67,9 @@ export async function getClientIntake(tx: UserTx, subAccountId: string): Promise
 }
 
 async function writeAnswers(tx: UserTx, scope: Scope, answers: IntakeAnswers, submit: boolean, saved: ClientIntake["secretsSaved"]) {
-  const completion = intakeProgress(answers, saved.map((s) => s.kind)).percent;
+  // The completion counts the questions of the account's own form (the agency's, docs/ONBOARDING-REVAMP.md §9).
+  const { sections } = await accountIntakeForm(tx, scope.subAccountId);
+  const completion = intakeProgress(answers, saved.map((s) => s.kind), sections).percent;
   const values = {
     answers,
     completion,
@@ -91,10 +93,25 @@ async function writeAnswers(tx: UserTx, scope: Scope, answers: IntakeAnswers, su
   }
 }
 
+/** The first problem with a section's answers, in words: which question, and what's wrong. */
+function intakeIssue(error: unknown, section: { fields: { key: string; label: string }[] }): string {
+  const issue = (error as { issues?: { path: (string | number)[]; message: string }[] }).issues?.[0];
+  const field = section.fields.find((f) => f.key === issue?.path[0]);
+  const message = issue?.message && !/^(Invalid|Expected)/.test(issue.message) ? issue.message : "check this answer";
+  return field ? `${field.label}: ${message}` : "Check your answers in this section.";
+}
+
 /** Saves one section's answers (merged over what's saved) and returns the new completion. */
 export async function saveIntakeSection(tx: UserTx, scope: Scope, sectionKey: string, values: unknown) {
-  if (!INTAKE_SECTIONS.some((s) => s.key === sectionKey)) throw new UserFacingError("Unknown section.");
-  const section = parseIntakeSection(sectionKey, values);
+  const { sections } = await accountIntakeForm(tx, scope.subAccountId);
+  if (!sections.some((s) => s.key === sectionKey)) throw new UserFacingError("Unknown section.");
+  let section: Record<string, unknown>;
+  try {
+    section = parseIntakeSection(sectionKey, values, sections);
+  } catch (error) {
+    if ((error as { name?: string }).name === "ZodError") throw new UserFacingError(intakeIssue(error, sections.find((s) => s.key === sectionKey)!));
+    throw error;
+  }
   if (typeof section.gstin === "string" && section.gstin) {
     const gstin = section.gstin.replace(/\s/g, "").toUpperCase();
     section.gstin = gstin;
@@ -211,8 +228,9 @@ export async function connectIntakeGateway(
  */
 export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise<string[]> {
   const intake = await getClientIntake(tx, subAccountId);
-  const uploaded = [...new Set((await listIntakeUploads(tx, subAccountId)).map((u) => u.kind))];
-  const want = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", uploaded);
+  const [uploads, form] = await Promise.all([listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId)]);
+  const uploaded = [...new Set(uploads.map((u) => u.kind))];
+  const want = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", uploaded, form.sections);
   if (!want.length) return [];
   const tasks = await tx
     .select({ id: projectTasks.id, key: projectTasks.taskKey })
@@ -338,14 +356,14 @@ export type IntakeOverview = {
 };
 
 export async function getIntakeOverview(tx: UserTx, subAccountId: string): Promise<IntakeOverview> {
-  const [intake, uploads, canViewSecrets] = await Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), canViewIntakeSecrets(tx, subAccountId)]);
+  const [intake, uploads, canViewSecrets, form] = await Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), canViewIntakeSecrets(tx, subAccountId), accountIntakeForm(tx, subAccountId)]);
   const saved = intake.secretsSaved.map((s) => s.kind);
   return {
     status: intake.status,
     completion: intake.completion,
     submittedAt: intake.submittedAt,
     updatedAt: intake.updatedAt,
-    sections: intakeAnswersView(intake.answers, saved),
+    sections: intakeAnswersView(intake.answers, saved, form.sections),
     secretsSaved: intake.secretsSaved,
     uploads,
     canViewSecrets,

@@ -1,6 +1,6 @@
 {
-  "id": "64ce9419-791b-406c-be93-94fa727bcb5a",
-  "prevId": "a2938121-ba9c-4619-99ae-57918443276b",
+  "id": "c3befa27-f448-4b42-b193-c4e05b030ab7",
+  "prevId": "501070cc-4e76-4f94-a9f6-e0662dc48741",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5499,168 +5499,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.page_versions": {
-      "name": "page_versions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "page_id": {
-          "name": "page_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content": {
-          "name": "content",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "saved_at": {
-          "name": "saved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "page_versions_page_idx": {
-          "name": "page_versions_page_idx",
-          "columns": [
-            {
-              "expression": "page_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "page_versions_sub_account_idx": {
-          "name": "page_versions_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "page_versions_created_by_profiles_id_fk": {
-          "name": "page_versions_created_by_profiles_id_fk",
-          "tableFrom": "page_versions",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "tableTo": "profiles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        },
-        "page_versions_sub_account_fk": {
-          "name": "page_versions_sub_account_fk",
-          "tableFrom": "page_versions",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "tableTo": "sub_accounts",
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "page_versions_page_fk": {
-          "name": "page_versions_page_fk",
-          "tableFrom": "page_versions",
-          "columnsFrom": [
-            "page_id",
-            "sub_account_id"
-          ],
-          "tableTo": "pages",
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "page_versions_kind_check": {
-          "name": "page_versions_kind_check",
-          "value": "\"page_versions\".\"kind\" in ('save', 'publish', 'restore')"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.page_visits": {
@@ -30911,6 +30749,399 @@
         "goals_status_check": {
           "name": "goals_status_check",
           "value": "\"goals\".\"status\" in ('active', 'archived')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.doc_versions": {
+      "name": "doc_versions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "doc_id": {
+          "name": "doc_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "html": {
+          "name": "html",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "doc_versions_doc_idx": {
+          "name": "doc_versions_doc_idx",
+          "columns": [
+            {
+              "expression": "doc_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "doc_versions_created_by_profiles_id_fk": {
+          "name": "doc_versions_created_by_profiles_id_fk",
+          "tableFrom": "doc_versions",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "tableTo": "profiles",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "doc_versions_sub_account_fk": {
+          "name": "doc_versions_sub_account_fk",
+          "tableFrom": "doc_versions",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "tableTo": "sub_accounts",
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "doc_versions_doc_fk": {
+          "name": "doc_versions_doc_fk",
+          "tableFrom": "doc_versions",
+          "columnsFrom": [
+            "doc_id",
+            "sub_account_id"
+          ],
+          "tableTo": "docs",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "doc_versions_size_check": {
+          "name": "doc_versions_size_check",
+          "value": "octet_length(\"doc_versions\".\"html\") <= 2000000"
+        },
+        "doc_versions_label_check": {
+          "name": "doc_versions_label_check",
+          "value": "\"doc_versions\".\"label\" is null or length(\"doc_versions\".\"label\") between 1 and 100"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.docs": {
+      "name": "docs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "folder_id": {
+          "name": "folder_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "library_folder": {
+          "name": "library_folder",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Untitled document'"
+        },
+        "html": {
+          "name": "html",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'editor'"
+        },
+        "original_path": {
+          "name": "original_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "original_name": {
+          "name": "original_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "docs_sub_account_idx": {
+          "name": "docs_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "docs_folder_idx": {
+          "name": "docs_folder_idx",
+          "columns": [
+            {
+              "expression": "folder_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "docs_created_by_profiles_id_fk": {
+          "name": "docs_created_by_profiles_id_fk",
+          "tableFrom": "docs",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "tableTo": "profiles",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "docs_updated_by_profiles_id_fk": {
+          "name": "docs_updated_by_profiles_id_fk",
+          "tableFrom": "docs",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "tableTo": "profiles",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "docs_sub_account_fk": {
+          "name": "docs_sub_account_fk",
+          "tableFrom": "docs",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "tableTo": "sub_accounts",
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "docs_id_sub_key": {
+          "name": "docs_id_sub_key",
+          "columns": [
+            "id",
+            "sub_account_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "docs_title_check": {
+          "name": "docs_title_check",
+          "value": "length(btrim(\"docs\".\"title\")) between 1 and 200"
+        },
+        "docs_size_check": {
+          "name": "docs_size_check",
+          "value": "octet_length(\"docs\".\"html\") <= 2000000 and octet_length(\"docs\".\"text\") <= 1000000"
+        },
+        "docs_source_check": {
+          "name": "docs_source_check",
+          "value": "\"docs\".\"source\" in ('editor', 'markdown', 'html', 'docx', 'google_doc')"
+        },
+        "docs_library_folder_check": {
+          "name": "docs_library_folder_check",
+          "value": "\"docs\".\"library_folder\" is null or \"docs\".\"library_folder\" ~ '^[a-z_]{1,40}$'"
+        },
+        "docs_original_check": {
+          "name": "docs_original_check",
+          "value": "(\"docs\".\"original_path\" is null) = (\"docs\".\"original_name\" is null) and (\"docs\".\"original_path\" is null or split_part(\"docs\".\"original_path\", '/', 1) = \"docs\".\"sub_account_id\"::text)"
+        },
+        "docs_revision_check": {
+          "name": "docs_revision_check",
+          "value": "\"docs\".\"revision\" >= 1"
         }
       },
       "isRLSEnabled": false

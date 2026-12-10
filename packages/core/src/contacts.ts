@@ -1,4 +1,4 @@
-import { contactNotes, contacts, opportunities, profiles, type UserTx } from "@asr/db";
+import { contactNotes, contacts, customObjectRecordContacts, customObjectRecords, opportunities, profiles, type UserTx } from "@asr/db";
 import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
@@ -130,6 +130,19 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
     if (d.status) conds.push(sql`o.status = ${d.status}`);
     const exists = sql`exists (select 1 from ${opportunities} o where ${sql.join(conds, sql` and `)})`;
     filters.push(d.none ? sql`not ${exists}` : exists);
+  }
+  if (opts.record) {
+    // Records the person can see (row-level security: Contacts module); a field condition needs both key and value.
+    const r = opts.record;
+    const conds: SQL[] = [sql`l.contact_id = ${contacts.id}`, sql`cr.object_id = ${r.objectId}`];
+    if (r.key && r.value) {
+      if (r.key === "$name") conds.push(sql`lower(btrim(cr.name)) = lower(${r.value})`);
+      else
+        conds.push(sql`(lower(btrim(cr.values ->> ${r.key})) = lower(${r.value}) or (jsonb_typeof(cr.values -> ${r.key}) = 'array'
+          and exists (select 1 from jsonb_array_elements_text(cr.values -> ${r.key}) e where lower(e) = lower(${r.value}))))`);
+    }
+    const exists = sql`exists (select 1 from ${customObjectRecordContacts} l join ${customObjectRecords} cr on cr.id = l.record_id where ${sql.join(conds, sql` and `)})`;
+    filters.push(r.none ? sql`not ${exists}` : exists);
   }
   for (const c of opts.fields ?? []) {
     const v = fieldValue(c.key);
@@ -341,13 +354,15 @@ export async function listNotes(tx: UserTx, subAccountId: string, contactId: str
       id: contactNotes.id,
       body: contactNotes.body,
       createdAt: contactNotes.createdAt,
+      pinnedAt: contactNotes.pinnedAt,
       authorName: profiles.fullName,
       authorEmail: profiles.email,
     })
     .from(contactNotes)
     .leftJoin(profiles, eq(profiles.id, contactNotes.authorUserId))
     .where(and(eq(contactNotes.subAccountId, subAccountId), eq(contactNotes.contactId, contactId)))
-    .orderBy(descNullsLast(contactNotes.createdAt));
+    // Pinned notes first (most recently pinned on top), then the rest, newest first.
+    .orderBy(sql`${contactNotes.pinnedAt} desc nulls last`, descNullsLast(contactNotes.createdAt));
 }
 
 // ── Do not disturb ──────────────────────────────────────────────────────────────────

@@ -57,11 +57,17 @@ export async function listSnapshots(tx: UserTx, agencyId: string) {
     refreshed_at: string | null;
     /** Client accounts with copies from this template (made or loaded from it). */
     accounts: number;
+    /** The share link's token while the link is on (docs/HIERARCHY.md "Share links"). */
+    share_token: string | null;
+    shared_at: string | null;
+    /** Imported from another agency's link: "<template> · <agency>". */
+    imported_from: string | null;
   }>(sql`
     select s.id, s.name, s.description, sa.name as source_name, (sa.id is not null and sa.deleted_at is null) as source_live, s.counts, s.created_at,
       (select count(*)::int from public.plans p where p.snapshot_id = s.id) as plans, s.version, s.refreshed_at,
       (select count(distinct c.sub_account_id)::int from public.snapshot_copies c join public.sub_accounts x on x.id = c.sub_account_id and x.deleted_at is null
-        where c.snapshot_id = s.id) as accounts
+        where c.snapshot_id = s.id) as accounts,
+      s.share_token, s.shared_at, s.imported_from
     from public.snapshots s left join public.sub_accounts sa on sa.id = s.source_sub_account_id
     where s.agency_id = ${agencyId}::uuid and s.deleted_at is null order by s.created_at desc`);
 }
@@ -105,6 +111,44 @@ export const captureSnapshot = (tx: UserTx, agencyId: string, input: z.input<typ
  */
 export const loadSnapshot = (tx: UserTx, snapshotId: string, subAccountId: string) =>
   templateGuarded(async () => (await tx.execute<{ counts: Record<string, number> }>(sql`select app.load_snapshot(${snapshotId}::uuid, ${subAccountId}::uuid) as counts`))[0]!.counts ?? {});
+/**
+ * Share links (docs/HIERARCHY.md "Share links"; GoHighLevel's snapshot share links). Turning a link on makes a new one
+ * (an old link stops working); off stops it. Returns the token, or null when off.
+ */
+export const shareSnapshot = (tx: UserTx, snapshotId: string, on: boolean) =>
+  templateGuarded(async () => (await tx.execute<{ token: string | null }>(sql`select app.share_snapshot(${snapshotId}::uuid, ${on}) as token`))[0]?.token ?? null);
+
+export const SHARE_TOKEN = /^[0-9a-f]{64}$/;
+export type SharedTemplate = { name: string; description: string | null; counts: Record<string, number>; agency_name: string; shared_at: string };
+
+/** What a share link holds (name, what's in it, who shared it), or null when the link doesn't work. */
+export async function sharedTemplateInfo(tx: UserTx, token: string): Promise<SharedTemplate | null> {
+  if (!SHARE_TOKEN.test(token)) return null;
+  const [row] = await tx.execute<SharedTemplate>(sql`select * from app.snapshot_share_info(${token})`);
+  return row ?? null;
+}
+
+/**
+ * Imports a copy of a shared template into the agency's Templates. Secrets are left out (webhook secrets, custom
+ * webhook header values, custom values' values). Returns the new template's id.
+ */
+export const importSharedSnapshot = (tx: UserTx, token: string, agencyId: string) => {
+  if (!SHARE_TOKEN.test(token)) throw new UserFacingError("That isn't a template share link.");
+  return templateGuarded(async () => (await tx.execute<{ id: string }>(sql`select app.import_shared_snapshot(${token}, ${agencyId}::uuid) as id`))[0]!.id);
+};
+
+/** The agencies the signed-in person can import a shared template into (they manage templates there). */
+export const templateImportAgencies = (tx: UserTx) =>
+  tx.execute<{ id: string; name: string }>(sql`
+    select a.id, a.name from public.agencies a
+    where a.deleted_at is null and (app.is_platform_owner() or app.can_agency(a.id, 'snapshots.manage')) order by a.name limit 200`);
+
+/** Takes the token out of a pasted share link (or the token itself). */
+export function shareTokenFrom(raw: string): string | null {
+  const m = /([0-9a-f]{64})/i.exec(raw.trim());
+  return m ? m[1]!.toLowerCase() : null;
+}
+
 export const deleteSnapshot = (tx: UserTx, snapshotId: string) => templateGuarded(async () => void (await tx.execute(sql`select app.delete_snapshot(${snapshotId}::uuid)`)));
 export const setPlanSnapshot = (tx: UserTx, planId: string, snapshotId: string | null) =>
   templateGuarded(async () => void (await tx.execute(sql`select app.set_plan_snapshot(${planId}::uuid, ${snapshotId}::uuid)`)));
@@ -119,6 +163,8 @@ export const onboardInput = z.object({
   snapshotId: optionalId,
   ownerEmail: z.preprocess((v) => (v === "" ? null : v), z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")).nullable().default(null)),
   ownerName: z.string().trim().max(100).optional(),
+  /** Managed by the agency (default) or self-managed by the client (docs/ONBOARDING-REVAMP.md §6). */
+  management: z.enum(["managed", "self"]).default("managed"),
 });
 
 export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAccountId: string | null; invitationId: string | null; token: string | null };
@@ -127,11 +173,15 @@ export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAcc
 export async function onboardClient(tx: UserTx, agencyId: string, input: z.input<typeof onboardInput>): Promise<OnboardResult> {
   const d = onboardInput.parse(input);
   const invite = d.ownerEmail ? newInviteToken() : null;
+  // The new account's type, read by the sub_accounts insert trigger (0505) so a self-managed account never gets the
+  // agency's fixed Library folders; cleared again afterwards (a failure rolls the whole transaction back).
+  await tx.execute(sql`select set_config('app.new_account_management', ${d.management}, true)`);
   const r = await templateGuarded(async () =>
     (await tx.execute<{ r: { status: OnboardResult["status"]; sub_account_id?: string; invitation_id?: string } }>(sql`
       select app.onboard_client(${agencyId}::uuid, ${d.name}, ${d.timezone}, ${d.kind}, ${d.planId}::uuid, ${d.snapshotId}::uuid,
         ${d.ownerEmail}, ${d.ownerName ?? null}, ${invite?.hash ?? null}) as r`))[0]!.r,
   );
+  await tx.execute(sql`select set_config('app.new_account_management', '', true)`);
   return { status: r.status, subAccountId: r.sub_account_id ?? null, invitationId: r.invitation_id ?? null, token: r.invitation_id ? (invite?.token ?? null) : null };
 }
 

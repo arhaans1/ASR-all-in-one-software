@@ -11,7 +11,7 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setEnrollmentAction, studentLinkAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
@@ -264,9 +264,16 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     <td className={`${table.td} text-muted`}>{zoneTime(s.enrolledAt, ctx.subAccount.timezone, DATE)}</td>
                     <td className={`${table.td} text-muted`}>{s.lastSeenAt ? zoneTime(s.lastSeenAt, ctx.subAccount.timezone, DATE) : "—"}</td>
                     <td className={`${table.td} text-right`}>
-                      <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
-                        <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
-                      </ActionForm>
+                      <div className="flex flex-wrap items-start justify-end gap-1">
+                        {s.status === "active" && s.email ? (
+                          <ActionForm action={studentLinkAction.bind(null, subAccountId, courseId, s.email)}>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${s.name}`}>Send sign-in link</SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                        <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
+                          <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
+                        </ActionForm>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -277,15 +284,20 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             <Card>
               <CardHeader title="Add a student" description="Creates the contact if they're new." />
               <CardBody>
+                {course.status === "published" ? null : <p className="mb-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-ink">This course is a draft, so students can't open it and no invite is sent. Publish it in Settings first.</p>}
                 <ActionForm action={enrollAction.bind(null, subAccountId, courseId)} resetOnSuccess className="space-y-3">
                   <Field label="Email" name="email" type="email" required />
                   <Field label="Name" name="name" hint="optional" />
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="invite" defaultChecked className="mt-0.5 size-4" />
+                    <span>Send them a sign-in link<span className="block text-xs text-muted">Sent from this account, with a link that works for 7 days.</span></span>
+                  </label>
                   <SubmitButton size="sm">Give access</SubmitButton>
                 </ActionForm>
               </CardBody>
             </Card>
             <Card>
-              <CardHeader title="Student portal" description="Students enter their email here to get a sign-in link." />
+              <CardHeader title="Student portal" description="Where students sign in: they enter their email and get a sign-in link." />
               <CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} qrName="Course portal" /></CardBody>
             </Card>
           </div>

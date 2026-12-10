@@ -73,7 +73,8 @@ describe("all templates (data)", () => {
           expect(new Set(built.steps.map((s) => s.id)).size, `${tpl!.type} ${wf.key} ids`).toBe(built.steps.length);
           for (const s of built.steps) {
             expect(stepSchema.safeParse(s).success, `${tpl!.type} ${wf.key} ${s.id}`).toBe(true);
-            if (s.type === "send_email") expect(s.body.startsWith("[EDIT]")).toBe(true);
+            // Lead generation's delivery email is ready to send as it is (the funnel can go live straight away).
+            if (s.type === "send_email" && !(tpl!.type === "lead_gen" && s.id === "lg-email")) expect(s.body.startsWith("[EDIT]"), `${tpl!.type} ${s.id}`).toBe(true);
           }
           if (whatsappChannel === "none") expect(built.steps.map((s) => s.type)).not.toContain("send_whatsapp");
         }
@@ -332,6 +333,8 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
     const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
     const formId = f.forms[0]!.id;
+    // The owner has replaced the [EDIT] copy (messages still marked [EDIT] are skipped, see automation-placeholder.test.ts).
+    await t.admin.update(workflows).set({ steps: sql`replace(${workflows.steps}::text, '[EDIT] ', '')::jsonb` }).where(inArray(workflows.id, f.workflows.map((w) => w.id)));
     await leadChecksOff(t.admin);
     await withAnon(t.admin, (tx) => submitForm(tx, formId, { name: "Neha", phone: "98765 43210", email: "neha@example.com", consent: "yes" }, {}));
     const before = mails.length;

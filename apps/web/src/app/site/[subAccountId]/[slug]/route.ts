@@ -1,8 +1,12 @@
-import { buildTrackingParts, decodeFields, FORMS_SCRIPT_TAG, usesFormsScript, getPublishedPageForVisitor, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, publishedPageTracking, renderSiteHtml, THANK_YOU_PARAM, thankYouPixelEvent, trackerScript, TRACKING_HEADER } from "@asr/core";
+import { decodeFields, getPublishedPageForVisitor, openVslWatch, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
+import { pageSlugRedirect } from "@asr/core/domains";
 import { NOT_FOUND_PAGE_HEADER } from "@asr/core/site-redirects";
 import { getDatabase, withAnon, withService } from "@asr/db";
-import { isOwnClientDomain, requestHost } from "@/lib/hosts";
+import { onClientDomain } from "@/lib/cdn-internal";
+import { isAppHost, requestHost } from "@/lib/hosts";
+import { litePageDocument } from "@/lib/page-lite-document";
 import { siteHeaders } from "@/lib/site-html";
+import { siteHtmlDocument } from "@/lib/site-page-html";
 
 export const dynamic = "force-dynamic";
 
@@ -13,34 +17,49 @@ export const dynamic = "force-dynamic";
  * verified domain the sandbox keeps the page's origin so tracking cookies work; on the app's
  * addresses it stays opaque. After a payment (?asr_ty=<signed reference>) the Pixel also fires the browser
  * Purchase / Subscribe / StartTrial with the server event's id (docs/FUNNELS.md "Meta events").
+ *
+ * Rendered for each visit: the app's addresses, split tests, thank-you pages and domain 404 pages. Plain visits to a
+ * client's domain come from the edge cache instead (/cdn/html, docs/FUNNELS.md "Speed").
+ *
+ * Pages built from sections that can be light (lib/page-lite-document.ts) come here too for a visit of their own (a split
+ * test, a thank-you page, a paid video's watch link): the proxy sends them here instead of the Next.js page /p.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ subAccountId: string; slug: string }> }) {
+  const started = performance.now();
   const { subAccountId, slug } = await params;
   const fields = decodeFields(request.headers.get(TRACKING_HEADER));
   // A running split test shows this visitor their variant at this address (docs/FUNNELS.md "A/B tests").
   const page = await withAnon(getDatabase(), (tx) => getPublishedPageForVisitor(tx, subAccountId, slug, fields.visitor_id)).catch(() => null);
-  if (!page?.content.html) return new Response("<!doctype html><title>Not found</title><p>This page isn't available.</p>", { status: 404, headers: siteHeaders() });
-  const ref = new URL(request.url).searchParams.get(THANK_YOU_PARAM);
-  const [clientDomain, tracking, paid] = await Promise.all([
-    isOwnClientDomain(requestHost(request.headers), subAccountId),
+  const pageMs = performance.now() - started;
+  if (!page) {
+    // An old address (the proxy usually answers these first, with a 308, but it keeps a page's kind for a few seconds).
+    const to = await withAnon(getDatabase(), (tx) => pageSlugRedirect(tx, subAccountId, slug)).catch(() => null);
+    if (to) return new Response(null, { status: 308, headers: { location: onClientDomain(request.headers, subAccountId) ? `/${to}` : `/p/${subAccountId}/${to}`, "cache-control": "no-store" } });
+    return new Response("<!doctype html><title>Not found</title><p>This page isn't available.</p>", { status: 404, headers: siteHeaders() });
+  }
+  const query = new URL(request.url).searchParams;
+  const ref = query.get(THANK_YOU_PARAM);
+  // The proxy marks visits on the client's own domain (no second domain lookup here).
+  const clientDomain = onClientDomain(request.headers, subAccountId);
+  // Shown as the domain's 404 page (set by the proxy only): still a 404, kept out of search results.
+  const notFound = request.headers.get(NOT_FOUND_PAGE_HEADER) === `${subAccountId}/${slug}`;
+  if (!page.content.html) {
+    // A paid VSL watch page: the buyer (thank-you reference after paying) or their own watch link (?v=) may play it.
+    const vsl = page.content.sections.some((s) => s.type === "vsl_watch")
+      ? await openVslWatch((fn) => withService(getDatabase(), fn), page.id, { watch: query.get(VSL_WATCH_PARAM), thankYou: ref }).catch(() => null)
+      : null;
+    const doc = await litePageDocument({ subAccountId, page, clientDomain, fields, thankYou: ref, vsl: vsl ? { pageId: page.id, ...vsl } : null, appHost: isAppHost(requestHost(request.headers)), noindex: notFound });
+    const timing = `page;dur=${Math.round(pageMs)}, total;dur=${Math.round(performance.now() - started)};desc="rendered for this visit"`;
+    return new Response(doc, {
+      status: notFound ? 404 : 200,
+      headers: { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "cache-control": "no-store", "server-timing": timing, "x-asr-cache": "BYPASS" },
+    });
+  }
+  const [tracking, paid] = await Promise.all([
     withAnon(getDatabase(), (tx) => publishedPageTracking(tx, page.id)).catch(() => null),
     ref ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), ref, subAccountId).catch(() => null) : null,
   ]);
-  let withCode = injectTrackingIntoHtml(renderSiteHtml(page.content.html, page.id), buildTrackingParts(tracking, page.content, paid ? [paid] : []));
-  // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
-  if (clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
-  // Shown as the domain's 404 page (set by the proxy only): still a 404, kept out of search results.
-  const notFound = request.headers.get(NOT_FOUND_PAGE_HEADER) === `${subAccountId}/${slug}`;
-  if (notFound || page.content.seo?.noindex) withCode = addToHead(withCode, '<meta name="robots" content="noindex">');
-  // The native tracker goes first in <head> (it fills every form's tracking inputs), then the Pixel and custom code.
-  // Custom forms, pop-up buttons and embeds (docs/CUSTOM-PAGES.md) get the forms script, right after the tracker.
-  const tracker = trackerScript(fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names });
-  const html = injectTrackerIntoHtml(withCode, usesFormsScript(page.content.html) ? `${tracker}\n${FORMS_SCRIPT_TAG}` : tracker);
-  return new Response(html, { status: notFound ? 404 : 200, headers: siteHeaders({}, { clientDomain }) });
-}
-
-/** Puts a tag at the start of <head> (or of the document when it has none). */
-function addToHead(html: string, tag: string) {
-  const head = /<head(?:\s[^>]*)?>/i.exec(html);
-  return head ? html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length) : tag + html;
+  const html = await siteHtmlDocument({ page, tracking, paid, clientDomain, notFound, fields });
+  const timing = `page;dur=${Math.round(pageMs)}, tracking;dur=${Math.round(performance.now() - started - pageMs)}, total;dur=${Math.round(performance.now() - started)};desc="rendered for this visit"`;
+  return new Response(html, { status: notFound ? 404 : 200, headers: siteHeaders({ "server-timing": timing, "x-asr-cache": "BYPASS" }, { clientDomain }) });
 }

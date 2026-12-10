@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge, Button, cn, formatMoney, Input, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { zoneTime } from "@/lib/zone-time";
+import { LostReasonList } from "./lost-reasons";
 import { bulkDealEnrollAction, bulkDealOwnerAction, bulkDealTagAction, bulkDeleteDealsAction, bulkUpdateDealsAction } from "./actions";
 
 type SortKey = "title" | "contact" | "stage" | "value" | "owner" | "updated" | "created";
@@ -61,6 +62,8 @@ export function DealTable({
   people = [],
   knownTags = [],
   workflows = [],
+  lostReasons = [],
+  filtered = false,
 }: {
   subAccountId: string;
   stages: BoardStage[];
@@ -73,6 +76,10 @@ export function DealTable({
   knownTags?: string[];
   /** Active automations the person can add contacts to (empty without "Edit automations"). */
   workflows?: { value: string; label: string }[];
+  /** The account's past lost reasons, suggested in "Mark lost". */
+  lostReasons?: string[];
+  /** Filters are narrowing the deals (for the empty message). */
+  filtered?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "updated", desc: true });
@@ -80,6 +87,7 @@ export function DealTable({
   const [shown, setShown] = useState(PAGE);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tagging, setTagging] = useState(false);
+  const [markingLost, setMarkingLost] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const all = useMemo<Row[]>(
@@ -180,7 +188,8 @@ export function DealTable({
             disabled={pending}
             onChange={(e) => {
               const next = e.target.value as DealStatus;
-              if (next) run(() => bulkUpdateDealsAction(subAccountId, ids, { status: next }));
+              if (next === "lost") setMarkingLost(true);
+              else if (next) run(() => bulkUpdateDealsAction(subAccountId, ids, { status: next }));
             }}
             className="h-8 w-auto py-0 text-sm"
           >
@@ -297,7 +306,7 @@ export function DealTable({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={COLUMNS.length + 1} className="px-3 py-10 text-center text-muted">
-                  {q.trim() ? "No deals match your search." : `No ${STATUS_LABEL[status].toLowerCase()} deals in this pipeline.`}
+                  {q.trim() ? "No deals match your search." : filtered ? "No deals match your filters." : `No ${STATUS_LABEL[status].toLowerCase()} deals in this pipeline.`}
                 </td>
               </tr>
             ) : null}
@@ -334,6 +343,17 @@ export function DealTable({
           </Button>
         </div>
       </Dialog>
+      <MarkLostDialog
+        open={markingLost}
+        onOpenChange={setMarkingLost}
+        count={selected.size}
+        reasons={lostReasons}
+        pending={pending}
+        onSubmit={(lostReason) => {
+          setMarkingLost(false);
+          run(() => bulkUpdateDealsAction(subAccountId, ids, { status: "lost", ...(lostReason ? { lostReason } : {}) }));
+        }}
+      />
       <TagContactsDialog
         open={tagging}
         onOpenChange={setTagging}
@@ -408,6 +428,64 @@ function TagContactsDialog({
           </Button>
           <Button type="submit" disabled={!t || pending}>
             Add tag
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** "Mark lost" from the bulk bar: an optional reason for every selected deal, with the account's past reasons offered. */
+function MarkLostDialog({
+  open,
+  onOpenChange,
+  count,
+  reasons,
+  pending,
+  onSubmit,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  count: number;
+  reasons: string[];
+  pending: boolean;
+  onSubmit: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) setReason("");
+      }}
+      title={`Mark ${count} ${count === 1 ? "deal" : "deals"} lost`}
+      description="The reason is saved on each deal and counted in the Deals closed report. Leave it empty to skip."
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit(reason.trim());
+        }}
+        className="space-y-4"
+      >
+        <Input autoFocus list="bulk-lost-reasons" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Budget, timing, chose a competitor…" aria-label="Why were they lost?" maxLength={500} />
+        <LostReasonList id="bulk-lost-reasons" reasons={reasons} />
+        {reasons.length ? (
+          <div className="flex flex-wrap gap-1.5">
+            {reasons.slice(0, 8).map((r) => (
+              <button key={r} type="button" onClick={() => setReason(r)} className={cn("rounded-md", reason === r && "ring-2 ring-brand")}>
+                <Badge>{r}</Badge>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending}>
+            Mark lost
           </Button>
         </div>
       </form>

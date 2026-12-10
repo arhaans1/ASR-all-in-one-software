@@ -14,6 +14,9 @@ export function EmbedHeight({
   popupHeader = null,
   font = null,
   fontHref = null,
+  headingFont = null,
+  headingFontHref = null,
+  radius = null,
 }: {
   formId: string;
   background?: string | null;
@@ -22,6 +25,11 @@ export function EmbedHeight({
   popupHeader?: PopupHeader | null;
   font?: string | null;
   fontHref?: string | null;
+  /** In a pop-up: the header title's font (the form theme's heading font) and its stylesheet. */
+  headingFont?: string | null;
+  headingFontHref?: string | null;
+  /** In a pop-up: the box's corner radius in px (from the form theme's radius). */
+  radius?: number | null;
 }) {
   const header = popupHeader ? JSON.stringify(popupHeader) : null;
   useEffect(() => {
@@ -31,7 +39,7 @@ export function EmbedHeight({
       const height = Math.ceil(document.documentElement.scrollHeight);
       if (Math.abs(height - last) < 2) return;
       last = height;
-      window.parent.postMessage({ type: "asr:form:height", formId, height, background, text, popup: header ? JSON.parse(header) : null, font, fontHref }, "*");
+      window.parent.postMessage({ type: "asr:form:height", formId, height, background, text, popup: header ? JSON.parse(header) : null, font, fontHref, headingFont, headingFontHref, radius }, "*");
     };
     send();
     const ro = new ResizeObserver(send);
@@ -45,6 +53,6 @@ export function EmbedHeight({
       ro.disconnect();
       document.removeEventListener("keydown", onKey);
     };
-  }, [formId, background, text, header, font, fontHref]);
+  }, [formId, background, text, header, font, fontHref, headingFont, headingFontHref, radius]);
   return null;
 }

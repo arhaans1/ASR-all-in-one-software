@@ -20,7 +20,7 @@ const AB_PERCENTS = [10, 20, 30, 40, 50, 100];
 const AB_HOURS = [1, 2, 4, 8, 12, 24, 48, 72];
 const newAbTest = (): AbTest => ({ subject: "", body: "", testPercent: 20, winnerBy: "opens", waitHours: 4 });
 
-type B = { abTest: AbTest | null; id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null } };
+type B = { abTest: AbTest | null; id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null; contactIds?: string[] | null } };
 
 function TagPicker({ label, value, onChange, all }: { label: string; value: string[]; onChange: (v: string[]) => void; all: string[] }) {
   const [draft, setDraft] = useState("");
@@ -112,7 +112,8 @@ export function BroadcastEditor({
     });
   };
   const resend = b.audience.resend ?? null;
-  const narrowed = !!(b.audience.smartListId || resend);
+  const picked = b.audience.contactIds ?? null;
+  const narrowed = !!(b.audience.smartListId || resend || picked);
   const setAudienceChannel = (channel: "email" | "whatsapp") => {
     const next = { ...b, channel, template: channel === "whatsapp" ? (b.template ?? emptyTemplateValue) : b.template };
     setB(next);
@@ -198,7 +199,7 @@ export function BroadcastEditor({
           <CardBody className="space-y-4">
             <div><Label htmlFor="subj">Subject</Label><Input id="subj" value={b.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="20% off whitening this Diwali, {{contact.first_name | friend}}" /></div>
             {b.design ? (
-              <EmailDesigner value={b.design} onChange={(design) => set({ design })} subject={b.subject} templates={{ subAccountId, onSubject: (subject) => set({ subject }), onTemplate: (templateId) => set({ templateId }) }} />
+              <EmailDesigner value={b.design} onChange={(design) => set({ design })} subject={b.subject} templates={{ subAccountId, onSubject: (subject) => set({ subject }), onTemplate: (templateId) => set({ templateId }) }} ai={{ subAccountId, onSubject: (subject) => set({ subject }) }} />
             ) : (
               <>
                 <div><Label htmlFor="body">Message</Label><Textarea id="body" rows={14} value={b.body} onChange={(e) => set({ body: e.target.value })} /></div>
@@ -266,6 +267,16 @@ export function BroadcastEditor({
                   <option value="not_clicked">People who didn't click a link</option>
                 </Select>
                 <p className="mt-1 text-xs text-muted">From “{resendOf ?? "the earlier broadcast"}”. Changing the subject line often helps.</p>
+              </div>
+            ) : picked ? (
+              <div data-broadcast-picked="" className="rounded-lg border border-line px-3 py-2 text-sm">
+                <p className="font-medium text-ink">
+                  {picked.length.toLocaleString("en-IN")} {picked.length === 1 ? "contact" : "contacts"} picked on the Contacts list
+                </p>
+                <p className="mt-0.5 text-xs text-muted">Only these contacts get it (tags below can narrow it further).</p>
+                <button type="button" className="mt-1 text-xs font-medium text-brand hover:underline" onClick={() => setAudience({ contactIds: null })}>
+                  Send to tags or a smart list instead
+                </button>
               </div>
             ) : (
               <div>

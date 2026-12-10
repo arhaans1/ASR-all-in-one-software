@@ -1,9 +1,11 @@
-import { customValues, forms, funnelSteps, funnels, pages, pipelineStages, pipelines, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { customValues, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, products, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
+import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
+import { copyName } from "./duplicates";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { createForm, setFormStatus } from "./forms";
+import { createForm, deleteForm, setFormStatus } from "./forms";
+import { newInboundKey } from "./inbound-webhook";
 import { TEMPLATES } from "./funnel-templates";
 import type { ChecklistItem, FunnelTemplate, TemplateContext, TemplateIds } from "./funnel-templates/types";
 import {
@@ -18,7 +20,9 @@ import {
   type FunnelKind,
 } from "./funnel-settings";
 import type { PageContent } from "./page-schema";
-import { createPage, publishPage, unpublishPage, withIds } from "./pages";
+import { createPage, deletePage, publishPage, unpublishPage, withIds } from "./pages";
+import type { ProviderKey } from "./payment-provider-base";
+import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -154,6 +158,13 @@ async function createLinkedWebinar(tx: UserTx, scope: Scope, name: string, s: Fu
   return id;
 }
 
+/** "₹99", "Rs. 1,499", "99" → 99 (rupees); null when there's no usable price. */
+export function priceAmount(price: string): number | null {
+  const m = price.replace(/,/g, "").match(/\d+(?:\.\d{1,2})?/);
+  const n = m ? Number(m[0]) : NaN;
+  return Number.isFinite(n) && n >= 1 && n <= 1_000_000 ? n : null;
+}
+
 function templateFor(type: string): FunnelTemplate {
   const t = isFunnelKind(type) ? TEMPLATES[type] : undefined;
   if (!t) throw new UserFacingError(`The ${isFunnelKind(type) ? FUNNEL_KINDS[type].label : type} template is coming next. Pick Free webinar for now.`);
@@ -224,6 +235,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
     const ctx: TemplateContext = { funnelName: name, settings, ids };
     const funnelSlug = slugify(name).slice(0, 50) || "funnel";
     const pageIds: Record<string, string> = {};
+    const pageContents: Record<string, PageContent> = {};
     for (const step of template.steps) {
       if (step.kind !== "page" || !step.page) continue;
       const p = step.page(ctx);
@@ -237,7 +249,37 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       };
       const created = await createPage(tx, scope, { title: `${name}: ${p.title}`.slice(0, 120), slug, content });
       pageIds[step.key] = created.id;
+      pageContents[step.key] = content;
       ids.pagePaths[step.key] = `/p/${scope.subAccountId}/${created.slug}`;
+    }
+    // "{{step.<key>}}" in a page: that page step's address (e.g. the watch page's button to the booking page).
+    for (const [key, content] of Object.entries(pageContents)) {
+      const json = JSON.stringify(content);
+      if (!json.includes("{{step.")) continue;
+      const filled = JSON.parse(json.replace(/\{\{\s*step\.([a-z_]+)\s*\}\}/g, (_, k: string) => ids.pagePaths[k] ?? "#")) as PageContent;
+      await tx.update(pages).set({ content: filled }).where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, pageIds[key]!)));
+    }
+    // The funnel's own product (paid VSL): archived until the funnel is published; its checkout is the offer link.
+    let productId: string | null = null;
+    if (template.product && !settings.offerProductId) {
+      const origin = appOrigin();
+      const path = ids.pagePaths[template.product.redirectStep];
+      productId = await createProduct(tx, base, {
+        name: template.product.name(ctx).slice(0, 200),
+        description: null,
+        price: priceAmount(settings.price) ?? 99,
+        currency: "INR",
+        provider: await defaultOneTimeGateway(tx, scope.subAccountId),
+        tags: [],
+        successMessage: null,
+        redirectUrl: origin && path ? `${origin}${path}` : null,
+        courseId: null,
+        communityId: null,
+      });
+      await tx.update(products).set({ status: "archived" }).where(and(eq(products.subAccountId, scope.subAccountId), eq(products.id, productId)));
+      settings.offerProductId = productId;
+      settings.offerLink = origin ? `${origin}/pay/${productId}` : "";
+      await tx.update(funnels).set({ settings }).where(eq(funnels.id, funnelId));
     }
     // Automations (drafts).
     const wfIds: Record<string, string> = {};
@@ -270,6 +312,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       webinarId: ids.webinarId,
       tags: template.tags,
       customValueKeys: FUNNEL_CUSTOM_VALUES.map((c) => c.key),
+      ...(productId ? { productId } : {}),
     };
     await tx.update(funnels).set({ assets }).where(eq(funnels.id, funnelId));
     return { id: funnelId, name };
@@ -286,6 +329,16 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
  * as the form builder requires. Disqualified answers go to the template's "not a fit" page (the
  * rules themselves are for the user to set).
  */
+/** True when a page shows the form (kept here, not in funnel-steps, which imports this module). */
+function pageShowsForm(content: unknown, formId: string): boolean {
+  if (JSON.stringify(content).includes(`"formId":"${formId}"`)) return true;
+  const html = (content as { html?: unknown }).html;
+  if (typeof html !== "string") return false;
+  const id = formId.toLowerCase();
+  const h = html.toLowerCase();
+  return h.includes(`#popup:${id}`) || new RegExp(`data-asr-(?:popup|form|embed)\\s*=\\s*["']${id}["']`).test(h);
+}
+
 async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelTemplate | undefined, settings: FunnelSettings, formsByKey: Record<string, string>) {
   const origin = appOrigin();
   const [f] = await tx.select({ name: funnels.name, status: funnels.status, subAccountId: funnels.subAccountId, assets: funnels.assets }).from(funnels).where(eq(funnels.id, funnelId));
@@ -301,7 +354,8 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
   const merge = funnelMergeFields(f.name, settings, null, trackedJoinLink(f.assets?.webinarId));
   const linkOf = (url: string | null) => {
     const v = (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => merge[k] ?? "").trim();
-    return /^https:\/\/\S+$/.test(v) ? v : null;
+    // Full https:// links, or the app's own address (its checkout pages; plain http on a local or test server).
+    return /^https:\/\/\S+$/.test(v) || (origin && /^\S+$/.test(v) && v.startsWith(`${origin}/`)) ? v : null;
   };
   /** The next step after index i that can take a visitor. */
   const nextAfter = (i: number) => {
@@ -315,7 +369,8 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
     }
     return null;
   };
-  const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && JSON.stringify(s.content).includes(`"formId":"${formId}"`));
+  // Where a form is shown: a section page's pop-up or form section, or an HTML page's data-asr-popup / form / embed.
+  const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && pageShowsForm(s.content, formId));
   const templateForms = new Map((template?.forms ?? []).map((tf) => [tf.key, tf]));
   for (const [key, formId] of Object.entries(formsByKey)) {
     const tf = templateForms.get(key);
@@ -423,11 +478,13 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
       headCode: input.headCode ?? prev.headCode,
       bodyCode: input.bodyCode ?? prev.bodyCode,
       autoEvents: input.autoEvents ? next.autoEvents : prev.autoEvents,
+      // The "Book your call" delay is edited on the watch page (docs/FUNNELS.md); a save that doesn't send it keeps it.
+      bookAfterMinutes: input.bookAfterMinutes === undefined ? prev.bookAfterMinutes : next.bookAfterMinutes,
     };
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
-    const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel;
-    if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room or the WhatsApp channel (its automations are rebuilt).");
+    const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel || (f.type === "lead_gen" && prev.sendResourceEmail !== next.sendResourceEmail);
+    if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room, the WhatsApp channel or the delivery email (its automations are rebuilt).");
     // Funnels made before Zoom / Meet rooms had a linked webinar get one while they're a draft.
     if (template?.webinar && !assets.webinarId && (next.room === "in_app" || f.status === "draft")) assets.webinarId = await createLinkedWebinar(tx, scope, f.name, next);
     else if (assets.webinarId) await syncWebinar(tx, assets.webinarId, f.name, next);
@@ -437,6 +494,9 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     // A new product or calendar re-points the automations' triggers (step ids stay the same, so this is safe while published).
     const repointed = prev.offerProductId !== next.offerProductId || prev.calendarId !== next.calendarId;
     if (template && (structural || repointed || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
+    // The funnel's own product follows its price.
+    const amount = priceAmount(next.price);
+    if (assets.productId && prev.price !== next.price && amount !== null) await tx.update(products).set({ amount: Math.round(amount * 100) }).where(and(eq(products.subAccountId, scope.subAccountId), eq(products.id, assets.productId)));
     if (prev.calendarId !== next.calendarId) await repointBookingSections(tx, scope.subAccountId, funnelId, prev.calendarId || null, next.calendarId || null);
     await syncFormRedirects(tx, funnelId, template, next, assets.forms ?? {});
     await writeCustomValues(tx, scope, f.name, next, assets.webinarId);
@@ -498,11 +558,33 @@ export async function funnelPlaceholders(tx: UserTx, subAccountId: string, workf
   return left;
 }
 
+/** The gateway the funnel's own product sells through and the gateways the account has connected (null: no product). */
+export async function funnelGateway(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<{ provider: ProviderKey; connected: ProviderKey[] } | null> {
+  if (!productId) return null;
+  const [p] = await tx.select({ provider: products.provider }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  if (!p) return null;
+  const connected = await listPaymentAccounts(tx, subAccountId).catch(() => []);
+  return { provider: p.provider as ProviderKey, connected: connected.map((a) => a.provider as ProviderKey) };
+}
+
+/**
+ * When the funnel's own product sells through a payment gateway the account hasn't connected: what to tell the owner
+ * (until then the checkout says "This product isn't available for purchase right now"). Null when it's fine.
+ */
+export async function funnelGatewayWarning(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<string | null> {
+  const g = await funnelGateway(tx, subAccountId, productId);
+  if (!g || g.connected.includes(g.provider)) return null;
+  const name = PAYMENT_PROVIDERS[g.provider] ?? g.provider;
+  if (g.connected.length) return `The checkout uses ${name}, which isn't connected. Pick a connected gateway in the funnel settings, or connect ${name} (Payments → Connect), before going live.`;
+  return `Connect a payment gateway (${Object.values(PAYMENT_PROVIDERS).join(", ")}: Payments → Connect) before going live. Until then the checkout says the product isn't available.`;
+}
+
 /**
  * Switches the whole funnel on: publishes its pages, turns on its forms and automations, and opens
- * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`.
+ * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`. Returns a warning when its
+ * checkout's payment gateway isn't connected (it still goes live: the pages and forms work, payments don't yet).
  */
-export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}) {
+export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}): Promise<{ warning: string | null }> {
   const f = await getFunnel(tx, subAccountId, funnelId);
   if (!f) throw new UserFacingError("That funnel no longer exists.");
   try {
@@ -512,16 +594,21 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
     if (f.settings.room !== "in_app" && f.type.includes("webinar") && !f.settings.joinLink) throw new UserFacingError(`Add the ${f.settings.room === "zoom" ? "Zoom" : "Google Meet"} link first (funnel settings).`);
     if (!opts.allowPlaceholders) {
       const left = await funnelPlaceholders(tx, subAccountId, f.assets.workflowIds ?? []);
-      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. Edit them, or confirm you want to publish anyway.`);
+      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. They are skipped (not sent) until you edit them. Edit them, or confirm you want to publish anyway.`);
     }
     for (const s of f.steps) if (s.pageId) await publishPage(tx, subAccountId, s.pageId);
     for (const id of f.assets.formIds ?? []) await setFormStatus(tx, subAccountId, id, "active");
     for (const id of f.assets.workflowIds ?? []) await setWorkflowStatus(tx, subAccountId, id, "active");
+    // The funnel's own product goes on sale with it.
+    if (f.assets.productId) await tx.update(products).set({ status: "active" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId)));
     if (f.assets.webinarId) await tx.update(webinars).set({ status: "published" }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
     await tx.update(funnels).set({ status: "published", publishedAt: new Date() }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
   } catch (error) {
     rethrow(error);
   }
+  // A gateway connected since the funnel was made: its product moves to it.
+  await alignFunnelProductGateways(tx, subAccountId);
+  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId || f.settings.offerProductId) };
 }
 
 /** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */
@@ -543,6 +630,227 @@ export async function deleteFunnel(tx: UserTx, subAccountId: string, funnelId: s
   try {
     const rows = await tx.delete(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/**
+ * Deletes an unpublished funnel. With `parts`, also what its template made: its automations, forms and pages, and its
+ * own product (Paid VSL) is archived (orders keep pointing at it). The pipeline, webinar, contacts and orders stay.
+ */
+export async function deleteFunnelWithParts(tx: UserTx, subAccountId: string, funnelId: string, opts: { parts?: boolean } = {}) {
+  const f = await getFunnel(tx, subAccountId, funnelId);
+  if (!f) throw new UserFacingError("No funnel with that id.");
+  if (f.status === "published") throw new UserFacingError("Unpublish the funnel first.");
+  const deleted = { automations: 0, forms: 0, pages: 0, productArchived: false };
+  try {
+    await deleteFunnel(tx, subAccountId, funnelId);
+    if (opts.parts) {
+      for (const id of f.assets.workflowIds ?? []) (await deleteWorkflow(tx, subAccountId, id), deleted.automations++);
+      for (const id of f.assets.formIds ?? []) (await deleteForm(tx, subAccountId, id), deleted.forms++);
+      for (const s of f.steps) if (s.pageId) (await deletePage(tx, subAccountId, s.pageId), deleted.pages++);
+      if (f.assets.productId) {
+        const rows = await tx.update(products).set({ status: "archived" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId))).returning({ id: products.id });
+        deleted.productArchived = rows.length > 0;
+      }
+    }
+  } catch (error) {
+    rethrow(error);
+  }
+  return { deleted: true, id: funnelId, removed: opts.parts ? deleted : null };
+}
+
+/** Replaces every copied id (and old page address) in a JSON value: uuids are unique, so a plain swap is safe. */
+function swapIds<T>(value: T, ids: Map<string, string>, paths: [RegExp, string][]): T {
+  if (value === null || value === undefined) return value;
+  let json = JSON.stringify(value);
+  for (const [from, to] of ids) json = json.split(from).join(to);
+  for (const [re, to] of paths) json = json.replace(re, to);
+  return JSON.parse(json) as T;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * "Duplicate funnel" (GHL's Clone, docs/FUNNELS.md "Duplicating a funnel"): a draft copy in the same client account,
+ * named "<name> (copy)", with its own pipeline (same stages), linked webinar (same room, video and interactions, its
+ * time from the settings), forms (paused), pages (drafts at addresses based on the new name), automations (drafts) and
+ * steps, in the same order. Ids, and links to the original's pages, are swapped everywhere in the copies (page sections,
+ * popups, form redirects, automation triggers and messages). Settings and tracking come along; the checklist starts
+ * again. Contacts, deals, submissions, stats and A/B tests stay with the original. All as the signed-in admin (RLS).
+ */
+export async function duplicateFunnel(tx: UserTx, scope: Scope, funnelId: string): Promise<{ id: string; name: string }> {
+  const { id, name } = await cloneFunnel(tx, scope, funnelId, scope.subAccountId);
+  return { id, name };
+}
+
+/** What `copyFunnelToAccount` left for the person to set up again in the other account. */
+export type FunnelCopyGap = "product" | "calendar" | "metaDataset" | "productSteps";
+
+/**
+ * "Copy to another client account" (GHL's copy funnel to a sub-account, docs/FUNNELS.md "Copying a funnel to another
+ * client account"): the same copy as Duplicate, made in another client account of the same agency where the person is
+ * an admin too. It keeps the funnel's name (made unique there) and page addresses. Things that belong to the first
+ * account don't come along: the offer product, booking calendar and Meta dataset in the settings are cleared and
+ * checkout / upsell steps lose their product; `gaps` lists what to set again. Links to pages outside the funnel and
+ * custom values stay as they were.
+ */
+export async function copyFunnelToAccount(tx: UserTx, scope: Scope, funnelId: string, targetSubAccountId: string): Promise<{ id: string; name: string; gaps: FunnelCopyGap[] }> {
+  if (targetSubAccountId === scope.subAccountId) throw new UserFacingError("Pick another client account (Duplicate makes a copy in this one).");
+  return cloneFunnel(tx, scope, funnelId, targetSubAccountId);
+}
+
+/** Client accounts of the same agency a funnel can be copied to: the person manages them and they have Funnels. */
+export async function listFunnelCopyTargets(tx: UserTx, scope: Scope): Promise<{ id: string; name: string }[]> {
+  return tx
+    .select({ id: subAccounts.id, name: subAccounts.name })
+    .from(subAccounts)
+    .where(
+      and(
+        eq(subAccounts.agencyId, scope.agencyId),
+        isNull(subAccounts.deletedAt),
+        sql`${subAccounts.id} <> ${scope.subAccountId}::uuid and app.can_manage_sub_account(${subAccounts.id}) and app.has_module(${subAccounts.id}, 'funnels')`,
+      ),
+    )
+    .orderBy(asc(subAccounts.name));
+}
+
+async function cloneFunnel(tx: UserTx, scope: Scope, funnelId: string, targetSubAccountId: string): Promise<{ id: string; name: string; gaps: FunnelCopyGap[] }> {
+  const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
+  if (!f) throw new UserFacingError("That funnel no longer exists.");
+  const elsewhere = targetSubAccountId !== scope.subAccountId;
+  const source = scope.subAccountId;
+  const to: Scope = { ...scope, subAccountId: targetSubAccountId };
+  try {
+    if (elsewhere) {
+      const [target] = await tx.select({ agencyId: subAccounts.agencyId }).from(subAccounts).where(and(eq(subAccounts.id, targetSubAccountId), isNull(subAccounts.deletedAt)));
+      if (!target || target.agencyId !== scope.agencyId) throw new UserFacingError("You can only copy a funnel to another client account of the same agency.");
+      const [admin] = await tx.execute<{ ok: boolean }>(sql`select app.can_manage_sub_account(${targetSubAccountId}::uuid) and app.has_module(${targetSubAccountId}::uuid, 'funnels') as ok`);
+      if (!admin?.ok) throw new UserFacingError("You need to be an admin of that client account, with Funnels turned on there.");
+    }
+    const usage = await getAgencyUsage(tx, scope.agencyId);
+    const limit = FUNNEL_LIMITS[usage.plan];
+    const names = (await tx.select({ name: funnels.name }).from(funnels).where(eq(funnels.subAccountId, targetSubAccountId))).map((r) => r.name);
+    if (limit !== null && names.length >= limit) throw new UserFacingError(`Your plan allows ${limit} funnels per client account. Ask your platform admin to upgrade.`);
+    const name = await uniqueFunnelName(tx, targetSubAccountId, elsewhere ? f.name : copyName(f.name, names, 80));
+    const gaps: FunnelCopyGap[] = [];
+    const [perm] = await tx.execute<{ ok: boolean }>(sql`select app.can(${targetSubAccountId}::uuid, 'funnels.custom_code') as ok`);
+    let storedSettings = f.settings;
+    if (elsewhere || !perm?.ok) {
+      const raw = { ...((f.settings ?? {}) as Record<string, unknown>) };
+      // Head / body code needs the custom code permission where the copy goes.
+      if (!perm?.ok) (delete raw.headCode, delete raw.bodyCode);
+      if (elsewhere && raw.offerProductId) (gaps.push("product"), (raw.offerProductId = ""));
+      if (elsewhere && raw.calendarId) (gaps.push("calendar"), (raw.calendarId = ""));
+      if (elsewhere && raw.metaDatasetId) (gaps.push("metaDataset"), (raw.metaDatasetId = ""));
+      storedSettings = raw;
+    }
+    const settings = parseFunnelSettings(storedSettings);
+    const base = { agencyId: scope.agencyId, subAccountId: targetSubAccountId };
+    // The Paid VSL's own product stays the original's: a copy uses it (same account) but never archives it with its parts.
+    const { productId: _ownProduct, ...assets }: FunnelAssets = f.assets ?? {};
+    const ids = new Map<string, string>();
+
+    const [row] = await tx.insert(funnels).values({ ...base, name, type: f.type, settings: storedSettings, createdBy: scope.userId }).returning({ id: funnels.id });
+    const newId = row!.id;
+    ids.set(f.id, newId);
+
+    // Pipeline: a new one with the same stages, in order.
+    if (assets.pipelineId) {
+      const old = await tx.select({ id: pipelineStages.id, name: pipelineStages.name }).from(pipelineStages).where(eq(pipelineStages.pipelineId, assets.pipelineId)).orderBy(asc(pipelineStages.position));
+      if (old.length) {
+        const pipelineId = await createPipeline(tx, base, { name, stages: old.map((s) => s.name) });
+        ids.set(assets.pipelineId, pipelineId);
+        const fresh = await tx.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId)).orderBy(asc(pipelineStages.position));
+        old.forEach((s, i) => fresh[i] && ids.set(s.id, fresh[i]!.id));
+      }
+    }
+
+    // Webinar: a new one from the settings, with the original's room, video, interactions and replay.
+    if (assets.webinarId) {
+      const [w] = await tx.select().from(webinars).where(eq(webinars.id, assets.webinarId));
+      if (w) {
+        const webinarId = await createLinkedWebinar(tx, to, name, settings);
+        await tx
+          .update(webinars)
+          .set({ description: w.description, videoUrl: w.videoUrl, room: w.room, interactions: w.interactions, pitchAtSeconds: w.pitchAtSeconds, replayHours: w.replayHours, tags: w.tags })
+          .where(eq(webinars.id, webinarId));
+        ids.set(w.id, webinarId);
+      }
+    }
+
+    // Forms (paused until the copy is published), renamed after the new funnel.
+    const prefix = (old: string) => (elsewhere ? old : old.startsWith(`${f.name}: `) ? `${name}: ${old.slice(f.name.length + 2)}` : `${name}: ${old}`).slice(0, 120);
+    const formRows = assets.formIds?.length ? await tx.select().from(forms).where(and(eq(forms.subAccountId, source), inArray(forms.id, assets.formIds))) : [];
+    for (const form of formRows) {
+      const id = await createForm(tx, to, prefix(form.name), { fields: form.fields as never, settings: form.settings as never });
+      await setFormStatus(tx, targetSubAccountId, id, "paused");
+      ids.set(form.id, id);
+    }
+
+    // Pages: drafts at addresses based on the new name ("march-class" → "march-class-copy", "march-class-copy-thank-you").
+    const steps = await tx.select().from(funnelSteps).where(eq(funnelSteps.funnelId, f.id)).orderBy(asc(funnelSteps.position), asc(funnelSteps.createdAt));
+    const pageIds = steps.map((s) => s.pageId).filter((id): id is string => !!id);
+    const pageRows = pageIds.length ? await tx.select().from(pages).where(and(eq(pages.subAccountId, source), inArray(pages.id, pageIds))) : [];
+    const firstSlug = pageRows.find((p) => p.id === steps.find((s) => s.pageId)?.pageId)?.slug;
+    const newBase = slugify(elsewhere ? f.name : name).slice(0, 50) || "funnel";
+    const slugs = new Map<string, string>();
+    const copied: { id: string; content: unknown }[] = [];
+    for (const p of pageRows) {
+      const wanted = elsewhere ? p.slug : firstSlug && (p.slug === firstSlug || p.slug.startsWith(`${firstSlug}-`)) ? `${newBase}${p.slug.slice(firstSlug.length)}` : `${p.slug}-copy`;
+      const slug = await uniqueSlug(tx, targetSubAccountId, wanted);
+      const { headCode: _h, bodyCode: _b, ...rest } = (p.content ?? {}) as PageContent;
+      const created = await createPage(tx, to, { title: prefix(p.title), slug, content: (perm?.ok ? p.content : rest) as PageContent });
+      ids.set(p.id, created.id);
+      slugs.set(p.slug, created.slug);
+      copied.push({ id: created.id, content: perm?.ok ? p.content : rest });
+    }
+    // Links to the original's pages (form redirects, buttons, messages) point at the copies.
+    const paths: [RegExp, string][] = [...slugs].map(([from, slug]) => [new RegExp(`/p/${escapeRe(source)}/${escapeRe(from)}(?=["?#/\\\\]|$)`, "g"), `/p/${targetSubAccountId}/${slug}`]);
+
+    // Automations (drafts); a copy with the inbound webhook trigger gets its own key.
+    const wfRows = assets.workflowIds?.length ? await tx.select().from(workflows).where(and(eq(workflows.subAccountId, source), inArray(workflows.id, assets.workflowIds))) : [];
+    const wfCopies: { id: string; trigger: unknown; steps: unknown; exitOn: unknown }[] = [];
+    for (const wf of wfRows) {
+      const inbound = (wf.trigger as { type?: unknown }).type === "inbound_webhook";
+      const [w] = await tx
+        .insert(workflows)
+        .values({ ...base, name: prefix(wf.name), status: "draft", trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn, folder: wf.folder, inboundKey: inbound ? newInboundKey() : null, createdBy: scope.userId })
+        .returning({ id: workflows.id });
+      ids.set(wf.id, w!.id);
+      wfCopies.push({ id: w!.id, trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn });
+    }
+
+    // Now every id is known: swap them in the copies.
+    for (const p of copied) await tx.update(pages).set({ content: swapIds(p.content, ids, paths) as PageContent }).where(eq(pages.id, p.id));
+    for (const form of formRows) await tx.update(forms).set({ settings: swapIds(form.settings, ids, paths) }).where(eq(forms.id, ids.get(form.id)!));
+    for (const w of wfCopies) {
+      await tx
+        .update(workflows)
+        .set({ trigger: swapIds(w.trigger, ids, paths) as never, steps: swapIds(w.steps, ids, paths) as never, exitOn: swapIds(w.exitOn, ids, paths) as never })
+        .where(eq(workflows.id, w.id));
+    }
+
+    // Steps, in the same order. In another account, steps pointing at the first account's products lose them.
+    if (elsewhere && steps.some((s) => s.refId && !ids.has(s.refId))) gaps.push("productSteps");
+    let position = 0;
+    for (const s of steps) {
+      await tx.insert(funnelSteps).values({
+        ...base,
+        funnelId: newId,
+        position: position++,
+        key: s.key,
+        name: s.name,
+        kind: s.kind,
+        pageId: s.pageId ? (ids.get(s.pageId) ?? null) : null,
+        refId: s.refId ? (ids.get(s.refId) ?? (elsewhere ? null : s.refId)) : null,
+        url: s.url ? swapIds(s.url, ids, paths) : null,
+      });
+    }
+    await tx.update(funnels).set({ assets: swapIds(assets, ids, paths) }).where(eq(funnels.id, newId));
+    await syncFunnelFormRedirects(tx, targetSubAccountId, newId);
+    return { id: newId, name, gaps };
   } catch (error) {
     rethrow(error);
   }

@@ -45,8 +45,10 @@ function own(){
   var touch={},has=false;
   if(q)for(var i=0;i<C.t.length;i++){var v=cut(q.get(C.t[i]),300);if(v){touch[C.t[i]]=v;has=true}}
   if(has){if(!st.f)st.f=touch;st.l=touch}
+  var first=!st.lp&&!st.ir;
   if(!st.lp)st.lp=cut(location.href,1000);
   if(!st.ir&&d.referrer){try{if(new URL(d.referrer).host!==location.host)st.ir=cut(d.referrer,1000)}catch(e){}}
+  if(!st.ir&&first)st.ir='direct';
   if(!st.v||!U.test(st.v))st.v=uid();
   ls('asr_t',st);
   var now=Date.now(),fbc=ck('_fbc'),fbp=ck('_fbp');
@@ -216,8 +218,20 @@ function look(at,popup){var o={};try{
   var b=cta(at),s=cs(b);if(s){o.bb=hx(s.backgroundColor);o.bt=hx(s.color);o.bw=parseFloat(s.borderTopWidth)||0;o.bc=hx(s.borderTopColor);
     o.sh=String(s.boxShadow||'none').slice(0,240);o.r=parseFloat(s.borderTopLeftRadius)||0}
 }catch(e){}return o}
-function frameUrl(id,popup,at){var t=tracking();delete t.event_id;return O+'/f/'+id+'?embed=1&asr_parent=1'+(popup?'&asr_popup=1':'')+'&asr_trk='+b64(t)+'&asr_style='+b64(look(at,popup))}
+// The visitor's tracking goes after # (the form's tracker reads it there), so the form's address is the same for every
+// visitor of the page and comes from the edge cache.
+function frameUrl(id,popup,at){var t=tracking();delete t.event_id;return O+'/f/'+id+'?embed=1&asr_parent=1'+(popup?'&asr_popup=1':'')+'&asr_style='+b64(look(at,popup))+'#asr_trk='+b64(t)}
 var frames=[];
+// The frame's tracking came with its address when it loaded (often before an edge-cached page has this visit): it
+// gets the page's tracking again when the page has it ('asr:tracking'), and on asking right before a submission.
+// While the page is still getting its visit, the answer waits for it (at most 2.5 s). With it goes the page's referrer
+// ('direct' if none), since inside the frame document.referrer is the page itself.
+function trkTo(fr){
+  var send=function(){try{var t=tracking();delete t.event_id;if(fr.el.contentWindow)fr.el.contentWindow.postMessage({type:'asr:trk',trk:t,ref:cut(d.referrer,300)||'direct'},fr.org==='null'?'*':O)}catch(e){}};
+  var t=w.asrTracking;if(!(t&&t.pending)){send();return}
+  var done=0,fin=function(){if(done)return;done=1;w.removeEventListener('asr:tracking',fin);send()};
+  w.addEventListener('asr:tracking',fin);setTimeout(fin,2500)}
+w.addEventListener('asr:tracking',function(){for(var i=0;i<frames.length;i++)if(frames[i].org)trkTo(frames[i])});
 function frame(id,popup,at){
   var f=d.createElement('iframe');f.src=frameUrl(id,popup,at);f.title='Form';f.loading=popup?'eager':'lazy';
   // A first guess; the form reports its real height as soon as it loads.
@@ -235,18 +249,28 @@ w.addEventListener('message',function(e){
     if(m.type==='asr:navigate'&&typeof m.url==='string')go(m.url);
     return;
   }
-  if(e.origin!==O)return;
+  // Our form frames are on the app's origin; inside a sandboxed page (HTML pages on the app's addresses) they inherit the
+  // sandbox and post as "null". The frame check below (the message's window is a frame this script made) still applies.
+  if(e.origin!==O&&e.origin!=='null')return;
   for(var i=0;i<frames.length;i++){var fr=frames[i];if(fr.el.contentWindow!==e.source)continue;
+    var first=!fr.org;fr.org=e.origin;
+    if(m.type==='asr:trk:get'){trkTo(fr);continue}
+    // Once loaded, the frame gets the page's tracking as it is now (as soon as the page has its visit, if still getting it).
+    if(first)trkTo(fr);
     if(m.type==='asr:form:height'&&typeof m.height==='number'){fr.el.style.height=Math.max(60,Math.min(m.height,5000))+'px';
       var hex=/^#[0-9a-f]{3,8}$/i;
       if(fr.box&&hex.test(String(m.background)))fr.box.style.background=m.background;
       if(fr.box&&hex.test(String(m.text)))fr.box.style.color=m.text;
-      if(fr.box&&typeof m.font==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.font))fr.box.style.fontFamily=m.font;
-      if(fr.box&&typeof m.fontHref==='string'&&/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(m.fontHref)&&!fonts[m.fontHref]){fonts[m.fontHref]=1;var lk=d.createElement('link');lk.rel='stylesheet';lk.href=m.fontHref;d.head.appendChild(lk)}
-      if(fr.hd&&m.popup&&typeof m.popup==='object'){var h=hmerge(fr.given||{},m.popup),j=JSON.stringify(h);if(j!==fr.hj){fr.h=h;fr.hj=j;paint(fr)}}
+      if(fr.hd&&m.popup&&typeof m.popup==='object'){fr.dflt=m.popup;var h=hmerge(fr.given||{},m.popup),j=JSON.stringify(h);if(j!==fr.hj){fr.h=h;fr.hj=j}}
+      // The header's fonts: the page's own copy, or this site's (webfont() names the family that takes the font's place).
+      var fa=fr.box?webfont(m.fontHref,fr):'',ha=fr.box?webfont(m.headingFontHref,fr):'';
+      if(fr.box&&typeof m.font==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.font))fr.box.style.fontFamily=fswap(m.font,fa);
+      if(fr.box&&typeof m.radius==='number'&&m.radius>=0&&m.radius<=40)fr.box.style.borderRadius=Math.round(m.radius)+'px';
+      if(fr.hd){var hf=typeof m.headingFont==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.headingFont)?fswap(m.headingFont,ha):'',hk=JSON.stringify(fr.h||{});if(hf!==(fr.hf||'')||hk!==fr.hp){fr.hf=hf;fr.hp=hk;paint(fr)}}
       if(fr.box)fit(fr);}
     if(m.type==='asr:form:close'&&open&&open.frame===fr.el)close();
     if(m.type==='asr:form:submitted'){
+      if(fr.pre)fr.pre.done=1;
       pixel(m.metaEvent,m.eventId);
       emit(fr.el,'asr:submitted',{formId:fr.id,eventId:m.eventId,redirectUrl:m.redirectUrl||null});
       if(m.redirectUrl)go(m.redirectUrl);
@@ -264,6 +288,22 @@ function hlines(h){var t=sx(h.title,120),im=himg(h.image),p=hprice(h.price),of=s
 function hattrs(from,opt){var a=function(n){return from&&from.getAttribute?from.getAttribute(n):null},o={};
   var t=opt.title!=null?opt.title:opt.heading!=null?opt.heading:a('data-asr-popup-title')!=null?a('data-asr-popup-title'):a('data-asr-popup-heading');if(typeof t==='string')o.title=t;
   for(var i=1;i<HK.length;i++){var v=opt[HK[i]]!=null?opt[HK[i]]:a('data-asr-popup-'+HK[i]);if(typeof v==='string')o[HK[i]]=v}return o}
+// The header's Google font, without Google and without pulling more of the page's own font files than it already
+// has: if the page has that family in an upright style that's loaded (or loading), the header uses it. Otherwise a
+// stylesheet from this site (/api/font/css) cut to basic Latin plus the header's other characters: one small file.
+// When the page has the family only in other styles (say italic), that copy gets its own name ("<family> asr"), so the
+// page's text never switches to it. Returns that name ('' for none): it takes the family's place in the header's stack.
+function webfont(h,fr){if(typeof h!=='string'||!/^https:\\/\\/fonts\\.googleapis\\.com\\/css2\\?family=[\\w+:;@&=.%-]{1,300}$/.test(h))return '';if(h in fonts)return fonts[h];
+  var fam='',seen=0,up=0,x={},t='',hh=fr.h||{};try{fam=decodeURIComponent(h.split('family=')[1].split(/[:&;]/)[0]).replace(/\\+/g,' ')}catch(e){}
+  if(!/^[\\w -]{1,80}$/.test(fam))return fonts[h]='';
+  try{d.fonts.forEach(function(f){if(f.family.replace(/["']/g,'')!==fam)return;seen=1;if(f.style==='normal'&&f.status!=='unloaded'&&f.status!=='error')up=1})}catch(e){}
+  if(up)return fonts[h]='';
+  for(var i=0;i<HK.length;i++){var v=HK[i]!=='image'&&typeof hh[HK[i]]==='string'?hh[HK[i]]:'';for(var c=0;c<v.length&&t.length<200;c++){var ch=v.charAt(c);if(ch>'~'&&!x[ch]){x[ch]=1;t+=ch}}}
+  var lk=d.createElement('link');lk.rel='stylesheet';lk.href=O+'/api/font/css?h='+encodeURIComponent(h)+(t?'&t='+encodeURIComponent(t.split('').sort().join('')):'')+(seen?'&as=1':'');d.head.appendChild(lk);
+  return fonts[h]=seen?'"'+fam+' asr"':''}
+// The stack with its first family swapped for that copy: the page's own family stays out of it, or the browser would
+// fetch the page's other styles of it while the copy loads.
+function fswap(stack,alias){return alias?stack.replace(/^\\s*("[^"]*"|'[^']*'|[^,]*)/,alias):stack}
 function hset(o,k){return o&&typeof o[k]==='string'&&(o[k]!==''||k==='kicker')}
 function hmerge(given,dflt){var h={};for(var i=0;i<HK.length;i++){var k=HK[i];if(hset(given,k))h[k]=given[k];else if(hset(dflt,k))h[k]=dflt[k]}return h}
 function gap(){return (w.innerWidth||800)<480?8:16}
@@ -273,47 +313,84 @@ function paint(fr){var hd=fr.hd,L=hlines(fr.h||{});hd.textContent='';
   if(!L){hd.style.display='none';fr.box.style.paddingTop='30px';return}
   hd.style.cssText='display:block;text-align:center;margin:0 0 10px';fr.box.style.paddingTop='14px';
   var add=function(tag,txt,css){var e=d.createElement(tag);e.textContent=txt;e.style.cssText=css;hd.appendChild(e);return e};
-  if(L.title)add('h2',L.title,'margin:0 30px 8px;font-family:inherit;font-weight:700;font-size:clamp(19px,5vw,24px);line-height:1.25;color:inherit');
+  if(L.title){var tl=add('h2',L.title,'margin:0 30px 8px;font-family:inherit;font-style:normal;text-transform:none;letter-spacing:normal;font-weight:700;font-size:clamp(19px,5vw,24px);line-height:1.25;color:inherit');if(fr.hf)tl.style.fontFamily=fr.hf}
   if(L.image){var im=d.createElement('img');im.src=L.image;im.alt=L.title||'';im.setAttribute('data-asr-popup-image','');
     im.style.cssText='display:block;margin:0 auto 6px;max-width:100%;width:auto;height:auto;max-height:220px;object-fit:contain;background:transparent;border:0';
     im.onload=function(){fit(fr)};hd.appendChild(im)}
-  if(L.kicker)add('p',L.kicker,'margin:4px 0 2px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.75');
-  if(L.offer)add('p',L.offer,'margin:0;font-weight:700;font-size:clamp(16px,4.4vw,19px);line-height:1.3');
+  if(L.kicker)add('p',L.kicker,'margin:4px 0 2px;font-family:inherit;font-style:normal;font-weight:400;line-height:1.4;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.75');
+  if(L.offer)add('p',L.offer,'margin:0;font-family:inherit;font-style:normal;letter-spacing:normal;text-transform:none;font-weight:700;font-size:clamp(16px,4.4vw,19px);line-height:1.3');
   fit(fr)}
 w.addEventListener('resize',function(){if(open&&open.fr){var g=gap();open.wrap.style.padding=g+'px';open.fr.box.style.maxHeight='calc(100vh - '+2*g+'px)';fit(open.fr)}});
 function close(){
   if(!open)return;var o=open;open=null;
   if(o.moved){o.moved.el.hidden=o.moved.hidden;if(o.moved.next&&o.moved.next.parentNode===o.moved.parent)o.moved.parent.insertBefore(o.moved.el,o.moved.next);else o.moved.parent.appendChild(o.moved.el)}
-  frames=frames.filter(function(f){return f.el!==o.frame});
-  if(o.wrap.parentNode)o.wrap.parentNode.removeChild(o.wrap);
+  if(o.form&&!o.done&&pre[o.form]===o)hide(o);
+  else{frames=frames.filter(function(f){return f.el!==o.frame});if(o.wrap.parentNode)o.wrap.parentNode.removeChild(o.wrap);if(o.form&&pre[o.form]===o)delete pre[o.form]}
   d.documentElement.style.overflow=o.overflow;d.removeEventListener('keydown',o.key,true);
   try{if(o.back&&o.back.focus)o.back.focus()}catch(e){}
 }
+// ── Pop-up forms open instantly: each one on the page loads in the background (hidden) once the page has loaded, and a
+// closed one stays loaded, so a click only shows it. ──
+var pre={};
+// Only the pop-up on screen has data-asr-popup-box (pages and tests find it by that).
+function hide(o){var s=o.wrap.style;s.visibility='hidden';s.pointerEvents='none';o.wrap.setAttribute('aria-hidden','true');o.box.removeAttribute('data-asr-popup-box')}
+function shell(target,from,opt){
+  var wrap=d.createElement('div');wrap.setAttribute('data-asr-overlay','');wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');wrap.setAttribute('aria-label',(from&&from.getAttribute&&from.getAttribute('data-asr-popup-heading'))||'Form');
+  var g=gap();wrap.style.cssText='position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:'+g+'px;overflow:auto';
+  var box=d.createElement('div');box.setAttribute('data-asr-popup-box','');
+  box.style.cssText='position:relative;width:100%;max-width:520px;max-height:calc(100vh - '+2*g+'px);overflow:auto;background:#fff;color:#0b0b10;border-radius:16px;box-shadow:0 25px 50px -12px rgba(0,0,0,.4);padding:30px 16px 12px';
+  var x=d.createElement('button');x.type='button';x.setAttribute('aria-label','Close');x.innerHTML='&times;';
+  x.style.cssText='position:absolute;top:6px;right:10px;border:0;background:transparent;font-size:28px;line-height:1;cursor:pointer;color:inherit;opacity:.6;padding:4px 8px';
+  x.onclick=close;box.appendChild(x);wrap.appendChild(box);
+  wrap.addEventListener('mousedown',function(e){if(e.target===wrap)close()});
+  var o={wrap:wrap,box:box,x:x,overflow:'',back:from,moved:null,frame:null,form:null};
+  if(U.test(target)){var hd=d.createElement('div');hd.setAttribute('data-asr-popup-header','');box.appendChild(hd);
+    o.frame=frame(target,true,from&&from.nodeType===1?from:null);var fr=frames[frames.length-1];fr.box=box;fr.hd=hd;fr.given=hattrs(from,opt);fr.h=hmerge(fr.given,null);fr.pre=o;o.fr=fr;o.form=target;
+    box.appendChild(o.frame);paint(fr)}
+  return o;
+}
+function preload(){
+  if(F)return;var n=0;
+  q(d,'[data-asr-popup],a[href^="#popup:"]').forEach(function(a){
+    var t=a.getAttribute('data-asr-popup')||(a.getAttribute('href')||'').slice(7);
+    if(n>=3||!U.test(t)||pre[t]||(a.closest&&a.closest('[data-asr-overlay]')))return;
+    var o=shell(t,a,{});hide(o);d.body.appendChild(o.wrap);pre[t]=o;n++;
+  });
+}
+// Loaded at the visitor's first sign of life (scroll, touch, key, mouse; hovering or focusing a pop-up button at once),
+// else a few seconds after the page has loaded, when the browser is idle: never while the page itself is loading.
+function later(){var done=0,ev=['scroll','pointerdown','touchstart','keydown','mousemove'];
+  // An edge-cached page still getting this visit from the server: the frames load once it has it (at most 2.5 s), so
+  // they ask with the visit's cookies and never start a second visitor of their own.
+  var run=function(){try{preload()}catch(e){}};
+  var go=function(){if(done)return;done=1;ev.forEach(function(n){w.removeEventListener(n,go,true)});
+    var t=w.asrTracking;if(!(t&&t.pending)){run();return}
+    var ok=0,fin=function(){if(ok)return;ok=1;w.removeEventListener('asr:tracking',fin);run()};w.addEventListener('asr:tracking',fin);setTimeout(fin,2500)};
+  ev.forEach(function(n){w.addEventListener(n,go,{capture:true,passive:true,once:true})});
+  d.addEventListener('pointerover',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
+  d.addEventListener('focusin',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
+  var idle=function(){setTimeout(function(){try{if(w.requestIdleCallback)w.requestIdleCallback(go,{timeout:2000});else go()}catch(e){go()}},3000)};
+  if(d.readyState==='complete')idle();else w.addEventListener('load',idle)}
 function popup(target,from,opt){
   opt=opt||{};
   if(F&&U.test(target)){var ha=hattrs(from,{});up({type:'asr:open-popup',formId:target,heading:ha.title,width:from&&from.getAttribute('data-asr-popup-width'),image:ha.image,kicker:ha.kicker,price:ha.price,offer:ha.offer});return}
   close();
-  var wrap=d.createElement('div');wrap.setAttribute('data-asr-overlay','');wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');wrap.setAttribute('aria-label',(from&&from.getAttribute&&from.getAttribute('data-asr-popup-heading'))||'Form');
-  var g=gap();wrap.style.cssText='position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:'+g+'px;overflow:auto';
-  var box=d.createElement('div');box.setAttribute('data-asr-popup-box','');
   var attr=function(n){return (from&&from.getAttribute&&from.getAttribute(n))||null};
   var width=opt.width||attr('data-asr-popup-width')||'520px';if(!/^\\d{2,4}(px|rem|%|vw)$/.test(width))width='520px';
-  box.style.cssText='position:relative;width:100%;max-width:'+width+';max-height:calc(100vh - '+2*g+'px);overflow:auto;background:#fff;color:#0b0b10;border-radius:16px;box-shadow:0 25px 50px -12px rgba(0,0,0,.4);padding:30px 16px 12px';
-  var x=d.createElement('button');x.type='button';x.setAttribute('aria-label','Close');x.innerHTML='&times;';
-  x.style.cssText='position:absolute;top:6px;right:10px;border:0;background:transparent;font-size:28px;line-height:1;cursor:pointer;color:inherit;opacity:.6;padding:4px 8px';
-  x.onclick=close;box.appendChild(x);
-  var o={wrap:wrap,overflow:d.documentElement.style.overflow,back:from,moved:null,frame:null};
-  if(U.test(target)){var hd=d.createElement('div');hd.setAttribute('data-asr-popup-header','');box.appendChild(hd);
-    o.frame=frame(target,true,from&&from.nodeType===1?from:null);var fr=frames[frames.length-1];fr.box=box;fr.hd=hd;fr.given=hattrs(from,opt);fr.h=hmerge(fr.given,null);o.fr=fr;
-    box.appendChild(o.frame);paint(fr)}
-  else{var el=null;try{el=d.querySelector(target)}catch(e){}if(!el)return;
-    o.moved={el:el,parent:el.parentNode,next:el.nextSibling,hidden:el.hidden};el.hidden=false;box.appendChild(el);
-    q(el,'form[data-asr-form]').concat(el.matches&&el.matches('form[data-asr-form]')?[el]:[]).forEach(wire)}
-  wrap.appendChild(box);
-  wrap.addEventListener('mousedown',function(e){if(e.target===wrap)close()});
+  var o=U.test(target)?pre[target]:null;
+  if(o&&!o.done){var fr=o.fr;o.back=from;fr.given=hattrs(from,opt);fr.h=hmerge(fr.given,fr.dflt||null);paint(fr);
+    o.wrap.setAttribute('aria-label',attr('data-asr-popup-heading')||'Form');var st=o.wrap.style;st.visibility='';st.pointerEvents='';o.wrap.removeAttribute('aria-hidden');o.box.setAttribute('data-asr-popup-box','')}
+  else{o=shell(target,from,opt);
+    if(o.form)pre[target]=o;
+    else{var el=null;try{el=d.querySelector(target)}catch(e){}if(!el)return;
+      o.moved={el:el,parent:el.parentNode,next:el.nextSibling,hidden:el.hidden};el.hidden=false;o.box.appendChild(el);
+      q(el,'form[data-asr-form]').concat(el.matches&&el.matches('form[data-asr-form]')?[el]:[]).forEach(wire)}
+    d.body.appendChild(o.wrap)}
+  var g=gap();o.wrap.style.padding=g+'px';o.box.style.maxWidth=width;o.box.style.maxHeight='calc(100vh - '+2*g+'px)';if(o.fr)fit(o.fr);
+  o.overflow=d.documentElement.style.overflow;
   o.key=function(e){if(e.key==='Escape'){e.preventDefault();close()}};d.addEventListener('keydown',o.key,true);
-  d.documentElement.style.overflow='hidden';d.body.appendChild(wrap);open=o;
-  setTimeout(function(){try{(o.frame||box.querySelector('input,select,textarea,button:not([aria-label=Close])')||x).focus()}catch(e){}},50);
+  d.documentElement.style.overflow='hidden';open=o;
+  setTimeout(function(){try{(o.frame||o.box.querySelector('input,select,textarea,button:not([aria-label=Close])')||o.x).focus()}catch(e){}},50);
   emit(from||d,'asr:popup',{target:target});
 }
 d.addEventListener('click',function(e){
@@ -334,6 +411,7 @@ function start(){scan(d);try{new MutationObserver(function(ms){for(var i=0;i<ms.
 w.asrForms={open:function(t){popup(String(t),null)},close:close,tracking:tracking,scan:function(){scan(d)}};
 if(!w.asrTracking)own();
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',start);else start();
+later();
 })(window,document,${json});
 `;
 }

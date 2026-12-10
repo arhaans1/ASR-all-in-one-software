@@ -1,0 +1,139 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Community post and event tools, with the core database functions replaced: the module check, channel by name,
+// posting now or later, and events on the account's clock.
+vi.mock("server-only", () => ({}));
+const SUB = "11111111-2222-4333-8444-555555555555";
+const COM = "22222222-2222-4333-8444-555555555555";
+const CH = "33333333-2222-4333-8444-555555555555";
+const EVT = "44444444-2222-4333-8444-555555555555";
+const calls: unknown[][] = [];
+vi.mock("@asr/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...real,
+    getCommunity: async (_tx: unknown, _sub: string, id: string) => (id === COM ? { id: COM, name: "Smile Club", channels: [{ id: CH, name: "Announcements", teamOnly: true }] } : null),
+    listPosts: async () => [{ id: "p", channelId: CH, title: "Hi", body: "Hello", imageUrl: null, pinned: false, likeCount: 2, commentCount: 1, authorName: "Team", authorIsTeam: true, pollOptions: ["A", "B"], pollCounts: [3, 1], pollClosedAt: null, createdAt: new Date() }],
+    listScheduledPosts: async () => [{ id: "s", channelId: CH, title: null, body: "Later", publishAt: new Date("2026-12-20T04:30:00Z"), authorName: "Team" }],
+    accountTimeZone: async () => "Asia/Kolkata",
+    createTeamPost: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["post", community, input]), "new-post"),
+    scheduleTeamPost: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["schedule", community, input]), { id: "sched", publishAt: new Date("2026-12-20T04:30:00Z") }),
+    listCommunityEvents: async () => [{ id: EVT, title: "Live Q&A", description: null, startsAt: new Date("2026-12-21T13:30:00Z"), durationMinutes: 60, location: "https://meet.example/x", reminders: ["1h"] }],
+    saveCommunityEvent: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["event", community, input]), EVT),
+    deleteCommunityEvent: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteEvent", id]),
+    listMembers: async () => [
+      { id: "m1", contactId: "c1", status: "active", source: "manual", joinedAt: new Date(), name: "Asha Rao", email: "asha@x.test", posts: 2 },
+      { id: "m2", contactId: "c2", status: "removed", source: "manual", joinedAt: new Date(), name: "Ravi", email: null, posts: 0 },
+    ],
+    addMemberByEmail: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["addMember", community, input]), "c9"),
+    setMemberStatus: async (_tx: unknown, _sub: string, id: string, status: string) => void calls.push(["memberStatus", id, status]),
+    getPost: async (_tx: unknown, _sub: string, id: string) => (id === "p" ? { id: "p", communityId: COM, channelId: CH, title: null, body: "Hello", imageUrl: null, pinned: false, createdAt: new Date() } : null),
+    listComments: async () => [{ id: "k1", body: "Nice", createdAt: new Date(), authorIsTeam: false, authorName: "Asha" }],
+    addTeamComment: async (_tx: unknown, _scope: unknown, post: string, body: string) => (calls.push(["comment", post, body]), "k2"),
+    sendReplyNotice: async (_tx: unknown, id: string, origin: string) => void calls.push(["notice", id, origin]),
+    deleteComment: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteComment", id]),
+    listPendingPosts: async () => [
+      { id: "w1", channelId: CH, title: null, body: "My win", imageUrl: null, authorName: "Asha", createdAt: new Date() },
+      { id: "w2", channelId: CH, title: null, body: "Photo", imageUrl: "https://x.test/a.png", authorName: "Ravi", createdAt: new Date() },
+    ],
+    listJoinRequests: async () => [{ id: "r1", name: "Meena", email: "m@x.test", questions: ["Why?", "Where?"], answers: ["To learn"], createdAt: new Date() }],
+    approvePendingPost: async (_tx: unknown, _sub: string, id: string) => (calls.push(["approvePost", id]), "post-1"),
+    declinePendingPost: async (_tx: unknown, _sub: string, id: string) => (calls.push(["declinePost", id]), ""),
+    approveJoinRequest: async (_tx: unknown, _sub: string, id: string) => (calls.push(["approveJoin", id]), "c1"),
+    declineJoinRequest: async (_tx: unknown, _sub: string, id: string) => void calls.push(["declineJoin", id]),
+  };
+});
+
+vi.mock("@/lib/portal-link", () => ({
+  emailPortalLink: async (_as: unknown, sub: string, email: string, target: unknown, opts: unknown) => (calls.push(["portalLink", sub, email, target, opts]), { status: "sent", reason: null, message: "sent" }),
+}));
+
+const { communityTools } = await import("../src/lib/mcp/tools-community");
+
+function setup(modules: string[] = ["community"]) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId: "u",
+    origin: "https://crm.example.test",
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    account: async () => ({ level: "admin", modules, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+  };
+  communityTools(tool, ctx as never);
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP community tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("lists posts with poll results, scheduled posts on the account's clock and channels", async () => {
+    const out = (await setup()("list_community_posts")({ community_id: COM })) as { posts: { poll: unknown }[]; scheduled: { publishAt: string }[]; channels: unknown[] };
+    expect(out.posts[0]!.poll).toEqual({ answers: ["A", "B"], votes: [3, 1], closed: false });
+    expect(out.scheduled[0]!.publishAt).toBe("2026-12-20T10:00");
+    expect(out.channels).toEqual([{ id: CH, name: "Announcements", teamOnly: true }]);
+    await expect(setup()("list_community_posts")({ community_id: CH })).rejects.toThrow(/No community/);
+    await expect(setup(["contacts"])("list_community_posts")({ community_id: COM })).rejects.toThrow(/isn't turned on/);
+  });
+
+  it("posts now or later, picking the channel by name", async () => {
+    await setup()("create_community_post")({ community_id: COM, channel: "announcements", body: "Welcome!", poll_answers: ["Yes", "No"] });
+    expect(calls[0]).toEqual(["post", COM, { channelId: CH, title: "", body: "Welcome!", imageUrl: null, pollOptions: "Yes\nNo" }]);
+    expect(await setup()("create_community_post")({ community_id: COM, channel: CH, body: "Soon", publish_at: "2026-12-20T10:00" })).toMatchObject({ scheduledId: "sched" });
+    expect(calls[1]).toEqual(["schedule", COM, expect.objectContaining({ channelId: CH, publishAt: "2026-12-20T10:00" })]);
+    await expect(setup()("create_community_post")({ community_id: COM, channel: "Wins", body: "x" })).rejects.toThrow(/No channel "Wins".*Announcements/);
+  });
+
+  it("lists and saves events on the account's clock", async () => {
+    const out = (await setup()("list_community_events")({ community_id: COM, when: "upcoming" })) as { events: { startsAt: string }[] };
+    expect(out.events[0]!.startsAt).toBe("2026-12-21T19:00");
+    await setup()("save_community_event")({ community_id: COM, title: "Live Q&A", starts_at: "2026-12-21T19:00", duration_minutes: 60, reminders: ["1d", "1h"] });
+    expect(calls[0]).toEqual(["event", COM, { id: undefined, title: "Live Q&A", description: "", startsAt: "2026-12-21T19:00", durationMinutes: 60, location: "", reminders: ["1d", "1h"], origin: "https://crm.example.test" }]);
+    await setup()("delete_community_event")({ event_id: EVT });
+    expect(calls[1]).toEqual(["deleteEvent", EVT]);
+  });
+
+  it("lists waiting posts and join requests, and decides them", async () => {
+    const out = (await setup()("list_community_waiting")({ community_id: COM })) as { posts: { channel: string }[]; joinRequests: { answers: unknown }[] };
+    expect(out.posts[0]!.channel).toBe("Announcements");
+    expect(out.joinRequests[0]!.answers).toEqual([{ question: "Why?", answer: "To learn" }, { question: "Where?", answer: "" }]);
+    expect(await setup()("decide_community_post")({ community_id: COM, pending_id: "w1", decision: "approve" })).toEqual({ postId: "post-1" });
+    await setup()("decide_community_post")({ community_id: COM, pending_id: "w1", decision: "decline" });
+    await expect(setup()("decide_community_post")({ community_id: COM, pending_id: "w2", decision: "decline" })).rejects.toThrow(/has a picture/);
+    await expect(setup()("decide_community_post")({ community_id: COM, pending_id: "gone", decision: "decline" })).rejects.toThrow(/isn't waiting/);
+    await setup()("decide_join_request")({ request_id: "r1", decision: "approve" });
+    await setup()("decide_join_request")({ request_id: "r1", decision: "decline" });
+    expect(calls).toEqual([["approvePost", "w1"], ["declinePost", "w1"], ["approveJoin", "r1"], ["declineJoin", "r1"]]);
+  });
+
+  it("lists, adds and removes members", async () => {
+    const out = (await setup()("list_community_members")({ community_id: COM, query: "asha" })) as { members: { id: string }[]; url: string };
+    expect(out.members.map((m) => m.id)).toEqual(["m1"]);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/community/${COM}?tab=members`);
+    expect(((await setup()("list_community_members")({ community_id: COM, status: "removed" })) as { members: { id: string }[] }).members.map((m) => m.id)).toEqual(["m2"]);
+    await setup()("add_community_member")({ community_id: COM, email: "new@x.test", name: "New Person" });
+    await setup()("set_community_member_status")({ member_id: "m1", status: "removed" });
+    expect(calls).toEqual([["addMember", COM, { email: "new@x.test", name: "New Person" }], ["memberStatus", "m1", "removed"]]);
+  });
+
+  it("emails the new member an invite to the portal, and a fresh sign-in link later", async () => {
+    const out = (await setup()("add_community_member")({ community_id: COM, email: "new@x.test", send_invite: true })) as { invite: { status: string }; portalUrl: string };
+    expect(out.invite.status).toBe("sent");
+    expect(out.portalUrl).toBe(`https://crm.example.test/learn/${SUB}`);
+    expect(await setup()("send_portal_link")({ email: "new@x.test", community_id: COM })).toMatchObject({ status: "sent" });
+    await expect(setup()("send_portal_link")({ email: "new@x.test" })).rejects.toThrow(/either course_id or community_id/);
+    expect(calls).toEqual([
+      ["addMember", COM, { email: "new@x.test", name: undefined }],
+      ["portalLink", SUB, "new@x.test", { communityId: COM }, { invite: true, origin: "https://crm.example.test" }],
+      ["portalLink", SUB, "new@x.test", { communityId: COM }, { invite: false, origin: "https://crm.example.test" }],
+    ]);
+  });
+
+  it("reads a post with comments, comments as the team (with the reply email) and deletes a comment", async () => {
+    expect(await setup()("get_community_post")({ post_id: "p" })).toMatchObject({ comments: [{ id: "k1" }], url: `https://crm.example.test/s/${SUB}/community/${COM}/p/p` });
+    await expect(setup()("get_community_post")({ post_id: "gone" })).rejects.toThrow(/No post/);
+    expect(await setup()("comment_on_community_post")({ post_id: "p", text: "Welcome!" })).toEqual({ id: "k2" });
+    await setup()("delete_community_comment")({ comment_id: "k1" });
+    expect(calls).toEqual([["comment", "p", "Welcome!"], ["notice", "k2", "https://crm.example.test"], ["deleteComment", "k1"]]);
+  });
+});

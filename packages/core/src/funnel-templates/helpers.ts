@@ -38,11 +38,16 @@ export function untilCall(ctx: TemplateContext, id: string, amount: number, unit
   return { id, type: "wait_event", amount, unit, when: "before", source: "appointment", ref: ctx.settings.calendarId, ifPassed: "skip_messages", time: "09:00", timezone: ctx.settings.timezone };
 }
 
-/** Moves (or creates) the contact's deal in the funnel's pipeline. `create: false` only moves an existing deal. */
-export function move(ctx: TemplateContext, id: string, stage: string, create = true): WorkflowStep[] {
+/**
+ * Moves (or creates) the contact's deal in the funnel's pipeline; `create: false` only moves an existing deal. Every
+ * template move only goes forward: a deal already in a later stage stays there (someone who fills the form again after
+ * buying stays in Paid). `back`: the few moves whose point is to come back from a later stage (booking again after a
+ * no-show, attending after being marked no-show). A lost deal always moves (0851). `markWon`: also mark it won.
+ */
+export function move(ctx: TemplateContext, id: string, stage: string, create = true, opts: { markWon?: boolean; back?: boolean } = {}): WorkflowStep[] {
   const stageId = ctx.ids.stages[stage];
   if (!ctx.ids.pipelineId || !stageId) return [];
-  return [{ id, type: "move_opportunity", pipelineId: ctx.ids.pipelineId, stageId, createIfMissing: create, title: "{{contact.name}}: {{funnel.event_title}}" }];
+  return [{ id, type: "move_opportunity", pipelineId: ctx.ids.pipelineId, stageId, createIfMissing: create, title: "{{contact.name}}: {{funnel.event_title}}", forwardOnly: !opts.back, markWon: !!opts.markWon }];
 }
 
 /**

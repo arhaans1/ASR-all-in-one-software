@@ -102,6 +102,34 @@ export const pageVersions = pgTable(
 );
 
 /**
+ * A global section (docs/FUNNELS.md "Global sections"; GHL's global sections): a page section saved once and used on
+ * several pages. Pages hold a copy with `globalId` set; saving a page that changed it updates this row and the drafts
+ * of every other page using it, and publishing pushes it to their live versions too.
+ */
+export const globalSections = pgTable(
+  "global_sections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    /** The section as stored on pages, without its per-page `id` and `globalId`. */
+    section: jsonb("section").$type<Record<string, unknown>>().notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "global_sections_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    check("global_sections_name_check", sql`char_length(btrim(${t.name})) between 1 and 80`),
+    check("global_sections_section_check", sql`jsonb_typeof(${t.section}) = 'object' and ${t.section} ? 'type' and pg_column_size(${t.section}) <= 200000`),
+    index("global_sections_sub_account_idx").on(t.subAccountId, t.name),
+  ],
+);
+
+/**
  * A split test (A/B test) on a published page (docs/FUNNELS.md "A/B tests"): visitors to the page's
  * address are split between the page itself (A) and another page of the same kind (B), at the same
  * address. Each visitor keeps their variant (page_ab_visits). One running test per page.

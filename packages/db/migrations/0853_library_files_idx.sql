@@ -1,0 +1,1 @@
+CREATE INDEX "media_assets_live_folder_idx" ON "media_assets" USING btree ("sub_account_id","folder_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST) WHERE "media_assets"."deleted_at" is null;

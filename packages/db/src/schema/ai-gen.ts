@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -195,11 +195,55 @@ export const aiJobs = pgTable(
 );
 
 /**
- * The media library: images per client account in folders, uploaded by people or made by the
- * generators (generated, job_id, role such as module_box:1 or ad:2:4x5). Files live in the public
- * "media" Storage bucket under "<sub_account_id>/...". Archived, never deleted (deleted_at).
+ * The Library's folders (docs/ONBOARDING-REVAMP.md §4): one tree per client account. Top-level rows are the tabs.
+ * `system_key` marks the fixed structure of managed accounts ("ads", "ads/image_ads"): never deleted or moved, renamed
+ * or hidden only by agency people. `funnel_id`: the folder made for a funnel inside 03 Funnel. Sibling names are
+ * unique (case-insensitive), so a path like "05 Strategy and Copy/Landing page copy" names one folder.
  */
-export const MEDIA_FOLDERS = ["brand", "product_boxes", "lms_banners", "image_ads", "testimonials", "other"] as const;
+export const mediaFolders = pgTable(
+  "media_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    systemKey: text("system_key"),
+    funnelId: uuid("funnel_id"),
+    position: integer("position").notNull().default(1000),
+    hidden: boolean("hidden").notNull().default(false),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "media_folders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("media_folders_id_sub_key").on(t.id, t.subAccountId),
+    foreignKey({ name: "media_folders_parent_fk", columns: [t.parentId, t.subAccountId], foreignColumns: [t.id, t.subAccountId] }).onDelete("cascade"),
+    unique("media_folders_system_key").on(t.subAccountId, t.systemKey),
+    uniqueIndex("media_folders_name_key").on(t.subAccountId, sql`coalesce(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`, sql`lower(${t.name})`),
+    check("media_folders_name_check", sql`length(btrim(${t.name})) between 1 and 80 and strpos(${t.name}, '/') = 0 and ${t.name} = btrim(${t.name})`),
+    check("media_folders_parent_check", sql`${t.parentId} is distinct from ${t.id}`),
+    check("media_folders_system_key_check", sql`${t.systemKey} ~ '^[a-z0-9_]+(/[a-z0-9_]+)?$'`),
+    index("media_folders_parent_idx").on(t.subAccountId, t.parentId),
+    index("media_folders_funnel_idx").on(t.funnelId),
+  ],
+);
+
+/**
+ * The media library: files per client account, uploaded by people or made by the generators (generated, job_id, role
+ * such as module_box:1 or ad:2:4x5). Images and videos live in the public "media" bucket, documents (PDF, DOCX, PPTX,
+ * PPT, XLSX) in the private "library" bucket, under "<sub_account_id>/...". `folder` is the file's category (what the
+ * generators and pickers use); `folder_id` its Library folder (null = Unfiled). Archived, never deleted (deleted_at).
+ */
+export const MEDIA_FOLDERS = ["brand", "coach_images", "testimonials", "case_studies", "product_boxes", "lms_banners", "image_ads", "emails", "social", "other"] as const;
+export const MEDIA_DOC_MIMES = [
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+] as const;
 export const mediaAssets = pgTable(
   "media_assets",
   {
@@ -208,7 +252,10 @@ export const mediaAssets = pgTable(
     subAccountId: uuid("sub_account_id").notNull(),
     funnelId: uuid("funnel_id"),
     folder: text("folder").notNull().default("other"),
+    folderId: uuid("folder_id"),
     name: text("name").notNull(),
+    /** "media" (public: images, videos) or "library" (private: documents). */
+    bucket: text("bucket").notNull().default("media"),
     path: text("path").notNull(),
     mime: text("mime").notNull(),
     sizeBytes: integer("size_bytes").notNull().default(0),
@@ -229,10 +276,16 @@ export const mediaAssets = pgTable(
   (t) => [
     foreignKey({ name: "media_assets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("media_assets_path_key").on(t.path),
-    check("media_assets_folder_check", sql`${t.folder} in ('brand', 'product_boxes', 'lms_banners', 'image_ads', 'testimonials', 'emails', 'social', 'other')`),
+    foreignKey({ name: "media_assets_folder_fk", columns: [t.folderId, t.subAccountId], foreignColumns: [mediaFolders.id, mediaFolders.subAccountId] }),
+    check("media_assets_folder_check", sql`${t.folder} in (${sql.raw(MEDIA_FOLDERS.map((f) => `'${f}'`).join(", "))})`),
     check("media_assets_path_check", sql`split_part(${t.path}, '/', 1) = ${t.subAccountId}::text`),
-    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime')`),
+    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', ${sql.raw(MEDIA_DOC_MIMES.map((m) => `'${m}'`).join(", "))})`),
+    check("media_assets_bucket_check", sql`(${t.bucket} = 'media' and (${t.mime} like 'image/%' or ${t.mime} like 'video/%')) or (${t.bucket} = 'library' and ${t.mime} not like 'image/%' and ${t.mime} not like 'video/%')`),
     index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),
     index("media_assets_job_idx").on(t.jobId),
+    index("media_assets_folder_idx").on(t.subAccountId, t.folderId),
+    // The Library's file lists: a folder's live files, newest first, paged by (created_at, id). NULLS FIRST is what
+    // ORDER BY ... DESC means, so the index order serves the sort (with NULLS LAST Postgres would sort every row).
+    index("media_assets_live_folder_idx").on(t.subAccountId, t.folderId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()).where(sql`${t.deletedAt} is null`),
   ],
 );

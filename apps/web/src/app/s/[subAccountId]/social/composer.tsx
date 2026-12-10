@@ -3,7 +3,7 @@
 import type { SocialAccountItem, SocialPostItem, SocialSaveAction } from "@asr/core";
 import type { MediaItem } from "@asr/core/media-client";
 import { isVideoMime, SOCIAL_LIMITS, SOCIAL_MAX_MEDIA, SOCIAL_PLATFORM_LABELS, socialPostKind, socialPostProblems, type SocialPlatform } from "@asr/core/social-client";
-import { ArrowLeft, ArrowRight, Film, Images, Loader2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Film, Images, Loader2, Sparkles, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -12,7 +12,7 @@ import { listMediaAction } from "@/app/media-actions";
 import { Badge, Button, Card, CardBody, Checkbox, Input, Label, Select, Textarea, cn } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { uploadToLibrary } from "@/lib/media-upload";
-import { saveSocialPostAction } from "./actions";
+import { saveSocialPostAction, writeSocialPostAction } from "./actions";
 
 type Media = { path: string; url: string; mime: string };
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime";
@@ -138,6 +138,7 @@ export function SocialComposer({
             <div>
               <Label htmlFor="social-body">Text</Label>
               <Textarea id="social-body" rows={6} value={body} maxLength={SOCIAL_LIMITS.body} onChange={(e) => setBody(e.target.value)} placeholder="What do you want to say?" />
+              <AiWriter subAccountId={subAccountId} body={body} platform={platforms.length === 1 ? platforms[0]! : "both"} onText={setBody} />
               <p className="mt-1 text-right text-xs text-muted">
                 {body.length} / {platforms.includes("instagram") ? `${SOCIAL_LIMITS.instagramCaption} on Instagram` : SOCIAL_LIMITS.body}
               </p>
@@ -316,7 +317,7 @@ function InstagramPreview({ account, text, media, reel }: { account: SocialAccou
   );
 }
 
-/** Pick from the media library (images and videos) or upload new files into its "Social" folder. */
+/** Pick from the Library (images and videos) or upload new files into its "Social" folder. */
 function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string; onPick: (m: Media) => void; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<MediaItem[] | null>(null);
@@ -361,7 +362,7 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
         open={open}
         onOpenChange={setOpen}
         wide
-        title="Media library"
+        title="Library"
         description="Click images or a video to add them. Videos can be MP4 or MOV up to 50 MB."
         trigger={
           <Button size="sm" variant="secondary" disabled={disabled}>
@@ -370,7 +371,7 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
         }
       >
         {loading && !items ? <p className="text-sm text-muted">Loading…</p> : null}
-        {items && !items.length ? <p className="text-sm text-muted">Nothing in the media library yet. Use Upload.</p> : null}
+        {items && !items.length ? <p className="text-sm text-muted">Nothing in the Library yet. Use Upload.</p> : null}
         <ul className="grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
           {items
             ?.filter((m) => m.mime.startsWith("image/") || isVideoMime(m.mime))
@@ -385,6 +386,42 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
             ))}
         </ul>
       </Dialog>
+    </div>
+  );
+}
+
+/** "Write with AI" (docs/SOCIAL.md): an idea becomes post text, or the current text is rewritten as asked. */
+function AiWriter({ subAccountId, body, platform, onText }: { subAccountId: string; body: string; platform: SocialPlatform | "both"; onText: (text: string) => void }) {
+  const [idea, setIdea] = useState("");
+  const [busy, setBusy] = useState(false);
+  const rewrite = !!body.trim();
+  const run = async () => {
+    setBusy(true);
+    const r = await writeSocialPostAction(subAccountId, { idea, platform, current: body });
+    setBusy(false);
+    if (!r.ok) return void toast.error(r.error);
+    onText(r.data);
+    setIdea("");
+  };
+  return (
+    <div className="mt-2 flex gap-2">
+      <Input
+        value={idea}
+        maxLength={1000}
+        onChange={(e) => setIdea(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (idea.trim() && !busy) void run();
+          }
+        }}
+        aria-label={rewrite ? "How to change the text" : "What the post is about"}
+        placeholder={rewrite ? "Ask AI to change it, e.g. shorter, more playful, add a question" : "Or describe the post and let AI write it, e.g. Diwali offer on teeth whitening"}
+        className="h-8 flex-1 text-sm"
+      />
+      <Button type="button" size="sm" variant="secondary" disabled={busy || !idea.trim()} onClick={() => void run()}>
+        {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy ? "Writing…" : rewrite ? "Rewrite with AI" : "Write with AI"}
+      </Button>
     </div>
   );
 }

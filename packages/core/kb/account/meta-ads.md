@@ -1,0 +1,223 @@
+---
+title: Meta Ads
+summary: See Facebook and Instagram ad results for the client's ad accounts, build and launch campaigns that start paused, and send events to Meta with datasets (Pixel and Conversions API).
+area: meta_ads
+position: 240
+---
+
+Meta Ads brings the client's Facebook and Instagram advertising into the account. It has three tabs:
+
+- **Dashboard**: spend, results and costs read straight from Meta, next to the leads and sales recorded in the app.
+- **Campaigns**: build a campaign (objective, budget, audience, placements and the ad) and create it in Meta. Every
+  campaign is created **paused** and only spends money after someone clicks **Activate**.
+- **Settings**: connect Meta, link ad accounts, choose what counts as a result and which Page the ads run as.
+
+Open it from **Meta Ads** in the left menu of a client account. The ads themselves are billed to the client's own ad
+account by Meta; nothing is billed through the app.
+
+Meta datasets (Pixel and Conversions API), which send website and sales events back to Meta, are set up under
+**Pages & websites → Tracking**. They are explained at the end of this article.
+
+## Who can use it
+
+- The **Meta Ads** module must be on the account's plan.
+- **Open Meta Ads** (`meta_ads.view`): see the dashboard and the campaign list.
+- **Connect and change Meta Ads** (`meta_ads.manage`, sensitive): connect Meta and change the ad accounts and ad
+  identity. The **Settings** tab is shown to account admins and agency members.
+- **Create and activate Meta ad campaigns** (`meta_ads.launch`, sensitive): build, create, activate and pause
+  campaigns. Agency owners, admins and managers and account owners and admins have it. Others need it given to them.
+
+Your agency can also see every client's Meta results from its own Meta Ads page (see
+[Agency Meta Ads](/help/agency-meta-ads)).
+
+## Connect Meta
+
+There are three ways the account can read the client's ads. Your agency may already have done this; if so, the
+Settings tab says "Using your agency's Meta connection."
+
+1. **Your agency's connection**: if the client's ad account is shared with your agency's business portfolio, your
+   agency links it for you. Nothing to do on your side.
+2. **Continue with Facebook** (Settings → **Meta connection**): log in with Facebook and pick your business, ad
+   accounts, Page and Instagram account. Creating campaigns needs the ads_management, Pages and Instagram permissions.
+   Some connections expire after about 60 days; the card shows "Works until …; refresh before then".
+3. **System user access token**: paste a token from the client's own Meta Business Settings (System users → Add →
+   Assign assets: your ad accounts and Page → Generate new token with ads_read, plus ads_management, pages_show_list and
+   pages_read_engagement to create campaigns). Click **Check and connect**. These tokens don't expire.
+
+To disconnect, click **Disconnect** in the Meta connection card. Reports and ad tools stop until Meta is connected
+again. Ad accounts linked with your own connection are unlinked; ones on your agency's connection stay.
+
+**Refresh accounts**: ad accounts, Pages and Instagram accounts added in Meta later don't appear by themselves. Click
+**Refresh accounts** to load them (with Facebook Login, you tick the new items in Facebook's window again). With a
+system user token, assign new items to the system user in Meta Business Settings first.
+
+## Link ad accounts
+
+1. Go to **Meta Ads → Settings**.
+2. Under **Ad accounts**, choose one from **Ad account to add** and add it. You can link several.
+3. Each linked account shows which connection reads it ("Own connection" or your agency's) and an **Unlink** button.
+4. Click an account to see its **Results** and **Ad identity** cards.
+
+An account can only be linked if the chosen connection can see it. Only agency members can link with the agency's
+connection.
+
+### Results: what counts as a result
+
+For each linked ad account, under **Results**, click **Edit settings** and choose **What counts as a result**:
+
+- **Match Ads Manager**: every campaign, each counting the result it optimises for.
+- **Sales**: only campaigns optimising for purchases (and the custom conversions you pick). Shows ROAS.
+- **Appointments**: only campaigns optimising for bookings (and chosen custom conversions).
+
+You can also tick custom conversions under **Count these events**, and limit the dashboard to campaigns whose name
+contains a word (**Only campaigns whose name contains**).
+
+### Ad identity
+
+Under **Ad identity**, pick the **Facebook Page** the ads run as and, optionally, an **Instagram account** (or **Use the
+Page (no Instagram account)**). New campaigns start with this choice and can change it.
+
+## Read the dashboard
+
+1. Open **Meta Ads** (the **Dashboard** tab).
+2. Pick a date range: **Today**, **Yesterday**, **Last 7 days**, **Last 14 days**, **Last 30 days**, **This month**,
+   **Last month** or **Lifetime**.
+3. With several ad accounts, **All accounts** adds them up; click an account's pill to see one. Amounts in different
+   currencies are never added together: each currency gets its own section.
+
+You see numbers such as amount spent, results and cost per result, ROAS (for sales), landing page views, CPM,
+impressions, reach and outbound clicks, compared with the previous period, plus charts of spend and results by day (or
+week) and a table of campaigns and ads.
+
+**From this app** shows the new contacts (leads) and paid orders recorded in this account over the same dates. "From
+ads" means the visitor's tracking shows a Meta ad (an fbclid or a Facebook or Instagram UTM source). It shows **Leads**,
+**Cost per lead from ads**, **Sales**, **Revenue** (before refunds) and **ROAS from ads**. ROAS is only shown when the
+orders and the ad account use the same currency.
+
+## Create a campaign
+
+1. Go to **Meta Ads → Campaigns** and click **New campaign**.
+2. If several ad accounts are linked, pick the **Ad account**. Pages, Instagram accounts and pixels load for that
+   account.
+3. **Campaign** ("What you want, and how much to spend"):
+   - **Campaign name** and **Objective** (Traffic, Leads, Sales, Engagement or Awareness).
+   - **Special ad categories** if the ads are about credit, employment, housing, social issues or politics, or online
+     gambling, and the **Countries the ads run in**. Housing, employment and credit force ages 18 to 65, all genders and
+     a 25 km city radius, as Meta requires.
+   - **Budget**: **Campaign budget (Advantage+)** or **Ad set budget**, **Daily** or **Lifetime** (a lifetime budget
+     needs an end date), in the ad account's currency.
+4. **Ad set** ("Who sees it, when, and what Meta optimises for"):
+   - **Ad set name**, **Performance goal**, and for website sales or leads the **Pixel (dataset)** and **Conversion
+     event**.
+   - **Start** and **End**.
+   - **Locations**: search countries, states or cities. Cities include a 25 km radius.
+   - **Age from**, age to, **Gender** (All, Men, Women).
+   - **Detailed targeting (interests, behaviours, demographics)** using Meta's search.
+   - **Advantage+ audience** lets Meta reach beyond these settings (age from must be 25 or lower, to 65+).
+   - For EU countries, **Paid for by (EU)** and **Beneficiary (EU)**.
+5. **Placements** ("Where the ad shows"): **Advantage+ placements** (Meta picks, recommended) or pick exactly where the
+   ad shows, by platform and device. The builder warns about Meta's pairing rules (for example Audience Network needs
+   Facebook Feed). Click **Check with Meta** to see which positions Meta won't use for this goal.
+6. **Ad** ("Identity, media, text and link"):
+   - **Facebook Page** and **Instagram account**.
+   - **Format**: **Single image** or **Single video**, picked from the [Library](/help/library). Images: PNG, JPG or
+     WebP up to 30 MB. Videos: MP4 or MOV.
+   - **Primary text**, **Headline**, **Description**, **Call to action**, **Website URL**.
+   - **URL parameters (UTM)**: add parameters with Meta's macros such as `{{campaign.name}}` or `{{ad.name}}`. They are
+     added to the link when the ad runs; the preview shows the final link.
+   - **Advantage+ creative enhancements**: a master switch plus a checkbox per enhancement. When off, every
+     enhancement is explicitly turned off (Meta turns several on by default). **Add music** is one of them.
+7. Under **Ready to create?**, fix any highlighted problems, then either click **Save draft** or create it in Meta.
+
+You can **Edit** or delete a campaign while it is still a draft.
+
+## Launch, activate and pause
+
+1. On the campaign's page, click **Create in Meta (paused)**. The app uploads the media and creates the campaign, ad
+   set, creative and ad one by one. Videos can take a while ("Meta is preparing the video"); the page carries on by
+   itself.
+2. When it says "Created paused. Nothing spends until you activate it.", check it. **Where Meta will show it** lists the
+   placements Meta accepted. **Open in Ads Manager** opens it in Meta.
+3. Click **Activate** and confirm. Meta reviews the ad first, then it starts spending the budget.
+4. Click **Pause** to stop it.
+
+Statuses: **Draft**, **Creating in Meta…**, **Meta is preparing the video**, **In Meta, paused**, **Active** and
+**Failed**.
+
+Once a campaign exists in Meta, its settings can't change here: change them in Ads Manager, or click **Duplicate** to
+make an editable copy.
+
+If Meta refuses a step, the page shows Meta's own explanation, the step, the field Meta blamed and a trace id for Meta
+support. Fix the problem and click **Try again**: it carries on from the failed step and never makes duplicates.
+
+## Meta datasets (Pixel and Conversions API)
+
+A dataset (pixel) lets your pages load the Meta Pixel and lets the server send events (Conversions API), so Meta can
+measure and optimise your ads. Go to **Pages & websites → Tracking** (admins can change it).
+
+1. Under **Meta datasets**, click **Add dataset**.
+2. Fill in **Name** (for example "Main pixel"), **Dataset ID** (Events Manager → your dataset → Settings), the
+   **Conversions API token** (Settings → Conversions API → Generate access token) and an optional **Test event code**
+   (Events Manager → Test events). The token is stored encrypted and is never shown again.
+3. Click **Add dataset**, then send a test event and check Events Manager → Test events.
+4. Under **Every page**, choose the default **Meta dataset** for all published pages. A funnel can pick its own on its
+   Tracking tab.
+5. Turn **Automatic Meta events** on or off: **Lead on form submit**, **Schedule on booking**, **Purchase on paid
+   order**, **Subscribe / StartTrial for subscriptions**, **CompleteRegistration on webinar registration**, and
+   **ViewContent on every page (browser only)**. Some events can be sent under another name. PageView is always sent by
+   the Pixel. Each form picks its own event name in its settings.
+6. Click **Save tracking**.
+
+Things to know:
+
+- Tracking runs on your own domain only. For Meta, also verify the domain in Business Settings → Brand safety →
+  Domains.
+- **Switch off** a dataset to stop pages and funnels loading its Pixel. The dataset stays in Meta.
+- **Recent events** lists Conversions API events (automatic, from automations and from page events) as sent, skipped
+  or failed, with the reason. They are kept for 90 days.
+- In automations, the **Send Meta event** step sends any event you choose to a dataset. See
+  [Automations](/help/automations).
+
+More on pages and funnels in [Funnels and websites](/help/funnels-and-websites).
+
+## Use it from AI apps (MCP)
+
+If the account is connected to an AI app (see [MCP connector](/help/mcp-connector)):
+
+- `get_meta_ads_report`: the dashboard (spend, results, ROAS, by day and campaign) plus the app's leads, sales and
+  revenue for the same dates.
+- `list_meta_ad_accounts`: linked ad accounts and the ones the connections can see (can refresh).
+- `list_meta_pages`: Pages, Instagram accounts and pixels an ad account can use, and the saved ad identity.
+- `search_meta_interests` and `search_meta_locations`: targeting and location search.
+- `list_meta_campaigns` and `get_meta_campaign`: campaigns, their status and errors.
+- `create_meta_campaign`: build a campaign and create it in Meta, paused (or save a draft).
+- `launch_meta_campaign`: create a saved draft in Meta, or carry on after a failure.
+- `set_meta_campaign_active`: activate or pause a campaign (the AI should ask you first).
+- `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`: datasets and test events.
+- `get_tracking` and `set_tracking`: the site's or a funnel's dataset, code and automatic events.
+
+The same permissions apply as in the app. Tokens are never returned.
+
+## Troubleshooting
+
+- **"Your agency will link your Meta ad account here."** or **"No ad account linked yet"** Ask your agency to link it,
+  or an admin can connect Meta in Settings.
+- **"Meta isn't connected for this account. Connect it in Meta Ads → Settings."** Connect again; a Facebook Login
+  connection may have expired.
+- **"That connection can't see this ad account. Assign it to the token in Meta Business Settings, then refresh."**
+  Assign the ad account to the system user (or tick it in Facebook Login), then click **Refresh accounts**.
+- **"Meta shows no Pages for this ad account. Assign the Page to the token in Meta Business Settings."** Give the
+  connection access to the Page in Meta.
+- **"Only admins can connect Meta for this account."** Ask an account admin or your agency.
+- **"You don't have permission to activate Meta campaigns here."** You need "Create and activate Meta ad campaigns".
+- **"This campaign is already in Meta, so its settings can't change here. Duplicate it to make a new one."** Use
+  **Duplicate**, or change it in Ads Manager.
+- **"This campaign is being created right now. Give it a minute, then refresh."** Wait for the current run to finish.
+- **"The image is over 30 MB. Pick a smaller one."** or **"Pick a video (MP4 or MOV) for a video ad."** Choose a
+  different file from the Library.
+- **"Meta couldn't process the video… Check it plays, then retry."** Check the video file plays, then click **Try
+  again**.
+- **Facebook Login fails for client ad accounts.** Until Meta finishes reviewing the app's ads_management permission,
+  Facebook Login only works for some accounts. Use a system user token or your agency's connection instead.
+- **Numbers differ from Ads Manager.** Check **What counts as a result** and any campaign name filter in Settings, and
+  that the same dates are picked.

@@ -1,27 +1,21 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { ProviderError, type CheckoutRequest, type CheckoutResult, type Credentials, type ProviderKey, type RefundRequest } from "./payment-provider-base";
+import { gatewayCheckout, gatewayCheckPaid, gatewayRefund, gatewayVerify, isHostedGateway, parseGatewayWebhook } from "./payment-gateways";
 
 /**
- * Thin clients for the client's own Razorpay / Stripe account (plain fetch, no SDKs). Money goes
- * straight to the client; we only create a hosted checkout and confirm it was paid.
+ * Thin clients for the client's own payment gateway (plain fetch, no SDKs). Money goes straight to the client; we
+ * only create a hosted checkout and confirm it was paid. Razorpay and Stripe live here; PayU, Cashfree and Instamojo
+ * (one-time payments only) in payment-gateways.ts, reached through the same functions. Adding a gateway: see
+ * docs/PAYMENTS.md "Adding a gateway".
  */
 
-export type ProviderKey = "razorpay" | "stripe";
-export type Credentials = { provider: ProviderKey; publicKey: string | null; secret: string };
-export type CheckoutRequest = {
-  orderId: string;
-  amount: number;
-  currency: string;
-  productName: string;
-  description: string | null;
-  customer: { name: string; email: string; phone: string };
-  returnUrl: string;
-  cancelUrl: string;
-  /** Stripe: keep the card on a customer so an upsell after this payment can be one click (off-session). */
-  saveCard?: boolean;
-};
-export type CheckoutResult = { providerRef: string; url: string };
+export * from "./payment-provider-base";
+export * from "./payment-gateways";
 
-export class ProviderError extends Error {}
+/** Subscriptions and instalments are Razorpay and Stripe only. */
+function recurringOnly(c: Credentials) {
+  if (c.provider !== "razorpay" && c.provider !== "stripe") throw new ProviderError("Subscriptions and instalments need Razorpay or Stripe.");
+}
 
 type Fetch = typeof fetch;
 
@@ -43,6 +37,7 @@ async function json(res: Response) {
 const razorpayAuth = (c: Credentials) => `Basic ${Buffer.from(`${c.publicKey}:${c.secret}`).toString("base64")}`;
 
 export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fetch = fetch): Promise<CheckoutResult> {
+  if (isHostedGateway(c.provider)) return gatewayCheckout(c, req, f);
   if (c.provider === "razorpay") {
     const body = await json(
       await f("https://api.razorpay.com/v1/payment_links", {
@@ -89,6 +84,7 @@ export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fe
 /** Asks the provider whether a checkout was paid. Returns the payment id when it was. */
 export async function checkPaid(c: Credentials, providerRef: string, f: Fetch = fetch): Promise<{ paid: boolean; paymentId: string | null }> {
   if (!/^[\w-]{4,200}$/.test(providerRef)) return { paid: false, paymentId: null };
+  if (isHostedGateway(c.provider)) return gatewayCheckPaid(c, providerRef, f);
   if (c.provider === "razorpay" && providerRef.startsWith("pay_")) {
     // A subscription charge: the order's ref is the payment itself.
     const body = await json(await f(`https://api.razorpay.com/v1/payments/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
@@ -175,8 +171,6 @@ function invoicePaymentId(inv: Record<string, unknown>): string | null {
   return id(inv.payment_intent) ?? id(inv.charge) ?? null;
 }
 
-export type RefundRequest = { paymentId: string; amount: number; refundId: string; reason: string | null };
-
 /**
  * Refunds (part of) a payment in the client's account. Our refund id goes in the provider's
  * notes / metadata so its webhooks can be matched back; Stripe also uses it as the idempotency key.
@@ -184,6 +178,7 @@ export type RefundRequest = { paymentId: string; amount: number; refundId: strin
  */
 export async function createRefund(c: Credentials, req: RefundRequest, f: Fetch = fetch): Promise<{ id: string; ok: boolean }> {
   if (!/^[\w-]{4,200}$/.test(req.paymentId)) throw new ProviderError("This payment can't be found at the provider.");
+  if (isHostedGateway(c.provider)) return gatewayRefund(c, req, f);
   if (c.provider === "razorpay") {
     const body = await json(
       await f(`https://api.razorpay.com/v1/payments/${req.paymentId}/refund`, {
@@ -285,6 +280,7 @@ export async function createRecurringCheckout(
   req: RecurringCheckoutRequest,
   f: Fetch = fetch,
 ): Promise<{ providerRef: string; providerSubscriptionId: string | null; url: string; razorpay?: RazorpayCheckoutOptions | null }> {
+  recurringOnly(c);
   if (c.provider === "razorpay") {
     if (!req.planId) throw new ProviderError("No Razorpay plan for this price.");
     const body = await json(
@@ -398,6 +394,7 @@ export async function getRazorpaySubscription(c: Credentials, subscriptionId: st
 /** Cancels a buyer's subscription in the client's account, now or at the end of the paid period. */
 export async function cancelRecurring(c: Credentials, providerSubscriptionId: string, atPeriodEnd: boolean, f: Fetch = fetch) {
   if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
+  recurringOnly(c);
   if (c.provider === "razorpay") {
     await json(
       await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/cancel`, {
@@ -420,6 +417,32 @@ export async function cancelRecurring(c: Credentials, providerSubscriptionId: st
 }
 
 /**
+ * Pauses or resumes a buyer's subscription (docs/PAYMENTS.md "Pausing"): no charges while paused.
+ * Razorpay: `/pause` with `pause_at=now`, `/resume` with `resume_at=now`. Stripe: `pause_collection[behavior]=void`
+ * (invoices while paused are voided), and an empty `pause_collection` to resume.
+ */
+export async function pauseRecurring(c: Credentials, providerSubscriptionId: string, pause: boolean, f: Fetch = fetch) {
+  if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
+  if (c.provider === "razorpay") {
+    await json(
+      await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/${pause ? "pause" : "resume"}`, {
+        method: "POST",
+        headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+        body: JSON.stringify(pause ? { pause_at: "now" } : { resume_at: "now" }),
+      }),
+    );
+    return;
+  }
+  await json(
+    await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: pause ? form({ "pause_collection[behavior]": "void" }) : new URLSearchParams({ pause_collection: "" }), // form() drops empty values
+    }),
+  );
+}
+
+/**
  * Moves a buyer's subscription to another price. `now` (an upgrade): the provider charges the
  * difference straight away (Razorpay: schedule_change_at=now; Stripe: always_invoice prorations).
  * `cycle_end` (a downgrade): the new price applies from the next renewal (Razorpay:
@@ -433,6 +456,7 @@ export async function changeRecurringPlan(
   f: Fetch = fetch,
 ) {
   if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
+  recurringOnly(c);
   if (c.provider === "razorpay") {
     if (!req.planId) throw new ProviderError("No Razorpay plan for the new price.");
     try {
@@ -486,6 +510,7 @@ export async function changeRecurringPlan(
 
 /** Checks the keys work (used when a client connects their account). */
 export async function verifyCredentials(c: Credentials, f: Fetch = fetch) {
+  if (isHostedGateway(c.provider)) return gatewayVerify(c, f);
   const res =
     c.provider === "razorpay"
       ? await f("https://api.razorpay.com/v1/payment_links?count=1", { headers: { Authorization: razorpayAuth(c) } })
@@ -576,6 +601,8 @@ export type WebhookEvent =
       status: "active" | "past_due" | "cancelled" | "completed";
       periodEnd: Date | null;
       cancelAtPeriodEnd: boolean | null;
+      /** Paused or resumed at the provider (docs/PAYMENTS.md "Pausing"); null when the event doesn't say. */
+      paused?: boolean | null;
     }
   | { kind: "ignored" };
 
@@ -584,6 +611,7 @@ const ourRefundId = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v :
 
 /** Verifies a webhook's signature and extracts a "paid" event. Throws if the signature is wrong. */
 export function parseWebhook(provider: ProviderKey, secret: string, rawBody: string, headers: Headers, now = Date.now()): WebhookEvent {
+  if (isHostedGateway(provider)) return parseGatewayWebhook(provider, secret, rawBody, headers, now);
   if (provider === "razorpay") {
     verifyRazorpaySignature(secret, rawBody, headers);
     const body = JSON.parse(rawBody) as {
@@ -614,6 +642,9 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
         const startAt = unixDate(sub.start_at);
         return startAt && startAt.getTime() > now ? { kind: "subscription_trial", providerSubscriptionId: sub.id, ourId: base.ourId, trialEnd: startAt } : { kind: "ignored" };
       }
+      // Paused at Razorpay: still a live subscription, with no charges until it's resumed.
+      if (body.event === "subscription.paused") return { kind: "subscription_status", ...base, status: "active", cancelAtPeriodEnd: null, paused: true };
+      if (body.event === "subscription.resumed") return { kind: "subscription_status", ...base, status: "active", cancelAtPeriodEnd: null, paused: false };
       const status = (
         {
           "subscription.activated": "active",
@@ -682,6 +713,8 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
       status,
       periodEnd: unixDate(raw.current_period_end ?? item?.current_period_end),
       cancelAtPeriodEnd: typeof raw.cancel_at_period_end === "boolean" ? raw.cancel_at_period_end : null,
+      // Stripe keeps a paused subscription active and sets pause_collection; null again once resumed.
+      ...(status === "active" && "pause_collection" in raw ? { paused: raw.pause_collection !== null } : {}),
     };
   }
   if (

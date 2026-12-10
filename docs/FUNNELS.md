@@ -1,7 +1,7 @@
 # Funnels
 
-A funnel is a type (free webinar, paid webinar, long-form call booking, VSL call booking, CAM,
-lead magnet), its **settings** (event time, links, host, price), and everything its **template**
+A funnel is a type (free webinar, paid webinar, long-form call booking, VSL call booking, paid VSL
+call booking, CAM, lead magnet), its **settings** (event time, links, host, price), and everything its **template**
 created: pages, a popup form, automations, a pipeline, a linked webinar, tags and custom values.
 Everything starts as a **draft**: nothing sends until the funnel is published.
 
@@ -13,7 +13,7 @@ Everything starts as a **draft**: nothing sends until the funnel is published.
 | `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel`, `syncFunnelFormRedirects` |
 | `packages/core/src/funnel-steps.ts` | The step editor: `renameFunnelStep`, `setFunnelStepPath`, `setFunnelStepUrl`, `moveFunnelStep`, `addFunnelStep`, `publishFunnelStepPage`, `funnelStepReferences`, `removeFunnelStep` |
 | `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page with tabs: Overview (step editor), Settings, Products, Publishing |
-| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `remove_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
 
 ## Creating a funnel
 
@@ -74,31 +74,69 @@ the funnel, so only account admins can write):
   are rewritten.
 - **Set a link or checkout step's link**: a full `https://` link or one `{{funnel.*}}` field
   (`{{funnel.offer_link}}`). The webinar step's link comes from the settings.
-- **Reorder** with the up and down arrows. **Each form sends people to the next step after the page
+- **Reorder** by dragging a step (the grip on the left) or with the up and down arrows. **Each form sends people to the next step after the page
   that shows it** (popup or form section): the next page, or the next checkout or link step whose link
   is set. While the funnel is live, draft pages are skipped. A form not shown on any step keeps the
   template's choice. `syncFunnelFormRedirects` runs after every step change and on every settings
   save, so the order is the single source of truth; template funnels that were never edited behave
   exactly as before.
-- **Add a step**: a blank draft page (address `<funnel>-<name>`, made unique) or an outside link,
-  after any step. In a live funnel the new page stays a draft and forms skip it until it's published
-  with the step's **Publish** button.
+- **Add a step**: a draft page (address `<funnel>-<name>`, made unique) or an outside link, after any
+  step. A page has a **page type** (opt-in, sales, order / checkout, upsell, thank-you, booking, webinar
+  registration, watch page or custom; `FUNNEL_PAGE_TYPES`, stored in the step key as `<type>_<8 hex>`
+  and shown on the step) and starts as a **blank page** (a heading only), the type's **starter layout**
+  (`funnelPageStarter`: e.g. an opt-in page gets a hero pointing at `#form`, three bullets and a form
+  section; an order page a checkout section; a booking page a booking section) or **a copy of one of
+  the account's pages** (its draft sections with new ids, theme and popup). In a live funnel the new
+  page stays a draft and forms skip it until it's published with the step's **Publish** button.
+- **Duplicate a step** (`duplicateFunnelStep`): a page step gets a new draft page with the same content
+  and its own address, right after the original as "<name> (copy)"; link and checkout steps are copied
+  as they are. Webinar, form and calendar steps belong to the template and aren't copied.
 - **Remove a step**: the dialog lists what still points at the page (other forms that send people
   there, "not a fit" links, the funnel form it shows, automations whose messages link to it) and asks
-  to confirm. The page itself is kept under Pages, so those links keep working. A funnel's only step
-  can't be removed.
+  to confirm. The page itself is kept under Pages, so those links keep working. A template funnel's
+  only step can't be removed; a funnel started from scratch can be emptied (it then shows "No steps yet").
+- **MCP** `remove_funnel_step` (admins): removes the step and keeps its page. When forms or automations still point
+  at the page it removes nothing and returns them as `references`; call again with `force: true` once the user agrees.
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
-  with the steps and the old address that now redirects.
+  with the steps and the old address that now redirects. With `page_id` it puts another page on a page step (see
+  "Use your own page for a step" below).
 - **MCP** `add_funnel_step` (admins): attach an **existing page** (`page_id`: a built page or an HTML
-  website page; it keeps its web address, and a page is a step of one funnel only), or add a blank
-  draft page (`name`) or a link step (`name` + `url`), at `position` (default: the end); `publish: true`
-  makes the page live and re-points the forms. `list_funnel_steps` lists the steps with their live
+  website page; it keeps its web address, and a page is a step of one funnel only), or add a draft
+  page (`name` and / or `page_type`, `start`: `blank` | `layout` | `copy` with `copy_page_id`) or a link
+  step (`name` + `url`), at `position` (default: the end); `publish: true` makes the page live and
+  re-points the forms. `duplicate_funnel_step` and `remove_funnel_step` (`force: true` when a form or
+  automation still points at it) do the same as the buttons; steps in replies carry `pageType`. `list_funnel_steps` lists the steps with their live
   links on the app and on the account's connected domains. `publish_page` / `unpublish_page` on a
   funnel step's page also re-point the funnel's forms (`syncPageFunnels`).
 
 Tabs: **Overview** (steps and what the funnel created), **Settings** (settings and WhatsApp templates),
 **Stats** (views, unique visitors, opt-ins and sales per step, see "Stats" below), **Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
 (publish or unpublish, every page's address and state, the setup checklist).
+
+## Duplicating a funnel
+
+**Duplicate** in the funnel's header (admins) or the MCP tool `duplicate_funnel` runs `duplicateFunnel` (funnels.ts):
+a draft funnel named "<name> (copy)" (then "(copy 2)", …) of the same type and settings, with its own pipeline (same
+stages), linked webinar (time from the settings; the original's room, video, interactions and replay), forms (paused),
+pages (drafts; the original's address prefix swapped for the new name's, made unique) and automations (drafts; one with
+the inbound webhook trigger gets its own URL), renamed `<new name>: …`. Steps keep their keys, names and order. Every id
+(forms, pages, automations, pipeline and stages, webinar) and every `/p/<account>/<old address>` link is then swapped
+in the copies' JSON, so the copy's forms send people to the copy's pages and its automations start on the copy's forms.
+A page's head / body code comes along only if the person may add custom code (`funnels.custom_code`). The plan's
+funnel limit applies. All as the signed-in admin (RLS). Contacts, deals, submissions, stats and A/B tests stay with the
+original, which isn't changed.
+
+## Copying a funnel to another client account
+
+**Copy to account** in the funnel's header (admins; shown when the agency has another client account the person
+manages with Funnels turned on) or the MCP tool `copy_funnel_to_account` runs `copyFunnelToAccount` (funnels.ts): the
+same copy as Duplicate, made in the other account. It keeps the funnel's name, its forms' and automations' names and
+its page addresses (made unique there), and the copies' links point at the other account's pages. Only accounts of the
+same agency are offered, and the person must manage both (RLS checks every row written). Things that belong to the
+first account don't come along: the offer product, booking calendar and Meta dataset in the settings are cleared, and
+checkout / upsell steps lose their product; the toast (or `gaps` over MCP) says what to set again. The automations are
+drafts, so check their messages and sender (WhatsApp number, email domain) before publishing. Links to pages outside the
+funnel and custom values aren't changed. The plan's funnel limit applies in the other account.
 
 ## Publishing
 
@@ -208,6 +246,7 @@ Every funnel's pipeline has its stages wired to what people do:
 | Paid webinar | Lead (not paid), Paid, Attended, No-show | They save their details, pay, join, miss it (VIP upgrade is moved by hand) |
 | Paid webinar | Call booked | They book on the funnel's calendar (W5) |
 | Call booking (long-form, VSL) | Applied, Call booked, No-show, Call done, Won | They apply, book, miss or finish the call, pay (Follow-up is by hand) |
+| Paid VSL call booking | Registered, Paid, Watched, Booked | They fill the pop-up, pay, watch long enough to unlock the button, book |
 | CAM | Lead, Bought course, Assessment unlocked, Call booked, No-show, Call done | They opt in, buy, finish module 3, book, miss or finish the call |
 | Lead magnet | Opted in, Engaged | They opt in, click the trigger link |
 | Lead magnet | Call booked, Won | They book on the funnel's calendar (W3), pay for its product (W4) |
@@ -221,6 +260,10 @@ these stages existed keep their pipelines and automations as they are.
 
 ## Starter templates
 
+Funnel type keys (`FUNNEL_KINDS`) are reserved (`RESERVED_FUNNEL_KEYS`, which also holds `paid_vsl_call`).
+Agency-defined funnel types for projects (S3) use keys that start with `agency_` (`isAgencyFunnelKey`) and
+map to one of these builder types, so an agency type never clashes with a template.
+
 These create their pages, forms, automations and pipeline like the free webinar. Every part they
 need now exists, so none has "to do" items left; the checklist says what to set up by hand (for
 example the order bump on the paid webinar's ticket product). Copy is placeholder text, and nothing
@@ -231,13 +274,103 @@ is faked.
 | Paid webinar | Sales page (popup saves the lead **before** payment), checkout link, thank-you with the VIP one-time offer, room | W1 payment not finished (15 min, 2 h, 24 h, 3 d; stops on payment), W2 paid (confirmation, register, the free webinar's reminders), W3 attended, W4 missed (replay straight away) | Ticket ₹19, order bump ₹199, VIP ₹999 (all editable). The order bump and coupons are set on the ticket product in Payments |
 | Long-form call booking | Long sales page, application popup, booking page, not-a-fit page, confirmation | W0 started the application, didn't finish (step 1 saved; +20 min WhatsApp and email, 1 d, 3 d; stops when they submit or book), W1 applied, not booked (now, 15 min, 2 h, 1 d, 3 d, 7 d; notify team; stops on booking), W2 booked (prep at call -24 h; the calendar's own reminders do 2 h and 30 min), W3 no-show (+5 min, 1 d, 3 d, 7 d), W4 call done (+1 d, 3 d, 7 d), W5 paid (Won) | Qualifying questions and revenue ranges are placeholder form fields. **Disqualify rules are empty**: the user sets them, and nothing is hardcoded. W3 and W4 start when the call is marked No-show or Completed in Appointments (and tag the contact). The application has two steps: name, phone and email first (saved straight away, see docs/FORMS.md), then the questions |
 | VSL call booking | Short page with the VSL video (button after 120 s), application, booking, not-a-fit, confirmation with a second video | Same as long-form, with a shorter recovery (1 h, 1 d, 2 d) | As long-form |
+| Paid VSL call booking | Registration page (its button opens a pop-up: name, WhatsApp, email), checkout link, locked watch page, booking page, confirmation | W1 registered, payment not finished (15 min, 2 h, 24 h, 3 d; stops on payment), W2 paid (the watch link by email and WhatsApp), W3 watched (book your call: now, 15 min, then daily; stops on booking), W4 booked (prep before the call), W5 no-show (rebook) | ₹99, button after 10 min of watching (both editable). See "Paid VSL call booking" below |
 | CAM | Course sales page, opt-in popup, checkout link, welcome page, assessment form page, booking page, thank-you | W1 lead recovery (15 touches over 2 weeks), W2 buyer onboarding (20 emails over 3 weeks), W3 assessment unlock with 3 days to book (day 0, 1, 2, 3; stops on booking), W4 booked, W5 no-show, W6 call done | ₹699. W3 starts when the student completes module 3 (every lesson in it); W5 and W6 start when the call is marked No-show or Completed. The course and community access steps need the user's course |
+| Lead generation | Opt-in page with the form on the page (name, email, phone, consent; hero button scrolls to `#form`), thank-you / download page (**Download now** → `{{funnel.resource_link}}`) | "Lead form submitted" (form submitted: tag `fn-lg-lead`, deal at **New lead** in the funnel's pipeline, the delivery email if **Email the lead magnet** is on, notify the team), "Paid: deal to Won" | No WhatsApp, no nurture. The lead magnet is any https link or a Library file (**Lead magnet link** in Settings). The delivery email has no `[EDIT]` copy, so it publishes straight away; turning the email off or on rebuilds the automation while unpublished. Meta's **Lead** event fires on the form automatically once a Meta pixel (dataset) is picked on the Tracking tab (see "Automatic Meta events") |
+| Start from scratch | None: the admin adds them (see "Editing the steps") | None | Type `blank`: no pipeline, forms or automations. Add pages by type, rename, drag to reorder, duplicate and remove; the first page gets the funnel's own address. Forms on its pages send people to the next step like any funnel |
 | Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | Optional tripwire: a low-priced product's checkout link as the next step |
 
 Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that setting whenever the
 settings are saved. Until it's set, they go to the next page. Booking sections on the funnel's pages follow the settings' **Booking calendar** the same way, live
 pages included; a booking section someone pointed at another calendar keeps it. Links to the funnel's own pages, such
 as the booking page in call recovery messages, are written into the messages as full addresses.
+
+## Paid VSL call booking
+
+Pop-up form → small payment (₹99 by default) → a locked video → a "Book your call" button once they've
+really watched for the set time → the booking calendar with qualifying questions.
+
+- **The product** is made with the funnel (`<funnel>: video access`, the funnel's price) and goes on sale when the
+  funnel is published. After paying, the checkout sends buyers straight to the watch page with a signed thank-you
+  reference (`?asr_ty=`).
+- **The gateway** is the account's own: the product takes the first connected of Razorpay, PayU, Cashfree, Instamojo
+  and Stripe when the funnel is made, and **gateway** (`update_paid_vsl_funnel`, or the product's provider in
+  Payments, or the funnel's Settings tab → **Payment gateway**) switches it to another connected one. PayU, Cashfree
+  and Instamojo return through `/pay/return` like the others, so the thank-you reference and the paid automations
+  work the same (docs/PAYMENTS.md). Connecting or removing a gateway, and publishing, move funnel products whose
+  gateway isn't connected to the first connected one (`alignFunnelProductGateways`), so connecting PayU later is
+  enough. While no gateway is connected, the funnel page shows a warning (`funnelGatewayWarning`), the create dialog
+  says to connect one, `publishFunnel` still goes live but returns the warning (shown after Publish, and as `warning`
+  from MCP `publish_funnel`), MCP `get_funnel` returns it as `paymentWarning` and `get_paid_vsl_funnel` as
+  `payment.warning`; the checkout itself says payments aren't set up yet and names no gateway.
+- **The watch page** has a "VSL watch" section. It opens only for a paid order for the funnel's product (from that
+  reference) or the contact's own signed watch link (`?v=`, sent by W2 and available as `{{funnel.watch_link}}`).
+  Anyone else sees the locked message. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
+  and resumes where they left off.
+- **Watch time** is counted in the browser only while it plays and is in view, sent every ~15 s to
+  `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
+  60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels
+  module; only the server writes). When it reaches the unlock time the button appears, a note is added to the contact and the unlock tag
+  (`fn-pvsl-watched`) starts W3 and moves the deal to Watched.
+- **The Book button's delay** has one stored value: the funnel's `bookAfterMinutes` (whole seconds; minutes may be
+  decimal, `0.5` is 30 s, and the field also takes `m:ss`; 10 min if unset). It's edited on the **watch page**: in the
+  page editor, the locked video section's settings ("Show the button after") read and write the funnel's value, save it
+  straight away (not with the page draft) and the live watch page uses it at once. Funnel → Settings only shows it, and
+  saving that form leaves it alone. MCP: `update_paid_vsl_funnel`'s `book_after_minutes` (and its alias
+  `player.unlock_minutes`) set it; `get_paid_vsl_funnel` returns it as `settings.bookAfterMinutes` and
+  `watch.player.effectiveUnlockMinutes`. A watch section's own `unlockMinutes` counts only on a page outside a funnel;
+  on a funnel's watch page it's cleared whenever the page is saved (`app.vsl_watch_page` ignores it there too).
+- **Owner preview**: admins get **Preview watch page** on the funnel page. It opens the signed-in draft preview
+  (`/preview/<account>/<page>`, the person's own session and RLS), which plays the locked video with the funnel's
+  video link and delay without paying. Watch time is counted in the browser only and nothing is saved. To check it
+  without signing in (or to send it to someone), use a signed preview link (below).
+- **Placeholder copy**: messages still marked `[EDIT]` are skipped by the automation runner (logged as not sent),
+  however the automation was switched on, so placeholder text never reaches contacts.
+- **Booking**: the booking page uses the funnel's calendar; its booking questions are the qualifying questions.
+- **MCP**: `create_paid_vsl_funnel`, `get_paid_vsl_funnel`, `update_paid_vsl_funnel` (price, gateway, video, unlock minutes,
+  calendar, WhatsApp channel, landing hero, pop-up, player, qualifying questions, stage names),
+  `set_paid_vsl_followup` (the abandoned-payment follow-up), `list_paid_vsl_leads`, `list_paid_vsl_payments`,
+  `get_vsl_watch_progress`; `list_funnels` (type `paid_vsl_call`), `publish_funnel` and `delete_funnel` work as for
+  every funnel.
+
+## Checkout on your domain
+
+A funnel's checkout looks and lives like the rest of the funnel:
+
+- **Same address.** Forms, the pop-up and the payment return keep the links stored on the app's address (made before
+  a domain is attached, and used in emails), but when the visitor is on the account's own verified domain, the
+  redirect is moved onto it as it's followed (`linkOnClientDomain`, `linkForRequest`): the form's submit and headless
+  submit replies, and `/pay/return`'s thank-you and offer redirects. `/pay/<product>` and the other shared paths are
+  served on every domain, and the account's own pages `/p/<account>/<slug>` become `/<slug>`. Anything else (other
+  sites, other accounts' pages, the app) is left alone, and nothing moves to a plain http address.
+- **Same look.** The checkout of a funnel's product (its own product, or the product it sells) takes the funnel's look
+  (`app.product_funnel_look`, trusted server step): what `get_funnel_look` shows, i.e. the first section page's theme
+  (its draft, which `set_funnel_look` writes; else its live version). Website (HTML) pages are skipped, so a client's
+  own HTML landing page in front (whose stored theme is only the default) doesn't reset it to indigo. Brand colour, light / dark, fonts and
+  theme tokens, as `--ck-*` variables (`lib/checkout-look.ts`) read by the checkout card and form; buttons use the
+  gradient, button text and corners, and the card the surface and radius. Products outside a funnel keep the plain
+  checkout.
+- **The funnel's gateway.** "Secure payment by …" names the gateway the product uses (Razorpay, PayU, …), and only once
+  it is connected. Without one the checkout says payments aren't set up yet (`getPublicProduct`'s `unavailable`:
+  `no_gateway`, `inactive` or `no_webhook`), and MCP flags it (see Paid VSL call booking above).
+- **Phone country.** Its phone field starts on the account's country (docs/FORMS.md "Phone country").
+
+## Preview links
+
+`get_preview_link` (MCP) gives a signed link to a page's saved draft that opens without signing in or paying:
+`/preview/<account>/<page>?pt=<token>`. Use it for drafts and for steps that are locked for visitors, such as a Paid
+VSL watch page (the video plays, the Book button unlocks after the funnel's delay, nothing is saved). Give `page_id`,
+or `funnel_id` and `step` (key, name or id); a checkout step returns its public checkout. Links last 24 hours by
+default (`expires_hours`, at most 168).
+
+- The token names the page and its expiry, signed with a key only for these links (`page-preview-links.ts`), so it
+  opens that page of that account and nothing else; a person needs the funnels module to make one, and only for
+  pages they can read.
+- The page is read with `app.preview_page` (trusted server step) once the link checks out; the proxy lets `/preview`
+  through without a session only when the request carries `pt`. Website (HTML) pages are served as written at
+  `/preview/<account>/<page>/html` in the same sandbox as when published, without tracking. Both are `noindex`.
+- Expired or changed links show "This preview link has expired". Forms, bookings and order forms on a preview are
+  real, as in the signed-in preview.
 
 ## Tracking (Meta Pixel, Conversions API, head / body code)
 
@@ -374,7 +507,8 @@ browser (Pixel) with the same event id, so Meta counts each once.
   Section pages: each button has **Track click as Meta event** in its section's settings (the same
   event picker; stored as `events` on the section, keyed by the button's path: the name, or
   `{ name, value, currency }` when a value is set), which calls `asrTracking.event(name, { value,
-  currency })` on click.
+  currency })` on click. The AI connector sets them with `update_section` `events` (null removes them); a replaced
+  section keeps them.
 - **Deduplication**: before sending, `app.meta_event_sent(dataset, name, event_id)` checks the log. If
   an automation's "Send Meta event" step for the same thing (or the automatic event) already sent it, the
   second copy is *skipped* and shows in the Events log as "already sent by …". The step's builder warns
@@ -421,6 +555,236 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
+
+## Order form section
+
+Sell on a funnel page itself, like GoHighLevel's order form element, instead of sending visitors to a separate
+checkout page. Pages → a page → **Add section** → **Order form**, then pick the product in the section's settings.
+The heading ("Get instant access" by default) and subheading are edited on the page.
+
+- The section shows the product's own checkout: price, name / email / phone, the order bump, coupons, GST, and the
+  pay button. It's the same checkout as `/pay/<product id>`, so stock limits, quantities, subscriptions and trials,
+  the thank-you page and upsells all work the same; nothing is set twice.
+- Buyers come back to the product's thank-you page (or its redirect) after paying, with the tracking of the page they
+  bought on.
+- In the editor the form shows as it will look but can't be filled in. The preview link and the live page take real
+  payments.
+- Only products of the same client account can be picked; an archived or deleted product, or one from another account,
+  isn't shown on the live page. The section has the id `order`, so a button or menu link to `#order` scrolls to it.
+- The AI page builder doesn't add it (it can't pick a product for you). Through MCP, add `{"type": "checkout",
+  "heading": …, "subheading": …, "productId": …}` with `update_page` or `update_section` (`list_section_types`
+  describes it; product ids from `list_products`).
+## Image and text section
+
+A picture beside a heading, a short paragraph, up to 8 ticked lines and an optional button (GHL's image feature
+element). **Picture on the** left or right (alternate them down a sales page); on phones the picture comes first.
+Without a picture the live page shows the text alone. Lines are edited on the page or in the section's settings (add,
+change, remove). The AI page builder can write and rewrite this section (with no picture unless one was given).
+
+## Progress bar and audio sections
+
+- **Progress bar:** a line of text ("Step 2 of 3") and a bar in the page's colour filled to a percentage (0 to 100),
+  for multi-step funnels (GHL's progress bar element). Screen readers hear it as a progress bar with its value.
+- **Audio:** an optional heading and a player for an https link to an audio file (.mp3, .m4a, .ogg or .wav; a podcast
+  episode, a guided meditation). The file isn't uploaded or copied; the visitor's browser plays it from the link.
+  Without a link the section is left out of the live page.
+
+The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
+`update_page`.
+
+## Section backgrounds
+
+Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
+colour, dark or white (GHL's section background). Text, links, buttons, the header menu and forms set to "Match page"
+follow it: on the brand colour, buttons turn white with brand-coloured text. It's stored on the page's section as
+`tone` (`"soft"`, `"brand"`, `"dark"` or `"light"`). The AI connector sets it with `update_section` `tone` (null goes
+back to the page's), also without resending the section; a replaced section keeps it. `update_page` replaces every
+section and doesn't keep it. On a
+global section the background is part of the global section, so every page using it shows the same.
+
+## Show on phones or computers
+
+Every section's settings end with **Show on**: phones and computers (the default), **phones only** or **computers
+only** (GHL's device visibility). The split is at 768 pixels wide, the same point where the header menu turns into its
+phone menu. The live page leaves the section out on the other kind of screen; the editor still shows it, marked
+"Phones only" or "Computers only" in its top-left corner. It's stored on the page's section as `hideOn: "mobile"`
+(computers only) or `"desktop"` (phones only). The AI connector sets it with `update_section` `hide_on` (null shows
+it on both); a replaced section keeps it, `update_page` doesn't. On a global
+section it belongs to each page: pages using it choose for themselves.
+
+## Announcement bar
+
+A thin bar in the page's colour for a short notice (GHL's sticky announcement bar): one line of text ("Limited offer:
+20% off this week only"), an optional **countdown** (days, hours, minutes and seconds on one line, hidden once the time
+has passed) and an optional button (to `#popup`, a section or another page). **Stay at the top while scrolling** is on
+by default; put the bar first. If the page also has a sticky header menu, turn it off on one of them (two sticky bars
+would cover each other). Pages of a site usually share one bar: make it a global section (below). The AI page builder
+doesn't add it; add it in the editor (Add section → Announcement bar) or through MCP `update_page`.
+
+## Evergreen countdowns
+
+A Countdown section, and the announcement bar's countdown, can count down to a date and time or (**Counts down to → A
+set time from each visitor's first visit**, GHL's evergreen timer) run for a set length, from 1 minute to 30 days, from
+the first time each visitor opens the page. The start is kept in the visitor's browser (per page and section), so
+coming back doesn't restart it; when it's over the Countdown shows its "time is up" text and the bar's timer goes. In
+the editor the timer starts afresh each time. In the page's JSON (`update_page`, the AI page builder) it's
+`endsAt: "evergreen:<minutes>"`, e.g. `"evergreen:1440"` for 24 hours.
+
+### Countdown: when time is up
+
+The Countdown section's **When time is up** setting picks what happens once the time has passed: **Show a message**
+(the default, and what older countdowns do), **Hide this section** (heading, timer and button all go), or **Go to
+another page**: a page of the site (`/offer-closed`) or a full http(s) link, where visitors are sent as soon as the
+browser sees the time is up, including when they open the page after it ended. #anchors, the pop-up, `mailto:` and
+`tel:` links aren't followed (`countdownRedirect` in `packages/core/src/page-links.ts`). The editor keeps showing the
+message, with a note saying what the live page does. Works with evergreen timers too, so each visitor's own deadline
+can close the offer. In the page's JSON (`update_section`, `update_page`): `onExpire: "text" | "hide" | "redirect"` and
+`expireHref`.
+
+## Pop-up triggers
+
+A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also
+**open by itself** (GHL's pop-up timing):
+
+- **After some seconds** on the page (1 to 300, 10 by default);
+- **After scrolling down** part of the page (10% to 100%, half by default);
+- **When they're about to leave**: the mouse leaves the page towards the browser's tabs or address bar (exit intent).
+  Phones have no such movement, so it doesn't open by itself there.
+
+**How often:** once per visit (the browser tab; the default), once a week, or every time the page opens. It never opens
+by itself again on that browser once the form was sent from the pop-up, and never while another pop-up is open.
+Buttons still open it any time. The choice is stored on the page's `popup` (`autoOpen`, `autoDelay`, `autoScroll`,
+`autoRepeat`) and goes live when the page is published; the visitor's side is kept in their browser only
+(`asr_popup_<form id>` in session and local storage). The AI connector sets it with `set_page_popup` (`auto_open`,
+`auto_delay_seconds`, `auto_scroll_percent`, `auto_repeat`).
+
+## Page fonts
+
+Section pages use the **Modern** (sans) or **Classic** (serif) font by default. **Google fonts** in the page editor's
+toolbar sets any Google font for **headings** (h1 to h4) and for **text** (everything else: paragraphs, buttons, and
+forms with "Match page" on), as GHL's typography settings do. The boxes suggest 20 popular fonts; any family on
+fonts.google.com works, and a system font such as Georgia is used without loading anything. Leave a box empty to go
+back to Modern / Classic.
+
+Stored on the page's `theme` as `headingFont` and `bodyFont` (letters, digits and spaces, 40 characters at most; checked
+by `storedThemeSchema` in `packages/core/src/page-schema.ts`), live when the page is published. The renderer
+(`pageFonts`) adds one Google Fonts stylesheet per family (weights 400 to 700, `display=swap`, so text shows at once in
+the fallback font) and sets the CSS from the checked names only. Website (HTML) pages set fonts in their own HTML.
+The AI connector uses `set_page_fonts` (`heading_font`, `body_font`; null clears one); `get_page` shows them and
+`update_page` keeps them unless its theme sets them.
+
+## Funnel look
+
+A funnel's **Overview** tab (admins) has a **Funnel look** card: brand colour, Light / Dark, Modern / Classic and the
+Google fonts for headings and text. **Apply to all pages** sets them on every section page of the funnel at once, as
+GHL's funnel-wide settings do, so the opt-in, sales, checkout and thank-you pages match. It changes the drafts;
+**Publish funnel** makes them live. Website (HTML) pages keep their own look, and the card says how many there are.
+Nothing is stored on the funnel: each page keeps its own `theme`, and a page can still be changed on its own later.
+A font box left empty goes back to Modern / Classic. The form starts from the first section page's look.
+
+Code: `setFunnelLook` / `getFunnelLook` in `packages/core/src/funnel-look.ts` (runs as the person, so RLS applies; a
+page shared by two steps is changed once). The AI connector uses `set_funnel_look` (`primary_color`, `style`, `font`,
+`heading_font`, `body_font`; omitted fields are kept, null or "" clears a font; with no fields it only reads the look).
+
+### Funnel theme (tokens)
+
+To make the whole funnel match a design, such as the client's own HTML landing page, the look also takes **theme
+tokens** (`content.theme.tokens` on each section page; `PageTokens` in `packages/core/src/page-tokens.ts`):
+`background`, `surface` (cards, the booking box, the pop-up box), `text`, `heading`, `muted`, `border` (#rrggbb),
+`accent2` (buttons become a gradient from the brand colour to it), `buttonText`, `radius` (cards and boxes, 0–40 px)
+and `buttonRadius` (buttons and inputs, 0–40 px; 40 is a pill). Only #rrggbb colours and whole numbers are stored
+(`pageTokensSchema`), so nothing else can reach the CSS.
+
+- **Pages:** the renderer sets CSS variables on the page root only when tokens exist (`pageTokenVars`: `--page-bg`,
+  `--page-text`, `--page-surface`, `--page-heading`, `--page-muted`, `--page-border`, `--btn-bg`, `--btn-text`,
+  `--btn-r`, `--card-r`), so pages without tokens look exactly as before. Buttons, cards, the locked VSL player
+  (watch page: no seeking, the Book button after the delay and the watch tracking are unchanged), the booking
+  calendar (selected day, Confirm, Move, the meeting link) and the thank-you page's booking box read them, each
+  with its old look as the fallback.
+- **Forms:** `set_funnel_look` also gives the funnel's forms (`assets.forms` and the forms its pages show) the same
+  look as their own theme (`formThemeForPage`: light or dark from the surface, the button colour and gradient, the
+  surface as the form's background, text, borders, button text, corners from `buttonRadius`, and the fonts),
+  with Match page off. `apply_to_forms: false` (`forms: false`) leaves them alone. Form themes take a
+  `buttonGradient` and `headingFont` for this (docs/FORMS.md).
+- **Pop-ups:** the pop-up box (forms.js on HTML pages, and the section-page pop-up) takes the form's background,
+  text, font, heading font and corners, so a pop-up opened from an HTML landing page looks native to it.
+- **Changing them:** a token set to null is cleared and the others kept; `tokens: null` (`clear_tokens`) removes them
+  all. Like the rest of the look it changes drafts and runs as the person (RLS: whoever can edit the pages).
+- **MCP:** `set_funnel_look` takes `background`, `surface`, `text_color`, `heading_color`, `muted_color`,
+  `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`, `clear_tokens` and `apply_to_forms`, and
+  replies with `updatedPages`, `skippedHtmlPages`, `updatedForms` and the look; `get_funnel_look` reads it.
+
+### Use your own page for a step
+
+A page step can show another page of the account instead of the one the template made, for example a website
+(HTML) page with the client's own design as the landing page (`replaceFunnelStepPage` in `funnel-steps.ts`, admins;
+MCP `update_funnel_step` with `page_id`). The step keeps its role (key, position, stats), so a Paid VSL funnel's
+registration form still sends people to the checkout, then the watch page.
+
+- With `keep_address` (default) the new page takes over the step's web address and any domain whose home page was
+  the old page; the old page moves to `<address>-old` (made unique) and stays under Pages. With `keep_address:
+  false` the new page keeps its own address.
+- It refuses link and checkout steps, the step's own page and a page that is already another funnel's step.
+- The funnel's form redirects are re-pointed (`syncFunnelFormRedirects`). On an HTML page, buttons with
+  `data-asr-popup="<form id>"` (plus the `data-asr-popup-title`, `-price`… header attributes, docs/CUSTOM-PAGES.md)
+  open the funnel's form as a pop-up in the funnel's look; the form is then counted as shown on that step, so it
+  sends people to the next step. The reply lists the forms the old page showed, with a hint for any the new page
+  doesn't show yet.
+- The Paid VSL overview (`get_paid_vsl_funnel`) reports such a landing page as `kind: "html"` with its pop-up form
+  and whether a button opens it; its hero and pop-up headings are then edited in the HTML (`update_website_page`),
+  not with `update_paid_vsl_funnel`.
+
+## Undo and redo, phone preview
+
+The page editor's toolbar has **Undo** and **Redo** next to the save badge; Ctrl+Z (Cmd+Z on a Mac) undoes and
+Ctrl+Shift+Z or Ctrl+Y redoes while the focus isn't in a text box (text boxes keep their own undo). Every edit in this
+visit counts: text, section settings, adding, moving, duplicating and deleting sections, colour, font and style, SEO and
+the pop-up. Changes to the same field within a second (dragging the colour picker, typing in one settings box) are one
+step. An undo is saved like any other edit, so it reaches the live page when you publish. Up to 100 steps; the history
+starts fresh when the editor is opened again. The MCP has no undo: `get_page` / `update_page` read and set the content
+directly.
+
+**Phone preview** (next to Preview) saves any pending edits and shows the draft in a 390 px wide frame inside the
+editor, the layout phones get; **Reload** after more edits. Preview still opens the full-width draft in a new tab.
+
+## Pages that can't be read
+
+A page's stored content can stop matching the page format: a page seeded straight into the database (for example as
+`{}`), or a section saved before its shape changed. Such a page still opens. `readPageContent` (`@asr/core`
+page-schema) keeps every part that is valid: an unreadable colour / font falls back to the defaults, unreadable search
+settings are cleared, and sections (or the pop-up, HTML, head / body code) that don't parse are left out. The editor
+shows a notice listing what was left out; the next change saves the page without those parts. MCP `get_page` returns
+the same list as `contentIssues`. A live page with a broken section shows visitors the rest instead of an error.
+
+## Global sections
+
+A section used on several pages, such as the header menu, the footer or a testimonials block, can be a **global
+section** (GHL's global sections): set it up once, change it in one place.
+
+- **Make global** (the layers button on a section in the page editor) saves it under a name. The page's section is
+  now linked to it (a "Global: <name>" badge).
+- **Add section** lists the account's global sections above the blank ones; adding one puts a linked copy on the page.
+- **Changing it on any page** changes it everywhere: saving the page updates the global section and the drafts of
+  every page using it. Live pages change when they're published, as with any edit; publishing a page also puts its
+  global sections on the live version of every other published page that uses them.
+- **Detach** (the unlink button) makes that page's copy its own again; later changes to the global section don't
+  reach it.
+- **More → Global sections** lists them with how many pages use each, to rename or delete one. Deleting keeps every
+  page's copy (draft and live) as its own.
+
+Each page keeps a full copy of the section, so published pages, previews, A/B tests and duplicates work as before.
+An editor left open while someone changed the global section on another page doesn't undo that change: only the
+global sections changed in that editor are saved from it, and the others come back up to date. Everyone with the
+Funnels module can use them (like pages). Stored in `global_sections` (`section` is the section without its per-page
+`id`); pages hold it with `globalId`. Code: `packages/core/src/global-sections.ts` (`syncGlobalSections` runs from
+`savePageContent` and `publishPage`).
+
+The AI connector: `list_global_sections`, `make_section_global` (a page's saved section, under a name),
+`rename_global_section`, `delete_global_section` (pages keep their copies), and `update_section` with
+`global_section_id` inserts one; replacing a
+section with a `globalId` changes it on every page (as in the editor). `update_page` replaces the whole draft with the
+page's own sections, so links to global sections are dropped there. Pages copied from a template keep a link only if
+the global section is in the same account.
 
 ## Website (HTML) pages
 
@@ -562,3 +926,124 @@ once the page is published:
 - **Favicon:** an https image (`domains.favicon_url`). Pages on the domain link `/site-icon`, which the proxy sends to
   `app/site-files/[file]/route.ts` and which redirects to the image (cached for an hour); website pages get the
   link added unless their HTML names an icon. The app's own addresses show no client icon.
+
+## Speed (edge cache)
+
+Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't start a function or touch the database.
+Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the app's own files), the proxy's matcher,
+`apps/web/src/app/cdn/` (cached copies), `packages/core/src/public-cache.ts`, `apps/web/src/lib/public-cache.ts`,
+`apps/web/src/lib/cdn-internal.ts`, `packages/core/src/html-speed.ts`, `apps/web/src/form-lite/` with
+`apps/web/scripts/build-form-lite.mjs` (the light form and section pages), `apps/web/src/page-lite/` with
+`apps/web/src/lib/page-lite-document.ts` (light section pages), `packages/core/src/html-fonts.ts` with
+`apps/web/src/app/api/font/route.ts` (fonts from the page's own address), migrations `0844_public_cache.sql`,
+`0846_public_warm_targets.sql` and `0847_deploy_warm.sql`.
+
+- **No function for a plain visit:** a GET for `/` or `/<slug>` on a host that isn't one of the app's own addresses is
+  rewritten by Vercel's routing (`clientDomainRewrites`, before the proxy) to `/cdn/site/<host>/<slug>` (`_` is the
+  home page). That route is static (ISR): on a cache HIT the visitor gets the stored copy and nothing else runs. The
+  proxy's matcher skips those visits, so it never starts for them either.
+- **App addresses too:** a built page's `/p/<account>/<slug>` address (what accounts without their own domain share, for
+  every funnel type) comes from the edge cache for a plain visit: the proxy sends it to `/cdn/p/<account>/<slug>` (light
+  pages) or `/cdn/p-page/<account>/<slug>` (pages with an Order form section), with the visit's tracking in `_asr_pv`.
+  These copies never run the Meta Pixel or custom code (only clients' domains do). Per visit, as on domains: split-test
+  visitors, thank-you pages, watch links, the app's own navigations and server actions, and website (HTML) pages, whose
+  sandbox can't read the visit's cookie on the app's addresses. They're purged with the account (`site:<account>`) and
+  warmed with it, for accounts without an active domain (`app.public_warm_app_pages`, migration 0849, given `APP_URL`).
+- **Still through the proxy** (each rule is listed in `NEEDS_PROXY`): visitors in an A/B test (cookie `_asr_ab`), a
+  thank-you page after paying (`?asr_ty=`), a paid video's watch link (`?v=`), Next's own navigation requests, form
+  posts (`next-action`), anyone signed in to the app, every other path (`/f/…`, `/pay/…`, `/robots.txt`…) and slugs that
+  aren't page slugs. Those keep the per-visit lookups.
+- **A cache MISS** renders the copy in one database transaction (`withAnon`): which account and page live at the address
+  (`resolve_domain`, the published page, its tracking, whether an A/B test runs). Old addresses and the domain's own
+  redirects get a small page that moves the browser on (it keeps the query and `#`); unknown addresses get the domain's
+  404 page. Sections pages are drawn by `/cdn/page/<host>/<slug>`, which only the server can ask for (header `x-asr-cdn`).
+- **A/B tests:** the cached copy of a page in a running test sets `_asr_ab` for that address and reloads once; from then
+  on that visitor goes through the proxy, which shows their own version (`page_ab_variant`). When the test ends, the
+  proxy clears the cookie and the visitor is back on the cached copy.
+- **The visitor's tracking** (UTMs, click ids, first page, the tracker's cookies) can't be in a shared copy. On a first
+  visit the page's tracker posts the address and referrer to `/api/track/visit` (same domain, 4 KB, rate limited), which
+  answers the visit's tracking fields and sets the first-party cookies, as the proxy does for visits it sees. Pages from
+  the proxy still get the short-lived `_asr_pv` cookie. `forms.js` hands the tracking to an embedded form after
+  `#asr_trk=`, not in the query, so the form's address stays cacheable.
+- **Pop-ups and the visit's timing:** while the page is still waiting for `/api/track/visit` (`asrTracking.pending`),
+  `forms.js` holds back the pop-up preload (at most 2.5 s), so the form loads with the visit and its cookies and never
+  starts a second visitor. The page also sends its tracking to each loaded frame (`asr:trk`), and right before a
+  submission the form asks for it again (`asrTracking.sync`, `asr:trk:get`; the page answers once it has the visit, at
+  most 2.5 s; the form waits at most 3 s). With no ad parameters from the server, the form takes the UTMs and click
+  ids from the page's address. With that tracking the page sends its own referrer (`'direct'` if none), which the
+  submission keeps as `meta.referrer` (inside the frame, `document.referrer` is the page itself). Robots get no visit:
+  the tracker treats user agents with `bot`, `crawl`, `lighthouse`, `preview`, our own `ASR-cache-warm` and the like as
+  robots (`shouldTrack`). Headless Chrome is not one: it runs the page like a person's browser, and launch tests use it
+  (e2e 206 submits a pop-up from headless Chromium at once, a few seconds in and after the preload, and checks the
+  visitor and session ids, fbp, UTMs, fbclid and referrer on the submission and the contact).
+- **Refreshing:** cached copies carry the tags `site:<client account>` and `domain:<host>`. Database triggers on pages,
+  funnels, forms, domains, tracking, custom values, calendars and the rest queue the tags in `app.public_cache_dirty`.
+  The every-minute tick claims them (`app.public_cache_claim`) and purges them, so a change is live within about a
+  minute. Publishing or unpublishing in the app or through MCP purges the account at once. Booking pages refresh every
+  minute (open times); everything else every hour at the latest.
+- **Warming:** after a purge (publishing, or the tick), the server waits two seconds and asks each live address of the
+  account once (`app.public_warm_targets`: verified domains and published pages, newest 40), so the first real visitor
+  gets a HIT. These requests run no page scripts, so they record no visits. `PUBLIC_CACHE_WARM=off` turns it off.
+  **After every deploy** too: a new deployment starts with an empty cache, so the first tick on it claims the deployment
+  (`app.deploy_warm_claim`, once per deployment id, whichever instance gets there first) and starts `/api/jobs/warm`
+  (CRON_SECRET), which asks every live address of every account once (`app.public_warm_all`, newest 500, six at a time,
+  within four and a half minutes).
+- **Pages load faster as served** (the page's saved HTML isn't changed): Google Fonts stylesheets and `@import`s on
+  website pages become non-blocking preloads with `display=swap`, with a preconnect to Google's font servers, and the first
+  large image (not a logo or icon) gets `fetchpriority="high"` unless the page set its own priority or lazy loading.
+  Images after it load lazily (`loading="lazy"`, unless the page chose). Images in the project's public storage
+  (`media`, `branding`) get a `srcset` of resized WebP copies from `/api/thumb` (320–1920 px, up to twice the width
+  the page shows them at when it says, cached for a year: file names change when an image does), on website and
+  sections pages. The hero gets one too, with `fetchpriority="high"`; so does a logo among the first three images
+  (`1x` / `2x` copies when its width is known). Warming asks for these first-screen copies right after the page, so
+  no visitor waits for one to be made.
+- **Website pages' fonts come from the page's own address** (`html-fonts.ts`): Google Fonts stylesheets and `@import`s
+  are replaced by the `@font-face` rules inline, with every file cut to the characters the page shows (Google's own
+  `text=` subsetting: its text, form placeholders and values, CSS `content:` strings, digits and common punctuation),
+  `font-display: swap`, and the body font preloaded. The files come through `/api/font?u=<path on fonts.gstatic.com>`
+  (only Google's font files; cached for a year), so the page needs no connection to Google and gets one file per
+  family and style instead of seven or so. The fonts keep every variable axis (weight and optical size), so the page
+  looks the same. The answers are kept in memory; if Google can't be reached the page keeps its stylesheet (still
+  non-blocking). The light form does the same with its theme fonts.
+- **Less style and layout work on website pages** (`html-speed.ts`): `<style>` blocks are minified; on long pages (three
+  or more top-level `<section>`s) every top-level section after the first, and the `<footer>`, get `data-asr-cv`
+  (`content-visibility: auto`, so the browser skips laying out what's off screen). Not a section holding a
+  fixed-position element (it would stick to the section instead of the screen), one marked `data-asr-cv="off"`, or a
+  page that uses `content-visibility` itself. Endless CSS animations (`animation: … infinite`) are held still until the
+  page has loaded and the browser is idle (or the first scroll, tap or key), so they don't compete with the first
+  paint. Background images in storage (`url(…)` in a top-level rule) get resized WebP copies with `image-set` (960 /
+  1920 px, 640 / 960 on phones) in an `@supports` rule right after the page's own, which older browsers keep.
+- **Light section pages:** pages built from sections aren't the Next.js app on clients' domains: `lib/page-lite-document.ts`
+  answers one HTML document with the page already rendered by the app's own `PageRenderer`, built with Preact
+  (`src/page-lite`, `renderToString`), its stylesheet inline (Tailwind built from the files the page script is made
+  of), its fonts from `/api/font` as on website pages (Geist when the page sets none), the tracker, the Meta Pixel and
+  head / body code, and one module script, `/_asr/page/page-lite.<hash>.js` (about 20 KB gzipped plus 25 KB shared,
+  budget 60 KB, checked by `test/page-lite.test.ts`), which takes over the HTML. Booking, forms and the pop-up are
+  separate chunks loaded only on pages that show them (`next/dynamic` is swapped for `src/page-lite/dynamic-shim.tsx`:
+  the server notes which ones the page showed, and the browser loads those before taking over). `/cdn/site` renders
+  them itself (no second request to `/cdn/page`); visits of their own (split tests, thank-you pages, watch links, and
+  `/p/<account>/<slug>` addresses) go to `/site/<account>/<slug>` instead of `/p`. Pages with an Order form section
+  stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it. `PAGE_LITE=off` sends every
+  built page back to the Next.js app.
+- **Timing headers:** every response from `/cdn/site` has `server-timing: render;dur=…;desc="cached copy made <time>"`
+  (the time the copy was made, so an old date means a HIT), alongside Vercel's `x-vercel-cache`. Pages drawn per visit
+  (`/site`) answer `x-asr-cache: BYPASS` and `server-timing` with the database and total time.
+- **On the client's own domain:** the proxy marks the visits it sends to `/site` and `/p` with the account
+  (`x-asr-client-domain`, with the server's key), so those routes know the page may run its tracking code without asking
+  the database again.
+- **Pop-up forms:** `forms.js` loads up to three of the page's pop-up forms out of sight on the visitor's first scroll,
+  tap, key or mouse move (or when they point at a pop-up button), else three seconds after the page loaded and then when
+  the browser is idle, so the form never competes with the page's own loading. It shows the loaded one when a button
+  is clicked (one that isn't loaded yet loads at once).
+- **The light form:** pop-ups and embeds (`/cdn/form/<form>/<popup|embed>/<look>`) aren't a Next.js page: the route
+  answers a small HTML document with the form already rendered (Preact, `renderToString`), the form's stylesheet inline
+  (Tailwind built from the form's own files only) and one script, `/_asr/form-lite.<hash>.js` (about 41 KB gzipped,
+  budget 50 KB, checked by `build-form-lite.mjs --check` in `next build` and by `test/form-lite.test.ts`), which takes
+  over that HTML. It's the same `PublicForm` the app uses, built with Preact instead of React, so every form feature
+  works the same. Phone numbers: countries and dial codes are built in; libphonenumber's metadata
+  (`/_asr/phone-meta.<hash>.json`, 19 KB gzipped) is fetched the first time a phone field gets focus (forms, and the
+  booking widget on light section pages; `form-lite/phone-focus.ts`), and until then numbers get a rough length check
+  (the server checks them again). Without a theme font, the form uses the device's sans-serif instead of
+  downloading the app's font. Files under `/_asr/` are cached for a year (their names carry a hash) and are never
+  rewritten or sent through the proxy. The outputs are built before `next dev`, `next build`, typecheck and tests, and
+  aren't committed. A closed pop-up stays loaded unless it was submitted.

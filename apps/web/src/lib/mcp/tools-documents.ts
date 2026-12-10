@@ -2,6 +2,7 @@ import "server-only";
 import {
   convertDocument,
   createDocument,
+  createPaymentRequest,
   createDocumentFromTemplate,
   createDocumentTemplate,
   createRecurringInvoice,
@@ -238,6 +239,27 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       if (channel === "link") return { link: await ctx.as((tx) => publishDocument(tx, a.scope.subAccountId, document_id, ctx.origin)) };
       const { link, queued } = await ctx.as((tx) => sendDocument(tx, a.scope, document_id, { channel, origin: ctx.origin, message }));
       return { link, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
+    },
+  );
+
+  tool(
+    "request_payment",
+    "Request a payment from a contact for any amount, like Request payment in the inbox (GoHighLevel's Text2Pay): makes a one-line invoice, marks it sent and returns its link and a ready message. With a payment gateway connected the contact pays online; otherwise the invoice shows the bank details. Amount in rupees, before GST. With channel, also sends the message to the contact (ask the user first); without, share the link yourself.",
+    {
+      ...subArg,
+      contact_id: z.uuid(),
+      description: z.string().min(1).max(200).describe("What the payment is for; the invoice's line and title"),
+      amount: z.number().min(1).max(10_000_000).describe("Rupees, before GST"),
+      gst_rate: z.union([z.literal(0), z.literal(5), z.literal(12), z.literal(18), z.literal(28)]).default(0).describe("GST % added on top (needs your GSTIN in Business profile); 0 makes a non-GST invoice"),
+      channel: z.enum(SEND_CHANNELS).optional().describe("Send the message to the contact on this channel"),
+    },
+    async ({ sub_account_id, contact_id, description, amount, gst_rate, channel }) => {
+      const a = await ctx.account(sub_account_id);
+      const request = await ctx.as((tx) => createPaymentRequest(tx, a.scope, contact_id, { description, amount, gstRate: gst_rate }, ctx.origin));
+      const out = { documentId: request.documentId, number: request.number, total: request.total / 100, currency: request.currency, link: request.link, payOnline: request.online, message: request.message, url: url(a.scope.subAccountId, request.documentId) };
+      if (!channel) return out;
+      const { queued } = await ctx.as((tx) => sendDocument(tx, a.scope, request.documentId, { channel, origin: ctx.origin, message: request.message.replace(request.link, "{{link}}") }));
+      return { ...out, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
     },
   );
 

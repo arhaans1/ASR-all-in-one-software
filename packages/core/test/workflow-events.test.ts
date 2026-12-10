@@ -170,6 +170,6 @@ describe("Move deal to stage, Notify team, and WhatsApp not connected", () => {
     expect(notices.map((n) => [n.to, n.subject])).toEqual([["owner@example.com", "Hot lead: Dev"], ["sales@smile.in", "FYI"]]);
     expect(notices[0]!.text).toContain(`https://crm.example.test/s/${subAccountId}/contacts/${c}`);
     const details = await progress(wf);
-    expect(details).toEqual(expect.arrayContaining(["Move deal to a stage: created the deal", "Move deal to a stage: moved", "WhatsApp (QR): Hi!: WhatsApp (QR) isn't connected", "Notify team: Hot lead: {{contact.first_name}}: emailed 1"]));
+    expect(details).toEqual(expect.arrayContaining(["Move deal to a stage (only forward): created the deal", "Move deal to a stage (only forward): moved", "WhatsApp (QR): Hi!: WhatsApp (QR) isn't connected", "Notify team: Hot lead: {{contact.first_name}}: emailed 1"]));
   });
 });

@@ -1,0 +1,298 @@
+---
+title: Funnels and websites
+summary: Build landing pages and websites with AI or by hand, create ready-made funnels (webinar, call booking, CAM, lead magnet), publish on your own domain, run A/B tests, and set up SEO, redirects, Meta tracking and stats.
+area: funnels
+position: 130
+---
+
+**Pages & websites** is where you build what visitors see: single landing pages, full websites and complete sales funnels. In the left menu you'll find three items:
+
+- **Pages & websites**: every page in the account. From here you also reach **Domains**, **Tracking** and **AI settings** (admins).
+- **Funnels**: ready-made funnels that set up pages, forms, automations and a pipeline together.
+- **Forms**: lead forms used on your pages. See [Forms](/help/forms).
+
+There are two kinds of page:
+
+- **Section pages**: built from sections (hero, features, pricing, FAQ, form, booking calendar and many more). AI can write the whole page, and you click any text to edit it.
+- **Website (HTML) pages**: a whole HTML document you paste in, or that an AI app writes for you through the connector. They show an "HTML" label in the list.
+
+## Who can use it
+
+- The account's plan must include the **Pages & websites** module.
+- You need access to Pages & websites ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
+- Creating and changing **funnels**, connecting **domains**, editing **Tracking** and **AI settings** are for admins: the account's owner and admins, and your agency's team.
+- Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom JS/CSS on pages" permission, which the platform switches on per agency.
+- Writing with AI uses the account's own AI key (see "AI settings" below).
+
+## Pages
+
+### Create a page with AI
+
+1. Open **Pages & websites** and click **New page**.
+2. Choose **Write it with AI**.
+3. Under **Describe the page**, say who it's for, what you're offering and what visitors should do. For example: "Landing page for our teeth whitening offer at ₹4,999, for working professionals in Pune".
+4. Optionally set a **Page name** and **Web address** (made from the name if you leave it empty).
+5. Click **Create page**. It takes 20 to 60 seconds. Business details come from your [Custom values](/help/custom-values) and brand kit.
+
+If no AI key is set yet, you'll see "Connect your AI." Add a key in **AI settings** (an admin can do this), or choose **Start blank**.
+
+### Start blank
+
+Choose **Start blank**, give it a **Page name** (and optionally a **Web address**), then click **Create page**. You get a simple template to edit.
+
+### Create a website (HTML) page
+
+1. Click **New HTML page**.
+2. Enter the **Page name**, an optional **Web address** and paste the whole page into **HTML**.
+3. Click **Create page**.
+
+The HTML editor shows the code next to a live preview, with **Save draft**, **Publish** / **Update live page**, and **More** (page details, unpublish, delete). Pages link to each other by address alone (for example `href="about"`), which works on the app's links and on your own domain.
+
+Forms on HTML pages: use `<form method="post" action="{{form_action}}">` with fields named `name` (or `first_name` / `last_name`), `email` and `phone`. Other fields are saved as a note. Email or phone is required. Add a hidden `_redirect` field (a path like `/thank-you` or an https link) to send people somewhere after sending. Each lead becomes a contact tagged `website-lead`, gets a deal at **New Lead** in a **Website Leads** pipeline (created on the first lead), and starts "Website form submitted" automations. You can also use one of your account's forms inside an HTML page so its own fields, tags and automations apply.
+
+### Page list
+
+Each page shows its **Status**: **Draft**, **Live** or **Live · unpublished edits**, when it was last edited, and a **View** link for live pages.
+
+## Edit a section page
+
+Open a page from the list. The editor saves as you go ("Saving…", "Saved").
+
+- **Click any text** on the page to change it.
+- **Toolbar**: **Brand colour**, font (**Modern font** or **Classic font**), page style (**Light** or **Dark**), **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; up to 100 steps per visit), **Preview** (opens the draft in a new tab) and **Phone preview** (the draft at phone width, 390 px).
+- **Publish** puts the page live. After more edits the button reads **Update live page**. Nothing changes on the live page until you publish.
+
+### Sections
+
+Hover a section for its controls: **Move up**, **Move down**, **Duplicate**, **Copy to another page**, **Make global** (or **Detach from the global section**), **Rewrite with AI**, **Links, images & items** (the section's settings) and **Delete section**.
+
+**Add section** offers three ways:
+
+- **Describe it for AI** (with an optional section type), then **Write section**.
+- Pick one of your **Global sections**.
+- **Or add a blank one** from the section list: Hero, Features, Numbers, Testimonials, Pricing, FAQ, Text, Image, Image and text, Call to action, Form, Booking calendar, Video, Countdown, Gallery, Image slider, Tabs, Reviews, Logos, Steps, Team, Social links, Map, Header menu, Footer, Announcement bar, Progress bar, Audio, Divider / space and Custom code.
+
+A page can have up to 40 sections. Some useful details:
+
+- **Form** and **Booking calendar** sections show one of your forms or calendars.
+- **Countdown** and the **Announcement bar** countdown can count to a date, or run for a set time (1 minute to 30 days) from each visitor's first visit (an evergreen timer).
+- **Header menu**: logo, up to 8 links and a button; **Stay at the top while scrolling** is on by default.
+- **Reviews** shows reviews you chose to show in [Reputation](/help/reputation) (1 to 24).
+- **Map** uses Google Maps with no API key. **Audio** plays an https link to an .mp3, .m4a, .ogg or .wav file.
+- **Custom code**: your own HTML, CSS and JavaScript in a sandboxed frame.
+- Buttons linking to `#popup` open the page's popup form; `#popup:<form id>` opens another form.
+- Each button can **Track click as Meta event** in the section settings.
+
+Every section's settings also have **Background** (the page's, a light brand tint, the brand colour, dark or white) and **Show on** (phones and computers, phones only or computers only; the split is 768 pixels). The editor marks sections shown on one kind of screen only.
+
+### Rewrite with AI
+
+**Rewrite with AI** on a section: say what to change, or pick a quick option such as **Make it shorter**, **More persuasive**, **Friendlier tone**, **More professional** or **Translate to Hindi**. Your AI key is used.
+
+### Global sections
+
+Make a section (such as a header, footer or testimonials block) **global** to reuse it on many pages. Changing it on any page changes it everywhere: drafts at once, live pages when they are published. **Detach** makes one page's copy its own again. **More → Global sections** lists them with how many pages use each, to rename or delete. Deleting one keeps every page's copy.
+
+### Copy a section to another page
+
+Click **Copy to another page**, pick the page and **At the end** or **At the top**. The copy goes into that page's draft. HTML pages can't take sections.
+
+### Popup form
+
+**More → Popup form**: choose the **Form** shown in a pop-up when visitors click buttons linking to `#popup` (or **No popup**). Optionally set the pop-up header (**Heading**, image, **Line above the offer**, **Price**, **Offer line**). Choose **Open by itself**:
+
+- **No, only from buttons**;
+- **After some seconds** (1 to 300);
+- **After scrolling down** (10% to 100%);
+- **When they're about to leave (computers)**.
+
+**How often**: **Once per visit**, **Once a week** or **Every time the page opens**. It doesn't open by itself again for someone who has sent the form.
+
+### Page details and SEO
+
+**More → Page details & SEO**: **Page name**, **Web address**, **Search title**, **Search description**, **Share image** (shown when the link is shared on WhatsApp, Facebook or LinkedIn; 1200 × 630 works best) and **Hide from search engines (left out of the sitemap too)**. Search details go live when you publish.
+
+When you change a page's web address, the old address keeps working: visitors are sent on to the new one (a permanent 308 redirect, keeping UTMs).
+
+### Other page actions (More menu)
+
+**Tracking code** (code for this page only), **A/B test**, **Duplicate** (a draft copy), **Unpublish** (goes offline immediately) and **Delete page** (can't be undone).
+
+## Funnels
+
+A funnel is a ready-made set of pages, a popup form, automations, a pipeline, tags, custom values and (for webinars) a linked webinar. Everything starts as a **draft** with a setup checklist: nothing sends until you publish.
+
+### Funnel types
+
+| Type | What you get |
+|---|---|
+| **Free webinar** | Registration page, thank-you page with the WhatsApp group, webinar room and replay, offer. Reminders before, follow-ups after. |
+| **Paid webinar** | Sales page with a low ticket price (₹19 by default), order bump and VIP upgrade, then the same reminders and follow-ups. |
+| **Long-form call booking** | Long sales page, application form with qualifying questions, booking page and call reminders. |
+| **VSL call booking** | Short page with a video sales letter, a button that appears after the video, application and booking. |
+| **CAM** | Course sales page (₹699 by default), checkout, welcome page, buyer onboarding and an assessment call after module 3. |
+| **Lead magnet** | Opt-in page for a free guide or video, delivery page and a 7-day nurture. |
+
+Copy in the pages and messages is placeholder text: pages use [square brackets] and messages start with [EDIT].
+
+### Create a funnel (admins)
+
+1. Open **Funnels** and click **Create funnel**.
+2. Pick the **Funnel type** and type a **Funnel name**.
+3. For webinars, set the **Webinar date and time**, **Time zone**, **Webinar room** (our own room, Zoom or Google Meet) and **Reminders on WhatsApp**. You can change all of this later.
+4. Click **Create funnel**.
+
+Your plan limits how many funnels each client account can have.
+
+### Funnel tabs
+
+- **Overview**: the **Steps** and **What this funnel created** (pages, forms, automations, pipeline, tags, webinar).
+- **Settings**: event title, date and time, length, time zone, webinar room and its **Zoom link** or **Google Meet link**, **Replay link**, **WhatsApp group link**, **Host name**, **Offer link** and **Price shown**, the **Booking calendar** and the **Product**. These fill `{{funnel.*}}` merge fields in pages and messages and are saved to the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`. Changing the room or the WhatsApp channel rebuilds the funnel's automations (your edits to them are replaced), so unpublish first. For the WhatsApp API channel, the tab lists the **WhatsApp templates to submit** for Meta's approval.
+- **Stats**: per step, for 7, 30 or 90 days (see "Stats" below).
+- **Products**: **The funnel's product** and the **Checkout and offer steps**.
+- **Tracking**: the funnel's own Meta dataset (or **Use the site's dataset**), head / body code and automatic events.
+- **Publishing**: **Publish funnel** or **Unpublish**, every page's address and state, and the **Setup checklist**.
+
+The product and booking calendar drive the pipeline: paying for the product moves the person's deal (for example to "L1 purchased" or "Won") and booking on the calendar moves it to "Call booked". These only move deals already in the funnel's pipeline.
+
+### Edit the steps (Overview tab)
+
+- **Rename** a step (the pencil).
+- **Change a page's web address** (lowercase letters, numbers and dashes). The old address keeps working, and the funnel's forms are updated.
+- **Set a link** for link or checkout steps: a full https:// link or a funnel field such as `{{funnel.offer_link}}`.
+- **Reorder** with the up and down arrows. Each form sends people to the next step after the page it's on.
+- **Add step**: a **Blank page** on the funnel's address or an **Outside link**, with **Place it after**. In a live funnel a new page stays a draft until you click its **Publish**.
+- **Remove step**: the dialog shows what still points at the page ("Still in use: ...") before you confirm. The page itself stays under Pages. A funnel needs at least one step.
+
+### Publish a funnel
+
+On the **Publishing** tab, click **Publish funnel**. This publishes every page, turns on the forms and automations, and opens the webinar. Before publishing:
+
+- webinar funnels need a date and time in the future, and the Zoom or Meet link for outside rooms;
+- if any message still has [EDIT] placeholder copy, you'll see "Placeholder copy is still in your messages" and can edit them or click **Publish anyway**. Messages still marked [EDIT] are skipped, never sent to contacts, until you edit them.
+
+**Unpublish** takes pages offline and pauses automations. People already registered keep their room link.
+
+### Duplicate or delete a funnel
+
+**Duplicate** makes a draft copy "<name> (copy)" with its own pages, forms (paused), automations (drafts), pipeline and webinar, all re-linked to each other. Contacts, submissions and stats stay with the original.
+
+**Delete funnel** deletes only the funnel itself. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks. Delete those separately if you want.
+
+## Stats
+
+A funnel's **Stats** tab shows each step for the last 7, 30 or 90 days, in the account's time zone:
+
+| Column | Counts |
+|---|---|
+| Views | Times the step's page was opened |
+| Unique | Visitors who opened it, each once |
+| Opt-ins | Form submissions, webinar sign-ups and bookings made on the page |
+| Opt-in rate | Opt-ins divided by unique visitors |
+| Sales | The page's visitors who paid afterwards |
+| Revenue | Those orders' amounts after refunds |
+
+Robots, the app's previews and draft pages aren't counted. Checkout steps count paid orders of the step's product. Steps that aren't pages show "Not a page: no views". Views are kept for 100 days.
+
+## A/B tests
+
+Split the visitors of a live page between this page (A) and another version (B), at A's own address.
+
+1. Publish the page first ("Publish this page first: tests split the visitors of a live page.").
+2. Open **More → A/B test**.
+3. Under **Start a test**, choose **Version B**: **A copy of this page (edit it, then publish it)** or another page of the same kind.
+4. Set **Share of visitors who see B (%)** (1 to 99, default 50) and the **Goal**: opt-ins, bookings or sales.
+5. Click **Start test**. Until B is published, everyone sees A.
+
+Each visitor keeps the version they first saw. Results show visitors, opt-ins, bookings, buyers and sales per version. A winner is called once each version has at least 100 visitors and the result is 95% certain. **Change** adjusts the split or goal (visitors already split keep their version). **End test** lets you pick the **Winner** (or **No winner**); tick **If B wins, copy B's design into this page** to make B's design page A's (its address, funnel step and tracking stay). **Past tests** keeps finished results. One running test per page.
+
+## Domains (admins)
+
+Show your published pages on your own domain, such as offers.yourclinic.com.
+
+1. Open **Pages & websites → Domains** and click **Add domain**.
+2. Type the **Domain** and click **Add domain**.
+3. Add the DNS records shown (Type, Name / Host, Value / Points to) where you manage DNS for that domain. A subdomain usually gets a CNAME, a root domain an A record, sometimes with a TXT record to prove ownership.
+4. Click **Check now**, or wait: it's checked automatically. DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically once it's connected.
+5. Choose the **Home page** shown at the domain's root. Other published pages open at `https://<domain>/<page-address>`.
+
+Statuses: **Waiting for DNS**, **Connected** or **Problem**. **Remove** disconnects a domain (pages on it stop opening there).
+
+### Redirects and SEO
+
+Click **Redirects & SEO** on a domain:
+
+- **Redirects**: send an old address (for example `/old-page`) to a path on the domain or another website. **Permanent (301)** by default, or tick **Temporary (302): search engines keep the old address**. Up to 1,000 per domain. A published page at the same address always shows instead ("A page is live here"). The domain's root can't be redirected (choose its home page instead).
+- **Sitemap**: `https://<domain>/sitemap.xml` lists your published pages (except ones hidden from search engines) and updates by itself.
+- **robots.txt**: your own text, or leave it empty to allow everything. A sitemap line is added if you leave it out.
+- **Site settings**: a **404 page** (one of your pages, shown at addresses with nothing on them; visitors still get a 404 status) and a **Favicon** (a square PNG or ICO image link, at least 48 × 48).
+
+## Tracking (Meta Pixel, Conversions API and code)
+
+Admins manage tracking under **Pages & websites → Tracking** (the whole site), on a funnel's **Tracking** tab, and per page (**More → Tracking code**).
+
+- **Meta datasets**: click **Add dataset** and enter a **Name**, the **Dataset ID** (from Events Manager), an optional **Conversions API token** (stored encrypted and never shown again) and an optional **Test event code**. **Send test event** checks it. A dataset with a test code shows **Test mode**.
+- **Which dataset a page uses**: its funnel's, or the site's default.
+- **Automatic Meta events**: switches for Lead (form submit), Schedule (booking by a visitor), Purchase (paid order), Subscribe, StartTrial and CompleteRegistration (webinar sign-up), and **ViewContent on every page (browser only)**. They are on until you switch them off, and each (except Lead, which uses the form's own Meta event) can be sent under another name. The server and the browser send the same event id, so Meta counts each once.
+- **Tracking code**: head and body code (for example Microsoft Clarity or a Google tag) at three levels: site, funnel and page, in that order, up to 20,000 characters each.
+- **Recent events**: every Conversions API event sent, skipped or failed, and why (kept 90 days).
+
+Tracking runs on your own domain only: on the app's own page links the Pixel and code are left out of section pages. Also verify the domain in Meta Business Settings → Brand safety → Domains. Every public page still saves visitor tracking (UTMs, ad click ids, landing page) for forms, bookings and checkouts, with no setup.
+
+## AI settings (admins)
+
+**Pages & websites → AI settings**: bring your own AI key so page writing (and other AI features such as Build with AI for forms and automations) bills your AI provider directly. Choose Claude (Anthropic), ChatGPT (OpenAI), Grok (xAI) or OpenRouter. Keys are encrypted and never shown again.
+
+## How it connects
+
+- **Forms** on pages and in pop-ups. See [Forms](/help/forms).
+- **Calendars** through the Booking calendar section and funnel booking steps. See [Calendars](/help/calendars).
+- **Automations**: "Visited a page" (a known contact opens a published page), "Website form submitted", and the funnel's own automations. See [Automations](/help/automations).
+- **Payments**: checkout steps, products, order bumps and upsells. See [Payments](/help/payments).
+- **Webinars**: webinar funnels create a linked webinar. See [Webinars](/help/webinars).
+- **Opportunities**: each funnel has its own pipeline. See [Opportunities](/help/opportunities).
+- **Custom values**: `{{custom_values.*}}` fill in on live pages. See [Custom values](/help/custom-values).
+- **Library**: pick images from the media library. See [Library](/help/library).
+
+## Use it from AI apps (MCP)
+
+Pages:
+- `list_pages`, `get_page`: list pages and read one (sections or HTML).
+- `list_section_types`: the section types and their fields.
+- `create_page`, `update_page`, `update_section`: build a section page or change its draft.
+- `copy_section`: copy a section to another page.
+- `list_global_sections`: the account's global sections.
+- `create_website_page`, `update_website_page`: build an HTML page.
+- `publish_page`, `unpublish_page`: put a page live or take it offline.
+- `update_page_details`, `set_page_seo`, `set_page_popup`, `set_page_code`: name and address, SEO, the pop-up and page code.
+- `duplicate_page`, `delete_page`.
+- `get_brand_kit`, `update_brand_kit`: the account's brand colours, fonts and voice.
+
+Funnels:
+- `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`.
+- `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`.
+- `update_funnel` (settings and checklist), `publish_funnel` (on or off), `duplicate_funnel`, `delete_funnel`.
+- `get_funnel_stats`: the Stats tab's numbers.
+
+A/B tests: `list_ab_tests`, `start_ab_test`, `update_ab_test`, `end_ab_test`.
+
+Domains: `add_domain`, `verify_domain`, `list_domains`, `attach_domain`, `remove_domain`, `list_redirects`, `add_redirect`, `remove_redirect`, `set_robots_txt`, `set_site_settings`.
+
+Tracking: `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`, `get_tracking`, `set_tracking`.
+
+## Troubleshooting
+
+- **"Only admins can create and change funnels (they create automations and custom values)."** Ask an admin or your agency.
+- **"Your plan allows N funnels per client account. Ask your platform admin to upgrade."** Delete unused funnels or ask your agency about a bigger plan.
+- **"A funnel with that name already exists."** Pick another name.
+- **"Set a webinar date and time in the future first (funnel settings)."** Update the date on the Settings tab, then publish.
+- **"Unpublish the funnel first to change the webinar room or the WhatsApp channel (its automations are rebuilt)."**
+- **"Another page already uses that web address."** / **"That web address is already used by another page in this account."** Each address must be unique in the account.
+- **"A funnel needs at least one step."** You can't remove the only step.
+- **"That's a website (HTML) page: sections can only be copied to section pages."**
+- **Domains: "Use your own domain."**, **"Use a domain name, not an IP address."**, **"That domain is already connected to an account."** Check the domain you typed; a domain can only be connected to one account.
+- **Redirects: "The domain's home address can't be redirected; choose its home page instead."**, **"A redirect can't point to itself."**, **"That address already redirects somewhere on this domain."**
+- **My Pixel isn't firing on the page.** Tracking runs only on your own connected domain, not on the app's page links. Connect a domain and open the page there.
+- **"Adding or changing code needs the "Custom JS/CSS on pages" permission."** Ask your agency; the platform switches it on per agency.
+- **Changes don't show on the live page.** Click **Update live page** (or publish the funnel). Global section changes reach live pages when those pages are published.
+- **A drafted page shows a 404.** Drafts aren't public. Publish the page first.

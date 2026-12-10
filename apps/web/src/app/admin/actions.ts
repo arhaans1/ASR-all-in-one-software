@@ -49,13 +49,13 @@ export async function updateAgencyAction(agencyId: string, _: ActionState, form:
   });
 }
 
-/** Super admin: archive an agency (typed name). Restorable for 30 days, then purged. */
+/** Super admin: archive an agency (typed name). Restorable for 7 days, then purged. */
 export async function archiveAgencyAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireSuperAdmin();
     await asUser((tx) => archiveAgency(tx, agencyId, formText(form, "confirm")));
     revalidatePath("/admin");
-    return { message: "Agency deleted. You can restore it for 30 days." };
+    return { message: "Agency deleted. You can restore it for 7 days." };
   });
 }
 
