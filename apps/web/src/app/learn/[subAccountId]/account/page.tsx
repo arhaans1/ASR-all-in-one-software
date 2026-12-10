@@ -1,4 +1,4 @@
-import { formatMoney, levelFor, priceLabel, retryToken, studentDocuments, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
+import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, priceLabel, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
 import { KIND_LABEL } from "@asr/core/document-math";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -31,15 +31,17 @@ function docState(d: StudentDocument): { text: string; todo: boolean; late?: boo
   return { text: d.kind === "contract" ? "Waiting for your signature" : "Waiting for your answer", todo: true };
 }
 
-/** The buyer's own account page: their subscriptions and instalment plans (and cancelling one), and the invoices and documents sent to them. */
+/** The buyer's own account page: their subscriptions and instalment plans (and cancelling one), past purchases with GST invoices, and the invoices and documents sent to them. */
 export default async function LearnAccount({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const { contactId, home, color } = await requirePortal(subAccountId);
-  const { subs, profile, docs } = await portalTx(async (tx) => ({
+  const { subs, profile, orders, docs } = await portalTx(async (tx) => ({
     subs: await studentSubscriptions(tx, subAccountId, contactId),
     profile: await studentProfile(tx, subAccountId, contactId),
+    orders: await studentOrders(tx, subAccountId, contactId),
     docs: await studentDocuments(tx, subAccountId, contactId),
   }));
+  const origin = appOrigin() ?? "";
   const lv = levelFor(profile?.points ?? 0);
 
   return (
@@ -151,6 +153,39 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                 </li>
               );
             })}
+          </ul>
+        )}
+        <h2 className="mt-8 font-semibold">Purchases</h2>
+        {orders.length === 0 ? (
+          <p className="mt-3 text-sm text-black/60">You haven&apos;t bought anything yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-sm ring-1 ring-black/5" data-testid="portal-purchases">
+            {orders.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3.5">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">
+                    {o.product_name}
+                    {o.subscription_seq ? <span className="font-normal text-black/60"> · payment {o.subscription_seq}</span> : null}
+                  </p>
+                  <p className="text-sm text-black/60">
+                    {[day(o.paid_at), o.amount === 0 ? "Free" : formatMoney(o.amount, o.currency)].filter(Boolean).join(" · ")}
+                    {o.status === "refunded" ? " · Refunded" : o.refunded_amount > 0 ? ` · ${formatMoney(o.refunded_amount, o.currency)} refunded` : ""}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-3 text-sm font-medium">
+                  {o.invoice ? (
+                    <a href={invoiceLink(origin, o.invoice.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color }}>
+                      Invoice {o.invoice.number}
+                    </a>
+                  ) : null}
+                  {o.credit_notes.map((c) => (
+                    <a key={c.id} href={creditNoteLink(origin, c.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color }}>
+                      Credit note {c.number}
+                    </a>
+                  ))}
+                </div>
+              </li>
+            ))}
           </ul>
         )}
         <h2 className="mt-8 font-semibold">Invoices and documents</h2>

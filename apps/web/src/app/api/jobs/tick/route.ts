@@ -1,4 +1,4 @@
-import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, purgeOrphanFiles, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, purgeOrphanFiles, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runPushNotifications, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -71,6 +71,8 @@ async function tick(request: Request) {
   const formAlerts = await runFormNotifications(run).catch((error) => (console.error("form notifications failed", error), null));
   // WhatsApp (QR) numbers down for 15 minutes alert their owner and the admins (in the app and by email).
   const teamAlerts = await runTeamAlerts(run).catch((error) => (console.error("team alerts failed", error instanceof Error ? error.message : "error"), null));
+  // Push notifications on people's devices: team alerts and new messages in conversations assigned to them (docs/PUSH.md).
+  const push = await runPushNotifications(run, { deadline: started + 50_000 }).catch((error) => (console.error("push notifications failed", error instanceof Error ? error.message : "error"), null));
   // Confirmation emails to the people who filled forms in (forms that switched it on).
   const formConfirmations = await runFormConfirmations(run).catch((error) => (console.error("form confirmations failed", error), null));
   if (formConfirmations) total.emails += formConfirmations.sent;
@@ -128,7 +130,7 @@ async function tick(request: Request) {
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
   // Then the Storage files of places that no longer exist (privacy policy: nothing kept beyond 7 days).
   const filesPurged = new Date().getUTCMinutes() % 5 === 3 ? await purgeOrphanFiles(run).catch((error) => (console.error("file purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, pagesRefreshed: staleTags.length, purged, filesPurged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, waRegistrations, socialOutbox, socialInsights, socialFeeds, communityPosts });
+  return Response.json({ ...total, pagesRefreshed: staleTags.length, purged, filesPurged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, push, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, waRegistrations, socialOutbox, socialInsights, socialFeeds, communityPosts });
 }
 
 export const GET = tick;

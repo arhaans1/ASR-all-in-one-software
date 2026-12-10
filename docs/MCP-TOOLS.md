@@ -231,6 +231,14 @@ can carry query values). The audit log records that the payment account changed 
 `connect_payment_gateway` also returns the `webhookUrl` to set on the provider's dashboard. One-time payments work
 without it; subscriptions and instalments need the webhook secret.
 
+## Page version history
+
+| Tool | What it does |
+|---|---|
+| `list_page_versions` | `page_id`: the page's earlier versions, newest first (id, kind `save` / `publish` / `restore`, when, who, a short summary). The newest 50 are kept. |
+| `get_page_version` | `version_id`: one version with its full content (sections or HTML), to compare with `get_page`. |
+| `restore_page_version` | `page_id`, `version_id`: copies the version into the draft (the current draft is kept in the history, so it can be undone). Goes live only with `publish_page`. Tracking code isn't changed. |
+
 ## Funnels: settings and publishing
 
 Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md; types include `lead_gen`, an opt-in
@@ -814,3 +822,14 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `resolve_upgrade_request` | Marks one handled. |
 | `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
 | `dismiss_client_onboarding` | Takes one off the attention list. |
+
+## Your notifications
+
+Your own phone and desktop notifications (docs/PUSH.md). Turning them on needs the browser, so that's done in the app
+at `/account/notifications`.
+
+| Tool | What it does |
+|---|---|
+| `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
+| `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
+| `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |

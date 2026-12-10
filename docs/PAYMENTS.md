@@ -646,6 +646,15 @@ through, like GHL's invoice emails.
   cancelled; or it was issued more than 7 days ago. Invoices and credit notes issued before this
   existed were marked as sent, so nobody gets old ones.
 
+### Member portal purchases
+
+The buyer's **My account** page in the member portal (`/learn/<id>/account`) lists their purchases under
+**Purchases**, like GHL's client portal: each paid or refunded order (newest first, up to 100) with its
+date, amount, refunds, the payment number for subscription and instalment charges, and links to its GST
+invoice and credit notes (the same signed links the emails carry, so they open without signing in).
+Read with `app.student_orders` (app_service only, after the signed student session is checked); unpaid
+checkouts, other people's orders and other accounts' orders never show.
+
 ### Agency billing (ASR → agencies, B2B)
 
 ASR issues its own tax invoice for every plan payment, numbered `ASR/2026-27/0001` onwards (one
