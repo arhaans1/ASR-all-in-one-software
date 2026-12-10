@@ -1,5 +1,4 @@
 import { studentChats } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "../_ui/auto-refresh";
@@ -7,6 +6,7 @@ import { Avatar } from "../_ui/level";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Chats", robots: { index: false } };
@@ -16,7 +16,7 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 export default async function Chats({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId: sub } = await params;
   const portal = await requirePortal(sub);
-  const data = await withService(getDatabase(), (tx) => studentChats(tx, sub, portal.contactId));
+  const data = await portalTx((tx) => studentChats(tx, sub, portal.contactId));
   if (!data?.enabled) notFound();
   return (
     <PortalShell sub={sub} tab="chats" home={portal.home}>

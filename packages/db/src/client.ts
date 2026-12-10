@@ -89,6 +89,26 @@ export async function withService<T>(db: Database, fn: (tx: UserTx) => Promise<T
   });
 }
 
+const ROLLED_BACK = Symbol("rolled back");
+
+/**
+ * Like withService, but nothing it writes is kept: the transaction is always rolled back. For a team member's
+ * read-only preview of the student portal, whose reads also record things (last seen, notifications read).
+ */
+export async function withServiceRolledBack<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+  let out: { value: T } | undefined;
+  try {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)`);
+      out = { value: await fn(tx) };
+      throw ROLLED_BACK;
+    });
+  } catch (error) {
+    if (error !== ROLLED_BACK) throw error;
+  }
+  return out!.value;
+}
+
 /** Cheap connectivity check for health endpoints (touches no tables). */
 export async function pingDatabase(db: Database = getDatabase()): Promise<void> {
   await db.execute(sql`select 1`);
