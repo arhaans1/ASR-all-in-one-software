@@ -1493,6 +1493,27 @@ export async function studentSubscriptions(service: UserTx, subAccountId: string
   return r?.s ?? [];
 }
 
+/** A paid (or refunded) order in the member portal's Purchases, with its GST invoice and credit notes. */
+export type StudentOrder = {
+  id: string;
+  product_name: string;
+  amount: number;
+  refunded_amount: number;
+  currency: string;
+  status: "paid" | "refunded";
+  paid_at: string | null;
+  /** A subscription or instalment charge: its number (1 = the first payment). */
+  subscription_seq: number | null;
+  invoice: { id: string; number: string } | null;
+  credit_notes: { id: string; number: string }[];
+};
+
+/** The signed-in buyer's purchases, newest first, at most 100 (withService, after checking the student session). */
+export async function studentOrders(service: UserTx, subAccountId: string, contactId: string): Promise<StudentOrder[]> {
+  const [r] = await service.execute<{ o: StudentOrder[] }>(sql`select app.student_orders(${subAccountId}, ${contactId}) as o`);
+  return r?.o ?? [];
+}
+
 /**
  * The buyer cancels their own subscription (withService, after checking the student session). It
  * ends at the end of the paid period; run `processSubscriptionCancel` next to tell the provider.

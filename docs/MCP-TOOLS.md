@@ -231,6 +231,14 @@ can carry query values). The audit log records that the payment account changed 
 `connect_payment_gateway` also returns the `webhookUrl` to set on the provider's dashboard. One-time payments work
 without it; subscriptions and instalments need the webhook secret.
 
+## Page version history
+
+| Tool | What it does |
+|---|---|
+| `list_page_versions` | `page_id`: the page's earlier versions, newest first (id, kind `save` / `publish` / `restore`, when, who, a short summary). The newest 50 are kept. |
+| `get_page_version` | `version_id`: one version with its full content (sections or HTML), to compare with `get_page`. |
+| `restore_page_version` | `page_id`, `version_id`: copies the version into the draft (the current draft is kept in the history, so it can be undone). Goes live only with `publish_page`. Tracking code isn't changed. |
+
 ## Funnels: settings and publishing
 
 Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md; types include `lead_gen`, an opt-in

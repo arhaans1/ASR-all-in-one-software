@@ -1,6 +1,9 @@
 import "server-only";
 import { purgeAccountPages } from "@/lib/public-cache";
 import {
+  getPageVersion,
+  listPageVersions,
+  restorePageVersion,
   addPopupForm,
   duplicateFunnel,
   funnelStats,
@@ -443,6 +446,41 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => saveHtmlPage(tx, a.scope.subAccountId, page_id, html));
     return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
   });
+
+  tool(
+    "list_page_versions",
+    "A page's earlier versions, newest first (like More → Version history in the editor): the draft before edits (at most one every 10 minutes), each published copy and the draft before a restore. The newest 50 are kept. Each has an id, kind (save | publish | restore), when it was saved, who and a short summary.",
+    { ...subArg, page_id: z.uuid() },
+    async ({ sub_account_id, page_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      return ctx.as(async (tx) => {
+        if (!(await getPage(tx, a.scope.subAccountId, page_id))) throw new UserFacingError("No page with that id.");
+        return (await listPageVersions(tx, a.scope.subAccountId, page_id)).map((v) => ({ id: v.id, kind: v.kind, savedAt: (v.kind === "publish" ? v.createdAt : v.savedAt).toISOString(), by: v.by, summary: v.summary }));
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool("get_page_version", "One earlier version of a page with its full content (sections or HTML), to compare with get_page before restoring.", { ...subArg, version_id: z.uuid() }, async ({ sub_account_id, version_id }) => {
+    const a = await ctx.account(sub_account_id);
+    requireModuleAccess(a, "funnels");
+    const v = await ctx.as((tx) => getPageVersion(tx, a.scope.subAccountId, version_id));
+    if (!v) throw new UserFacingError("No version with that id.");
+    return { id: v.id, pageId: v.pageId, kind: v.kind, title: v.title, savedAt: v.savedAt.toISOString(), content: v.content };
+  }, { readOnly: true });
+
+  tool(
+    "restore_page_version",
+    "Copy an earlier version back into the page's draft (the current draft is kept in the history, so this can be undone). The live page changes only when it's published (publish_page, only when the user asks). The page's tracking code isn't changed.",
+    { ...subArg, page_id: z.uuid(), version_id: z.uuid() },
+    async ({ sub_account_id, page_id, version_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const r = await ctx.as((tx) => restorePageVersion(tx, a.scope.subAccountId, page_id, version_id));
+      return { ok: true, restored: r.restored, next: "The draft now has this version. publish_page puts it live (ask the user first)." };
+    },
+  );
 
   tool("unpublish_page", "Take a live page offline (its draft is kept). Only when the user asks.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
     const a = await ctx.account(sub_account_id);

@@ -550,6 +550,14 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "orderConfirmation") {
+    return (
+      <p className="text-sm text-muted">
+        Put this on the thank-you page your checkout sends buyers to. After a payment it shows what they bought: the product, order bump, upsells, discount, GST and total.
+        Type <code>{"{{first_name}}"}</code> in the heading for the buyer&apos;s first name. The editor shows a sample order; anyone who opens the page without paying sees nothing here.
+      </p>
+    );
+  }
   if (section.type === "divider") {
     return (
       <div className="space-y-5">

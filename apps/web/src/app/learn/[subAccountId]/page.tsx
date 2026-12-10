@@ -1,10 +1,9 @@
 import { communityFeed } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { GraduationCap, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { currentStudent } from "@/lib/learn";
+import { portalTx, portalViewer } from "@/lib/learn";
 import { Feed } from "./_ui/feed";
 import { portalFor } from "./_ui/load";
 import { PaidBanner, PortalShell } from "./_ui/shell";
@@ -24,8 +23,8 @@ const GOOGLE_MESSAGES: Record<string, string> = {
 export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string }> }) {
   const { subAccountId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
-  const contactId = await currentStudent(subAccountId);
-  const portal = contactId ? await portalFor(subAccountId, contactId) : null;
+  const viewer = await portalViewer(subAccountId);
+  const portal = viewer ? await portalFor(subAccountId, viewer.contactId, viewer.preview) : null;
   const sp = await searchParams;
 
   if (!portal) {
@@ -65,7 +64,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const { space, color } = portal;
   const general = space.general?.access ? space.general : null;
   const ch = typeof sp.ch === "string" ? sp.ch : null;
-  const feed = general ? await withService(getDatabase(), (tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch)) : null;
+  const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch)) : null;
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
   const firstName = portal.home.student.first_name;

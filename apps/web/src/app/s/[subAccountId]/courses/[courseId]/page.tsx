@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalOrigin } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,7 +11,7 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setEnrollmentAction, studentLinkAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, previewStudentAction, setEnrollmentAction, studentLinkAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
@@ -265,6 +265,11 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     <td className={`${table.td} text-muted`}>{s.lastSeenAt ? zoneTime(s.lastSeenAt, ctx.subAccount.timezone, DATE) : "—"}</td>
                     <td className={`${table.td} text-right`}>
                       <div className="flex flex-wrap items-start justify-end gap-1">
+                        {s.status === "active" ? (
+                          <form action={previewStudentAction.bind(null, subAccountId, courseId, s.contactId)}>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`Preview the portal as ${s.name}`}>Preview</SubmitButton>
+                          </form>
+                        ) : null}
                         {s.status === "active" && s.email ? (
                           <ActionForm action={studentLinkAction.bind(null, subAccountId, courseId, s.email)}>
                             <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${s.name}`}>Send sign-in link</SubmitButton>
@@ -297,8 +302,8 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               </CardBody>
             </Card>
             <Card>
-              <CardHeader title="Student portal" description="Where students sign in: they enter their email and get a sign-in link." />
-              <CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} qrName="Course portal" /></CardBody>
+              <CardHeader title="Student portal" description="Where students sign in: they enter their email and get a sign-in link. Preview in the list shows the portal as that student sees it." />
+              <CardBody><CopyLink url={`${await asUser(async (tx) => portalOrigin(tx, subAccountId, await requestOrigin()))}/learn/${subAccountId}`} qrName="Course portal" /></CardBody>
             </Card>
           </div>
         </div>
