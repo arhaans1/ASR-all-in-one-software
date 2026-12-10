@@ -8,7 +8,10 @@
       "outputs": [
         ".next/**",
         "!.next/cache/**",
-        "dist/**"
+        "dist/**",
+        "public/_asr/**",
+        "src/form-lite/generated/**",
+        "src/page-lite/generated/**"
       ],
       "env": [
         "NEXT_PUBLIC_SUPABASE_URL",

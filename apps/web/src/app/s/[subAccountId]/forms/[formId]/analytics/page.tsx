@@ -7,6 +7,7 @@ import { DailyBars, StatTile } from "@/components/charts";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { PrintReportButton } from "@/components/print-report-button";
 
 export const metadata = { title: "Form analytics" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -44,7 +45,7 @@ export default async function FormAnalyticsPage({ params, searchParams }: { para
       <PageHeader
         title="Analytics"
         description={`How many people saw “${form.name}”, started it and sent it.`}
-        actions={<RangeTabs base={base} days={days} />}
+        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} /><PrintReportButton /></div>}
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-form-stats="">
         <StatTile label="Views" value={num(s.views)} hint={`${num(s.visitors)} ${s.visitors === 1 ? "person" : "people"}`} />

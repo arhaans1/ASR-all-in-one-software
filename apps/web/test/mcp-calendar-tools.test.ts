@@ -29,6 +29,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     saveCalendarTeam: async (_tx: unknown, _scope: unknown, id: string, input: unknown) => void calls.push(["team", id, input]),
     updateCalendarNotifications: async (_tx: unknown, _s: string, id: string, input: unknown) => void calls.push(["notifications", id, input]),
     setCalendarStatus: async (_tx: unknown, _s: string, id: string, status: string) => void calls.push(["status", id, status]),
+    getCalendarConnection: async () => null,
+    hostCalendarStatus: async () => [{ userId: "u", provider: "google", connection: "composio_google" }],
+    calendarZoomHosts: async () => [],
   };
 });
 
@@ -111,7 +114,12 @@ describe("MCP calendar tools", () => {
   it("is admin-only with Calendars; get_calendar is open to anyone with Calendars", async () => {
     await expect(setup("user")("create_calendar")({ name: "X" })).rejects.toThrow("Only admins can create or change calendars.");
     await expect(setup("admin", ["contacts"])("update_calendar")({ calendar_id: CAL })).rejects.toThrow("Calendars isn't turned on for you");
-    expect(await setup("user")("get_calendar")({ calendar_id: CAL })).toMatchObject({ id: CAL, notifications: { reminders: [60], confirmBody: "Stored body" } });
+    expect(await setup("user")("get_calendar")({ calendar_id: CAL })).toMatchObject({
+      id: CAL,
+      notifications: { reminders: [60], confirmBody: "Stored body" },
+      // Which hosts can get a Meet link, and how their Google Calendar is connected.
+      connections: { calendar: null, hosts: [{ userId: "u", calendar: "composio_google", zoom: false }], meetReady: true, zoomReady: false },
+    });
     await expect(setup("user")("get_calendar")({ calendar_id: "44444444-4444-4444-8444-444444444444" })).rejects.toThrow("No calendar with that id");
     expect(calls).toEqual([]);
   });

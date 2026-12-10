@@ -2,6 +2,7 @@ import { EMAIL_GROUPS, emailGroup, emailRate, emailReport, reportDays, type Emai
 import Link from "next/link";
 import { DailyBars, StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
+import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -29,7 +30,7 @@ export default async function EmailReportPage({ params, searchParams }: { params
         title="Emails"
         description="Every email this account sent: delivered, opened, clicked, bounced and unsubscribes."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<RangeTabs base={base} days={days} query={`by=${group}`} />}
+        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={`by=${group}`} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <PillTabs label="Group by" tabs={(Object.keys(EMAIL_GROUPS) as EmailGroup[]).map((g) => ({ href: href(g), label: EMAIL_GROUPS[g], on: g === group }))} />

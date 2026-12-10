@@ -115,6 +115,12 @@ export const subAccounts = pgTable(
     billingPauseReason: text("billing_pause_reason"),
     /** The funnel the agency builds for this client (docs/ONBOARDING-REVAMP.md); the project is launched from it. */
     funnelType: text("funnel_type"),
+    /**
+     * Who runs the account (docs/ONBOARDING-REVAMP.md §6): "managed" by the agency (funnel type, onboarding, project
+     * tracker and the agency's fixed Library folders) or "self" (managed by the client: none of those, just the Library
+     * with their own folders). Set with app.set_sub_account_management.
+     */
+    management: text("management").notNull().default("managed"),
     /** Archived (app.archive_sub_account): hidden and nobody can sign in; restorable for 30 days, then purged. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
@@ -125,7 +131,8 @@ export const subAccounts = pgTable(
     index("sub_accounts_billing_subscription_idx").on(t.billingSubscriptionId),
     check("sub_accounts_kind_check", sql`${t.kind} in ('client', 'internal')`),
     check("sub_accounts_status_check", sql`${t.status} in ('active', 'suspended')`),
-    check("sub_accounts_funnel_type_check", sql`${t.funnelType} in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')`),
+    check("sub_accounts_management_check", sql`${t.management} in ('managed', 'self')`),
+    check("sub_accounts_funnel_type_check", sql`${t.funnelType} ~ '^[a-z][a-z0-9_]{1,63}$'`),
     // Target for the composite foreign keys on every tenant table.
     unique("sub_accounts_id_agency_key").on(t.id, t.agencyId),
     index("sub_accounts_agency_idx").on(t.agencyId),

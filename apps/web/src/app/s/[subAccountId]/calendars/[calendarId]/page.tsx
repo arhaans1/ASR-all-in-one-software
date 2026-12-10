@@ -1,4 +1,4 @@
-import { calendarZoomHosts, canManage, canSendEmail, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listPipelines, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
+import { calendarZoomHosts, googleViaComposio, canManage, canSendEmail, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listPipelines, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -51,7 +51,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   const hostIds = cal.kind === "round_robin" ? members.map((m) => m.userId) : cal.ownerUserId ? [cal.ownerUserId] : [];
   const missing = connection?.provider === "google" ? [] : hostIds.filter((id) => !googleHosts.has(id));
   const nameOf = (id: string) => candidates.find((c) => c.userId === id)?.name ?? "the host";
-  const meetNote = !oauthApp("google")
+  const meetNote = !oauthApp("google") && !googleViaComposio()
     ? "Google sign-in isn't switched on yet (ASR needs to add its Google OAuth app), so no links can be made yet."
     : missing.length
       ? `No link until ${missing.map(nameOf).join(", ")} connect${missing.length === 1 ? "s" : ""} Google under Account → Your calendar (or connect this calendar to Google below).`

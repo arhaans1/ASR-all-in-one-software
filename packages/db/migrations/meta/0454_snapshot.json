@@ -1,5 +1,5 @@
 {
-  "id": "b1d39cca-d5b2-427f-bd73-0889c5223c15",
+  "id": "db2b0d4f-81a0-4116-b471-43d446b1c3a7",
   "prevId": "57d01b81-c6b7-4d4f-90df-7dc775587d6e",
   "version": "7",
   "dialect": "postgresql",
@@ -46,19 +46,7 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 0
-        },
-        "billing_paused_at": {
-          "name": "billing_paused_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "billing_pause_emailed_at": {
-          "name": "billing_pause_emailed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
+          "default": 7
         },
         "deleted_at": {
           "name": "deleted_at",
@@ -378,12 +366,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "pay_url": {
-          "name": "pay_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -428,10 +410,6 @@
       },
       "policies": {},
       "checkConstraints": {
-        "agency_subscriptions_pay_url_check": {
-          "name": "agency_subscriptions_pay_url_check",
-          "value": "\"agency_subscriptions\".\"pay_url\" IS NULL OR (\"agency_subscriptions\".\"pay_url\" LIKE 'https://%' AND length(\"agency_subscriptions\".\"pay_url\") <= 2000)"
-        },
         "agency_subscriptions_provider_check": {
           "name": "agency_subscriptions_provider_check",
           "value": "\"agency_subscriptions\".\"provider\" in ('razorpay', 'stripe')"
@@ -1243,6 +1221,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "management": {
+          "name": "management",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'managed'"
+        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -1341,6 +1326,10 @@
         "sub_accounts_status_check": {
           "name": "sub_accounts_status_check",
           "value": "\"sub_accounts\".\"status\" in ('active', 'suspended')"
+        },
+        "sub_accounts_management_check": {
+          "name": "sub_accounts_management_check",
+          "value": "\"sub_accounts\".\"management\" in ('managed', 'self')"
         },
         "sub_accounts_funnel_type_check": {
           "name": "sub_accounts_funnel_type_check",

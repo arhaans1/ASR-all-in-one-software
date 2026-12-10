@@ -9,6 +9,42 @@ Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
   access" step, or the team adding a student by email. Revoking it closes the course.
 - **Progress**: students mark lessons complete; the team sees each student's progress on the course's Students tab.
 
+## Inviting students
+
+Adding a student on the course's Students tab (or a member on a community's Members tab, or with the MCP tools
+`enroll_student` / `add_community_member`) emails them by default ("Send them a sign-in link"): "You now have access
+to <course>" from the account's own email (Settings → Email: built-in, mailbox or SMTP), with a link that signs them
+in to the portal and works for **7 days**, and the portal address to sign in again later. Each active student and member
+has **Send sign-in link** in the list (MCP `send_portal_link`), which sends the same 24-hour link as the portal's own
+sign-in form.
+
+- The link (and the "Student portal" address on the Students and Members tabs) is on the account's own domain once
+  one is live (Funnels → Domains; `/learn/<account>` works on any of its domains), else on the app's address. Domains
+  are read as the team member, who needs Funnels access to see them (`portalOrigin`); both addresses work.
+- Nothing is sent while the course, the community, or a course's group's course is a **draft**: students can't sign in
+  to a draft (`app.student_has_access`), so the team sees why ("… is a draft. Publish it, then send them a sign-in
+  link") instead of a link that wouldn't work. The Add form shows the same warning.
+- The team side reads the course or community as the person (RLS, `portalTarget`), then sends the link the same way the
+  sign-in form does (`sendStudentLink` with `withService`: `app.student_lookup`, `app.queue_system_email`), so the
+  email shows in the contact's conversation. The result (sent, no access, invalid email, failed) is shown to the team;
+  the public sign-in form still shows one message whatever happened.
+- Code: `sendStudentLink` / `portalTarget` / `portalLinkMessage` in `packages/core/src/courses.ts`,
+  `apps/web/src/lib/portal-link.ts` (`emailPortalLink`).
+
+## Preview as member
+
+**Preview** on a student's row (course → Students) or a member's row (community → Members) opens the portal as that
+person sees it, on the course or community, with a bar at the bottom: "Preview as member … Nothing you do here is saved
+or sent" and **Exit preview** (back to the list). It lasts 2 hours.
+
+- Read only: the preview has its own signed cookie (`asr_learn_preview`, a 5-part token with its own signing prefix,
+  `signStudentPreviewToken`), so it never works as the student's session. While it's there, `currentStudent` returns
+  nothing, so every portal action (posting, liking, completing a lesson, quizzes, chat) does nothing; the pages read
+  through `portalTx`, which rolls the transaction back (`withServiceRolledBack`), so "last seen", notifications read and
+  the like aren't recorded.
+- Minted by `startPortalPreview` (`apps/web/src/lib/learn-preview.ts`) after the module check and the team member's own
+  read of the contact (RLS). Signing in for real ends a preview in that browser.
+
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.
 

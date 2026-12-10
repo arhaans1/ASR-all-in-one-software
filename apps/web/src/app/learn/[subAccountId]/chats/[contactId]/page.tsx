@@ -1,5 +1,4 @@
 import { studentChat, studentChatUnread } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -9,6 +8,7 @@ import { AutoRefresh } from "../../_ui/auto-refresh";
 import { ConfirmSubmit } from "../../_ui/confirm-submit";
 import { requirePortal } from "../../_ui/load";
 import { PortalShell } from "../../_ui/shell";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Chat", robots: { index: false } };
@@ -18,7 +18,7 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 export default async function Chat({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
   const { subAccountId: sub, contactId } = await params;
   const portal = await requirePortal(sub);
-  const { chat, unread } = await withService(getDatabase(), async (tx) => {
+  const { chat, unread } = await portalTx(async (tx) => {
     const chat = await studentChat(tx, sub, portal.contactId, contactId);
     // Opening the chat read it, so the tab's badge is counted again afterwards.
     return { chat, unread: chat ? await studentChatUnread(tx, sub, portal.contactId) : null };

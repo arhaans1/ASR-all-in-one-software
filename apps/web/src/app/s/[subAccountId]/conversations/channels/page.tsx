@@ -65,7 +65,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
       <PageHeader
         title="Channels"
         description="Email works out of the box with the built-in email service. WhatsApp goes out from your own accounts."
-        actions={<ButtonLink href={`/s/${subAccountId}/conversations/email`} variant="secondary">Email services</ButtonLink>}
+        actions={<ButtonLink href={`/s/${subAccountId}/settings/email`} variant="secondary">Email sending</ButtonLink>}
       />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

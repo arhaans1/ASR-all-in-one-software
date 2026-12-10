@@ -7,14 +7,25 @@ const AG = "11111111-2222-4333-8444-555555555555";
 const OTHER = "22222222-2222-4333-8444-555555555555";
 const LINK = "33333333-2222-4333-8444-555555555555";
 const SUB = "44444444-2222-4333-8444-555555555555";
+const STAFF = "55555555-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
+let branding: Record<string, unknown> = {};
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
     getEmailSignature: async () => "Asha\nSmile Dental",
     saveEmailSignature: async (_tx: unknown, s: string) => (calls.push(["sig", s]), s.trim() || null),
-    getAgencyAccess: async (_tx: unknown, _u: string, agencyId: string) => (agencyId === AG ? { role: "owner" } : null),
+    getAgencyAccess: async (_tx: unknown, _u: string, agencyId: string) =>
+      agencyId === AG || agencyId === STAFF ? { role: agencyId === AG ? "owner" : "staff", agency: { id: agencyId, name: "Bright Media", branding } } : null,
+    updateAgencySettings: async (_tx: unknown, _a: string, input: { name: string; primaryColor: string }) => {
+      calls.push(["agency", input]);
+      branding = { ...branding, primaryColor: input.primaryColor };
+    },
+    updateOnboardingSettings: async (_tx: unknown, _a: string, input: { metaBusinessId: string; welcomeVideoUrl: string }) => {
+      calls.push(["onboarding", input]);
+      branding = { ...branding, metaBusinessId: input.metaBusinessId || undefined, welcomeVideoUrl: input.welcomeVideoUrl || undefined };
+    },
     listMenuLinks: async () => [{ id: LINK, label: "Help", url: "https://help.test", openIn: "new_tab", subAccountIds: null, position: 0 }],
     createMenuLink: async (_tx: unknown, agencyId: string, input: unknown) => (calls.push(["create", agencyId, input]), "new-link"),
     updateMenuLink: async (_tx: unknown, agencyId: string, id: string, input: unknown) => void calls.push(["update", agencyId, id, input]),
@@ -34,7 +45,10 @@ function setup() {
 }
 
 describe("MCP settings tools", () => {
-  beforeEach(() => void (calls.length = 0));
+  beforeEach(() => {
+    calls.length = 0;
+    branding = { primaryColor: "#0f766e", metaBusinessId: "510878439923195" };
+  });
 
   it("reads and sets the person's email signature", async () => {
     expect(await setup()("get_email_signature")({})).toEqual({ signature: "Asha\nSmile Dental", url: "https://crm.example.test/account/signature" });
@@ -55,5 +69,31 @@ describe("MCP settings tools", () => {
       ["move", LINK, "up"],
       ["delete", LINK],
     ]);
+  });
+
+  it("reads and changes the agency's settings, keeping what isn't passed", async () => {
+    expect(await setup()("get_agency_settings")({ agency_id: AG })).toEqual({
+      name: "Bright Media",
+      primaryColor: "#0f766e",
+      logoUrl: null,
+      metaBusinessId: "510878439923195",
+      welcomeVideoUrl: null,
+      metaInstructions: null,
+      metaVideoUrl: null,
+      url: `https://crm.example.test/agency/${AG}/settings`,
+    });
+    const out = await setup()("update_agency_settings")({ agency_id: AG, welcome_video_url: "https://loom.test/v" });
+    expect(calls).toEqual([["onboarding", { metaBusinessId: "510878439923195", welcomeVideoUrl: "https://loom.test/v" }]]);
+    expect(out).toMatchObject({ welcomeVideoUrl: "https://loom.test/v", primaryColor: "#0f766e" });
+    await setup()("update_agency_settings")({ agency_id: AG, primary_color: "#1d4ed8", meta_business_id: "" });
+    expect(calls.slice(1)).toEqual([
+      ["agency", { name: "Bright Media", primaryColor: "#1d4ed8" }],
+      ["onboarding", { metaBusinessId: "", welcomeVideoUrl: "https://loom.test/v" }],
+    ]);
+    // The Meta step's instructions and video go through only when passed.
+    await setup()("update_agency_settings")({ agency_id: AG, meta_instructions: "Add both pages.", meta_video_url: "https://loom.test/meta" });
+    expect(calls.at(-1)).toEqual(["onboarding", { metaBusinessId: "", welcomeVideoUrl: "https://loom.test/v", metaInstructions: "Add both pages.", metaVideoUrl: "https://loom.test/meta" }]);
+    await expect(setup()("update_agency_settings")({ agency_id: STAFF, name: "New" })).rejects.toThrow(/Only agency owners/);
+    await expect(setup()("get_agency_settings")({ agency_id: OTHER })).rejects.toThrow(/not a member/);
   });
 });

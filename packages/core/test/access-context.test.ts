@@ -8,7 +8,7 @@ import { createAgency, createSubAccount, getAgencyAccess, getMyProfile, getPrefe
 // versions, kept here to prove the new ones return exactly the same thing for every kind of person and place.
 async function legacySubAccountAccess(tx: UserTx, userId: string, subAccountId: string) {
   const [row] = await tx
-    .select({ id: subAccounts.id, name: subAccounts.name, timezone: subAccounts.timezone, kind: subAccounts.kind, billingPausedAt: subAccounts.billingPausedAt, billingPauseReason: subAccounts.billingPauseReason, agencyId: agencies.id, agencyName: agencies.name, branding: agencies.branding })
+    .select({ id: subAccounts.id, name: subAccounts.name, timezone: subAccounts.timezone, kind: subAccounts.kind, management: subAccounts.management, billingPausedAt: subAccounts.billingPausedAt, billingPauseReason: subAccounts.billingPauseReason, agencyId: agencies.id, agencyName: agencies.name, branding: agencies.branding })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
     .where(and(eq(subAccounts.id, subAccountId), isNull(subAccounts.deletedAt), isNull(agencies.deletedAt)));
@@ -29,7 +29,7 @@ async function legacySubAccountAccess(tx: UserTx, userId: string, subAccountId: 
   else if (here) level = manage ? "admin" : "user";
   else return null;
   return {
-    subAccount: { id: row.id, name: row.name, timezone: row.timezone, kind: row.kind },
+    subAccount: { id: row.id, name: row.name, timezone: row.timezone, kind: row.kind, management: row.management },
     agency: { id: row.agencyId, name: row.agencyName, branding: row.branding },
     level,
     modules: MODULES.filter((m) => (level === "platform_admin" ? features[m.key] !== "hidden" && features[m.key] !== "locked" : permissions.includes(`${m.key}.view`))).map((m) => m.key),

@@ -251,7 +251,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                       trigger="Delete"
                       triggerClassName="text-danger hover:text-danger"
                       title={`Delete ${a.name}?`}
-                      description="Its people can't sign in, its client accounts are hidden, their pages and forms stop working and nothing more is sent. You can restore it here for 30 days; after that it's deleted for good with everything in it."
+                      description="Its people can't sign in, its client accounts are hidden, their pages and forms stop working and nothing more is sent. You can restore it here for 7 days; after that it's deleted for good with everything in it."
                       action={archiveAgencyAction.bind(null, a.id)}
                       confirmLabel="Delete agency"
                       typeToConfirm={a.name}
@@ -269,7 +269,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <Card className="mt-8">
           <div className="border-b border-line px-5 py-3">
             <p className="text-sm font-semibold text-ink">Deleted agencies</p>
-            <p className="text-xs text-muted">Nobody can sign in to these. Restore one within 30 days; after that it&apos;s deleted for good.</p>
+            <p className="text-xs text-muted">Nobody can sign in to these. Restore one within 7 days; after that it&apos;s deleted for good.</p>
           </div>
           <ul className="divide-y divide-line">
             {deleted.map((a) => (

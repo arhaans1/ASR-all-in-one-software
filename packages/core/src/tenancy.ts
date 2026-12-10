@@ -28,10 +28,15 @@ export const createAgencyInput = z.object({
     .optional(),
 });
 
+/** Who runs a client account (docs/ONBOARDING-REVAMP.md §6). */
+export const SUB_ACCOUNT_MANAGEMENT = { managed: "Managed by agency", self: "Self-managed by client" } as const;
+export type SubAccountManagement = keyof typeof SUB_ACCOUNT_MANAGEMENT;
+
 export const createSubAccountInput = z.object({
   agencyId: z.uuid(),
   name: z.string().trim().min(2, "Name is too short").max(100),
   timezone: z.string().trim().min(1).default("Asia/Kolkata"),
+  management: z.enum(["managed", "self"]).default("managed"),
 });
 
 export function slugify(name: string): string {
@@ -78,9 +83,9 @@ export const DEFAULT_PIPELINE_STAGES = ["New lead", "Contacted", "Qualified", "P
 
 /** Creates a sub-account (one client business) with a starter sales pipeline. */
 export async function createSubAccount(tx: UserTx, input: z.input<typeof createSubAccountInput>): Promise<string> {
-  const { agencyId, name, timezone } = createSubAccountInput.parse(input);
+  const { agencyId, name, timezone, management } = createSubAccountInput.parse(input);
   await assertWithinLimit(tx, agencyId, "subAccounts");
-  const [sub] = await tx.insert(subAccounts).values({ agencyId, name, timezone }).returning({ id: subAccounts.id });
+  const [sub] = await tx.insert(subAccounts).values({ agencyId, name, timezone, management }).returning({ id: subAccounts.id });
   const subAccountId = sub!.id;
   const [pipeline] = await tx
     .insert(pipelines)
@@ -200,7 +205,7 @@ export async function loadShellData(tx: UserTx, userId: string): Promise<ShellDa
 }
 
 export type SubAccountAccess = {
-  subAccount: { id: string; name: string; timezone: string; kind: "client" | "internal" };
+  subAccount: { id: string; name: string; timezone: string; kind: "client" | "internal"; management: SubAccountManagement };
   agency: { id: string; name: string; branding: Record<string, unknown> };
   level: SubAccountRoleLevel;
   /** Modules they can open ("<module>.view"). */
@@ -240,6 +245,7 @@ export async function getSubAccountAccess(
     name: string;
     timezone: string;
     kind: string;
+    management: SubAccountManagement;
     billing_paused_at: string | null;
     billing_pause_reason: string | null;
     agency_billing_paused_at: string | null;
@@ -252,7 +258,7 @@ export async function getSubAccountAccess(
     platform: boolean;
     menu_links: { id: string; label: string; url: string; openIn: "new_tab" | "embed" }[];
   }>(sql`
-    select s.id, s.name, s.timezone, s.kind, s.billing_paused_at, s.billing_pause_reason, a.billing_paused_at as agency_billing_paused_at,
+    select s.id, s.name, s.timezone, s.kind, s.management, s.billing_paused_at, s.billing_pause_reason, a.billing_paused_at as agency_billing_paused_at,
       a.id as agency_id, a.name as agency_name, a.branding,
       coalesce((select json_agg(json_build_object('subAccountId', m.sub_account_id, 'roleKey', r.key))
         from public.memberships m join public.roles r on r.id = m.role_id
@@ -278,7 +284,7 @@ export async function getSubAccountAccess(
   else return null;
 
   return {
-    subAccount: { id: row.id, name: row.name, timezone: row.timezone, kind: row.kind as "client" | "internal" },
+    subAccount: { id: row.id, name: row.name, timezone: row.timezone, kind: row.kind as "client" | "internal", management: row.management },
     agency: { id: row.agency_id, name: row.agency_name, branding: row.branding },
     level,
     modules: MODULES.filter((m) => (level === "platform_admin" ? features[m.key] !== "hidden" && features[m.key] !== "locked" : permissions.includes(`${m.key}.view`))).map((m) => m.key),
@@ -325,6 +331,7 @@ export async function listSubAccounts(tx: UserTx, agencyId: string) {
       id: subAccounts.id,
       name: subAccounts.name,
       kind: subAccounts.kind,
+      management: subAccounts.management,
       timezone: subAccounts.timezone,
       createdAt: subAccounts.createdAt,
       billingPausedAt: subAccounts.billingPausedAt,

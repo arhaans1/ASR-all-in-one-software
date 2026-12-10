@@ -7,7 +7,7 @@ import {
   launchProject,
   createProject,
   deleteProject,
-  toFunnelType,
+  normalizeFunnelKey,
   saveProjectNotes,
   setProjectStatus,
   updateProject,
@@ -69,7 +69,7 @@ export async function applyTemplateAction(sub: string, projectId: string, _: Act
   return runAction(async () => {
     const s = await scope(sub);
     const template = formText(form, "template");
-    const type = toFunnelType(template);
+    const type = normalizeFunnelKey(template);
     if (!type) return { error: "Pick a template." };
     await asUser((tx) => applyProjectTemplate(tx, s, projectId, type, formText(form, "replace") === "on"));
     refresh(sub);

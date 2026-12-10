@@ -21,6 +21,17 @@ vi.mock("@asr/core", async (importOriginal) => {
     listCommunityEvents: async () => [{ id: EVT, title: "Live Q&A", description: null, startsAt: new Date("2026-12-21T13:30:00Z"), durationMinutes: 60, location: "https://meet.example/x", reminders: ["1h"] }],
     saveCommunityEvent: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["event", community, input]), EVT),
     deleteCommunityEvent: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteEvent", id]),
+    listMembers: async () => [
+      { id: "m1", contactId: "c1", status: "active", source: "manual", joinedAt: new Date(), name: "Asha Rao", email: "asha@x.test", posts: 2 },
+      { id: "m2", contactId: "c2", status: "removed", source: "manual", joinedAt: new Date(), name: "Ravi", email: null, posts: 0 },
+    ],
+    addMemberByEmail: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["addMember", community, input]), "c9"),
+    setMemberStatus: async (_tx: unknown, _sub: string, id: string, status: string) => void calls.push(["memberStatus", id, status]),
+    getPost: async (_tx: unknown, _sub: string, id: string) => (id === "p" ? { id: "p", communityId: COM, channelId: CH, title: null, body: "Hello", imageUrl: null, pinned: false, createdAt: new Date() } : null),
+    listComments: async () => [{ id: "k1", body: "Nice", createdAt: new Date(), authorIsTeam: false, authorName: "Asha" }],
+    addTeamComment: async (_tx: unknown, _scope: unknown, post: string, body: string) => (calls.push(["comment", post, body]), "k2"),
+    sendReplyNotice: async (_tx: unknown, id: string, origin: string) => void calls.push(["notice", id, origin]),
+    deleteComment: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteComment", id]),
     listPendingPosts: async () => [
       { id: "w1", channelId: CH, title: null, body: "My win", imageUrl: null, authorName: "Asha", createdAt: new Date() },
       { id: "w2", channelId: CH, title: null, body: "Photo", imageUrl: "https://x.test/a.png", authorName: "Ravi", createdAt: new Date() },
@@ -32,6 +43,10 @@ vi.mock("@asr/core", async (importOriginal) => {
     declineJoinRequest: async (_tx: unknown, _sub: string, id: string) => void calls.push(["declineJoin", id]),
   };
 });
+
+vi.mock("@/lib/portal-link", () => ({
+  emailPortalLink: async (_as: unknown, sub: string, email: string, target: unknown, opts: unknown) => (calls.push(["portalLink", sub, email, target, opts]), { status: "sent", reason: null, message: "sent" }),
+}));
 
 const { communityTools } = await import("../src/lib/mcp/tools-community");
 
@@ -89,5 +104,36 @@ describe("MCP community tools", () => {
     await setup()("decide_join_request")({ request_id: "r1", decision: "approve" });
     await setup()("decide_join_request")({ request_id: "r1", decision: "decline" });
     expect(calls).toEqual([["approvePost", "w1"], ["declinePost", "w1"], ["approveJoin", "r1"], ["declineJoin", "r1"]]);
+  });
+
+  it("lists, adds and removes members", async () => {
+    const out = (await setup()("list_community_members")({ community_id: COM, query: "asha" })) as { members: { id: string }[]; url: string };
+    expect(out.members.map((m) => m.id)).toEqual(["m1"]);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/community/${COM}?tab=members`);
+    expect(((await setup()("list_community_members")({ community_id: COM, status: "removed" })) as { members: { id: string }[] }).members.map((m) => m.id)).toEqual(["m2"]);
+    await setup()("add_community_member")({ community_id: COM, email: "new@x.test", name: "New Person" });
+    await setup()("set_community_member_status")({ member_id: "m1", status: "removed" });
+    expect(calls).toEqual([["addMember", COM, { email: "new@x.test", name: "New Person" }], ["memberStatus", "m1", "removed"]]);
+  });
+
+  it("emails the new member an invite to the portal, and a fresh sign-in link later", async () => {
+    const out = (await setup()("add_community_member")({ community_id: COM, email: "new@x.test", send_invite: true })) as { invite: { status: string }; portalUrl: string };
+    expect(out.invite.status).toBe("sent");
+    expect(out.portalUrl).toBe(`https://crm.example.test/learn/${SUB}`);
+    expect(await setup()("send_portal_link")({ email: "new@x.test", community_id: COM })).toMatchObject({ status: "sent" });
+    await expect(setup()("send_portal_link")({ email: "new@x.test" })).rejects.toThrow(/either course_id or community_id/);
+    expect(calls).toEqual([
+      ["addMember", COM, { email: "new@x.test", name: undefined }],
+      ["portalLink", SUB, "new@x.test", { communityId: COM }, { invite: true, origin: "https://crm.example.test" }],
+      ["portalLink", SUB, "new@x.test", { communityId: COM }, { invite: false, origin: "https://crm.example.test" }],
+    ]);
+  });
+
+  it("reads a post with comments, comments as the team (with the reply email) and deletes a comment", async () => {
+    expect(await setup()("get_community_post")({ post_id: "p" })).toMatchObject({ comments: [{ id: "k1" }], url: `https://crm.example.test/s/${SUB}/community/${COM}/p/p` });
+    await expect(setup()("get_community_post")({ post_id: "gone" })).rejects.toThrow(/No post/);
+    expect(await setup()("comment_on_community_post")({ post_id: "p", text: "Welcome!" })).toEqual({ id: "k2" });
+    await setup()("delete_community_comment")({ comment_id: "k1" });
+    expect(calls).toEqual([["comment", "p", "Welcome!"], ["notice", "k2", "https://crm.example.test"], ["deleteComment", "k1"]]);
   });
 });

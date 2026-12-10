@@ -16,7 +16,7 @@ export function ProjectPulse({ ws, base, updates, readAt, client }: { ws: Client
   const onboarding = !ws.onboardingDone;
   const current = summary?.phases.find((p) => p.status === "active" || p.status === "awaiting")?.name ?? null;
   const done = ws.checklist.filter((c) => c.done).length;
-  const ratio = onboarding || !summary ? done / ws.checklist.length : summary.percent / 100;
+  const ratio = onboarding || !summary ? (ws.checklist.length ? done / ws.checklist.length : 1) : summary.percent / 100;
   const waiting = summary ? summary.clientPending.length : ws.checklist.length - done;
   const title = !project
     ? onboarding

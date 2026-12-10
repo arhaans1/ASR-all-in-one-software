@@ -9,7 +9,7 @@ import { Field, SelectField } from "./ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "./ui/overlay";
 
 type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
-export type AccountSummary = { id: string; name: string; timezone: string; kind: "client" | "internal" };
+export type AccountSummary = { id: string; name: string; timezone: string; kind: "client" | "internal"; management: "managed" | "self" };
 
 /** IANA time zones the browser knows, plus the account's own (the database checks the name again). */
 function useTimezones(current: string) {
@@ -24,7 +24,7 @@ function useTimezones(current: string) {
   }, [current]);
 }
 
-/** Name, time zone and (for agency staff who can create client accounts) the kind. */
+/** Name, time zone and (for agency staff who can create client accounts) the kind and who manages it. */
 export function SubAccountFields({ account, canChangeKind, idPrefix = "acct" }: { account: AccountSummary; canChangeKind: boolean; idPrefix?: string }) {
   const zones = useTimezones(account.timezone);
   const listId = `${idPrefix}-${account.id}-zones`;
@@ -51,6 +51,15 @@ export function SubAccountFields({ account, canChangeKind, idPrefix = "acct" }: 
           <option value="client">Client business</option>
           <option value="internal">Our own workspace</option>
         </SelectField>
+      ) : null}
+      {canChangeKind ? (
+        <div>
+          <SelectField label="Who manages it" name="management" id={`${idPrefix}-${account.id}-management`} defaultValue={account.management}>
+            <option value="managed">Managed by agency</option>
+            <option value="self">Self-managed by client</option>
+          </SelectField>
+          <p className="mt-1 text-xs text-muted">Self-managed: no onboarding, project tracker or fixed Library folders (they become ordinary folders; nothing is deleted).</p>
+        </div>
       ) : null}
     </>
   );
@@ -140,7 +149,7 @@ export function AccountMenu({
           open={open === "delete"}
           onOpenChange={onOpenChange}
           title={`Delete ${account.name}?`}
-          description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it for 30 days; after that it's deleted for good with all its contacts and data."
+          description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it for 7 days; after that it's deleted for good with all its contacts and data."
         >
           <ActionForm action={deleteAction} className="space-y-4" onSuccess={close}>
             {deleteNote ? <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-ink">{deleteNote}</p> : null}

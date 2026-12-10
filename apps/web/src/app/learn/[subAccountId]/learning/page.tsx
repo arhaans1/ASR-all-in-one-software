@@ -1,10 +1,10 @@
 import { studentBundles, studentLevelUnlocks } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { Lock } from "lucide-react";
 import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { fromPrice } from "../_ui/locked";
 import { PaidBanner, PortalShell } from "../_ui/shell";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Learning", robots: { index: false } };
@@ -14,7 +14,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
   const { subAccountId: sub } = await params;
   const { space, color, home, contactId } = await requirePortal(sub);
   const sp = await searchParams;
-  const [bundles, levels] = await withService(getDatabase(), async (tx) => [await studentBundles(tx, sub), await studentLevelUnlocks(tx, sub, contactId)] as const);
+  const [bundles, levels] = await portalTx(async (tx) => [await studentBundles(tx, sub), await studentLevelUnlocks(tx, sub, contactId)] as const);
   return (
     <PortalShell sub={sub} tab="learning" home={home}>
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">

@@ -30,11 +30,14 @@ export function IntakeUploads({
   actions,
   onChange,
   onTicked,
+  kinds = INTAKE_UPLOAD_KINDS,
 }: {
   initial: IntakeUpload[];
   actions: IntakeFileActions;
   onChange: (uploads: IntakeUpload[]) => void;
   onTicked: (ticked: string[]) => void;
+  /** The uploads the agency's onboarding steps ask for (docs/ONBOARDING-REVAMP.md §9). */
+  kinds?: readonly IntakeUploadKind[];
 }) {
   const [uploads, setUploads] = useState(initial);
   const [busy, setBusy] = useState<Partial<Record<IntakeUploadKind, number>>>({});
@@ -88,14 +91,14 @@ export function IntakeUploads({
       <div id="uploads" className="scroll-mt-20 border-b border-line px-5 py-4">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="min-w-0 flex-1 text-base font-semibold text-ink">Your files</h2>
-          <Badge tone={INTAKE_UPLOAD_KINDS.every((k) => uploads.some((u) => u.kind === k)) ? "success" : "neutral"}>
-            {INTAKE_UPLOAD_KINDS.filter((k) => uploads.some((u) => u.kind === k)).length}/{INTAKE_UPLOAD_KINDS.length}
+          <Badge tone={kinds.every((k) => uploads.some((u) => u.kind === k)) ? "success" : "neutral"}>
+            {kinds.filter((k) => uploads.some((u) => u.kind === k)).length}/{kinds.length}
           </Badge>
         </div>
         <p className="mt-1 text-sm text-muted">Add your logo, photos and testimonials here. They go straight to our team, so there&apos;s no need for Google Drive.</p>
       </div>
       <div className="divide-y divide-line">
-        {INTAKE_UPLOAD_KINDS.map((kind) => {
+        {kinds.map((kind) => {
           const spec = INTAKE_UPLOADS[kind];
           const mine = uploads.filter((u) => u.kind === kind);
           const accept = [...IMAGE_TYPES, ...(spec.video ? VIDEO_TYPES : [])].join(",");

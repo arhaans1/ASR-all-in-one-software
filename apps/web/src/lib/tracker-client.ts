@@ -1,7 +1,12 @@
 import { isValidFbc, isValidFbp, newId, parseTouch, type TrackingValues } from "@asr/core/tracking";
+import { TOUCH_KEYS } from "@asr/core/tracking-fields";
 
 type AsrTracking = {
   get?: () => TrackingValues;
+  /** In a forms.js pop-up or embed: asks the page around the frame for its tracking now (resolves within `ms`). */
+  sync?: (ms?: number) => Promise<TrackingValues>;
+  /** In a forms.js pop-up or embed: the page's own referrer (an address or "direct"), sent by the page. */
+  referrer?: string;
   track?: (name: string, data?: Record<string, unknown>, eventId?: string) => void;
   lead?: (name: string, eventId?: string) => void;
   name?: (defaultName: string) => string;
@@ -22,7 +27,12 @@ function readCookie(name: string): string | undefined {
 export function browserTracking(): TrackingValues {
   if (typeof window === "undefined") return {};
   const fromPage = tracker()?.get?.();
-  if (fromPage && typeof fromPage === "object") return { ...fromPage, event_id: fromPage.event_id || newId() };
+  if (fromPage && typeof fromPage === "object") {
+    const out: TrackingValues = { ...fromPage, event_id: fromPage.event_id || newId() };
+    // No ad visit from the server (it hasn't answered, or the page couldn't ask): the page's own address still has it.
+    if (!TOUCH_KEYS.some((k) => out[k]) && out.event_source_url) Object.assign(out, parseTouch(out.event_source_url) ?? {});
+    return out;
+  }
   const out: TrackingValues = { ...(parseTouch(window.location.href) ?? {}) };
   const here = window.location.href.slice(0, 1000);
   out.landing_page_url = here;
@@ -34,6 +44,25 @@ export function browserTracking(): TrackingValues {
   if (isValidFbp(fbp)) out.fbp = fbp;
   out.event_id = newId();
   return out;
+}
+
+/**
+ * In a forms.js pop-up or embed: gets the page's tracking again right before a submission (the frame may have loaded
+ * before the page had this visit). Waits at most `ms`; never throws.
+ */
+/** In a forms.js pop-up or embed: the page's referrer as the page sent it (an address or "direct"), if it did. */
+export function parentReferrer(): string | undefined {
+  const r = tracker()?.referrer;
+  return typeof r === "string" && r ? r : undefined;
+}
+
+export async function syncParentTracking(ms = 3000): Promise<void> {
+  try {
+    const t = tracker();
+    if (typeof t?.sync === "function") await t.sync(ms);
+  } catch {
+    // tracking never breaks a form
+  }
 }
 
 /**

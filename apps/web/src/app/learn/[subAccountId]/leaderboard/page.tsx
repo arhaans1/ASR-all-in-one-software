@@ -1,9 +1,9 @@
 import { leaderboardPeriod, LEVEL_POINTS, levelFor, POINTS_FOR, studentLeaderboard } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Leaderboard", robots: { index: false } };
@@ -19,7 +19,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const { subAccountId: sub } = await params;
   const portal = await requirePortal(sub);
   const period = leaderboardPeriod((await searchParams).p);
-  const board = await withService(getDatabase(), (tx) => studentLeaderboard(tx, sub, portal.contactId, period));
+  const board = await portalTx((tx) => studentLeaderboard(tx, sub, portal.contactId, period));
   const { color, home } = portal;
   const me = board?.me ?? { points: 0, level: 1, period_points: 0, rank: null };
   const lv = levelFor(me.points);

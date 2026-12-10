@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createClientAccount, db, newWorkspace, signUp, unique } from "./helpers";
+import { createClientAccount, db, newWorkspace, signUp, unique, gotoSettled } from "./helpers";
 
 test("agency team: invite an admin, limit them to chosen client accounts, make them an owner, keep at least one owner, and remove them", async ({ page, browser }) => {
   const { agencyId, subAccountId: clinic } = await newWorkspace(page, "Crew");
@@ -23,7 +23,7 @@ test("agency team: invite an admin, limit them to chosen client accounts, make t
   await ravi.waitForURL(new RegExp(`/agency/${agencyId}`));
   await ravi.waitForLoadState("networkidle"); // the agency page settles first, or the next goto can be cut short
   for (const id of [clinic, gym]) {
-    await ravi.goto(`/s/${id}`);
+    await gotoSettled(ravi, `/s/${id}`);
     await expect(ravi.getByRole("heading", { name: "Page not found" })).toHaveCount(0);
   }
   await expect(ravi.getByRole("button", { name: "Invite" })).toHaveCount(0); // admins don't manage the team

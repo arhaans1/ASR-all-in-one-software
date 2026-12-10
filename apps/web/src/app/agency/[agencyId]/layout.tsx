@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
-import { getAgencyBillingPause, hasAgencyVisit, isPlatformOwner, oneByOne } from "@asr/core";
+import { getAgencyBillingPause, hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
 import { AgencyPauseBanner } from "@/components/agency-billing-pause";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -21,6 +21,8 @@ export default async function AgencyLayout({ children, params }: { children: Rea
   // ASR's billing paused the agency for a failed renewal (RLS applies; the pay link only reaches owners).
   const pauseLoad = startLoading(asUser((tx) => getAgencyBillingPause(tx, agencyId)).catch(() => null));
   const ctx = await requireAgency(agencyId);
+  // The Help chat (docs/SUPPORT.md "Support chat"): every agency member can contact ASR support.
+  const canAskSupport = asUser((tx) => supportCanOpen(tx, agencyId, null)).catch(() => false);
   // Platform staff need an open support grant or owner visit; without one the agency's data is hidden by RLS.
   const [visit, owner] =
     ctx.role === "platform_admin"
@@ -51,6 +53,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         { href: `${base}/usage`, label: "Plan & usage", icon: "usage" },
         ...(ctx.role !== "staff" ? [{ href: `${base}/email`, label: "Email sending", icon: "email" as const }] : []),
         ...(ctx.role !== "staff" ? [{ href: `${base}/settings`, label: "Settings", icon: "settings" as const }] : []),
+        { href: `${base}/help`, label: "Help", icon: "help" as const },
       ],
     },
   ];
@@ -60,6 +63,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       current={{ name: ctx.agency.name, subtitle: ROLE_LABEL[ctx.role] }}
       currentHref={base}
       branding={ctx.agency.branding}
+      support={(await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help` } : null}
     >
       {visit === "open" ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">

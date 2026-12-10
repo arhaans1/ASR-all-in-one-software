@@ -148,6 +148,8 @@ describe("MCP Library tools", () => {
     expect(await setup(u.owner)("update_library_folder")({ sub_account_id: sub, path: "01 Ads", name: "01 Meta Ads" })).toMatchObject({ path: "01 Meta Ads", fixed: true });
     await expect(portal("delete_library_folder")({ sub_account_id: sub, path: "02 Client Assets" })).rejects.toThrow("fixed folders");
     await expect(portal("delete_library_folder")({ sub_account_id: sub, path: "05 Strategy and Copy/Landing page" })).resolves.toMatchObject({ deleted: true });
+    expect(await portal("list_library")({ sub_account_id: sub, path: "01 Meta Ads" })).toMatchObject({ files: [], nextCursor: null });
+    await expect(portal("list_library")({ sub_account_id: sub, path: "01 Meta Ads", cursor: "bad" })).rejects.toThrow("That page of files doesn't exist.");
     await expect(portal("list_library")({ sub_account_id: sub, path: "Nowhere" })).rejects.toThrow('There\'s no folder "Nowhere"');
     // Nobody outside the account gets in.
     await expect(setup(u.outsider)("list_library")({ sub_account_id: sub })).rejects.toThrow("access");

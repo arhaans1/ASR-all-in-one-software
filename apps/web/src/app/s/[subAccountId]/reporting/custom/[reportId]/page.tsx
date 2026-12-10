@@ -2,6 +2,7 @@ import { canManage, customReportParams, describeReport, getCustomReport, pinnedR
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { PrintReportButton } from "@/components/print-report-button";
 import { buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, getShellData, requireModule } from "@/lib/session";
@@ -28,11 +29,12 @@ export default async function CustomReportPage({ params }: { params: Promise<{ s
         description={title}
         eyebrow={<Link href={base} className="hover:text-ink">← Custom reports</Link>}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
             <ActionForm action={pinCustomReportAction.bind(null, subAccountId, report.id, !pinned)} successMessage={pinned ? "Taken off your dashboard." : "On your dashboard."}>
               <SubmitButton variant="secondary">{pinned ? "Remove from my dashboard" : "Show on my dashboard"}</SubmitButton>
             </ActionForm>
             <a href={`${base}/${report.id}/export`} className={buttonClass("secondary")}>Download CSV</a>
+            <PrintReportButton />
             {mine ? (
               <>
                 <Link href={`${base}/new?${new URLSearchParams({ id: report.id, ...customReportParams(report.definition) })}`} className={buttonClass("secondary")}>Edit</Link>

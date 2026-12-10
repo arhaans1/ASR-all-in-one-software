@@ -23,6 +23,7 @@ import {
   describeReport,
   getCustomReport,
   listCustomReports,
+  setReportPinned,
   runCustomReport,
   saveCustomReport,
   teamShowRate,
@@ -55,8 +56,14 @@ import {
   updateCustomValue,
   UserFacingError,
   webinarAnalytics,
+  listPendingInvitations,
+  invitationForResend,
+  renewInvitation,
+  revokeInvitation,
+  removeSubAccountMember,
 } from "@asr/core";
 import { z } from "zod";
+import { emailPortalLink } from "@/lib/portal-link";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import { adAccountArg } from "./tools-meta-ads";
@@ -78,10 +85,11 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     });
   }, { readOnly: true });
 
-  tool("enroll_student", "Give someone access to a course by email (creates the contact if needed).", { ...subArg, course_id: z.uuid(), email: z.email(), name: z.string().max(120).optional() }, async ({ sub_account_id, course_id, email, name }) => {
+  tool("enroll_student", "Give someone access to a course by email (creates the contact if needed). By default they get an email from the account with a sign-in link to the student portal that works for 7 days (send_invite false to skip it). invite.status: sent, blocked (the course is a draft: invite.reason says to publish it), no_access, invalid or failed. send_portal_link sends a fresh link later.", { ...subArg, course_id: z.uuid(), email: z.email(), name: z.string().max(120).optional(), send_invite: z.boolean().default(true) }, async ({ sub_account_id, course_id, email, name, send_invite }) => {
     const a = await ctx.account(sub_account_id);
     await ctx.as((tx) => enrollByEmail(tx, a.scope, course_id, { email, name }));
-    return { ok: true, portalUrl: `${ctx.origin}/learn/${a.scope.subAccountId}` };
+    const invite = send_invite ? await emailPortalLink(ctx.as, a.scope.subAccountId, email, { courseId: course_id }, { invite: true, origin: ctx.origin }) : null;
+    return { ok: true, invite, portalUrl: `${ctx.origin}/learn/${a.scope.subAccountId}` };
   });
 
   // ── Webinars ──
@@ -268,6 +276,75 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
+  // ── Pending invitations and removing people (Team page) ──
+  const pendingInvite = async (a: Awaited<ReturnType<typeof ctx.account>>, invitationId: string) => {
+    if (!canManage(a.level)) throw new UserFacingError("Only admins can manage this team.");
+    const inv = (await ctx.as((tx) => listPendingInvitations(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }))).find((i) => i.id === invitationId);
+    if (!inv) throw new UserFacingError("No pending invitation with that id in this client account. See list_team_invitations.");
+    return inv;
+  };
+
+  tool(
+    "list_team_invitations",
+    "Invitations to this client account's team that haven't been accepted yet (admins): email, when sent, when the link expires and whether it already has.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can see this team's invitations.");
+      const rows = await ctx.as((tx) => listPendingInvitations(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }));
+      return rows.map((r) => ({ id: r.id, email: r.email, sentAt: r.createdAt, expiresAt: r.expiresAt, expired: r.expired }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "resend_team_invitation",
+    "Email a pending invitation again with a fresh link (admins). The old link stops working; the new one is returned too.",
+    { ...subArg, invitation_id: z.uuid() },
+    async ({ sub_account_id, invitation_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await pendingInvite(a, invitation_id);
+      const { token, invite } = await ctx.as(async (tx) => {
+        const invite = await invitationForResend(tx, invitation_id);
+        return { invite, token: await renewInvitation(tx, invitation_id) };
+      });
+      const link = `${agencyAppOrigin(invite.agency.branding) ?? ctx.origin}/invite/${token}`;
+      let emailed = false;
+      try {
+        emailed = !!(await sendPlatformEmail(invitationEmail({ to: invite.email, link, teamName: invite.teamName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(invite.agency.name, invite.agency.branding) })));
+      } catch (error) {
+        console.error("invite email failed", error);
+      }
+      return { email: invite.email, emailed, link, expiresInDays: INVITE_VALID_DAYS };
+    },
+  );
+
+  tool(
+    "revoke_team_invitation",
+    "Cancel a pending invitation (admins); its link stops working.",
+    { ...subArg, invitation_id: z.uuid() },
+    async ({ sub_account_id, invitation_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await pendingInvite(a, invitation_id);
+      await ctx.as((tx) => revokeInvitation(tx, invitation_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "remove_team_member",
+    "Remove someone from this client account's team (admins). Not yourself, and not the account's only admin. Their contacts, deals and history stay. Ask the user first. Get user_id from list_team.",
+    { ...subArg, user_id: z.uuid() },
+    async ({ sub_account_id, user_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can manage this team.");
+      await ctx.as((tx) => removeSubAccountMember(tx, a.scope.subAccountId, user_id, a.scope.userId));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
   tool(
     "get_report",
     "Headline numbers for a client account over 7, 30 or 90 days: new leads, deals and value won, bookings, payments, messages, by day.",
@@ -430,6 +507,18 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       return { reports: list.map((r) => ({ id: r.id, name: r.name, shows: describeReport(r.definition), definition: r.definition, url: `${ctx.origin}/s/${sub}/reporting/custom/${r.id}` })) };
     },
     { readOnly: true },
+  );
+
+  tool(
+    "pin_custom_report",
+    "Show a saved custom report on your own Dashboard, or take it off (pinned false). Only for the connected person; others pin their own. Returns the report ids now on your dashboard.",
+    { ...subArg, report_id: z.uuid(), pinned: z.boolean().default(true) },
+    async ({ sub_account_id, report_id, pinned }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const pinnedIds = await ctx.as((tx) => setReportPinned(tx, a.scope.subAccountId, a.scope.userId, report_id, pinned));
+      return { pinned: pinnedIds.includes(report_id), dashboardReports: pinnedIds };
+    },
   );
 
   tool(

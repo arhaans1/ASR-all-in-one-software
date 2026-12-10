@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "git config --global url.https://github.com/.insteadOf git@github.com: && git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/ && pnpm install --frozen-lockfile",
+  "regions": [
+    "sin1"
+  ],
   "git": {
     "deploymentEnabled": {
       "**": false,

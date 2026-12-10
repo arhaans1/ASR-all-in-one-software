@@ -1,19 +1,31 @@
 "use client";
 
-import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import { mapLinks, SOCIAL_NETWORKS, type PageContent, type SectionTone, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, mapLinks, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
+import { pageFonts } from "@asr/core/fonts";
+import { cleanPageTokens, isDarkHex, pageTokenVars } from "@asr/core/page-tokens";
+import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
+import { SOCIAL_NETWORKS } from "@asr/core/social-networks";
 import {
   Award, Calendar, Check, ChevronLeft, ChevronRight, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { BookingWidget, type BookingCalendarData } from "../booking/booking-widget";
+import dynamic from "next/dynamic";
+import { preconnect } from "react-dom";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import type { BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
+import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
 import type { PageLook } from "@asr/core/form-theme";
-import { PublicForm, type PublicFormData } from "../forms/public-form";
+import { orderHeading, orderMoney, SAMPLE_ORDER, type OrderConfirmation } from "@asr/core/order-summary";
+import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
+import { thumbSrcSet } from "@/lib/thumb";
 import { SectionIdContext, T, useEditing } from "./editable";
 import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
+
+// Forms and booking pull in the phone library and zod; load them only on pages that have one (still server-rendered).
+const BookingWidget = dynamic(() => import("../booking/booking-widget").then((m) => m.BookingWidget));
+const PublicForm = dynamic(() => import("../forms/public-form").then((m) => m.PublicForm));
 
 const ICON: Record<string, LucideIcon> = {
   check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
@@ -52,8 +64,9 @@ function Button({ label, href, path, labelKey, variant = "primary" }: { label: s
   if (!label && !editing) return null;
   const onTrack = metaEvent && !editing ? () => trackClick(metaEvent) : undefined;
   const cls = cn(
-    "inline-flex items-center justify-center rounded-full px-6 py-3 text-sm font-semibold transition-transform hover:-translate-y-0.5",
-    variant === "primary" ? "bg-[var(--p)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
+    // Theme tokens (docs/FUNNELS.md "Funnel theme"): a gradient (--btn-bg) and the corner radius (--btn-r).
+    "inline-flex items-center justify-center rounded-[var(--btn-r,9999px)] px-6 py-3 text-sm font-semibold transition-transform hover:-translate-y-0.5",
+    variant === "primary" ? "bg-[var(--p)] [background-image:var(--btn-bg,none)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
   );
   const text = <T value={label} path={[...path, labelKey]} optional={variant === "ghost"} placeholder="Button text" />;
   // "#popup" opens the page's popup form; without one it goes to the last section instead.
@@ -95,7 +108,9 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
     ) : null;
   }
   // eslint-disable-next-line @next/next/no-img-element -- user-provided remote images
-  return <img src={safe} alt={alt} loading="lazy" className={cn("rounded-2xl object-cover", className)} />;
+  // Resized copies from /api/thumb when it's a storage image (none while editing, so a new upload shows at once).
+  const srcSet = editing ? undefined : thumbSrcSet(safe);
+  return <img src={safe} srcSet={srcSet} sizes={srcSet ? "(max-width: 1152px) 100vw, 1152px" : undefined} alt={alt} loading="lazy" decoding="async" className={cn("rounded-2xl object-cover", className)} />;
 }
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
@@ -125,10 +140,76 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
 const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string }>({ dark: false, serif: false, businessName: "" });
+/** The paid VSL watch page: who may watch, worked out on the server (null: locked). */
+const VslContext = createContext<VslWatchClient | null>(null);
 /** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
 export type PageReviews = { reviews: { name: string; rating: number; text: string | null; date: string }[] } | null;
 
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string; look?: PageLook; reviews?: PageReviews }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; checkouts?: Record<string, ReactNode>; color: string; look?: PageLook; reviews?: PageReviews; order?: OrderConfirmation | null }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+
+const intervalWord = (b: NonNullable<OrderConfirmation["billing"]>) =>
+  b.interval ? (b.intervalCount && b.intervalCount > 1 ? `every ${b.intervalCount} ${b.interval}s` : `every ${b.interval}`) : "";
+
+/**
+ * The Order confirmation section (docs/FUNNELS.md "Order confirmation"): the order the visitor just paid for. Live, it
+ * shows only when the page was opened from a checkout (the signed thank-you reference); the editor shows a sample.
+ */
+function OrderConfirmationBlock({ heading, note }: { heading: string | null; note: string | null }) {
+  const { order: real } = useContext(FormsContext);
+  const editing = useEditing();
+  const order = real ?? (editing ? SAMPLE_ORDER : null);
+  if (!order) return null;
+  const money = (n: number) => orderMoney(n, order.currency);
+  const b = order.billing;
+  const date = new Date(order.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  return (
+    <section className="py-16" data-order-confirmation="">
+      <div className="mx-auto max-w-xl px-4">
+        <T as="h2" value={heading && !editing ? orderHeading(heading, order.firstName) : heading} path={["heading"]} optional className="mb-8 text-center text-3xl font-bold tracking-tight" />
+        <div className="rounded-2xl bg-current/[0.03] p-6 ring-1 ring-current/10 sm:p-8">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="font-semibold">Order #{order.number}</span>
+            <span className="opacity-70">{date}</span>
+          </div>
+          <ul className="divide-y divide-current/10 border-y border-current/10">
+            {[...order.lines, ...order.offers].map((l, i) => (
+              <li key={i} className="flex justify-between gap-4 py-3">
+                <span>{l.name}</span>
+                <span className="shrink-0 tabular-nums">{money(l.amount)}</span>
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-4 space-y-1.5 text-sm">
+            {order.discount > 0 ? (
+              <div className="flex justify-between gap-4">
+                <dt className="opacity-70">Discount{order.couponCode ? ` (${order.couponCode})` : ""}</dt>
+                <dd className="tabular-nums">−{money(order.discount)}</dd>
+              </div>
+            ) : null}
+            {order.tax > 0 ? (
+              <div className="flex justify-between gap-4">
+                <dt className="opacity-70">GST</dt>
+                <dd className="tabular-nums">{money(order.tax)}</dd>
+              </div>
+            ) : null}
+            <div className="flex justify-between gap-4 pt-2 text-lg font-bold">
+              <dt>{b?.trialEndsAt ? "Due after your trial" : "Total paid"}</dt>
+              <dd className="tabular-nums">{money(order.total)}</dd>
+            </div>
+          </dl>
+          {b ? (
+            <p className="mt-4 text-sm opacity-70">
+              {b.kind === "instalments" && b.totalCount ? `${b.totalCount} payments of ${money(order.total)} ${intervalWord(b)}.` : `Renews ${intervalWord(b)} until you cancel.`}
+              {b.trialEndsAt ? ` Your free trial ends on ${new Date(b.trialEndsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "Asia/Kolkata" })}.` : ""}
+            </p>
+          ) : null}
+        </div>
+        <T as="p" value={note} path={["note"]} optional multiline className="mt-6 text-center opacity-80" />
+        {editing && !real ? <p className="mt-3 text-center text-xs opacity-50">Sample order. Visitors see their own order after paying.</p> : null}
+      </div>
+    </section>
+  );
+}
 
 const reviewMonth = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
@@ -179,6 +260,26 @@ function ReviewCards({ list, empty }: { list: NonNullable<PageReviews>["reviews"
   );
 }
 
+/** The countdown section; "Hide this section" takes the heading and button away too once the time is up. */
+function CountdownBlock({ s, editing }: { s: Extract<StoredSection, { type: "countdown" }>; editing: boolean }) {
+  const [hidden, setHidden] = useState(false);
+  const hide = useCallback(() => setHidden(true), []);
+  if (hidden && !editing) return null;
+  return (
+    <section className="py-14" data-countdown-section="">
+      <div className={cn(wrap, "max-w-3xl text-center")}>
+        <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
+        <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} onExpire={s.onExpire} expireHref={s.expireHref} onDone={hide} />
+        {s.ctaLabel !== null ? (
+          <div className="mt-8 flex justify-center">
+            <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
   const { calendars, color } = useContext(FormsContext);
   const editing = useEditing();
@@ -191,6 +292,34 @@ function BookingBlock({ calendarId }: { calendarId: string | null }) {
     ) : null;
   }
   return <BookingWidget calendar={cal} preview={editing} color={color} />;
+}
+
+/** An "Order form" section's checkout, rendered on the server (lib/page-checkouts.tsx); in the editor it can't be used. */
+function CheckoutBlock({ productId }: { productId: string | null }) {
+  const { checkouts } = useContext(FormsContext);
+  const editing = useEditing();
+  const panel = productId ? checkouts?.[productId] : undefined;
+  if (!panel) {
+    return editing ? (
+      <div className="rounded-2xl border-2 border-dashed border-current/20 p-8 text-center text-sm opacity-60">
+        Choose a product in this section&apos;s settings (or create one under Payments).
+      </div>
+    ) : null;
+  }
+  return editing ? (
+    <div inert className="pointer-events-none select-none">
+      {panel}
+    </div>
+  ) : (
+    <>{panel}</>
+  );
+}
+
+/** Live pages leave out an Order form section whose product isn't set or can't be sold (the editor always shows it). */
+function IfCheckout({ productId, children }: { productId: string | null; children: ReactNode }) {
+  const { checkouts } = useContext(FormsContext);
+  const editing = useEditing();
+  return editing || (productId && checkouts?.[productId]) ? <>{children}</> : null;
 }
 
 function FormBlock({ formId }: { formId: string | null }) {
@@ -389,6 +518,8 @@ function SectionBody({ s }: { s: StoredSection }) {
       );
     case "reviews":
       return <ReviewsBlock heading={s.heading} limit={s.limit} />;
+    case "orderConfirmation":
+      return <OrderConfirmationBlock heading={s.heading} note={s.note} />;
     case "testimonials":
       return (
         <section className="py-20">
@@ -788,11 +919,25 @@ function SectionBody({ s }: { s: StoredSection }) {
               <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
               <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
             </div>
-            <div className="rounded-3xl bg-current/[0.03] p-6 ring-1 ring-current/10 sm:p-8">
+            <div className="page-card min-w-0 rounded-3xl p-6 ring-1 ring-current/10 sm:p-8">
               <BookingBlock calendarId={s.calendarId} />
             </div>
           </div>
         </section>
+      );
+    case "checkout":
+      return (
+        <IfCheckout productId={s.productId}>
+          <section id="order" className="py-20">
+            <div className={cn(wrap, "max-w-xl")}>
+              <div className="mb-8 text-center">
+                <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+                <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+              </div>
+              <CheckoutBlock productId={s.productId} />
+            </div>
+          </section>
+        </IfCheckout>
       );
     case "form":
       return (
@@ -828,20 +973,10 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "vsl_watch":
+      return <VslWatchSection s={s} editing={editing} button={<Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />} />;
     case "countdown":
-      return (
-        <section className="py-14">
-          <div className={cn(wrap, "max-w-3xl text-center")}>
-            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} />
-            {s.ctaLabel !== null ? (
-              <div className="mt-8 flex justify-center">
-                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
-              </div>
-            ) : null}
-          </div>
-        </section>
-      );
+      return <CountdownBlock s={s} editing={editing} />;
     case "code":
       return <CodeBlock html={s.html} editing={editing} theme={theme} />;
     case "cta":
@@ -851,7 +986,7 @@ function SectionBody({ s }: { s: StoredSection }) {
             <div className="rounded-3xl bg-[var(--p)] px-6 py-16 text-center text-[var(--on-p)] sm:px-16">
               <T as="h2" value={s.heading} path={["heading"]} className={cn(h2, "text-balance")} />
               <T as="p" value={s.subheading} path={["subheading"]} optional className="mx-auto mt-4 max-w-xl text-lg opacity-85" />
-              <div className="mt-8 [&>*]:bg-[var(--on-p)] [&>*]:text-[var(--p)]">
+              <div className="mt-8 [&>*]:bg-[var(--on-p)] [&>*]:[background-image:none] [&>*]:text-[var(--p)]">
                 <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
               </div>
             </div>
@@ -859,6 +994,21 @@ function SectionBody({ s }: { s: StoredSection }) {
         </section>
       );
   }
+}
+
+function VslWatchSection({ s, editing, button }: { s: Extract<StoredSection, { type: "vsl_watch" }>; editing: boolean; button: ReactNode }) {
+  const access = useContext(VslContext);
+  return (
+    <section className="py-16 sm:py-20">
+      <div className={cn(wrap, "max-w-4xl")}>
+        <div className="mb-8 text-center">
+          <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "text-balance")} />
+          <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+        </div>
+        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} button={button} />
+      </div>
+    </section>
+  );
 }
 
 /** Renders a page. Inside <EditContext> the text becomes editable; `frame` wraps each section (editor toolbars). */
@@ -876,7 +1026,7 @@ function Toned({ tone, p, children }: { tone: SectionTone | undefined; p: string
     tone === "soft"
       ? { bg: `color-mix(in srgb, ${p} 8%, ${pageBg})`, text: theme.dark ? "#ffffff" : "#0b0b10", dark: theme.dark, vars: {} }
       : tone === "brand"
-        ? { bg: p, text: on, dark: on === "#ffffff", vars: { "--p": on, "--on-p": p, "--p-text": on } }
+        ? { bg: p, text: on, dark: on === "#ffffff", vars: { "--p": on, "--on-p": p, "--p-text": on, "--btn-bg": "none" } }
         : tone === "dark"
           ? { bg: "#0b0b10", text: "#ffffff", dark: true, vars: { "--p-text": on === "#ffffff" ? "#ffffff" : p } }
           : { bg: "#ffffff", text: "#0b0b10", dark: false, vars: { "--p-text": p } };
@@ -894,41 +1044,88 @@ function Toned({ tone, p, children }: { tone: SectionTone | undefined; p: string
   );
 }
 
+/**
+ * The page's Google fonts without holding up the first paint (docs/FUNNELS.md "Speed"): each stylesheet starts as
+ * media="print" (downloaded, not waited for) and switches to all screens once loaded, or when the page comes alive,
+ * whichever is first. display=swap shows text at once in the fallback font.
+ */
+function PageFontLinks({ hrefs }: { hrefs: string[] }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    ref.current?.querySelectorAll<HTMLLinkElement>("link[data-page-font]").forEach((l) => (l.media = "all"));
+  }, [hrefs]);
+  if (!hrefs.length) return null;
+  preconnect("https://fonts.googleapis.com");
+  preconnect("https://fonts.gstatic.com", { crossOrigin: "anonymous" });
+  return (
+    <span ref={ref} hidden>
+      {hrefs.map((href) => (
+        <link key={href} rel="stylesheet" href={href} media="print" data-page-font="" onLoad={(e) => (e.currentTarget.media = "all")} />
+      ))}
+    </span>
+  );
+}
+
 export function PageRenderer({
   content,
   businessName,
   frame,
   forms = {},
   calendars = {},
+  vsl = null,
+  checkouts = {},
   reviews = null,
+  order = null,
+  fontLinks = true,
 }: {
   content: PageContent;
   businessName: string;
+  vsl?: VslWatchClient | null;
   frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
   forms?: Record<string, PublicFormData>;
   calendars?: Record<string, BookingCalendarData>;
+  /** "Order form" sections' checkouts by product id, rendered on the server. */
+  checkouts?: Record<string, ReactNode>;
   reviews?: PageReviews;
+  /** The order behind the thank-you reference (the Order confirmation section). */
+  order?: OrderConfirmation | null;
+  /** Google's stylesheets for the page fonts (off: the light page puts its own, from this site, in <head>). */
+  fontLinks?: boolean;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
+  // Google fonts for headings and the rest (docs/FUNNELS.md "Page fonts"); unset keeps Modern / Classic.
+  const fonts = pageFonts(content.theme);
+  // Theme tokens (docs/FUNNELS.md "Funnel theme"): background, text, cards, headings, button gradient and corners.
+  const tokens = cleanPageTokens(content.theme.tokens);
   const style = {
     "--p": p,
     "--on-p": onColor(p),
     // On dark pages a dark brand colour is hard to read as text; use white there.
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
+    ...(fonts.body ? { fontFamily: fonts.body } : {}),
+    ...(fonts.heading ? { "--page-heading-font": fonts.heading } : {}),
+    ...pageTokenVars(p, tokens),
+    ...(tokens?.background ? { backgroundColor: tokens.background } : {}),
+    ...(tokens?.text ? { color: tokens.text } : {}),
   } as CSSProperties;
   // What a form with "Match page" on takes from this page (docs/FORMS.md "Design").
   const look: PageLook = {
     dark,
-    background: dark ? "#0b0b10" : "#ffffff",
-    text: dark ? "#ffffff" : "#0b0b10",
+    background: tokens?.surface ?? tokens?.background ?? (dark ? "#0b0b10" : "#ffffff"),
+    text: tokens?.text ?? (dark ? "#ffffff" : "#0b0b10"),
     buttonBg: p,
-    buttonText: onColor(p),
-    ...(content.theme.font === "serif" ? { font: "serif" } : {}),
+    buttonText: tokens?.buttonText ?? onColor(p),
+    ...(tokens?.accent2 ? { buttonGradient: tokens.accent2 } : {}),
+    ...(tokens?.buttonRadius !== undefined ? { radius: tokens.buttonRadius } : {}),
+    ...(fonts.heading ? { headingFont: content.theme.headingFont!.trim() } : {}),
+    ...(fonts.body ? { font: content.theme.bodyFont!.trim() } : content.theme.font === "serif" ? { font: "serif" } : {}),
   };
+  if (tokens?.surface ?? tokens?.background) look.dark = isDarkHex(look.background!);
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
-    <FormsContext.Provider value={{ forms, calendars, color: p, look, reviews }}>
+    <VslContext.Provider value={vsl}>
+    <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}
@@ -937,9 +1134,12 @@ export function PageRenderer({
       className={cn(
         "min-h-full antialiased",
         dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",
-        content.theme.font === "serif" && "font-serif",
+        content.theme.font === "serif" && !fonts.body && "font-serif",
+        fonts.heading && "page-heading-font",
+        tokens?.heading && "page-heading-color",
       )}
     >
+      {fontLinks ? <PageFontLinks hrefs={fonts.hrefs} /> : null}
       {content.sections.map((s, i) => {
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
         // and "#contact" goes to the last section (the usual call to action).
@@ -974,6 +1174,7 @@ export function PageRenderer({
     </div>
     </PopupProvider>
     </FormsContext.Provider>
+    </VslContext.Provider>
     </PageThemeContext.Provider>
   );
 }
