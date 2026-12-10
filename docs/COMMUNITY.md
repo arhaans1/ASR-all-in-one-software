@@ -28,6 +28,13 @@ community and the courses, Skool-style. This page describes how it fits together
 - **Drafts**: a course's group opens with the course. While the course is a draft, its group doesn't
   show in the portal and doesn't count for signing in or for the main community.
 
+## Adding members
+
+Adding a member by email (Members tab, or MCP `add_community_member`) emails them a 7-day sign-in link to the portal
+unless "Send them a sign-in link" is unticked; **Send sign-in link** in the list (MCP `send_portal_link`) sends a
+fresh one. Nothing is sent while the community, or a group's course, is a draft. See docs/COURSES.md "Inviting
+students".
+
 ## Locked items
 
 `app.student_space(sub, contact)` returns the main community, every group and every course with
@@ -291,7 +298,8 @@ module, nobody writes it directly). The tick calls `app.community_event_reminder
 
 - **A group's Settings:** details and visibility, the course link (groups), **Who gets access** (the
   products that give it directly, which admins can remove or add, and products that give it through
-  its course), channels, and Delete group.
+  its course), channels (deleting one deletes its posts, scheduled posts and waiting posts with it; the confirm says so),
+  and Delete group.
 - **Payments → a product's Access:** what buying it gives: a course (which brings its group) and/or a
   community or group (`setProductAccess`; only this account's courses and communities). The product
   list shows "Gives: …". A product gives at most one community or group directly; changes apply to new
@@ -305,6 +313,12 @@ skipping unsubscribed contacts and the plan's email limits all apply). The subje
 goes to `app.community_audience(community)`: the main community's members (`portal_members`), or a
 group's active members and its course's students, who have an email address, haven't unsubscribed and
 haven't turned announcement emails off. `community_posts.broadcast_id` records the broadcast.
+
+The AI connector can read and write team posts (now or scheduled), pin posts, manage events and members, read and
+write comments (`get_community_post`, `comment_on_community_post`, `delete_community_comment`), and approve or decline
+members' waiting posts and join requests (`list_community_waiting`, `decide_community_post`, `decide_join_request`; a
+waiting post with a picture is declined in the app so the picture is removed too): docs/MCP-TOOLS.md "Community posts
+and events".
 
 ## Database functions (portal, `withService` after the signed session)
 

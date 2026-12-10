@@ -2,6 +2,8 @@
  * Project templates: the phases and tasks listed on a new project when a funnel type is picked.
  * Wording follows the "Total Deliverables" of ASR Media Pro's On-Boarding Worksheet.
  */
+import { z } from "zod";
+import { isFunnelKind } from "./funnel-settings";
 import type { DueAnchor, TaskOwner } from "./project-progress";
 
 /** The funnel the agency builds for a client (docs/ONBOARDING-REVAMP.md). The project is named after its longName. */
@@ -13,6 +15,8 @@ export const FUNNEL_TYPES = [
   { value: "long_form_call", label: "Long-form call booking", longName: "Long-form Call Booking Funnel" },
   { value: "cam", label: "CAM", longName: "CAM Funnel" },
   { value: "lead_magnet", label: "Lead magnet", longName: "Lead Magnet Funnel" },
+  { value: "lead_gen", label: "Lead generation", longName: "Lead Generation Funnel" },
+  { value: "blank", label: "Start from scratch", longName: "Custom Funnel" },
 ] as const;
 
 export type FunnelType = (typeof FUNNEL_TYPES)[number]["value"];
@@ -235,6 +239,24 @@ const LEAD_MAGNET: TemplatePhase[] = [
   launch(),
 ];
 
+const LEAD_GEN: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Offer & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Lead magnet or free offer"), team("Opt-in page copy"), team("Thank-you page and delivery email")] },
+  copyApproval("Review and approve the opt-in page copy and the free offer"),
+  CREATIVES,
+  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Opt-in and thank-you page design"), team("Lead form, pipeline stage and team alert"), team("Nurture sequence")] },
+  launch(),
+];
+
+const BLANK: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  { name: "Plan & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Map the funnel steps"), team("Page copy")] },
+  copyApproval("Review and approve the funnel plan and copy"),
+  CREATIVES,
+  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Build and connect the funnel pages"), team("Forms, automations and follow-ups")] },
+  launch(),
+];
+
 export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = {
   free_webinar: FREE_WEBINAR,
   paid_webinar: PAID_WEBINAR,
@@ -243,6 +265,105 @@ export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = {
   long_form_call: LONG_FORM_CALL,
   cam: CAM,
   lead_magnet: LEAD_MAGNET,
+  lead_gen: LEAD_GEN,
+  blank: BLANK,
 };
 
 export const templateTaskCount = (type: FunnelType) => PROJECT_TEMPLATES[type].reduce((n, p) => n + p.tasks.length, 0);
+
+// ── Funnel types per agency (docs/ONBOARDING-REVAMP.md §9) ─────────────────────────────────────────────────────────
+
+/** A phase of a funnel type's template as the agency edits it: the shared Client Onboarding phase isn't part of it. */
+export type FunnelTypePhase = {
+  name: string;
+  dueAfter?: DueAnchor;
+  dueDays?: number;
+  tasks: { name: string; owner: TaskOwner; isApproval?: boolean; taskKey?: string }[];
+};
+
+/** A funnel type an agency's accounts can pick: the agency's own, or the built-in list until it customises. */
+export type AgencyFunnelType = {
+  key: string;
+  name: string;
+  /** The launched project's name. */
+  projectName: string;
+  /** The funnel builder's type for "Create funnel" (FUNNEL_KINDS), or null. */
+  builderType: string | null;
+  template: FunnelTypePhase[];
+  archived: boolean;
+};
+
+/** The shared Client Onboarding phase every launched project starts with (later: the agency's onboarding steps). */
+export const ONBOARDING_PHASE: TemplatePhase = CLIENT_ONBOARDING;
+
+const withoutOnboarding = (phases: TemplatePhase[]): FunnelTypePhase[] =>
+  phases
+    .filter((p) => !p.tasks.some((t) => t.isOnboarding))
+    .map((p) => ({
+      name: p.name,
+      ...(p.dueAfter ? { dueAfter: p.dueAfter } : {}),
+      ...(p.dueDays !== undefined ? { dueDays: p.dueDays } : {}),
+      tasks: p.tasks.map((t) => ({ name: t.name, owner: t.owner, ...(t.isApproval ? { isApproval: true } : {}), ...(t.taskKey ? { taskKey: t.taskKey } : {}) })),
+    }));
+
+/** The built-in list: what an agency uses before it customises, and what "Customise" copies. */
+export const BUILTIN_FUNNEL_TYPES: AgencyFunnelType[] = FUNNEL_TYPES.map((f) => ({
+  key: f.value,
+  name: f.label,
+  projectName: f.longName,
+  builderType: isFunnelKind(f.value) ? f.value : null,
+  template: withoutOnboarding(PROJECT_TEMPLATES[f.value]),
+  archived: false,
+}));
+
+/** Built-in types an agency's own list doesn't have (added later, or archived and deleted): "Add" puts them back. */
+export const missingBuiltinFunnelTypes = (types: readonly Pick<AgencyFunnelType, "key">[]): AgencyFunnelType[] =>
+  BUILTIN_FUNNEL_TYPES.filter((b) => !types.some((t) => t.key === b.key));
+
+/** A funnel type key from a form or an API value: old spellings mapped, otherwise the key itself when well-formed. */
+export const normalizeFunnelKey = (v: unknown): string | null =>
+  typeof v !== "string" || v === "" ? null : (LEGACY_FUNNEL_TYPES[v] ?? (/^[a-z][a-z0-9_]{1,63}$/.test(v) ? v : null));
+
+/** The tasks a funnel type's project gets, not counting the onboarding steps. */
+export const funnelTypeTaskCount = (t: Pick<AgencyFunnelType, "template">) => t.template.reduce((n, p) => n + p.tasks.length, 0);
+
+/** A funnel type as the pickers show it. */
+export type FunnelTypeChoice = { key: string; name: string; projectName: string; taskCount: number; archived: boolean };
+export const funnelTypeChoices = (types: readonly AgencyFunnelType[]): FunnelTypeChoice[] =>
+  types.map((t) => ({ key: t.key, name: t.name, projectName: t.projectName, taskCount: funnelTypeTaskCount(t), archived: t.archived }));
+
+/** The funnel type's name from a list (archived included), or the built-in name, or null. */
+export const funnelTypeName = (types: readonly Pick<AgencyFunnelType, "key" | "name">[], key: string | null | undefined) =>
+  key ? (types.find((t) => t.key === key)?.name ?? funnelLabel(key)) : null;
+
+const taskInput = z.object({
+  name: z.string().trim().min(1, "Name every task").max(300, "Task names can be up to 300 characters"),
+  owner: z.enum(["team", "client"]),
+  isApproval: z.boolean().optional(),
+  taskKey: z
+    .string()
+    .regex(/^[a-z0-9_]{1,60}$/)
+    .optional(),
+});
+
+/** A funnel type's template as saved (the database checks it again). */
+export const funnelTemplateInput = z
+  .array(
+    z.object({
+      name: z.string().trim().min(1, "Name every phase").max(120, "Phase names can be up to 120 characters"),
+      dueAfter: z.enum(["onboarding", "approval"]).optional(),
+      dueDays: z.number().int().min(0, "Due days can't be negative").max(365, "Due days can be up to 365").optional(),
+      tasks: z.array(taskInput).max(100, "Up to 100 tasks in a phase"),
+    }),
+  )
+  .max(30, "Up to 30 phases");
+
+/** Drops empty optional fields so the stored JSON stays small and stable. */
+export function cleanFunnelTemplate(phases: z.output<typeof funnelTemplateInput>): FunnelTypePhase[] {
+  return phases.map((p) => ({
+    name: p.name,
+    ...(p.dueAfter ? { dueAfter: p.dueAfter } : {}),
+    ...(p.dueDays !== undefined ? { dueDays: p.dueDays } : {}),
+    tasks: p.tasks.map((t) => ({ name: t.name, owner: t.owner, ...(t.isApproval ? { isApproval: true } : {}), ...(t.taskKey ? { taskKey: t.taskKey } : {}) })),
+  }));
+}

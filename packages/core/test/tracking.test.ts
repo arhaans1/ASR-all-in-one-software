@@ -5,6 +5,7 @@ import {
   captureRequestTracking,
   cleanTracking,
   COOKIE,
+  PAGE_VISIT_COOKIE,
   decodeFields,
   decodeState,
   encodeFields,
@@ -41,8 +42,8 @@ const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 describe("tracking fields catalog", () => {
   it("has the brief's keys exactly: 16 touch keys, their first_ copies, Meta ids, page/visit and event id", () => {
     expect(TOUCH_KEYS).toEqual(["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id", "utm_campaign_id", "utm_adset", "utm_adset_id", "utm_ad", "utm_ad_id", "placement", "device", "fbclid", "gclid", "msclkid"]);
-    expect(TRACKING_KEYS).toHaveLength(42);
-    expect(new Set(TRACKING_KEYS).size).toBe(42);
+    expect(TRACKING_KEYS).toHaveLength(43);
+    expect(new Set(TRACKING_KEYS).size).toBe(43);
     for (const k of TOUCH_KEYS) expect(TRACKING_KEYS).toContain(`first_${k}`);
     for (const k of ["fbc", "fbp", "landing_page_url", "event_source_url", "initial_referrer", "visitor_id", "session_id", "user_agent", "ip_address", "event_id"]) expect(TRACKING_KEYS).toContain(k);
     expect(TRACKING_FIELDS.filter((f) => f.type === "url").map((f) => f.key)).toEqual(["landing_page_url", "event_source_url", "initial_referrer"]);
@@ -136,7 +137,7 @@ describe("mergeTracking: atomic latest touch, write-once first touch", () => {
 
   it("our own pages aren't a referrer; a first direct visit lets a later ad set the first touch", () => {
     const s1 = mergeTracking(null, { touch: null, url: "https://x.in/", referrer: "https://x.in/other", host: "x.in" });
-    expect(s1).toEqual({ lp: "https://x.in/" });
+    expect(s1).toEqual({ lp: "https://x.in/", ir: "direct" });
     const s2 = mergeTracking(s1, { touch: ad2, url: "https://x.in/b", host: "x.in" });
     expect(s2).toMatchObject({ f: ad2, l: ad2, lp: "https://x.in/" });
   });
@@ -235,7 +236,13 @@ describe("shouldTrack", () => {
     expect(shouldTrack(headers({ "user-agent": CHROME, "next-router-prefetch": "1" }))).toBe(false);
     expect(shouldTrack(headers({ "user-agent": "facebookexternalhit/1.1" }))).toBe(false);
     expect(shouldTrack(headers({ "user-agent": "Googlebot/2.1" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36 Chrome-Lighthouse" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": "ASR-cache-warm/1.0" }))).toBe(false);
     expect(shouldTrack(headers({}))).toBe(false);
+  });
+
+  it("a headless Chrome is a browser, not a robot (automated launch tests)", () => {
+    expect(shouldTrack(headers({ "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36" }))).toBe(true);
   });
 });
 
@@ -367,5 +374,172 @@ describe("website pages: the tracker script", () => {
     expect(got).toMatchObject({ utm_campaign: "diwali", fbp: `fb.1.${NOW}.1`, event_source_url: "https://x.in/p/offer?utm_campaign=diwali" });
     expect(got.ip_address).toBeUndefined();
     delete (globalThis as { location?: unknown }).location;
+  });
+});
+
+describe("tracker on pages from the edge cache", () => {
+  const run = (cookie: string, hash = "") => {
+    const w: Record<string, unknown> = {};
+    const g = globalThis as unknown as { location?: unknown; navigator?: unknown };
+    const saved = { location: g.location, navigator: g.navigator };
+    g.location = { hash, href: "https://lp.example.com/" };
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie });
+    } finally {
+      g.location = saved.location;
+    }
+    return (w.asrTracking as { data: Record<string, string> }).data;
+  };
+  const visit = { visitor_id: "11111111-2222-4333-8444-555555555555", utm_source: "fb", landing_page_url: "https://lp.example.com/?x=é" };
+
+  it("reads this visit's tracking from the proxy's short-lived cookie", () => {
+    const data = run(`a=1; ${PAGE_VISIT_COOKIE}=${encodeFields(visit)}; b=2`);
+    expect(data).toMatchObject(visit);
+  });
+
+  it("lets a pop-up form take the page's tracking from #asr_trk, over its own", () => {
+    const data = run(`${PAGE_VISIT_COOKIE}=${encodeFields(visit)}`, `#asr_trk=${encodeFields({ utm_source: "parent", utm_campaign: "launch" })}`);
+    expect(data).toMatchObject({ visitor_id: visit.visitor_id, utm_source: "parent", utm_campaign: "launch" });
+  });
+
+  it("ignores keys that aren't tracking fields and broken values", () => {
+    const data = run(`${PAGE_VISIT_COOKIE}=${encodeFields({ visitor_id: visit.visitor_id, evil: "x" } as never)}`, "#asr_trk=%%%");
+    expect(data).toEqual({ visitor_id: visit.visitor_id });
+  });
+
+  it("keeps the server's values on pages rendered per visit", () => {
+    const w: Record<string, unknown> = {};
+    (globalThis as unknown as { location: unknown }).location = { hash: "", href: "https://x/" };
+    new Function("window", "document", trackerCode({ visitor_id: visit.visitor_id, utm_source: "server" }, {}))(w, { cookie: `${PAGE_VISIT_COOKIE}=${encodeFields({ ...visit, utm_source: "cookie" })}` });
+    expect((w.asrTracking as { data: Record<string, string> }).data.utm_source).toBe("server");
+  });
+});
+
+describe("a pop-up preloaded before the page had its visit (forms.js frame)", () => {
+  const PAGE = "https://lp.example.com/?utm_source=pmtest";
+  const FRAME = "https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788?embed=1&asr_parent=1&asr_popup=1&asr_style=eyJ4IjoxfQ";
+  const fresh = { visitor_id: "9de3f1e8-0000-4000-8000-000000000001", session_id: "9de3f1e8-0000-4000-8000-000000000002", utm_source: "pmtest", fbclid: "PMCLICK", fbc: "fb.1.1796773828367.PMCLICK", fbp: "fb.1.1796773828367.5494685112", event_source_url: PAGE };
+  type Tr = { get: () => Record<string, string>; sync?: (ms?: number) => Promise<Record<string, string>>; data: Record<string, string> };
+  // The frame as forms.js loaded it early: only the page's address came with #asr_trk.
+  const inFrame = () => {
+    const listeners: ((e: { data: unknown; source: unknown }) => void)[] = [];
+    const asked: unknown[] = [];
+    const parent = { postMessage: (m: unknown) => asked.push(m) };
+    const w: Record<string, unknown> = { parent, addEventListener: (n: string, f: (e: { data: unknown; source: unknown }) => void) => n === "message" && listeners.push(f) };
+    const g = globalThis as unknown as { location?: unknown };
+    const saved = g.location;
+    const hash = `#asr_trk=${encodeFields({ event_source_url: PAGE })}`;
+    g.location = { hash, href: FRAME + hash };
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie: "" });
+    } finally {
+      g.location = saved;
+    }
+    const post = (data: unknown, source: unknown = parent) => listeners.forEach((f) => f({ data, source }));
+    return { t: w.asrTracking as Tr, post, asked, parent };
+  };
+
+  it("takes the page's tracking when the page sends it later", () => {
+    const { t, post } = inFrame();
+    expect(t.get().visitor_id).toBeUndefined();
+    post({ type: "asr:trk", trk: fresh });
+    expect(t.get()).toMatchObject({ visitor_id: fresh.visitor_id, session_id: fresh.session_id, utm_source: "pmtest", fbclid: "PMCLICK", fbc: fresh.fbc, fbp: fresh.fbp, event_source_url: PAGE });
+  });
+
+  it("keeps the page's own referrer (an address or 'direct'), never anything else", () => {
+    const { t, post } = inFrame();
+    type R = Tr & { referrer?: string };
+    expect((t as R).referrer).toBeUndefined();
+    post({ type: "asr:trk", trk: fresh, ref: "javascript:alert(1)" });
+    expect((t as R).referrer).toBeUndefined();
+    post({ type: "asr:trk", trk: fresh, ref: "direct" });
+    expect((t as R).referrer).toBe("direct");
+    post({ type: "asr:trk", trk: fresh, ref: "https://l.facebook.com/" });
+    expect((t as R).referrer).toBe("https://l.facebook.com/");
+  });
+
+  it("sync asks the page right before a submission and waits for its answer", async () => {
+    const { t, post, asked } = inFrame();
+    const p = t.sync!(2000);
+    expect(asked).toEqual([{ type: "asr:trk:get" }]);
+    post({ type: "asr:trk", trk: fresh });
+    expect(await p).toMatchObject({ visitor_id: fresh.visitor_id, utm_source: "pmtest", fbp: fresh.fbp });
+  });
+
+  it("only the page around the frame can send it; without an answer, sync goes on with what it has", async () => {
+    const { t, post } = inFrame();
+    post({ type: "asr:trk", trk: { visitor_id: "6601bc94-0000-4000-8000-000000000003" } }, {});
+    expect(t.get().visitor_id).toBeUndefined();
+    const out = await t.sync!(20);
+    expect(out.event_source_url).toBe(PAGE);
+    expect(out.visitor_id).toBeUndefined();
+  });
+
+  it("an edge-cached page says it's still getting its visit (forms.js waits for it)", async () => {
+    const w: Record<string, unknown> = { dispatchEvent: () => true };
+    let answer: (v: unknown) => void = () => {};
+    const g = globalThis as unknown as { location?: unknown; fetch?: unknown };
+    const saved = { location: g.location, fetch: g.fetch };
+    g.location = { hash: "", href: PAGE };
+    g.fetch = () => new Promise((r) => (answer = r));
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie: "", referrer: "" });
+      const t = w.asrTracking as Tr & { pending?: boolean };
+      expect(t.pending).toBe(true);
+      answer({ ok: true, json: async () => ({ fields: fresh }) });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(t.pending).toBe(false);
+      expect(t.get().visitor_id).toBe(fresh.visitor_id);
+    } finally {
+      g.location = saved.location;
+      g.fetch = saved.fetch;
+    }
+  });
+});
+
+describe("launch fixes: pop-up page address, Cloudflare IP, direct visits", () => {
+  const FRAME = "https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788?embed=1&asr_parent=1&asr_popup=1&asr_style=eyJ4IjoxfQ";
+  const getIn = (href: string, hash = "") => {
+    const w: Record<string, unknown> = {};
+    const g = globalThis as unknown as { location?: unknown };
+    const saved = g.location;
+    g.location = { hash, href: href + hash };
+    try {
+      new Function("window", "document", trackerCode({}, {}))(w, { cookie: "" });
+      return (w.asrTracking as { get: () => Record<string, string> }).get();
+    } finally {
+      g.location = saved;
+    }
+  };
+
+  it("a pop-up's event_source_url is the page around it, never the frame's address", () => {
+    const t = getIn(FRAME, `#asr_trk=${encodeFields({ event_source_url: "https://lp.example.com/?utm_source=fb", utm_source: "fb" })}`);
+    expect(t.event_source_url).toBe("https://lp.example.com/?utm_source=fb");
+    // No page address in the hand-over: the frame's own, cleaned.
+    expect(getIn(FRAME).event_source_url).toBe("https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788");
+    expect(getIn("https://lp.example.com/?utm_source=x").event_source_url).toBe("https://lp.example.com/?utm_source=x");
+  });
+
+  it("stored addresses lose forms.js's internal parameters", () => {
+    const clean = sanitizeIncoming({ event_source_url: `${FRAME}#asr_trk=abc`, landing_page_url: "https://lp.example.com/?embed=1&utm_source=fb" });
+    expect(clean.event_source_url).toBe("https://lp.example.com/f/faf59fb2-dac1-4eb9-9f2a-d324fa871788");
+    expect(clean.landing_page_url).toBe("https://lp.example.com/?embed=1&utm_source=fb"); // a page's own embed=1 stays
+  });
+
+  it("the visitor's IP behind Cloudflare comes from cf-connecting-ip", () => {
+    const h = (o: Record<string, string>) => new Headers(o);
+    expect(requestIp(h({ "cf-connecting-ip": "49.36.10.20", "x-forwarded-for": "172.68.1.1, 76.76.21.21", "x-real-ip": "172.68.1.1" }))).toBe("49.36.10.20");
+    expect(requestIp(h({ "cf-connecting-ip": "not-an-ip", "x-real-ip": "49.36.10.21", "x-forwarded-for": "172.68.1.1" }))).toBe("49.36.10.21");
+    expect(requestIp(h({ "x-forwarded-for": "49.36.10.22, 172.68.1.1" }))).toBe("49.36.10.22");
+  });
+
+  it("a first visit without a referrer is 'direct'; a later visit doesn't change it, a real referrer wins", () => {
+    const first = mergeTracking(null, { touch: null, url: "https://lp.example.com/", referrer: null, host: "lp.example.com" });
+    expect(first.ir).toBe("direct");
+    expect(mergeTracking(first, { touch: null, url: "https://lp.example.com/b", referrer: "https://google.com/", host: "lp.example.com" }).ir).toBe("direct");
+    expect(mergeTracking(null, { touch: null, url: "https://lp.example.com/", referrer: "https://google.com/x", host: "lp.example.com" }).ir).toBe("https://google.com/x");
+    expect(decodeState(encodeState(first))?.ir).toBe("direct");
+    expect(sanitizeIncoming({ initial_referrer: "direct" }).initial_referrer).toBe("direct");
+    expect(sanitizeIncoming({ initial_referrer: "javascript:alert(1)" }).initial_referrer).toBeUndefined();
   });
 });

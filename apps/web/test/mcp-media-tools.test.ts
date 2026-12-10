@@ -95,7 +95,7 @@ describe("MCP upload_media", () => {
 
   it("checks access before downloading or storing anything", async () => {
     allowed = false;
-    await expect(setup()({ url: "https://cdn.example.test/a.png" })).rejects.toThrow("You can't add files to this client account's media library.");
+    await expect(setup()({ url: "https://cdn.example.test/a.png" })).rejects.toThrow("You can't add files to this client account's Library.");
     expect(calls).toEqual([["can"]]);
   });
 

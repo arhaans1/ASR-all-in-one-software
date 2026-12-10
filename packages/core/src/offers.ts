@@ -1,8 +1,8 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { decryptSecret } from "./ai";
 import { UserFacingError } from "./errors";
+import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
 import {
   checkPaid,
   confirmSavedCardPayment,
@@ -134,7 +134,7 @@ export async function acceptOffer(tx: UserTx, token: string, origin: string, f: 
   if (o.expired) throw new UserFacingError("This offer has expired.");
   const [acct] = await tx.execute<Secrets>(sql`select sub_account_id, encrypted_secret, public_key from app.get_order(${o.parent.id})`);
   if (!acct?.encrypted_secret) throw new UserFacingError("This offer can't be bought right now.");
-  const creds: Credentials = { provider: o.parent.provider, publicKey: acct.public_key, secret: decryptSecret(acct.encrypted_secret) };
+  const creds: Credentials = await gatewayCredentials(tx, acct.sub_account_id, { provider: o.parent.provider, public_key: acct.public_key, encrypted_secret: acct.encrypted_secret });
   const markPaid = (ref: string, paymentId: string | null) => tx.execute(sql`select app.mark_order_paid(${o.sub_account_id}, ${creds.provider}, ${ref}, ${paymentId})`);
 
   // Said yes before and left the checkout open: paid since? Else the same checkout page again.
@@ -182,6 +182,8 @@ export async function acceptOffer(tx: UserTx, token: string, origin: string, f: 
         customer: { name: c.name || "Customer", email: c.email || "", phone: c.phone || "" },
         returnUrl: ret(orderId),
         cancelUrl: `${origin}/pay/offer/${token}`,
+        notifyUrl: paymentWebhookUrl(origin, creds.provider, o.sub_account_id),
+        startUrl: payuStartUrl(origin, orderId),
       },
       f,
     );

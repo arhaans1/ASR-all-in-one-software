@@ -388,7 +388,7 @@ export const metaLaunchInput = z.object({
     name: text(200).min(1, "Name the ad"),
     format: z.enum(["image", "video"]),
     /** The media library file (its storage path, "<sub_account_id>/<folder>/<file>"). */
-    mediaPath: z.string().min(10, "Pick an image or video from the media library").max(500),
+    mediaPath: z.string().min(10, "Pick an image or video from the Library").max(500),
     primaryText: text(2200).min(1, "Write the primary text"),
     headline: text(255).default(""),
     description: text(255).default(""),
@@ -434,7 +434,7 @@ export function launchProblems(l: MetaLaunch, now = new Date()): string[] {
   if (start && end && end.getTime() - start.getTime() < 24 * 3600_000) out.push("The schedule must be at least a day long.");
   if (end && end.getTime() < now.getTime() + 3600_000) out.push("The end date must be in the future.");
   out.push(...placementProblems(l.adset.placements, l.ad.format));
-  if (l.ad.mediaPath.includes("..")) out.push("Pick the image or video again from the media library.");
+  if (l.ad.mediaPath.includes("..")) out.push("Pick the image or video again from the Library.");
   return out;
 }
 

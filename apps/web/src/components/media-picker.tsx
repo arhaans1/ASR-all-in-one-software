@@ -7,10 +7,11 @@ import { useParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { listMediaAction } from "@/app/media-actions";
+import { thumbUrl } from "@/lib/thumb";
 import { Button, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 
-/** "Insert from the media library" for image fields (page and funnel editors). */
+/** "Insert from the Library" for image fields (page and funnel editors). */
 export function MediaPicker({ onPick }: { onPick: (url: string) => void }) {
   const { subAccountId } = useParams<{ subAccountId: string }>();
   const [open, setOpen] = useState(false);
@@ -31,10 +32,10 @@ export function MediaPicker({ onPick }: { onPick: (url: string) => void }) {
       open={open}
       onOpenChange={setOpen}
       wide
-      title="Media library"
+      title="Library"
       description="Pick an image for this field."
       trigger={
-        <Button size="sm" variant="ghost" aria-label="Choose from the media library">
+        <Button size="sm" variant="ghost" aria-label="Choose from the Library">
           <Images /> Library
         </Button>
       }
@@ -66,7 +67,7 @@ export function MediaPicker({ onPick }: { onPick: (url: string) => void }) {
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={m.url} alt={m.name} loading="lazy" className="aspect-square w-full bg-surface-muted object-contain" />
+              <img src={thumbUrl(m.url)} alt={m.name} loading="lazy" decoding="async" className="aspect-square w-full bg-surface-muted object-contain" />
               <span className="block truncate px-2 py-1 text-xs text-muted">{m.name}</span>
             </button>
           </li>

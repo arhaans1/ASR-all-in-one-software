@@ -8,11 +8,13 @@ import { cleanTracking, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
+import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
 import { syncGlobalSections } from "./global-sections";
-import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { watchPageBookDelay } from "./page-book-delay";
 import { appOrigin } from "./trigger-links";
 import { webinarJoinPath } from "./webinars";
 import { renderTemplate, type MergeContext } from "./merge-fields";
@@ -62,7 +64,9 @@ export async function getPage(tx: UserTx, subAccountId: string, pageId: string) 
     .from(pages)
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
   if (!row) return null;
-  return { ...row, content: parsePageContent(row.content) };
+  // Content that doesn't match the schema still opens (unreadable parts left out, listed in contentIssues).
+  const { content, issues } = readPageContent(row.content);
+  return { ...row, content, contentIssues: issues };
 }
 
 function rethrow(error: unknown): never {
@@ -106,6 +110,10 @@ export async function createPage(
  */
 export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown, opts: { editedGlobals?: string[] } = {}): Promise<{ sections: StoredSection[] | null }> {
   const parsed = parsePageContent(content);
+  // A funnel's watch page uses the funnel's "Book your call" delay (one stored value): its section keeps none of its own.
+  if (parsed.sections.some((x) => x.type === "vsl_watch" && x.unlockMinutes != null) && (await watchPageBookDelay(tx, subAccountId, pageId))) {
+    parsed.sections = parsed.sections.map((x) => (x.type === "vsl_watch" ? { ...x, unlockMinutes: null } : x));
+  }
   const synced = await syncGlobalSections(tx, subAccountId, pageId, parsed.sections, { edited: opts.editedGlobals });
   parsed.sections = synced.sections;
   // The page's own tracking code is edited separately (savePageTrackingCode); editors that don't send it keep it.
@@ -117,6 +125,33 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
   return { sections: synced.changed ? synced.sections : null };
+}
+
+/**
+ * Copies one section of a page into another page of the same account (docs/FUNNELS.md "Copying a section to another
+ * page", GHL's copy and paste between pages). The copy gets a new id and goes into the target's draft, at the end or at
+ * `position` (0 = top); the target goes live when it's published. Both pages must be section pages, not HTML ones.
+ * The copy is taken from the source's saved draft. Returns the new section's id.
+ */
+export async function copySectionToPage(
+  tx: UserTx,
+  subAccountId: string,
+  input: { fromPageId: string; sectionId: string; toPageId: string; position?: number },
+): Promise<{ sectionId: string; type: string }> {
+  const from = await getPage(tx, subAccountId, input.fromPageId);
+  if (!from) throw new UserFacingError("That page no longer exists.");
+  const section = from.content.sections.find((s) => s.id === input.sectionId);
+  if (!section) throw new UserFacingError("That section is no longer on the page. Save the page and try again.");
+  const to = input.toPageId === input.fromPageId ? from : await getPage(tx, subAccountId, input.toPageId);
+  if (!to) throw new UserFacingError("The page to copy to no longer exists.");
+  if (isHtmlPage(to.content)) throw new UserFacingError("That's a website (HTML) page: sections can only be copied to section pages.");
+  if (to.content.sections.length >= MAX_PAGE_SECTIONS) throw new UserFacingError(`That page already has ${MAX_PAGE_SECTIONS} sections, the most a page can have.`);
+  const copy = { ...structuredClone(section), id: randomUUID().replace(/-/g, "").slice(0, 8) };
+  const sections = [...to.content.sections];
+  const at = input.position === undefined ? sections.length : Math.max(0, Math.min(sections.length, Math.trunc(input.position)));
+  sections.splice(at, 0, copy);
+  await savePageContent(tx, subAccountId, to.id, { ...to.content, headCode: undefined, bodyCode: undefined, sections });
+  return { sectionId: copy.id, type: copy.type };
 }
 
 /**
@@ -142,6 +177,32 @@ export async function setPageSeo(tx: UserTx, subAccountId: string, pageId: strin
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
   return seo;
+}
+
+/**
+ * Sets a section page's heading and body fonts (docs/FUNNELS.md "Page fonts"): a Google font name, or null / "" for the
+ * page's Modern / Classic font. Omitted ones are kept. Goes live when the page is published.
+ */
+export async function setPageFonts(tx: UserTx, subAccountId: string, pageId: string, input: { headingFont?: string | null; bodyFont?: string | null }) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  if (isHtmlPage(page.content)) throw new UserFacingError("This is a website (HTML) page: set its fonts in its HTML.");
+  const theme = { ...page.content.theme };
+  for (const key of ["headingFont", "bodyFont"] as const) {
+    const v = input[key];
+    if (v === undefined) continue;
+    const name = (v ?? "").trim();
+    if (name && !isFontName(name)) throw new UserFacingError("Use a Google font name like Poppins (letters, digits and spaces).");
+    if (name) theme[key] = name;
+    else delete theme[key];
+  }
+  const rows = await tx
+    .update(pages)
+    .set({ content: sql`jsonb_set(${pages.content}, '{theme}', ${JSON.stringify(theme)}::jsonb)` })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
+    .returning({ id: pages.id });
+  if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  return theme;
 }
 
 /** Sets a page's own head / body code (needs funnels.custom_code; the database refuses others). Goes live when the page is published. */
@@ -248,7 +309,8 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   }>(sql`select * from app.get_published_page(${subAccountId}, ${slug})`);
   const r = rows[0];
   if (!r) return null;
-  let content = parsePageContent(r.content);
+  // A section that no longer parses is left out rather than taking the whole live page down.
+  let content = readPageContent(r.content).content;
   // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}. (HTML pages are served as written.)
   if (!isHtmlPage(content) && JSON.stringify(content).includes("{{")) {
     const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown; webinar_id?: string | null } | null } | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);

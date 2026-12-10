@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BrandColorField } from "@/components/brand-color-field";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 import {
   checkAppDomainAction,
@@ -64,6 +64,13 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
             <ActionForm action={updateOnboardingSettingsAction.bind(null, agencyId)} className="space-y-4">
               <Field label="Meta Business ID" name="metaBusinessId" inputMode="numeric" defaultValue={onboardingSettings(ctx.agency.branding).metaBusinessId ?? ""} hint="Clients add it as a partner to give you ad access" placeholder="e.g. 510878439923195" />
               <Field label="Welcome video" name="welcomeVideoUrl" type="url" defaultValue={onboardingSettings(ctx.agency.branding).welcomeVideoUrl ?? ""} hint="YouTube, Loom, Vimeo or Drive" placeholder="https://…" />
+              <Field label="Meta access video" name="metaVideoUrl" type="url" defaultValue={onboardingSettings(ctx.agency.branding).metaVideoUrl ?? ""} hint="Optional: how to add you as a partner, shown on the client's Meta step" placeholder="https://…" />
+              <div>
+                <Label htmlFor="f-metaInstructions" hint="Optional: anything extra clients should know (shown on their Meta step)">
+                  Meta access instructions
+                </Label>
+                <Textarea id="f-metaInstructions" name="metaInstructions" rows={3} maxLength={1000} defaultValue={onboardingSettings(ctx.agency.branding).metaInstructions ?? ""} />
+              </div>
               <SubmitButton>Save</SubmitButton>
             </ActionForm>
           </CardBody>

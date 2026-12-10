@@ -1,4 +1,5 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, siteFormPath, visibleModules, type BrandKit, type GlobalSection } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
+import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -32,10 +33,11 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
       ? asUser(async (tx) => ({
           formList: await formChoices(tx, subAccountId),
           calendarList: await calendarChoices(tx, subAccountId),
+          productList: await productChoices(tx, subAccountId),
           kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null,
           globals: await listGlobalSections(tx, subAccountId),
         }))
-      : Promise.resolve({ formList: [], calendarList: [], kit: null as BrandKit | null, globals: [] as GlobalSection[] }),
+      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null, globals: [] as GlobalSection[] }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -75,15 +77,29 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   const choices = await choicesLoad();
   const formList = choices.formList;
   const calendarList = canCalendars ? choices.calendarList : [];
-  const [forms, calendars, reviews] = await Promise.all([
+  const productList = choices.productList;
+  // A funnel's watch page: its "Book your call" delay is the funnel's one stored value.
+  const hasWatch = page.content.sections.some((s) => s.type === "vsl_watch");
+  const [forms, calendars, checkouts, reviews, bookDelay] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
     loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
+    loadPageCheckouts(subAccountId, page.content, productList.map((p) => p.id)),
     loadPageReviews(subAccountId, page.content, true),
+    hasWatch ? asUser((tx) => watchPageBookDelay(tx, subAccountId, page.id)) : Promise.resolve(null),
   ]);
 
   return (
     <>
       {header}
+      {page.contentIssues.length > 0 && (
+        <div role="alert" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          <p className="font-medium">Part of this page couldn&apos;t be read.</p>
+          <ul className="mt-1 list-disc pl-5">
+            {page.contentIssues.map((issue) => <li key={issue}>{issue}</li>)}
+          </ul>
+          <p className="mt-1">Your next change saves the page without those parts.</p>
+        </div>
+      )}
       <PageEditor
         key={page.updatedAt.toISOString()}
         subAccountId={subAccountId}
@@ -99,7 +115,10 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         calendars={calendars}
         reviews={reviews}
         calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
+        checkouts={checkouts}
+        productOptions={productList}
         brandColors={choices.kit?.colors ?? []}
+        bookDelay={bookDelay}
         globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
       />
     </>

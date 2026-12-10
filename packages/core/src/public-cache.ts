@@ -1,0 +1,61 @@
+/**
+ * Published pages on clients' own domains come from the edge cache (docs/FUNNELS.md "Speed"). This file has no
+ * database code: the proxy (which runs at the edge, far from the database) uses it.
+ *
+ * - The proxy asks "which account and page live at <host>/<slug>?" from /api/site-route/<host>/<slug>, an edge-cached
+ *   answer, instead of the database, and rewrites the visit to a cached page (/cdn/html or /cdn/page) when it can.
+ * - Every cached answer and page carries its account's tag (`site:<account id>`) and its host's (`domain:<host>`). A
+ *   change to anything a live page shows marks those tags in the database (migration 0844); the every-minute tick purges
+ *   them, and publishing purges at once.
+ */
+
+export const siteCacheTag = (subAccountId: string) => `site:${subAccountId}`;
+export const domainCacheTag = (host: string) => `domain:${host.toLowerCase()}`;
+
+/** Cached pages refresh at least this often even with no change (booking pages: their busy times, every minute). */
+export const PUBLIC_PAGE_REVALIDATE = 3600;
+export const BOOKING_PAGE_REVALIDATE = 60;
+
+/** The slug segment of /api/site-route for a domain's home page ("/"): never a page slug ([a-z0-9-]). */
+export const HOME_ROUTE_SLUG = "_";
+
+/** What the proxy needs to send a visit to a domain's page. `kind` null: nothing is live there (404, old address, redirect). */
+export type SiteRoute = {
+  subAccountId: string | null;
+  slug: string | null;
+  kind: "html" | "sections" | null;
+  /** The page shows each visitor something of their own (a running split test, a paid video's watch page): never cached. */
+  dynamic: boolean;
+  /** A page built from sections that renders light (no Order form section; docs/FUNNELS.md "Speed"). */
+  light?: boolean;
+};
+
+const HOST = /^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+const SLUG = /^[a-z0-9-]{1,64}$/;
+export const isRouteHost = (host: string) => HOST.test(host);
+export const isRouteSlug = (slug: string) => slug === HOME_ROUTE_SLUG || SLUG.test(slug);
+
+export function parseSiteRoute(value: unknown): SiteRoute | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const id = typeof v.subAccountId === "string" && /^[0-9a-f-]{36}$/i.test(v.subAccountId) ? v.subAccountId : null;
+  const slug = typeof v.slug === "string" && SLUG.test(v.slug) ? v.slug : null;
+  const kind = v.kind === "html" || v.kind === "sections" ? v.kind : null;
+  return { subAccountId: id, slug, kind: id && slug ? kind : null, dynamic: v.dynamic === true, ...(v.light === true && kind === "sections" ? { light: true } : {}) };
+}
+
+/**
+ * Query parameters the server reads on a page (everything else, like utm_* and fbclid, is read by the page itself and the
+ * tracker's cookie): a thank-you page after paying (asr_ty) and a paid video's watch link (v). Visits with one of them are
+ * rendered for that visitor.
+ */
+const PERSONAL_PARAMS = ["asr_ty", "v"];
+export const hasPersonalParams = (search: URLSearchParams) => PERSONAL_PARAMS.some((p) => search.has(p));
+
+/** A pop-up or embedded form from forms.js (the visitor's tracking after #, not in the address) can come from the cache. */
+export function cachedFormMode(search: URLSearchParams): "popup" | "embed" | null {
+  if (search.get("embed") !== "1" || search.get("asr_parent") !== "1" || search.has("asr_trk")) return null;
+  const style = search.get("asr_style") ?? "";
+  if (style.length > 3000 || !/^[A-Za-z0-9_-]*$/.test(style)) return null;
+  return search.get("asr_popup") === "1" ? "popup" : "embed";
+}
