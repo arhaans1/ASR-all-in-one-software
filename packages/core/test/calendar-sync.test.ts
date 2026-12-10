@@ -163,7 +163,7 @@ describe("your own calendar and Google Meet links", () => {
     const other = await t.createUser("other@example.com");
     expect(await as(other, (tx) => getMyCalendarConnection(tx, owner))).toBeNull();
     await expect(as(other, (tx) => saveMyCalendarConnection(tx, owner, "google", tokens("x@gmail.com")))).rejects.toThrow();
-    expect(await server((tx) => hostCalendarStatus(tx, calendarId))).toEqual([{ userId: owner, provider: "google" }]);
+    expect(await server((tx) => hostCalendarStatus(tx, calendarId))).toEqual([{ userId: owner, provider: "google", connection: "google_direct" }]);
   });
 
   it("the host's own calendar blocks slots and gets the booking, with a Meet link in the event, page and messages", async () => {

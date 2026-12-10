@@ -1,4 +1,4 @@
-import { getMyCalendarConnection, getMyZoomConnection, oauthApp, SYNC_PROVIDERS, zoomConfigured, type SyncProvider } from "@asr/core";
+import { getMyCalendarConnections, getMyZoomConnection, oauthApp, SYNC_PROVIDERS, zoomConfigured, type SyncProvider } from "@asr/core";
 import { CalendarClock, CheckCircle2, Link2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
@@ -6,7 +6,7 @@ import { CALENDAR_LOGOS, ZoomLogo } from "@/components/brand-logos";
 import { ConnectButton } from "@/components/connect-button";
 import { Badge, Card, CardBody, PageHeader } from "@/components/ui";
 import { asUser, requireUser } from "@/lib/session";
-import { disconnectMyCalendarAction, disconnectMyZoomAction } from "./actions";
+import { disconnectMyCalendarAction, disconnectMyComposioGoogleAction, disconnectMyZoomAction } from "./actions";
 
 export const metadata = { title: "Your calendar" };
 
@@ -18,6 +18,14 @@ const ZOOM_NOTICES: Record<string, string> = {
   setup: "Zoom can't be connected right now: its connection isn't set up correctly on our side. We've logged it for the team; please try again later.",
 };
 
+const GCAL_NOTICES: Record<string, string> = {
+  connected: "Google Calendar connected. Your busy times now block your booking slots, and new bookings (with Meet links) go into your calendar.",
+  pending: "Google Calendar hasn't finished connecting yet. If you approved it, wait a moment and reload this page.",
+  failed: "Google Calendar wasn't connected. Please try again.",
+  error: "Couldn't start connecting Google Calendar. Please try again.",
+  setup: "Google Calendar can't be connected right now: its connection isn't set up correctly on our side. We've logged it for the team; please try again later.",
+};
+
 const NOTICES: Record<string, string> = {
   connected: "Connected. Your busy times now block your booking slots, and new bookings (with Meet links) go into your calendar.",
   cancelled: "Connecting was cancelled.",
@@ -25,12 +33,18 @@ const NOTICES: Record<string, string> = {
 };
 
 /** Each person connects their own Google or Outlook calendar once; it's used for every calendar they host. */
-export default async function YourCalendarPage({ searchParams }: { searchParams: Promise<{ sync?: string; zoom?: string }> }) {
+export default async function YourCalendarPage({ searchParams }: { searchParams: Promise<{ sync?: string; zoom?: string; gcal?: string }> }) {
   const user = await requireUser();
-  const { sync, zoom: zoomNotice } = await searchParams;
-  const [conn, zoom] = await asUser(async (tx) => [await getMyCalendarConnection(tx, user.sub), await getMyZoomConnection(tx, user.sub)] as const);
+  const { sync, zoom: zoomNotice, gcal } = await searchParams;
+  const [conns, zoom] = await asUser(async (tx) => [await getMyCalendarConnections(tx, user.sub), await getMyZoomConnection(tx, user.sub)] as const);
+  const conn = conns.direct;
+  // Google goes through Composio while that's on (ASR's own Google app waits for Google's verification).
+  const viaComposio = conns.composioEnabled;
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
+  const connectable = available.filter((p) => !(viaComposio && p === "google"));
+  const composioActive = conns.active === "composio_google";
   const ZoomNoticeTone = zoomNotice === "setup" || zoomNotice === "error" || zoomNotice === "failed" ? "alert" : "status";
+  const gcalTone = gcal === "setup" || gcal === "error" || gcal === "failed" ? "alert" : "status";
   return (
     <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Your account" }}>
       <PageHeader title="Your calendar" description="Connect your own calendar once. It's used for every booking calendar you host, including round-robin teams." />
@@ -38,13 +52,18 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
         <div className="space-y-6">
           <Card data-testid="calendar-card">
             <IntegrationHeader
-              logo={conn ? (() => { const L = CALENDAR_LOGOS[conn.provider as SyncProvider]; return <L className="size-7" />; })() : <span className="flex gap-1"><CALENDAR_LOGOS.google className="size-7" />{available.includes("microsoft") ? <CALENDAR_LOGOS.microsoft className="size-6 self-center" /> : null}</span>}
+              logo={conn ? (() => { const L = CALENDAR_LOGOS[conn.provider as SyncProvider]; return <L className="size-7" />; })() : composioActive ? <CALENDAR_LOGOS.google className="size-7" /> : <span className="flex gap-1"><CALENDAR_LOGOS.google className="size-7" />{available.includes("microsoft") ? <CALENDAR_LOGOS.microsoft className="size-6 self-center" /> : null}</span>}
               title="Connected calendar"
               description="Google Calendar or Outlook. Busy times block your booking slots; bookings go into it."
-              status={conn ? (conn.lastError ? "attention" : "connected") : "off"}
+              status={conns.active ? (conns.lastError ? "attention" : "connected") : "off"}
             />
             <CardBody className="space-y-4 text-sm">
               {sync && NOTICES[sync] ? <p className="rounded-lg bg-surface-muted px-3 py-2 text-ink" role="status">{NOTICES[sync]}</p> : null}
+              {gcal && GCAL_NOTICES[gcal] ? (
+                <p className={`rounded-lg px-3 py-2 text-ink ${gcalTone === "alert" ? "border border-danger/30 bg-danger/10" : "bg-surface-muted"}`} role={gcalTone}>
+                  {GCAL_NOTICES[gcal]}
+                </p>
+              ) : null}
               {conn ? (
                 <>
                   <p className="flex items-center gap-2 text-ink">
@@ -68,14 +87,43 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
                     </ActionForm>
                   </div>
                 </>
-              ) : available.length ? (
-                <div className="flex flex-wrap gap-2">
-                  {available.map((p) => (
-                    <ConnectButton key={p} href={`/api/calendar-oauth/${p}/start?for=me`} brand={p} provider={SYNC_PROVIDERS[p]}>
-                      Connect {SYNC_PROVIDERS[p]}
-                    </ConnectButton>
-                  ))}
+              ) : composioActive ? (
+                <div data-testid="composio-google">
+                  <p className="flex items-center gap-2 text-ink">
+                    <CheckCircle2 className="size-4 shrink-0 text-success" /> Google Calendar{conns.accountEmail ? <>: <b className="truncate">{conns.accountEmail}</b></> : " is connected."}
+                  </p>
+                  {conns.lastError ? (
+                    <p className="mt-3 flex items-start gap-2 text-warning">
+                      <TriangleAlert className="mt-0.5 size-4 shrink-0" /> Last problem: {conns.lastError}. Reconnect if it keeps happening.
+                    </p>
+                  ) : null}
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <ConnectButton href="/api/google-calendar/connect" brand="google" provider="Google Calendar" size="sm">Reconnect Google Calendar</ConnectButton>
+                    <ActionForm action={disconnectMyComposioGoogleAction}>
+                      <SubmitButton variant="ghost" className="text-danger" aria-label="Disconnect Google Calendar">
+                        Disconnect
+                      </SubmitButton>
+                    </ActionForm>
+                  </div>
+                  <p className="mt-3 text-xs text-muted">Connected through Composio, the service we also use for Zoom.</p>
                 </div>
+              ) : viaComposio || connectable.length ? (
+                <>
+                  {conns.composioGoogle?.status === "active" && !viaComposio ? (
+                    <p className="text-warning">Your Google Calendar connection needs to be made again. Connect it below.</p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    {viaComposio ? (
+                      <ConnectButton href="/api/google-calendar/connect" brand="google" provider="Google Calendar">Connect Google Calendar</ConnectButton>
+                    ) : null}
+                    {connectable.map((p) => (
+                      <ConnectButton key={p} href={`/api/calendar-oauth/${p}/start?for=me`} brand={p} provider={SYNC_PROVIDERS[p]}>
+                        Connect {SYNC_PROVIDERS[p]}
+                      </ConnectButton>
+                    ))}
+                  </div>
+                  {viaComposio ? <p className="text-xs text-muted">Google&apos;s approval screen names Composio, the service we use to connect Google Calendar (and Zoom).</p> : null}
+                </>
               ) : (
                 <p className="text-muted">Calendar connections aren&apos;t switched on yet. ASR needs to add its Google (and Microsoft) sign-in app first.</p>
               )}
