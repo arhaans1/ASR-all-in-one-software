@@ -214,6 +214,10 @@ export const subscriptions = pgTable(
     pauseRequestedBy: uuid("pause_requested_by").references(() => profiles.id, { onDelete: "set null" }),
     pauseSentAt: timestamp("pause_sent_at", { withTimezone: true }),
     lastError: text("last_error"),
+    /** A payment failed: the course and community access it gave is paused until it's paid (docs/PAYMENTS.md "When a recurring payment fails"). */
+    accessPausedAt: timestamp("access_paused_at", { withTimezone: true }),
+    /** The provider's page for paying the failed charge (Stripe hosted invoice, Razorpay subscription link). */
+    payUrl: text("pay_url"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     ...timestamps,
@@ -233,6 +237,42 @@ export const subscriptions = pgTable(
     check("subscriptions_cancel_mode_check", sql`${t.cancelMode} is null or ${t.cancelMode} in ('now', 'period_end')`),
     check("subscriptions_trial_check", sql`${t.trialDays} is null or ${t.trialDays} between 1 and 365`),
     check("subscriptions_change_mode_check", sql`${t.changeMode} is null or ${t.changeMode} in ('now', 'cycle_end')`),
+    check("subscriptions_pay_url_check", sql`${t.payUrl} is null or (${t.payUrl} like 'https://%' and length(${t.payUrl}) <= 2000)`),
+  ],
+);
+
+/**
+ * A recurring charge (instalment or renewal) that failed at the provider (docs/PAYMENTS.md "When a recurring payment
+ * fails"). Written only by the server after a signed webhook; resolved when the subscription is paid again.
+ */
+export const subscriptionPaymentFailures = pgTable(
+  "subscription_payment_failures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    subscriptionId: uuid("subscription_id").notNull(),
+    contactId: uuid("contact_id"),
+    provider: text("provider").notNull(),
+    /** Stripe invoice id, or "pending:<Razorpay subscription id>:<payments made>". */
+    providerRef: text("provider_ref").notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    reason: text("reason"),
+    failedAt: timestamp("failed_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** The buyer was emailed the "Pay now" link. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "subscription_payment_failures_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "subscription_payment_failures_subscription_fk", columns: [t.subscriptionId, t.subAccountId], foreignColumns: [subscriptions.id, subscriptions.subAccountId] }).onDelete("cascade"),
+    unique("subscription_payment_failures_ref_key").on(t.subscriptionId, t.providerRef),
+    index("subscription_payment_failures_sub_account_idx").on(t.subAccountId, t.failedAt.desc()),
+    index("subscription_payment_failures_contact_idx").on(t.contactId),
+    check("subscription_payment_failures_amount_check", sql`${t.amount} >= 0`),
+    check("subscription_payment_failures_reason_check", sql`${t.reason} is null or length(${t.reason}) <= 500`),
+    check("subscription_payment_failures_ref_check", sql`length(${t.providerRef}) between 1 and 200`),
   ],
 );
 

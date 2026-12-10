@@ -3515,6 +3515,20 @@
       "when": 1796742037151,
       "tag": "0861_push_notifications_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 502,
+      "version": "7",
+      "when": 1796742097151,
+      "tag": "0862_failed_payment_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 503,
+      "version": "7",
+      "when": 1796742157151,
+      "tag": "0863_failed_payment_pause_fns",
+      "breakpoints": true
     }
   ]
 }
