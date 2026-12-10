@@ -40,7 +40,7 @@ import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
-import { currentStudent, LEARN_COOKIE } from "@/lib/learn";
+import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
 
@@ -137,6 +137,15 @@ export async function deleteLessonCommentAction(subAccountId: string, courseId: 
   const ok = await withService(getDatabase(), (tx) => deleteStudentLessonComment(tx, subAccountId, contactId, commentId));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
   return { ok };
+}
+
+/** Ends a team member's "Preview as member" and goes back to where they started it in the app. */
+export async function exitPreviewAction(subAccountId: string): Promise<void> {
+  const jar = await cookies();
+  const back = jar.get(LEARN_PREVIEW_BACK_COOKIE)?.value ?? "";
+  jar.delete({ name: LEARN_PREVIEW_COOKIE, path: `/learn/${subAccountId}` });
+  jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path: `/learn/${subAccountId}` });
+  redirect(/^\/s\/[0-9a-f-]{36}\/(courses|community)(\/[0-9a-f-]{36})?(\?tab=[a-z]+)?$/i.test(back) && back.startsWith(`/s/${subAccountId}/`) ? back : `/s/${subAccountId}/courses`);
 }
 
 export async function signOutAction(subAccountId: string): Promise<void> {

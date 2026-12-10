@@ -1,5 +1,5 @@
 import { withService, withUser, type UserTx } from "@asr/db";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -14,6 +14,9 @@ import {
   getInvoiceForBuyer,
   getTaxProfile,
   invoiceEmail,
+  invoiceLink,
+  creditNoteLink,
+  studentOrders,
   listCreditNotes,
   listInvoices,
   processRefund,
@@ -107,6 +110,29 @@ describe("invoice and credit note emails", () => {
     // An invoice link for the same id doesn't open the credit note, and a forged one opens nothing.
     expect(await service((tx) => getInvoiceForBuyer(tx, token!))).toBeNull();
     expect(await service((tx) => getCreditNoteForBuyer(tx, `${note.id}.forged-signature-xxxxx`))).toBeNull();
+  });
+
+  it("member portal Purchases: the buyer's own paid orders with their invoice and credit note links", async () => {
+    const [ben] = await t.admin.execute<{ contact_id: string }>(sql`select contact_id from orders where sub_account_id = ${subAccountId} and customer ->> 'email' = 'ben@buyer.test'`);
+    // A checkout that was never paid isn't a purchase.
+    await service((tx) => startCheckout(tx, product, { name: "Ben", email: "ben@buyer.test", phone: "" }, "https://app.test", rzp));
+    const orders = await service((tx) => studentOrders(tx, subAccountId, ben!.contact_id));
+    expect(orders).toHaveLength(1);
+    const [o] = orders;
+    expect(o).toMatchObject({ product_name: "Yoga plan", amount: 118000, refunded_amount: 50000, status: "paid", currency: "INR", subscription_seq: null });
+    expect(o!.invoice?.number).toMatch(/^FIT/);
+    expect(o!.credit_notes).toHaveLength(1);
+    // The links are the same signed links the emails carry.
+    const invoiceToken = invoiceLink(ORIGIN, o!.invoice!.id).split("/invoice/")[1]!;
+    expect(await service((tx) => getInvoiceForBuyer(tx, invoiceToken))).toMatchObject({ id: o!.invoice!.id });
+    const noteToken = creditNoteLink(ORIGIN, o!.credit_notes[0]!.id).split("/credit-note/")[1]!;
+    expect(await service((tx) => getCreditNoteForBuyer(tx, noteToken))).toMatchObject({ number: o!.credit_notes[0]!.number });
+    // Another person, or the same person in another account, sees nothing.
+    expect(await service((tx) => studentOrders(tx, subAccountId, randomUUID()))).toEqual([]);
+    const other = await as((tx) => createSubAccount(tx, { agencyId, name: "Other" }));
+    expect(await service((tx) => studentOrders(tx, other, ben!.contact_id))).toEqual([]);
+    // Only the server (after checking the student session) can call it.
+    await expect(as((tx) => studentOrders(tx, subAccountId, ben!.contact_id))).rejects.toThrow();
   });
 
   it("turned off in Business profile, or more than 7 days old: marked done without an email", async () => {

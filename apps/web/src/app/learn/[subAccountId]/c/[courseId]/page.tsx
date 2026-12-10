@@ -1,5 +1,4 @@
 import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { isImageUrl } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import Link from "next/link";
@@ -16,6 +15,7 @@ import { QuizCard } from "./quiz-card";
 import { LessonVideo, WatchToEnd } from "./lesson-video";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -25,8 +25,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const { subAccountId, courseId } = await params;
   const portal = await requirePortal(subAccountId);
   const { contactId, home, color, space } = portal;
-  const db = getDatabase();
-  const [course, bundles] = await withService(db, async (tx) => [await studentCourse(tx, subAccountId, contactId, courseId), await studentBundles(tx, subAccountId)] as const);
+  const [course, bundles] = await portalTx(async (tx) => [await studentCourse(tx, subAccountId, contactId, courseId), await studentBundles(tx, subAccountId)] as const);
   const info = space.courses.find((c) => c.id === courseId);
   // A bundle's included courses (published only), as the portal lists them.
   const included = (bundles[courseId] ?? []).map((id) => space.courses.find((c) => c.id === id)).filter((c) => c !== undefined);
@@ -35,7 +34,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     if (!info) notFound();
     // Lessons the team marked as a free preview: listed for everyone signed in, and one opens with ?l=.
     const sp = await searchParams;
-    const [preview, levels] = await withService(db, async (tx) => [await studentCoursePreview(tx, subAccountId, contactId, courseId, sp.l), await studentLevelUnlocks(tx, subAccountId, contactId)] as const);
+    const [preview, levels] = await portalTx(async (tx) => [await studentCoursePreview(tx, subAccountId, contactId, courseId, sp.l), await studentLevelUnlocks(tx, subAccountId, contactId)] as const);
     const unlockAt = levels?.courses[courseId] ?? null;
     const shown = preview?.lesson ?? null;
     const shownEmbed = videoEmbed(shown?.video_url);
@@ -107,7 +106,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const groupOpen = !!info?.group_id && space.groups.some((g) => g.id === info.group_id && g.access);
   const firstOpen = unlockedLessons.find((l) => !l.completed) ?? unlockedLessons[0];
   const lessonId = requested ?? firstOpen?.id;
-  const lesson = lessonId ? await withService(db, (tx) => studentLesson(tx, subAccountId, contactId, lessonId)) : null;
+  const lesson = lessonId ? await portalTx((tx) => studentLesson(tx, subAccountId, contactId, lessonId)) : null;
   const all = course.modules.flatMap((m) => m.lessons);
   const done = all.filter((l) => l.completed).length;
   const idx = unlockedLessons.findIndex((l) => l.id === lesson?.id);
@@ -123,8 +122,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     </form>
   ) : null;
   const finished = all.length > 0 && done === all.length;
-  const comments = lesson ? await withService(db, (tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null;
-  const certificate = finished ? await withService(db, (tx) => studentCertificate(tx, subAccountId, contactId, courseId)) : null;
+  const comments = lesson ? await portalTx((tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null;
+  const certificate = finished ? await portalTx((tx) => studentCertificate(tx, subAccountId, contactId, courseId)) : null;
 
   return (
     <PortalShell sub={subAccountId} tab="learning" home={home} wide>

@@ -1,15 +1,14 @@
 import "server-only";
 import { ensurePortalCommunity, studentChatUnread, studentHome, studentNotifications, studentSpace, type StudentHome, type StudentSpace } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { notFound, redirect } from "next/navigation";
-import { currentStudent } from "@/lib/learn";
+import { portalTx, portalViewer } from "@/lib/learn";
 import { brandColor } from "./shell";
 
-export type Portal = { contactId: string; home: StudentHome & { student: NonNullable<StudentHome["student"]> }; space: StudentSpace; color: string };
+export type Portal = { contactId: string; /** A team member's read-only preview (docs/COURSES.md "Preview as member"). */ preview: boolean; home: StudentHome & { student: NonNullable<StudentHome["student"]> }; space: StudentSpace; color: string };
 
 /** The signed-in member's home and space (main community, every group and course, locked or not). */
-export async function portalFor(sub: string, contactId: string): Promise<Portal | null> {
-  const data = await withService(getDatabase(), async (tx) => {
+export async function portalFor(sub: string, contactId: string, preview = false): Promise<Portal | null> {
+  const data = await portalTx(async (tx) => {
     const home = await studentHome(tx, sub, contactId);
     if (!home?.student) return null;
     let space = await studentSpace(tx, sub, contactId);
@@ -24,14 +23,14 @@ export async function portalFor(sub: string, contactId: string): Promise<Portal 
     const unreadChats = await studentChatUnread(tx, sub, contactId).catch(() => null);
     return { home: { ...home, unread_notifications: unread, unread_chats: unreadChats } as Portal["home"], space };
   });
-  return data ? { contactId, ...data, color: brandColor(data.home) } : null;
+  return data ? { contactId, preview, ...data, color: brandColor(data.home) } : null;
 }
 
 /** Like portalFor, for pages that need a signed-in member: otherwise back to the sign-in page. */
 export async function requirePortal(sub: string): Promise<Portal> {
   if (!/^[0-9a-f-]{36}$/i.test(sub)) notFound();
-  const contactId = await currentStudent(sub);
-  const portal = contactId ? await portalFor(sub, contactId) : null;
+  const viewer = await portalViewer(sub);
+  const portal = viewer ? await portalFor(sub, viewer.contactId, viewer.preview) : null;
   if (!portal) redirect(`/learn/${sub}`);
   return portal;
 }

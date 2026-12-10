@@ -659,6 +659,22 @@ describe("calendars", () => {
     }
   });
 
+  it("a person's Google Calendar connected through Composio is theirs alone; only the server lists calendar hosts' connections", async () => {
+    const { userMeetingConnections } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const row = (userId: string) => ({ userId, provider: "google_calendar", externalAccountId: "ca_g", externalUserId: `asr-${userId}`, accountEmail: "me@gmail.com" });
+    await as(ids.clientAdmin, (tx) => tx.insert(userMeetingConnections).values(row(ids.clientAdmin)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(userMeetingConnections).values(row(ids.ownerA))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(userMeetingConnections).values({ ...row(ids.clientAdmin), provider: "dropbox" })))).toBe("23514");
+    expect(await as(ids.ownerA, (tx) => tx.select().from(userMeetingConnections).where(eq(userMeetingConnections.provider, "google_calendar")))).toEqual([]);
+    const q = sql`select * from app.calendar_google_composio_hosts(gen_random_uuid())`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    expect(await service((tx) => tx.execute(q))).toHaveLength(0);
+    await as(ids.clientAdmin, (tx) => tx.delete(userMeetingConnections).where(eq(userMeetingConnections.provider, "google_calendar")));
+  });
+
   it("trigger links: managers create them, the team reads clicks, only the server records clicks", async () => {
     const { triggerLinks, triggerLinkClicks } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
@@ -995,6 +1011,7 @@ describe("payments", () => {
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
     for (const q of [
       sql`select app.student_subscriptions(${ids.subA1}, gen_random_uuid())`,
+      sql`select app.student_orders(${ids.subA1}, gen_random_uuid())`,
       sql`select app.student_cancel_subscription(${ids.subA1}, gen_random_uuid(), gen_random_uuid())`,
     ]) {
       expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
