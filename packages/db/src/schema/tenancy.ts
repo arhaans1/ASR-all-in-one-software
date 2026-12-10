@@ -38,8 +38,17 @@ export const agencies = pgTable("agencies", {
   /** White-label settings: logo URL, colours, custom app domain, sender domain. */
   branding: jsonb("branding").$type<AgencyBranding>().notNull().default({}),
   plan: text("plan").notNull().default("free"),
-  /** SaaS mode: days a client account keeps working after its plan's payment fails, before it's paused. */
-  clientGraceDays: integer("client_grace_days").notNull().default(7),
+  /** SaaS mode: days a client account keeps working after its plan's payment fails, before it's paused (0: straight away). */
+  clientGraceDays: integer("client_grace_days").notNull().default(0),
+  /**
+   * ASR's billing of this agency: set when a renewal fails (app.agency_billing_pause). While set, the
+   * agency's client accounts are closed to their teams (app.can_uncached); agency pages stay open so the
+   * owner can pay. Cleared by the next successful charge or by cancellation. The pay link itself is on
+   * agency_subscriptions.pay_url (owners only), since the client accounts' people can read this row.
+   */
+  billingPausedAt: timestamp("billing_paused_at", { withTimezone: true }),
+  /** When the owners were emailed the pay link for the current pause (once per failure). */
+  billingPauseEmailedAt: timestamp("billing_pause_emailed_at", { withTimezone: true }),
   /** Archived by a platform admin (app.archive_agency): hidden and nobody can sign in; restorable for 30 days, then purged. */
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: uuid("deleted_by"),
@@ -288,11 +297,14 @@ export const agencySubscriptions = pgTable(
     trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
     /** A downgrade the owner asked for: switches at the next renewal. */
     pendingPlan: text("pending_plan"),
+    /** After a failed renewal: the provider's page to pay it (Stripe hosted invoice or Razorpay subscription link). */
+    payUrl: text("pay_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique("agency_subscriptions_provider_ref_key").on(t.provider, t.providerSubscriptionId),
+    check("agency_subscriptions_pay_url_check", sql`${t.payUrl} IS NULL OR (${t.payUrl} LIKE 'https://%' AND length(${t.payUrl}) <= 2000)`),
     check("agency_subscriptions_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
     check("agency_subscriptions_plan_check", sql`${t.plan} in ('starter', 'pro')`),
     check("agency_subscriptions_pending_plan_check", sql`${t.pendingPlan} is null or ${t.pendingPlan} in ('starter', 'pro')`),

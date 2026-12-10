@@ -5,6 +5,7 @@ import {
   setFunnelTypeIfAllowed,
   createSubAccount,
   getAgencyAccess,
+  getAgencyBillingPause,
   getWorkspaces,
   isPlatformAdmin,
   listAgencyTeam,
@@ -60,6 +61,8 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
         role: a.level,
         modules: visibleModules(a.level, a.modules).map((m) => m.key),
         allModules: MODULES.filter((m) => m.available).map((m) => ({ key: m.key, label: m.label })),
+        // The agency's plan payment to ASR failed: this account is closed until the agency owner pays (Plan & usage).
+        ...(a.agencyBilling.paused ? { paused: "The agency's plan payment failed. This account is paused until the agency owner pays from Plan & usage." } : {}),
       };
     },
     { readOnly: true },
@@ -69,7 +72,10 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
 
   tool("list_agency_clients", "An agency's client accounts (agency members only).", { agency_id: z.uuid() }, async ({ agency_id }) => {
     await agency(agency_id);
-    return ctx.as((tx) => listSubAccounts(tx, agency_id));
+    const [clients, pause] = await ctx.as(async (tx) => [await listSubAccounts(tx, agency_id), await getAgencyBillingPause(tx, agency_id)] as const);
+    if (!pause) return clients;
+    // A failed payment to ASR paused every client account until it's paid (the pay link reaches owners only).
+    return { billingPaused: { since: pause.pausedAt, payUrl: pause.payUrl, payFrom: `${ctx.origin}/agency/${agency_id}/usage` }, clients };
   }, { readOnly: true });
 
   tool(
@@ -183,9 +189,10 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
     { readOnly: true },
   );
 
-  tool("list_all_agencies", "Super admin only: every agency on the platform with its size.", {}, async () => {
+  tool("list_all_agencies", "Super admin only: every agency on the platform with its size, and billingPaused when a failed payment to ASR has paused it.", {}, async () => {
     const admin = await ctx.as((tx) => isPlatformAdmin(tx));
     if (!admin) throw new UserFacingError("Only super admins can list every agency.");
-    return ctx.as((tx) => listAllAgencies(tx));
+    // billingPaused: ASR's billing paused the agency for a failed renewal (its client accounts are closed until it pays).
+    return (await ctx.as((tx) => listAllAgencies(tx))).map(({ billingPausedAt, ...a }) => ({ ...a, billingPaused: billingPausedAt !== null, billingPausedAt }));
   }, { readOnly: true });
 }

@@ -139,6 +139,7 @@ allowed = key exists
        && (key is "<module>.view" || they can open the module)
        && every feature gating the key is enabled in the sub-account (phase 3)
        && the sub-account isn't paused (SaaS mode), unless the membership is agency-wide
+       && the agency isn't paused for a failed ASR payment (agencies.billing_paused_at)
 then rows are filtered by app.in_scope(sub_account_id, module, owner_user_id)
 ```
 
@@ -367,7 +368,7 @@ the grace period.
 |---|---|
 | First charge, or a free trial starts | `saas_subscription_sync` (trigger on `subscriptions`) runs `app.saas_onboard_subscription`: a new account on the plan (live payment accounts only), linked by `sub_accounts.billing_subscription_id`. `client_onboardings.source_ref` is `subscription:<id>`, so renewals never create another. The server then issues the owner's invitation once (`app.subscription_onboarding_invite`) and emails it. |
 | The same buyer subscribes again after their account was paused | Their paused account is relinked to the new subscription, moved to its plan and turned back on. No new account, no new invitation. |
-| A payment fails (`past_due`) | `billing_paused_at` = now + the agency's grace period (`agencies.client_grace_days`, default 7, 0–60), reason `payment_failed`. Everyone sees a warning until then. |
+| A payment fails (`past_due`) | `billing_paused_at` = now + the agency's grace period (`agencies.client_grace_days`, 0–60, default 0: "Pause straight away (recommended)"), reason `payment_failed`. With a grace period, everyone sees a warning until then. |
 | The subscription is cancelled | Paused now, reason `cancelled` (a cancellation at the period end arrives when the period ends). |
 | A payment goes through, or the instalments are all paid | A `payment_failed` pause is cleared. |
 | A plan change to another product that sells a client plan | The account moves to that plan. |
@@ -377,6 +378,29 @@ the grace period.
 grace period ends. `app.can` then refuses memberships of that account, so the client's people see a
 "This account is paused" page and their data is closed. Agency-wide memberships (owner, staff) keep
 access and see a banner. Published pages, forms and bookings keep working.
+
+### Paused for a failed payment (ASR billing the agency)
+
+When a renewal of the agency's own ASR plan fails (Razorpay `subscription.pending`; Stripe
+`invoice.payment_failed` on a renewal), `app.agency_billing_pause` (app_service, run from the
+verified billing webhook) sets `agencies.billing_paused_at` and saves the provider's pay link
+(https only, on `agency_subscriptions.pay_url`, which only owners can read). A first payment that
+never went through (a `pending` subscription, or Stripe's `subscription_create` invoice) doesn't
+pause anything.
+
+- `app.can` (and `app.my_permissions`) refuse every membership of the agency's client accounts,
+  agency-wide ones included. `app.can_agency` is untouched, so the agency pages keep working.
+- Agency pages show a red banner; owners get **Pay now**. Client-account pages show
+  **Paused: payment failed** instead: owners get Pay now and Plan & usage, staff are told to ask the
+  owner, and the client's own people see "paused, contact <agency>" (no ASR billing details).
+- Plan & usage shows "Payment failed on <date>. Pay now".
+- Owners are emailed the pay link once per failure (platform Resend sender,
+  `billing_pause_emailed_at`; retried on the next failure event if sending failed).
+- Published pages, forms, bookings, automations and background jobs keep running.
+- A charge or an active status clears the pause straight away. A cancellation (or Razorpay giving
+  up) drops the agency to Free as before and clears the pause too.
+- Platform admins see paused agencies in `/admin`; the MCP shows it in `list_all_agencies`
+  (`billingPaused`), `get_workspace` and `list_agency_clients`. A platform support visit is not blocked.
 
 **SaaS income** (Agency → **SaaS income**, `/agency/<id>/revenue`): what the agency earns from products
 that sell a client plan in its own workspace, with the same date range and comparison as the client
@@ -681,6 +705,7 @@ Deleting never removes data straight away. It archives the place, which can be r
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
 | `snapshots`, `client_onboardings`, `upgrade_requests`, `plans.snapshot_id`, `products.saas_plan_id`, `invitations.membership_role` | Onboarding (phase 4) |
 | `sub_accounts.billing_subscription_id`, `billing_paused_at`, `billing_pause_reason`, `agencies.client_grace_days` | SaaS mode: the subscription paying for an account, and pausing |
+| `agencies.billing_paused_at`, `billing_pause_emailed_at`, `agency_subscriptions.pay_url` | The agency's own ASR plan payment failed: client accounts paused, owners emailed once, the provider's pay link (owners only) |
 | `support_grants`, `impersonation_sessions`, `audit_log.impersonator_user_id` | Support access and log in as (phase 5); `support_grants.kind` marks platform owner visits |
 | `studio_items`, `review_requests`, `review_links`, `review_comments` | Project Studio rails (phase 6) |
 

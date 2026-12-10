@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
-import { hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
+import { getAgencyBillingPause, hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
+import { AgencyPauseBanner } from "@/components/agency-billing-pause";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
-import { asUser, preloadShellData, requireAgency } from "@/lib/session";
+import { asUser, preloadShellData, requireAgency, startLoading } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
 import { appMetadata, appViewport } from "@/lib/pwa";
 
@@ -17,6 +18,8 @@ const ROLE_LABEL = { owner: "Agency owner", staff: "Agency admin", platform_admi
 export default async function AgencyLayout({ children, params }: { children: ReactNode; params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
   preloadShellData(); // the frame's data loads alongside the access check
+  // ASR's billing paused the agency for a failed renewal (RLS applies; the pay link only reaches owners).
+  const pauseLoad = startLoading(asUser((tx) => getAgencyBillingPause(tx, agencyId)).catch(() => null));
   const ctx = await requireAgency(agencyId);
   // The Help chat (docs/SUPPORT.md "Support chat"): every agency member can contact ASR support.
   const canAskSupport = asUser((tx) => supportCanOpen(tx, agencyId, null)).catch(() => false);
@@ -25,6 +28,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
     ctx.role === "platform_admin"
       ? await asUser((tx) => oneByOne(() => hasAgencyVisit(tx, agencyId).then((open) => (open ? ("open" as const) : ("none" as const))), () => isPlatformOwner(tx)))
       : (["member", false] as const);
+  const pause = visit === "none" ? null : await pauseLoad();
   const base = `/agency/${agencyId}`;
   const sections: NavSection[] = [
     {
@@ -66,6 +70,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
           You're viewing this agency on a support visit (logged). It ends on its own; end it early from Super admin.
         </div>
       ) : null}
+      {pause ? <AgencyPauseBanner agencyId={agencyId} pausedAt={pause.pausedAt} payUrl={pause.payUrl} canPay={ctx.permissions.includes("billing.manage")} /> : null}
       {visit === "none" ? (
         <div className="rounded-xl border border-line bg-surface p-6 text-sm">
           <p className="font-semibold text-ink">You can't see this agency's data right now</p>
