@@ -1,6 +1,15 @@
 import "server-only";
 import {
+  createCustomFieldGroup,
+  deleteCustomFieldGroup,
+  moveCustomFieldGroup,
+  moveCustomFields,
+  renameCustomFieldGroup,
+  ACTIVITY_KINDS,
+  contactActivity,
+  type ActivityKind,
   finishManualActions,
+  getSmartList,
   listManualActions,
   MANUAL_ACTION_VIEWS,
   type ManualActionView,
@@ -33,6 +42,7 @@ import {
   setContactDnd,
   addNote,
   logCall,
+  setContactOwner,
   listCalls,
   CALL_OUTCOMES,
   bulkAddTag,
@@ -64,6 +74,9 @@ import {
   listStages,
   listTags,
   moveOpportunity,
+  getOpportunity,
+  updateOpportunity,
+  deleteOpportunity,
   parseCustomValues,
   setOpportunityStatus,
   updateContact,
@@ -108,12 +121,27 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         .object({ pipeline_id: z.uuid().optional(), stage_id: z.uuid().optional(), status: z.enum(DEAL_STATUSES).optional(), none: z.boolean().optional() })
         .optional()
         .describe("Only contacts with a deal matching every part given (pipeline, stage, status); with none: true, only contacts without one. {} = has any deal."),
+      smart_list_id: z.uuid().optional().describe("Only contacts in this smart list (list_smart_lists); the other filters narrow it further"),
       limit: z.number().int().min(1).max(200).default(25),
       offset: z.number().int().min(0).default(0),
     },
-    async ({ sub_account_id, query, tag, field_conditions, deal, limit, offset }) => {
+    async ({ sub_account_id, query, tag, field_conditions, deal, smart_list_id, limit, offset }) => {
       const a = await ctx.account(sub_account_id);
-      const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, deal: deal && { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none }, limit, offset }));
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as(async (tx) => {
+        const list = smart_list_id ? await getSmartList(tx, sub, smart_list_id) : null;
+        if (smart_list_id && !list) throw new UserFacingError("No smart list with that id (list_smart_lists shows them).");
+        const base = list?.filter ?? {};
+        return listContacts(tx, sub, {
+          ...base,
+          ...(query ? { q: query } : {}),
+          tag,
+          fields: [...(base.fields ?? []), ...(field_conditions ?? [])].slice(0, 20),
+          deal: deal ? { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none } : base.deal,
+          limit,
+          offset,
+        });
+      });
       return {
         total: r.total,
         contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, leadScore: c.leadScore, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
@@ -171,7 +199,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_custom_field",
-    "Add a contact (or deal) custom field (admins). Its key (returned) is how forms (create_form kind custom), update_contact and merge fields such as {{contact.<key>}} refer to it. Types: text, textarea, list (text-box list: several entries; give them one per line, stored as a list), email, phone, url, number, monetary, select / multi_select / radio (need options), checkbox (yes/no), date, time (stored HH:MM), datetime (stored YYYY-MM-DDTHH:MM, local time). If a field with the same name exists, its key is returned instead.",
+    "Add a contact (or deal) custom field (admins), optionally under a group. Its key (returned) is how forms (create_form kind custom), update_contact and merge fields such as {{contact.<key>}} refer to it. Types: text, textarea, list (text-box list: several entries; give them one per line, stored as a list), email, phone, url, number, monetary, select / multi_select / radio (need options), checkbox (yes/no), date, time (stored HH:MM), datetime (stored YYYY-MM-DDTHH:MM, local time). If a field with the same name exists, its key is returned instead.",
     {
       ...subArg,
       label: z.string().min(1).max(60).describe("Field name, e.g. Budget"),
@@ -179,17 +207,73 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       options: z.array(z.string().min(1).max(200)).max(100).optional().describe("Choices for select, multi_select and radio"),
       placeholder: z.string().max(100).optional(),
       object: z.enum(["contact", "opportunity"]).default("contact"),
+      group: z.string().min(1).max(40).optional().describe("Group (heading) to put a new field under, by name; made if it doesn't exist"),
     },
-    async ({ sub_account_id, label, type, options, placeholder, object }) => {
+    async ({ sub_account_id, label, type, options, placeholder, object, group }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const existing = (await listCustomFields(tx, sub, object)).find((f) => f.label.toLowerCase() === label.trim().toLowerCase());
         if (existing) return { id: existing.id, key: existing.key, label: existing.label, type: existing.type, options: existing.options, created: false };
         const id = await createCustomField(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { object, label, type, options: options ?? [], placeholder });
+        if (group) {
+          const g = (await listCustomFieldGroups(tx, sub, object)).find((x) => x.name.toLowerCase() === group.trim().toLowerCase());
+          await moveCustomFields(tx, sub, [id], g?.id ?? (await createCustomFieldGroup(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { object, name: group })));
+        }
         const f = (await listCustomFields(tx, sub, object)).find((x) => x.id === id)!;
         return { id: f.id, key: f.key, label: f.label, type: f.type, options: f.options, created: true };
       });
+    },
+  );
+
+  tool(
+    "save_custom_field_group",
+    "Add a custom field group (a heading fields show under on the contact or deal page), rename one (group_id), or move it up / down. The system groups (Qualifying details, Tracking details) can move but not be renamed. Admins (who can change custom fields).",
+    { ...subArg, object: z.enum(["contact", "opportunity"]).default("contact"), group_id: z.uuid().optional(), name: z.string().min(1).max(40).optional(), move: z.enum(["up", "down"]).optional() },
+    async ({ sub_account_id, object, group_id, name, move }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (!group_id && !name) throw new UserFacingError("Give a name to add a group, or group_id to change one.");
+      const id = await ctx.as(async (tx) => {
+        let gid = group_id;
+        if (!gid) gid = await createCustomFieldGroup(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { object, name: name! });
+        else if (name) await renameCustomFieldGroup(tx, sub, gid, name);
+        if (move) await moveCustomFieldGroup(tx, sub, object, gid, move);
+        return gid;
+      });
+      return { id };
+    },
+  );
+
+  tool(
+    "delete_custom_field_group",
+    "Delete a custom field group; its fields move to Ungrouped and keep their values. Not the system groups. Admins.",
+    { ...subArg, group_id: z.uuid() },
+    async ({ sub_account_id, group_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => deleteCustomFieldGroup(tx, a.scope.subAccountId, group_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "move_custom_fields",
+    "Put custom fields (by key, from list_custom_fields) under a group (group_id), or Ungrouped (group_id null), after the fields already there. Admins.",
+    { ...subArg, object: z.enum(["contact", "opportunity"]).default("contact"), field_keys: z.array(z.string().min(1).max(80)).min(1).max(500), group_id: z.uuid().nullable() },
+    async ({ sub_account_id, object, field_keys, group_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        const defs = await listCustomFields(tx, sub, object);
+        const ids = field_keys.map((k) => {
+          const f = defs.find((d) => d.key === k);
+          if (!f) throw new UserFacingError(`No ${object === "contact" ? "contact" : "deal"} field with the key "${k}" (list_custom_fields shows them).`);
+          return f.id;
+        });
+        await moveCustomFields(tx, sub, ids, group_id);
+      });
+      return { ok: true };
     },
   );
 
@@ -206,9 +290,16 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_contact",
-    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set. lead_score sets their lead score (a whole number; raising it can start \"Lead score reached\" automations).",
-    { ...subArg, contact_id: z.uuid(), ...contactFields, custom_fields: z.record(z.string().max(80), z.string().max(10_000)).optional(), lead_score: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional() },
-    async ({ sub_account_id, contact_id, custom_fields, lead_score, ...f }) => {
+    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set. lead_score sets their lead score (a whole number; raising it can start \"Lead score reached\" automations). owner_user_id sets the contact's owner (a user id from list_account_people, \"me\", or null for nobody).",
+    {
+      ...subArg,
+      contact_id: z.uuid(),
+      ...contactFields,
+      custom_fields: z.record(z.string().max(80), z.string().max(10_000)).optional(),
+      lead_score: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional(),
+      owner_user_id: z.union([z.uuid(), z.literal("me"), z.null()]).optional(),
+    },
+    async ({ sub_account_id, contact_id, custom_fields, lead_score, owner_user_id, ...f }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
@@ -232,6 +323,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
           await updateContactCustomFields(tx, sub, contact_id, { set: parsed.set, clear: parsed.clear });
         }
         if (lead_score !== undefined) await setLeadScore(tx, sub, contact_id, lead_score);
+        if (owner_user_id !== undefined) await setContactOwner(tx, sub, contact_id, owner_user_id === "me" ? a.scope.userId : owner_user_id);
         return { ok: true, url: contactUrl(sub, contact_id) };
       });
     },
@@ -276,6 +368,25 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       const id = await ctx.as((tx) => logCall(tx, a.scope, contact_id, { outcome, direction, durationMinutes: minutes, notes, calledAt: called_at ? new Date(called_at) : undefined }));
       return { id };
     },
+  );
+
+  tool(
+    "get_contact_activity",
+    "A contact's Activity timeline, newest first (like the Activity card on the contact page): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations, each with a one-line title, a short excerpt, who did it and an app link. Parts whose module the person doesn't have are empty. Optionally only some kinds; up to 200 items (default 50).",
+    { ...subArg, contact_id: z.uuid(), kinds: z.array(z.enum(Object.keys(ACTIVITY_KINDS) as [ActivityKind, ...ActivityKind[]])).max(9).optional(), limit: z.number().int().min(1).max(200).default(50) },
+    async ({ sub_account_id, contact_id, kinds, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getContact(tx, sub, contact_id))) throw new UserFacingError("No contact with that id.");
+        const items = await contactActivity(tx, sub, contact_id, { kinds, limit });
+        return {
+          items: items.map((i) => ({ kind: i.kind, at: i.at, title: i.title, detail: i.detail, by: i.by, startsAt: i.startsAt, url: i.href ? `${ctx.origin}/s/${sub}${i.href}` : null })),
+          url: contactUrl(sub, contact_id),
+        };
+      });
+    },
+    { readOnly: true },
   );
 
   tool("list_contact_calls", "A contact's logged calls, newest first: direction, outcome, duration_seconds, notes, called_at, logged_by.", { ...subArg, contact_id: z.uuid() }, async ({ sub_account_id, contact_id }) => {
@@ -701,15 +812,51 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_opportunity",
-    "Move a deal to another stage and/or mark it won, lost (with a reason) or abandoned.",
-    { ...subArg, opportunity_id: z.uuid(), stage_id: z.uuid().optional(), status: z.enum(["open", "won", "lost", "abandoned"]).optional(), lost_reason: z.string().max(500).optional() },
-    async ({ sub_account_id, opportunity_id, stage_id, status, lost_reason }) => {
+    "Change a deal: move it to another stage of its pipeline, mark it won, lost (with a reason) or abandoned, rename it, change its value or the contact it's for. Only what you pass changes. Get the id from list_opportunities.",
+    {
+      ...subArg,
+      opportunity_id: z.uuid(),
+      stage_id: z.uuid().optional(),
+      status: z.enum(["open", "won", "lost", "abandoned"]).optional(),
+      lost_reason: z.string().max(500).optional(),
+      title: z.string().trim().min(1).max(200).optional(),
+      value: z.number().min(0).max(1e12).optional().describe("In the deal's currency (usually INR)"),
+      contact_id: z.uuid().optional(),
+    },
+    async ({ sub_account_id, opportunity_id, stage_id, status, lost_reason, title, value, contact_id }) => {
       const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
       await ctx.as(async (tx) => {
-        if (stage_id) await moveOpportunity(tx, a.scope.subAccountId, opportunity_id, stage_id);
-        if (status) await setOpportunityStatus(tx, a.scope.subAccountId, opportunity_id, status, lost_reason);
+        if (stage_id) await moveOpportunity(tx, sub, opportunity_id, stage_id);
+        if (title === undefined && value === undefined && contact_id === undefined) {
+          if (status) await setOpportunityStatus(tx, sub, opportunity_id, status, lost_reason);
+          return;
+        }
+        const d = await getOpportunity(tx, sub, opportunity_id);
+        if (!d) throw new UserFacingError("That deal no longer exists.");
+        const nextStatus = status ?? (d.status as "open" | "won" | "lost" | "abandoned");
+        await updateOpportunity(tx, sub, opportunity_id, {
+          title: title ?? d.title,
+          value: value ?? Number(d.value),
+          contactId: contact_id ?? d.contactId,
+          status: nextStatus,
+          lostReason: lost_reason ?? d.lostReason ?? undefined,
+        });
       });
+      const d = await ctx.as((tx) => getOpportunity(tx, sub, opportunity_id));
+      return { ...d, url: d ? `${ctx.origin}/s/${sub}/opportunities?pipeline=${d.pipelineId}&deal=${d.id}` : null };
+    },
+  );
+
+  tool(
+    "delete_opportunity",
+    "Delete a deal for good (its contact stays). Ask the user first.",
+    { ...subArg, opportunity_id: z.uuid() },
+    async ({ sub_account_id, opportunity_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => deleteOpportunity(tx, a.scope.subAccountId, opportunity_id));
       return { ok: true };
     },
+    { destructive: true },
   );
 }

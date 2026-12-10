@@ -1,4 +1,4 @@
-import { funnelLabel, projectStatusLabel, summarizeProject, type getProject } from "@asr/core";
+import { projectStatusLabel, summarizeProject, type getProject } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -11,7 +11,7 @@ type Project = NonNullable<Awaited<ReturnType<typeof getProject>>>;
 type Member = { userId: string; name: string | null; email: string | null };
 
 /** One project at a glance, opened from the agency's Projects page: next steps, what the client owes, and the board itself. */
-export function ProjectPeek({ agencyId, project, team }: { agencyId: string; project: Project; team: Member[] }) {
+export function ProjectPeek({ agencyId, project, team, funnelName }: { agencyId: string; project: Project; team: Member[]; funnelName: string | null }) {
   const s = summarizeProject(project.phases);
   const who = (id: string | null | undefined) => {
     const m = id ? team.find((x) => x.userId === id) : null;
@@ -28,7 +28,7 @@ export function ProjectPeek({ agencyId, project, team }: { agencyId: string; pro
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge tone={STAGE_TONE[s.stage.key]}>{s.stage.label}</Badge>
-        <span className="text-muted">{[project.name, funnelLabel(project.funnelType), projectStatusLabel(project.status)].filter(Boolean).join(" · ")}</span>
+        <span className="text-muted">{[project.name, funnelName, projectStatusLabel(project.status)].filter(Boolean).join(" · ")}</span>
         <Link href={`/s/${project.subAccountId}/dashboard/project?project=${project.id}`} className={buttonClass("secondary", "sm", "ml-auto")}>Open full project</Link>
       </div>
 

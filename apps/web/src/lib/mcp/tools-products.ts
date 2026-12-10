@@ -1,5 +1,5 @@
 import "server-only";
-import { createCoupon, createProduct, CURRENCIES, describeCoupon, getProduct, listCoupons, listPaymentAccounts, listProducts, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateProduct, UserFacingError, zonedTimeToUtc } from "@asr/core";
+import { createCoupon, createProduct, CURRENCIES, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -20,12 +20,17 @@ const productShape = {
   trial_days: z.number().int().min(1).max(365).nullable().optional().describe("subscription: free days before the first charge"),
   end_revokes_access: z.boolean().optional().describe("subscription / instalments: access ends when payments stop"),
   plan_group: z.string().max(60).nullable().optional().describe("Subscriptions in the same group can switch plans (e.g. monthly ↔ yearly)"),
-  provider: z.enum(["razorpay", "stripe"]).optional().describe("Default: the connected gateway (Razorpay first)"),
+  provider: z.enum(PROVIDER_KEYS).optional().describe("Default: the connected gateway (Razorpay first). payu, cashfree and instamojo take one-time payments only (payu and instamojo: INR)"),
   tags: z.array(z.string()).max(20).optional().describe("Added to the buyer"),
   success_message: z.string().max(1000).nullable().optional().describe("Shown after paying (when there is no redirect)"),
   redirect_url: z.string().max(500).nullable().optional().describe("https page buyers go to after paying, e.g. a funnel's thank-you page"),
   course_id: z.uuid().nullable().optional().describe("Buying gives this course (and its group)"),
   community_id: z.uuid().nullable().optional().describe("Buying gives this community or group"),
+  saas_plan_id: z
+    .uuid()
+    .nullable()
+    .optional()
+    .describe("Sells a client plan (list_client_plans): a paid checkout creates a client account on this plan. Only in the agency's own account, by people who manage client plans; null makes it a normal product"),
   gst_applicable: z.boolean().optional().describe("INR only"),
   gst_inclusive: z.boolean().optional().describe("The price includes GST"),
   hsn_sac: z.string().nullable().optional(),
@@ -96,6 +101,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       planGroup: p.planGroup,
       courseId: p.courseId,
       communityId: p.communityId,
+      saasPlanId: p.saasPlanId,
       redirectUrl: p.redirectUrl,
       gstApplicable: p.gstApplicable,
       gstInclusive: p.gstInclusive,
@@ -135,11 +141,13 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     const p = productId ? await getProduct(tx, sub, productId) : null;
     if (productId && !p) throw new UserFacingError("No product with that id in this client account.");
     const accounts = await listPaymentAccounts(tx, sub);
-    const provider: "razorpay" | "stripe" = args.provider ?? (p?.provider as "razorpay" | "stripe" | undefined) ?? ((accounts.find((x) => x.provider === "razorpay") ?? accounts[0])?.provider as "razorpay" | "stripe" | undefined) ?? "razorpay";
     const price = args.price ?? (p ? p.amount / 100 : undefined);
     if (price === undefined) throw new UserFacingError("Give the product a price.");
     const billing = args.billing ?? (p?.billing as ProductArgs["billing"]) ?? "one_time";
     const recurring = billing !== "one_time";
+    // Subscriptions and instalments default to a connected Razorpay or Stripe (the other gateways are one-time only).
+    const usable = accounts.filter((x) => !recurring || isRecurringProvider(x.provider));
+    const provider: ProviderKey = args.provider ?? (p?.provider as ProviderKey | undefined) ?? ((usable.find((x) => x.provider === "razorpay") ?? usable[0])?.provider as ProviderKey | undefined) ?? "razorpay";
     const input = {
       name: args.name ?? p!.name,
       description: args.description !== undefined ? args.description : (p?.description ?? null),
@@ -151,6 +159,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       redirectUrl: args.redirect_url !== undefined ? args.redirect_url : (p?.redirectUrl ?? null),
       courseId: args.course_id !== undefined ? args.course_id : (p?.courseId ?? null),
       communityId: args.community_id !== undefined ? args.community_id : (p?.communityId ?? null),
+      ...defined({ saasPlanId: args.saas_plan_id }),
       billing,
       ...(recurring
         ? {
@@ -164,7 +173,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
         : {}),
       ...defined({ gstApplicable: args.gst_applicable, gstInclusive: args.gst_inclusive, hsnSac: args.hsn_sac, salesRole: args.sales_role, stockLimit: args.stock_limit, showStockLeft: args.show_stock_left, quantityMax: args.quantity_max }),
     };
-    const id = p ? (await updateProduct(tx, sub, p.id, input), p.id) : await createProduct(tx, a.scope, input);
+    const id = await checked(async () => (p ? (await updateProduct(tx, sub, p.id, input), p.id) : await createProduct(tx, a.scope, input)));
     if (args.status && args.status !== (p?.status ?? "active")) await setProductStatus(tx, sub, id, args.status);
     await saveOffers(tx, sub, id, p, args);
     return id;

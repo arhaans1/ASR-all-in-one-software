@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AI_SECTION_TYPES, aiSectionSchema, blankSection, evergreenMinutes, timeLeft, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { countdownRedirect } from "../src/page-links";
 
 describe("gallery and logos sections", () => {
   it("have blank versions the editor can add, which pass the schema", () => {
@@ -106,6 +107,16 @@ describe("gallery and logos sections", () => {
     expect(sectionSchema.parse({ ...blankSection("countdown"), endsAt: "evergreen:90" })).toMatchObject({ endsAt: "evergreen:90" });
   });
 
+  it("countdown 'when time is up': a message by default, hide, or go to a page of the site or an http(s) link", () => {
+    // Older countdowns (no onExpire) keep showing their message.
+    expect(sectionSchema.parse(blankSection("countdown"))).not.toHaveProperty("onExpire");
+    expect(sectionSchema.parse({ ...blankSection("countdown"), onExpire: "redirect", expireHref: "/offer-closed" })).toMatchObject({ onExpire: "redirect", expireHref: "/offer-closed" });
+    expect(sectionSchema.safeParse({ ...blankSection("countdown"), onExpire: "explode" }).success).toBe(false);
+    expect(countdownRedirect("/offer-closed")).toBe("/offer-closed");
+    expect(countdownRedirect("https://example.com/closed?x=1")).toBe("https://example.com/closed?x=1");
+    for (const bad of ["", undefined, null, "#popup", "#contact", "javascript:alert(1)", "//evil.example", "mailto:a@b.c", "tel:+911234"]) expect(countdownRedirect(bad)).toBeNull();
+  });
+
   it("map: Google's public embed and a directions link from the address, nothing without one", () => {
     expect(sectionSchema.parse(blankSection("map"))).toMatchObject({ type: "map", address: "", zoom: 15 });
     expect(mapLinks("  ", 15)).toBeNull();
@@ -134,5 +145,25 @@ describe("gallery and logos sections", () => {
     expect(sectionSchema.safeParse({ ...social, links: [{ network: "myspace", href: "https://myspace.com/x" }] }).success).toBe(false);
     expect(sectionSchema.safeParse({ ...social, links: Array.from({ length: 9 }, () => ({ network: "x", href: "https://x.com/a" })) }).success).toBe(false);
     expect(SOCIAL_NETWORKS.whatsapp.label).toBe("WhatsApp");
+  });
+});
+
+describe("order form (checkout) section", () => {
+  it("starts without a product, passes the schema and is never written by the AI", () => {
+    const s = blankSection("checkout");
+    expect(sectionSchema.parse(s)).toMatchObject({ type: "checkout", heading: "Get instant access", productId: null });
+    expect(SECTION_LABELS.checkout).toBe("Order form");
+    expect(AI_SECTION_TYPES).not.toContain("checkout");
+    expect(aiSectionSchema.safeParse({ ...s, productId: "p1" }).success).toBe(false);
+  });
+
+  it("keeps the chosen product when a page is read back", () => {
+    const content = parsePageContent({
+      title: "P",
+      theme: { primaryColor: "#123456", style: "light", font: "sans" },
+      seo: { title: "", description: "" },
+      sections: [{ id: "c", type: "checkout", heading: "Join today", subheading: null, productId: "11111111-2222-4333-8444-555555555555" }],
+    });
+    expect(content.sections[0]).toMatchObject({ type: "checkout", heading: "Join today", productId: "11111111-2222-4333-8444-555555555555" });
   });
 });

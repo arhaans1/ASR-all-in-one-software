@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique } from "./helpers";
+import { db, newWorkspace, tick, unique } from "./helpers";
 
 // docs/REPUTATION.md "Reviews widget": after rating, the customer writes a few words and allows them to be shown; the
 // team shows the review; the signed-out reviews page lists it with the first name and initial only.
@@ -44,6 +44,8 @@ test("reputation: reviews widget shows a customer's allowed review after the tea
   await expect(visitor.getByLabel("5 out of 5 stars")).toBeVisible();
   await expect(visitor.getByText("Menon")).toHaveCount(0);
   // The page's Reviews section shows it too.
+  // The live page is an edge-cached copy (docs/FUNNELS.md "Speed"): the tick purges it after a change, as within a minute live.
+  await tick();
   await pageVisitor.reload();
   await expect(pageVisitor.getByRole("heading", { name: "Happy clients" })).toBeVisible();
   await expect(pageVisitor.getByText("“Clear advice and quick replies on WhatsApp.”")).toBeVisible();

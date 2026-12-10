@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace } from "./helpers";
+import { db, eventually, newWorkspace, tick } from "./helpers";
 
 // docs/FUNNELS.md "Announcement bar": a thin bar with text, an optional countdown and button, sticky on the live page.
 test("pages: announcement bar with a countdown and button, sticky on the live page", async ({ page, browser }) => {
@@ -59,6 +59,8 @@ test("pages: announcement bar with a countdown and button, sticky on the live pa
 
   // Once the time has passed, the timer goes and the bar stays.
   await db`update pages set published_content = jsonb_set(published_content, '{sections,0,endsAt}', '"2020-01-01T00:00:00Z"'::jsonb) where id = ${pageId}`;
+  // The live page is an edge-cached copy (docs/FUNNELS.md "Speed"): the tick purges it after a change, as within a minute live.
+  await tick();
   await visitor.reload();
   await expect(bar.getByText("Diwali sale: 30% off ends soon")).toBeVisible();
   await expect(bar.locator("[data-bar-timer]")).toHaveCount(0);

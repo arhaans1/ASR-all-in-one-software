@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-const KINDS = ["Free webinar", "Paid webinar", "Long-form call booking", "VSL call booking", "CAM"] as const;
+const KINDS = ["Free webinar", "Paid webinar", "Long-form call booking", "VSL call booking", "Paid VSL call booking", "CAM"] as const;
 
 async function createFunnel(page: Page, subAccountId: string, kind: string, name: string) {
   await page.goto(`/s/${subAccountId}/funnels`);

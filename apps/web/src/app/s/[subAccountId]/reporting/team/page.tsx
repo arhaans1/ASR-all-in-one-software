@@ -1,6 +1,7 @@
 import { canManage, formatMoney, replyTime, reportDays, teamReport, teamShowRate, visibleModules } from "@asr/core";
 import Link from "next/link";
 import { StatTile } from "@/components/charts";
+import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -32,7 +33,7 @@ export default async function TeamReportPage({ params, searchParams }: { params:
         title="Team"
         description="What each team member did: replies, appointments, deals and tasks."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<RangeTabs base={base} days={days} />}
+        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex">
         <a href={`${base}/export?days=${days}`} className="ml-auto text-sm font-medium text-brand hover:underline">

@@ -18,11 +18,13 @@ export async function updateSubAccountAction(agencyId: string, subAccountId: str
   return runAction(async () => {
     await requireUser();
     const kind = formText(form, "kind");
+    const management = formText(form, "management");
     await asUser((tx) =>
       updateSubAccount(tx, subAccountId, {
         name: formText(form, "name"),
         timezone: formText(form, "timezone"),
         kind: kind === "client" || kind === "internal" ? kind : undefined,
+        management: management === "managed" || management === "self" ? management : undefined,
       }),
     );
     refresh(agencyId, subAccountId);
@@ -36,7 +38,7 @@ export async function archiveSubAccountAction(agencyId: string, subAccountId: st
     await requireUser();
     await asUser((tx) => archiveSubAccount(tx, subAccountId, formText(form, "confirm")));
     refresh(agencyId, subAccountId);
-    return { message: "Client account deleted. You can restore it for 30 days." };
+    return { message: "Client account deleted. You can restore it for 7 days." };
   });
   if (state?.ok && then === "agency") redirect(`/agency/${agencyId}?deleted=1`);
   return state;

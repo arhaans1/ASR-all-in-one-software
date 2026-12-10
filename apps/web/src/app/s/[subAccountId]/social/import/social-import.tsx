@@ -103,7 +103,7 @@ export function SocialImport({
           <p>
             One row per post, with the columns <strong className="text-ink">Date</strong>, <strong className="text-ink">Time</strong>, <strong className="text-ink">Text</strong> and (optional){" "}
             <strong className="text-ink">First comment</strong> and <strong className="text-ink">Image</strong>. Dates like 2026-12-25 or 25/12/2026, times like 18:30 or 6:30 pm, in the
-            account&apos;s time zone ({timezone}). Rows without a date become drafts. For pictures and videos, upload them to the media library first and put their file names (or links)
+            account&apos;s time zone ({timezone}). Rows without a date become drafts. For pictures and videos, upload them to the Library first and put their file names (or links)
             in the Image column, separated by ; (Instagram needs one).
           </p>
           <button type="button" onClick={download} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">

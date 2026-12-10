@@ -41,8 +41,11 @@ test("scheduled community posts: the team posts later; members see it only when 
   await expect(page.getByText("Pick a time in the future.")).toBeVisible();
   await schedule("Week 2 starts Monday", 120);
   await expect(page.getByText("Scheduled. It goes live at that time.")).toBeVisible();
-  await schedule("Bonus replay is up", 180);
   const list = page.locator("[data-scheduled-post]");
+  // Wait for the first one to be listed (and the form to reset) before writing the second.
+  await expect(list).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Post", exact: true })).toHaveValue("");
+  await schedule("Bonus replay is up", 180);
   await expect(list).toHaveCount(2);
   await expect(list.first()).toContainText("Week 2 starts Monday");
   await expect(page.getByText("No posts yet.")).toBeVisible();

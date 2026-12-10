@@ -115,6 +115,8 @@ export const courseEnrollments = pgTable(
     status: text("status").notNull().default("active"),
     /** manual, payment, automation */
     source: text("source").notNull().default("manual"),
+    /** Revoked because a payment of this subscription failed; given back when it's paid (docs/PAYMENTS.md "When a recurring payment fails"). */
+    pausedSubscriptionId: uuid("paused_subscription_id"),
     enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     ...timestamps,

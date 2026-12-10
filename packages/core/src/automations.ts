@@ -23,7 +23,8 @@ import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
 import { formatBookingTime } from "./calendar-notifications";
-import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { funnelMergeFields, parseFunnelSettings, PLACEHOLDER } from "./funnel-settings";
+import { workflowWatchLink } from "./paid-vsl";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
@@ -326,6 +327,16 @@ export async function workflowProgress(tx: UserTx, workflowId: string) {
   return { perStep: Object.fromEntries(perStep.map((r) => [r.step, r.count])) as Record<number, number>, totals: Object.fromEntries(totals.map((r) => [r.status, r.count])) as Record<string, number>, recent };
 }
 
+/** One run of a workflow in this account (null when it isn't there or the person can't see it). */
+export async function getEnrollment(tx: UserTx, subAccountId: string, enrollmentId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(enrollmentId)) return null;
+  const [row] = await tx
+    .select({ id: workflowEnrollments.id, workflowId: workflowEnrollments.workflowId, contactId: workflowEnrollments.contactId, status: workflowEnrollments.status })
+    .from(workflowEnrollments)
+    .where(and(eq(workflowEnrollments.subAccountId, subAccountId), eq(workflowEnrollments.id, enrollmentId)));
+  return row ?? null;
+}
+
 export async function cancelEnrollment(tx: UserTx, enrollmentId: string) {
   try {
     await tx.execute(sql`select app.cancel_enrollment(${enrollmentId})`);
@@ -512,6 +523,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   };
   const usesFunnel = JSON.stringify(e.steps).includes("funnel.");
   if (usesFunnel) await loadFunnel().catch((error) => console.error("funnel merge fields", error));
+  // {{funnel.watch_link}} (paid VSL): this contact's own signed link to the funnel's locked video.
+  if (usesFunnel && JSON.stringify(e.steps).includes("funnel.watch_link")) {
+    await workflowWatchLink(run, e.id, origin)
+      .then((link) => ((ctx as Record<string, unknown>).funnel = { ...((ctx as Record<string, unknown>).funnel as Record<string, string> | undefined), watch_link: link }))
+      .catch((error) => console.error("watch link", error));
+  }
   // {{appointment.*}}: the contact's next booked appointment (the one "Wait until event time" uses).
   if (JSON.stringify(e.steps).includes("appointment.")) {
     await run((tx) => tx.execute<{ a: AppointmentRow | null }>(sql`select app.workflow_appointment(${e.id}) as a`))
@@ -793,8 +810,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           return "waiting";
         }
         case "move_opportunity": {
-          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}) as r`));
-          detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : "no deal to move"}`;
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}, ${step.forwardOnly ?? true}, ${step.markWon ?? false}) as r`));
+          detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : row?.r === "kept" ? "kept in its later stage" : "no deal to move"}`;
           break;
         }
         case "remove_opportunity": {
@@ -1356,6 +1373,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           if (skipMessages) {
             kind = "skipped";
             detail = `${describeStep(step)}: skipped (event time passed)`;
+            break;
+          }
+          // Template copy that was never edited (funnel messages ship with [EDIT] markers): never send it to a real contact.
+          if (JSON.stringify(step).includes(PLACEHOLDER)) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: not sent, the message still has placeholder copy marked ${PLACEHOLDER}`;
             break;
           }
           // No WhatsApp connected: skip the message (the rest of the workflow still runs).

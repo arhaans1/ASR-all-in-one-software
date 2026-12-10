@@ -1,6 +1,6 @@
-import { decodeFields, getPublishedPageForVisitor, THANK_YOU_PARAM, TRACKING_HEADER } from "@asr/core";
+import { decodeFields, getPublishedPageForVisitor, openVslWatch, THANK_YOU_PARAM, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
-import { getDatabase, withAnon } from "@asr/db";
+import { getDatabase, withAnon, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -31,7 +31,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 export default async function PublicPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { subAccountId, slug } = await params;
-  const ref = (await searchParams)[THANK_YOU_PARAM];
+  const query = await searchParams;
+  const ref = query[THANK_YOU_PARAM];
   const page = await load(subAccountId, slug, await visitorId());
   if (!page) {
     // An old address (the proxy usually answers these first, with a 308).
@@ -43,6 +44,11 @@ export default async function PublicPage({ params, searchParams }: { params: Par
   if (page.content.html) {
     return <iframe src={`/site/${subAccountId}/${slug}${typeof ref === "string" ? `?${THANK_YOU_PARAM}=${encodeURIComponent(ref)}` : ""}`} title={page.title} sandbox={SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
   }
-  return <PublishedPageBody subAccountId={subAccountId} page={page} thankYou={typeof ref === "string" ? ref : null} />;
+  // A paid VSL watch page: the buyer (thank-you reference after paying) or their own watch link (?v=) may play it.
+  const watch = query[VSL_WATCH_PARAM];
+  const vsl = page.content.sections.some((s) => s.type === "vsl_watch")
+    ? await openVslWatch((fn) => withService(getDatabase(), fn), page.id, { watch: typeof watch === "string" ? watch : null, thankYou: typeof ref === "string" ? ref : null }).catch(() => null)
+    : null;
+  return <PublishedPageBody subAccountId={subAccountId} page={page} thankYou={typeof ref === "string" ? ref : null} vsl={vsl ? { pageId: page.id, ...vsl } : null} />;
 }
 

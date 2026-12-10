@@ -1,5 +1,4 @@
-import { listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS, oneByOne } from "@asr/core";
-import { FUNNEL_TYPES } from "@asr/core/project-templates";
+import { listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS, oneByOne } from "@asr/core";
 import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 import { AccountMenu } from "@/components/account-menu";
@@ -24,11 +23,19 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
   const canEdit = ctx.role !== "staff" || canCreate;
   const canDelete = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.delete");
   const now = new Date();
-  const [[subs, onboardings, requests], [archived, plans, snaps]] = await Promise.all([
+  const [[subs, onboardings, requests], [archived, plans, snaps, funnelTypes]] = await Promise.all([
     main(),
     canDelete || canCreate
-      ? asUser((tx) => oneByOne(() => canDelete ? listArchivedSubAccounts(tx, agencyId) : [], () => canCreate ? listClientPlans(tx, agencyId) : [], () => canCreate ? listSnapshots(tx, agencyId) : []))
-      : ([[], [], []] as const),
+      ? asUser((tx) =>
+          oneByOne(
+            () => (canDelete ? listArchivedSubAccounts(tx, agencyId) : []),
+            () => (canCreate ? listClientPlans(tx, agencyId) : []),
+            () => (canCreate ? listSnapshots(tx, agencyId) : []),
+            // The agency's own funnel types (docs/ONBOARDING-REVAMP.md §9), or the built-in list.
+            async () => (canCreate ? (await listAgencyFunnelTypes(tx, agencyId)).types : []),
+          ),
+        )
+      : ([[], [], [], []] as const),
   ]);
   const pendingOwner = new Map(onboardings.recent.filter((o) => o.invitation_id && !o.invitation_accepted && o.sub_account_id).map((o) => [o.sub_account_id!, o.owner_email]));
 
@@ -41,11 +48,18 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
       submitLabel="Create"
     >
       <Field label="Business name" name="name" placeholder="Dr. Mehta Clinic" required minLength={2} autoFocus />
-      <SelectField label="Funnel type (you can change it later)" name="funnelType" defaultValue="">
+      <div>
+        <SelectField label="Who manages it" name="management" defaultValue="managed">
+          <option value="managed">Managed by agency</option>
+          <option value="self">Self-managed by client</option>
+        </SelectField>
+        <p className="mt-1 text-xs text-muted">Self-managed accounts get no funnel type, onboarding, project tracker or fixed Library folders: just the Library with their own folders.</p>
+      </div>
+      <SelectField label="Funnel type (managed accounts; you can change it later)" name="funnelType" defaultValue="">
         <option value="">Decide later</option>
-        {FUNNEL_TYPES.map((f) => (
-          <option key={f.value} value={f.value}>
-            {f.label}
+        {funnelTypes.map((f) => (
+          <option key={f.key} value={f.key}>
+            {f.name}
           </option>
         ))}
       </SelectField>
@@ -113,6 +127,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
                   <p className="mt-4 font-semibold text-ink">{s.name}</p>
                   <p className="mt-0.5 text-xs text-muted">Added {formatDate(s.createdAt)}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
+                    {s.management === "self" ? <Badge>Self-managed</Badge> : null}
                     {pendingOwner.has(s.id) ? <Badge tone="warning">Owner invited, not joined yet</Badge> : null}
                     {paused ? <Badge tone="danger">Paused{reason ? `: ${reason.toLowerCase()}` : ""}</Badge> : null}
                     {s.billingPausedAt && !paused ? <Badge tone="warning">Payment failed: pauses {formatDate(s.billingPausedAt)}</Badge> : null}
@@ -121,7 +136,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
                 <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-2">
                   <span className="text-xs text-muted">{s.kind === "internal" ? "Our own workspace" : "Client business"}</span>
                   <AccountMenu
-                    account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal" }}
+                    account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal", management: s.management as "managed" | "self" }}
                     canEdit={canEdit}
                     canChangeKind={canCreate}
                     editAction={updateSubAccountAction.bind(null, agencyId, s.id)}
@@ -145,7 +160,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
         <Card className="mt-8">
           <div className="border-b border-line px-5 py-3">
             <p className="text-sm font-semibold text-ink">Deleted client accounts</p>
-            <p className="text-xs text-muted">Hidden and closed to everyone. Restore one within 30 days; after that it&apos;s deleted for good.</p>
+            <p className="text-xs text-muted">Hidden and closed to everyone. Restore one within 7 days; after that it&apos;s deleted for good.</p>
           </div>
           <ul className="divide-y divide-line">
             {archived.map((a) => (

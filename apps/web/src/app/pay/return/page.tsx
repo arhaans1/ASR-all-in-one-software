@@ -4,6 +4,7 @@ import { CheckCircle2, Clock } from "lucide-react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
+import { linkForRequest } from "@/lib/hosts";
 
 export const dynamic = "force-dynamic";
 const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
@@ -39,9 +40,14 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   }
   // Upsell / downsell: a paid order goes to its offer first; a paid offer back to the main thank-you.
   const offers = order ? await withService(getDatabase(), (tx) => afterOrderOffers(tx, order, paid, query.offers === "done")) : null;
-  if (offers?.redirect) redirect(offers.redirect);
+  // Paid on the account's own domain: its pages (e.g. the funnel's watch page) open there too.
+  const onDomain = async (url: string) => linkForRequest(url, await headers());
+  if (offers?.redirect) redirect(await onDomain(offers.redirect));
   // The thank-you page fires the browser Purchase / Subscribe / StartTrial with the server event's id (signed reference).
-  if (result.redirectUrl) redirect(paid ? withThankYouRef(result.redirectUrl, subscription ? thankYouRef("s", subscription) : thankYouRef("o", order!)) : result.redirectUrl);
+  if (result.redirectUrl) {
+    const to = await onDomain(result.redirectUrl);
+    redirect(paid ? withThankYouRef(to, subscription ? thankYouRef("s", subscription) : thankYouRef("o", order!)) : to);
+  }
   const trialEnds = "trialEndsAt" in result && result.trialEndsAt instanceof Date ? DAY.format(result.trialEndsAt) : null;
   const price: string = "price" in result && typeof result.price === "string" ? result.price : formatMoney(result.amount, result.currency);
   const invoice = paid ? await withService(getDatabase(), (tx) => invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order })) : null;

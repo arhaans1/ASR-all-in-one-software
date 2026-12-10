@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  isSupportStaff,
   getAgencyAccess,
   getSubAccountAccess,
   isModuleKey,
@@ -12,22 +13,52 @@ import {
   type ModuleKey,
   type SubAccountAccess,
 } from "@asr/core";
+import { mfaRequired } from "@asr/core/two-factor";
 import { getDatabase, withUser, type UserClaims, type UserTx } from "@asr/db";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { REQUEST_PATH_HEADER } from "./hosts";
+import { safeNext } from "./safe-next";
 import { createSupabaseServerClient } from "./supabase/server";
 
 /** The "log in as" session cookie (the session id; the database decides whether it's live). */
 export const IMPERSONATION_COOKIE = "asr_view_as";
 
-/** Verified claims of the person actually signed in, or a redirect to /login. Cached per request. */
+// People without an authenticator app, remembered per session (not per person: a new sign-in right after adding an
+// authenticator must still ask for the code) for a minute per server instance.
+const noFactorCache = new Map<string, number>();
+
+/**
+ * Two-step sign-in (docs/ARCHITECTURE.md "Two-step sign-in"): a password-level session of someone with an authenticator
+ * app confirms a code before anything is shown. Checked here, next to the database, rather than in the proxy, which runs
+ * at the edge far from it.
+ */
+async function needsSecondStep(claims: UserClaims): Promise<boolean> {
+  if (claims.aal === "aal2") return false;
+  const key = `${claims.sub}:${claims.session_id ?? ""}`;
+  const until = noFactorCache.get(key);
+  if (until && until > Date.now()) return false;
+  const required = await withUser(getDatabase(), claims, (tx) => mfaRequired(tx));
+  if (!required) {
+    if (noFactorCache.size > 10_000) noFactorCache.clear();
+    noFactorCache.set(key, Date.now() + 60_000);
+  }
+  return required;
+}
+
+/** Verified claims of the person actually signed in, or a redirect to /login (or to the sign-in code). Cached per request. */
 export const requireRealUser = cache(async (): Promise<UserClaims> => {
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const claims = data?.claims as UserClaims | undefined;
   if (!claims?.sub) redirect("/login");
-  return claims as UserClaims;
+  if (await needsSecondStep(claims)) {
+    // Back to where they were going afterwards (an AI app's OAuth consent, say); the proxy names it.
+    const next = safeNext((await headers()).get(REQUEST_PATH_HEADER));
+    redirect(next === "/" ? "/auth/mfa" : `/auth/mfa?next=${encodeURIComponent(next)}`);
+  }
+  return claims;
 });
 
 /** The live "log in as" session of the signed-in person, if any (checked in the database every request). */
@@ -84,14 +115,21 @@ export async function requireModule(subAccountId: string, module: ModuleKey): Pr
   return ctx;
 }
 
-/** The media library: open to people with Project Studio or Pages & websites in this account. */
+/** Modules that opened the media library before the Library (same list as app.media_can). */
 const MEDIA_MODULES: string[] = ["project_studio", "funnels", "conversations", "automations", "social", "meta_ads"];
+
+/**
+ * The Library (docs/ONBOARDING-REVAMP.md §4), same rule as app.library_can: the media library's modules, the Media
+ * permission (media.view), or Client onboarding (the client's people).
+ */
+export function canUseLibrary(ctx: SubAccountAccess): boolean {
+  if (ctx.features.media === "hidden") return false;
+  return visibleModules(ctx.level, ctx.modules).some((m) => MEDIA_MODULES.includes(m.key) || m.key === "onboarding") || ctx.permissions.includes("media.view");
+}
 
 export async function requireMediaLibrary(subAccountId: string): Promise<SubAccountContext> {
   const ctx = await requireSubAccount(subAccountId);
-  // Same rule as app.media_can: Project Studio, Pages & websites, sending email (Conversations / Automations), the social planner or Meta Ads.
-  const open = visibleModules(ctx.level, ctx.modules).some((m) => MEDIA_MODULES.includes(m.key));
-  if (!open) notFound();
+  if (!canUseLibrary(ctx)) notFound();
   return ctx;
 }
 
@@ -135,6 +173,16 @@ export function startLoading<T>(load: Promise<T>): () => Promise<T> {
  */
 export async function asSuperAdmin<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
   const result = await asUser(async (tx, user) => ((await isPlatformAdmin(tx)) ? { value: await fn(tx, user) } : null));
+  if (!result) notFound();
+  return result.value;
+}
+
+/**
+ * Support pages (help articles, the support inbox; docs/SUPPORT.md): platform owners, admins and support staff
+ * (app.is_support_staff). Anyone else gets a 404 and the page's queries don't run.
+ */
+export async function asSupportStaff<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
+  const result = await asUser(async (tx, user) => ((await isSupportStaff(tx)) ? { value: await fn(tx, user) } : null));
   if (!result) notFound();
   return result.value;
 }

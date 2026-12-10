@@ -1,0 +1,2 @@
+ALTER TABLE "sub_accounts" ADD COLUMN "management" text DEFAULT 'managed' NOT NULL;--> statement-breakpoint
+ALTER TABLE "sub_accounts" ADD CONSTRAINT "sub_accounts_management_check" CHECK ("sub_accounts"."management" in ('managed', 'self'));

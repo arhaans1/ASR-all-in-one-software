@@ -127,7 +127,7 @@ describe("a submission stores the visitor's tracking", () => {
       landing_page_url: "https://clinic.example.com/offer?utm_source=fb&utm_medium=paid&utm_campaign=x&utm_ad_id=123&fbclid=AbC",
       initial_referrer: "https://m.facebook.com/",
       event_source_url: "https://clinic.example.com/offer",
-      visitor_id: b.jar._asr_vid, session_id: b.jar._asr_sid, event_id: tracking.event_id,
+      visitor_id: b.jar._asr_vid, first_visitor_id: b.jar._asr_vid, session_id: b.jar._asr_sid, event_id: tracking.event_id,
     });
     const [sub] = await t.admin.select({ tracking: formSubmissions.tracking }).from(formSubmissions).where(eq(formSubmissions.formId, formA));
     expect(sub!.tracking).toEqual(tracking);

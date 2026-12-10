@@ -1,4 +1,4 @@
-import { startCheckout, UserFacingError } from "@asr/core";
+import { handoffTracking, loadCheckoutHandoff, startCheckout, UserFacingError } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { ZodError } from "zod";
 import { requestOrigin } from "@/lib/actions";
@@ -31,8 +31,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
   if (tooMany(`${productId}:${ip}`)) return Response.json({ error: "Too many attempts. Please try again later." }, { status: 429 });
   try {
     const origin = await requestOrigin();
-    const result = await withService(getDatabase(), (tx) =>
-      startCheckout(
+    const result = await withService(getDatabase(), async (tx) => {
+      // Straight from a funnel's form (?asr_h on the checkout link): its contact and tracking (docs/PAYMENTS.md).
+      const handoff = await loadCheckoutHandoff(tx, body.handoff, productId).catch(() => null);
+      return startCheckout(
         tx,
         productId,
         {
@@ -43,11 +45,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
           quantity: typeof body.quantity === "number" ? body.quantity : 1,
           coupon: typeof body.coupon === "string" ? body.coupon.slice(0, 30) : "",
           back: typeof body.back === "string" ? body.back.slice(0, 200) : undefined,
-          tracking: requestTracking(request, body.tracking),
+          tracking: handoffTracking(handoff, requestTracking(request, body.tracking)),
+          handoff,
         },
         origin,
-      ),
-    );
+      );
+    });
     return Response.json({ url: result.url, ...("razorpay" in result && result.razorpay ? { razorpay: result.razorpay } : {}) });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });

@@ -55,6 +55,9 @@ visitor's dark-mode phone can't turn labels white on a white card.
   the style (or the page, below).
 - **Font** (any Google font, loaded from Google Fonts), **corners** (0–40 px) and **button shadow** (none, soft,
   strong, or lengths and colours).
+- **Button gradient** (`buttonGradient`, a second colour: the button fades from its background to it) and **heading
+  font** (`headingFont`, for the form's title and step headings). A funnel's look sets both (docs/FUNNELS.md "Funnel
+  theme"); with Match page the page's gradient is used unless the form has its own button colour.
 - **Match page**: take the look of the page the form is on. On our section pages and funnels: the page's theme
   (light or dark, the brand colour on the button, serif if the page is serif). On HTML pages and outside sites, the
   forms script reads the page's computed styles (background, heading colour, font, and the main button's colours,
@@ -63,11 +66,12 @@ visitor's dark-mode phone can't turn labels white on a white card.
   Funnel template forms, and MCP `create_form` with a `funnel_id`, start with Match page on.
 - The theme becomes CSS scoped to the form (`formThemeCss`, inside `:where()` so it's as weak as one class): the
   form's **Custom CSS** comes after it and still wins.
-- The pop-up box (forms.js and funnel pop-ups) takes the form's background and text colour and fits the form's height.
+- The pop-up box (forms.js and funnel pop-ups) takes the form's background, text colour, heading font and corners
+  (a little rounder than the inputs) and fits the form's height.
 
 MCP: `create_form` / `update_form` take `settings.theme` (`preset`, `match_page`, `background`, `card`, `text`,
 `input_bg`, `input_border`, `input_text`, `button_bg`, `button_text`, `button_border`, `button_shadow`, `font`,
-`radius`); only the keys given change and `null` clears one. Bad values are refused with a message.
+`radius`; the funnel look also sets `buttonGradient` and `headingFont`); only the keys given change and `null` clears one. Bad values are refused with a message.
 
 Decided, not deferred:
 - **No file uploads on public forms, ever.** Signed-out visitors never write to Storage.
@@ -240,7 +244,11 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
     phone the blur comes in the middle of the tap, and a line shown right then would push the consent box
     down so the tap missed it (the box stayed unticked and Submit stayed off). The form notes each pointer
     press; a check that blurs within 800 ms shows its result after the next click (or 500 ms).
-- **While a check is running or has failed:** Next and Submit stay disabled.
+- **After a check failed:** Next and Submit stay disabled until the field is fixed.
+- **While a check is running:** Next and Submit stay on. A click waits for the running check (the same
+  request, not a second one) and then carries on, or shows the error. (They used to turn off as the check
+  started; a click already on its way, such as the one right after ticking the consent box, then landed on a
+  disabled button and was lost, so the visitor stayed on the page.)
 - **Clicking Next or Submit on an unchecked field:** the field is checked first.
 - **On submit:** the server runs every check again (`checkLeads` in `submitForm`), so a script
   that skips the page gets the same answer.
@@ -333,6 +341,11 @@ module like the page.
 - With no email match, it updates the contact with the same phone number, unless that contact has another email (two people sharing a phone, such as family members, stay two contacts; contacts without an email, like imported or WhatsApp ones, still match). Numbers are compared by their digits (the last 10, or the whole number when shorter), so `+91 98765 43210`, `098765-43210` and `9876543210` match. When several contacts match, the one with the exact same text wins, then the oldest.
 - Otherwise it creates a new contact.
 - Bookings, checkouts, webinar registrations and inbound messages use the same rule (`app.match_contact`).
+- What the person typed wins (0848). A form's name replaces the contact's first **and** last name, so "Asr" over
+  "Asr Srivastv" leaves no last name; the phone is replaced too. A form without a name field leaves the name alone.
+  The same goes for the two-step form's first step and website (HTML) page forms. Bookings, chats, inbound messages
+  and checkouts only fill in what's missing (`app.upsert_public_contact`, its `p_replace_name` argument). A checkout
+  handed off from the form (`checkout_handoff`) is prefilled with the contact's name, so the order gets the name too.
 
 A form with one name field and no **Last name** field (the popup / funnel opt-in's "Name") takes full
 names: "Priya Sharma" is saved as first name "Priya", last name "Sharma", as website (HTML) forms do.
@@ -341,7 +354,7 @@ names: "Priya Sharma" is saved as first name "Priya", last name "Sharma", as web
 Every form, popup and website-page form saves where the lead came from. Nothing to set up per form:
 the form builder shows a locked row "Tracking fields are captured automatically".
 
-- **Fields** (`packages/core/src/tracking-fields.ts`, 42 of them): seeded as system, read-only custom
+- **Fields** (`packages/core/src/tracking-fields.ts`, 43 of them): seeded as system, read-only custom
   fields in the **Tracking details** group of every client account (`app.seed_tracking_fields`, run for
   new accounts by `app.seed_sub_account_field_groups` and backfilled once). A field someone had made
   with the same key (say `utm_source`) is adopted, keeping its values.
@@ -349,12 +362,15 @@ the form builder shows a locked row "Tracking fields are captured automatically"
     `utm_campaign_id`, `utm_adset`, `utm_adset_id`, `utm_ad`, `utm_ad_id`, `placement`, `device`,
     `fbclid`, `gclid`, `msclkid`, and a `first_…` copy of each.
   - Meta: `fbc`, `fbp`. Visit: `landing_page_url`, `event_source_url`, `initial_referrer`,
-    `visitor_id`, `session_id`, `user_agent`, `ip_address`, `event_id`.
+    `visitor_id`, `first_visitor_id`, `session_id`, `user_agent`, `ip_address`, `event_id`.
 - **Write rules** (`app.apply_contact_tracking`):
   - A touch is atomic. When a submission carries any touch key, the contact's whole latest touch is
     replaced, so a Google visit never keeps the term or fbclid of an earlier Facebook ad.
-  - `first_…`, `landing_page_url`, `initial_referrer` and `visitor_id` are written once, never changed.
-  - The rest (`fbc`, `fbp`, IP, browser, event id…) take the newest non-empty value. An empty value
+  - `first_…` (including `first_visitor_id`), `landing_page_url` and `initial_referrer` are written once, never
+    changed.
+  - The rest (`fbc`, `fbp`, `visitor_id`, session, IP, browser, event id…) take the newest non-empty value. Since 0848
+    `visitor_id` is the latest browser's id like the session id; the database copies the first one it gets into
+    `first_visitor_id` (and, for contacts saved before 0848, the stored one, which was the first). An empty value
     never blanks a field.
   - Values are checked and dropped (never cut) when empty, `null`/`undefined`, a template left
     unfilled (`{{…}}`), too long or malformed. `fbc` must look like `fb.1.<ms>.<fbclid>`.
@@ -376,8 +392,12 @@ the form builder shows a locked row "Tracking fields are captured automatically"
   - It passes the fields to the page in the `x-asr-trk` request header (any copy sent by the visitor
     is removed). Pages put them in `window.asrTracking`; website (HTML) pages also get hidden inputs
     added to their forms, without touching inputs the author filled.
-  - The submit routes add the IP (`x-forwarded-for`) and browser from the request, never from the
-    form, and make an `event_id` (returned to the page for T7's browser events).
+  - The submit routes add the IP and browser from the request, never from the form, and make an
+    `event_id` (returned to the page for T7's browser events). The IP is `cf-connecting-ip` first (client
+    domains behind Cloudflare), then `x-real-ip`, then the first `x-forwarded-for`.
+  - A first visit with no referrer from another site saves `initial_referrer` as `direct`.
+  - Pop-ups and embeds (`asr_parent=1`) keep the parent page as `event_source_url` and page, and forms.js's
+    own parameters (`asr_trk`, `asr_style`, `asr_parent`, `asr_popup`) are removed from every stored address.
   - An embedded form on another site only sees its own address and the parent's referrer.
 - **Other places a lead converts** (T5) send the same tracking, and the server adds the IP and browser:
   - Webinar registration (`/w/<id>`): kept on `webinar_registrations.tracking`, contact updated now.
@@ -419,8 +439,25 @@ else. Set it in three places; per field, the first one that has a value wins:
 A price of digits is shown as rupees (`1999` → `₹1,999`); anything else is shown as written. The kicker appears by
 default once there is an image or a price; an empty kicker hides it. The header takes the form's background, text colour
 and font (or the page's, with Match page), so the pop-up box is one colour with no white frame. The image scales down
-(from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. Code: `packages/core/src/popup-header.ts`
+(from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. On other sites forms.js draws the header in the
+form's Google font without a connection to Google and without pulling more of the page's own font files: if the page
+has that family upright and loaded (our self-hosted pages keep every basic Latin letter when they have pop-ups), the
+header uses it; otherwise it loads one subset, `/api/font/css?h=<Google stylesheet>&t=<the header's other characters>`
+(basic Latin plus those characters, files from `/api/font`). When the page has the family only in other styles (say
+italic), that copy is named `"<family> asr"` (`&as=1`) so the page's own text never switches to it. The header sets its
+own font style, weight, capitals and letter spacing, so a page's `h2` / `p` rules (an italic heading style) don't
+restyle it or pull italic font files. The light form and light section pages add no Google `<link>` for a form's theme
+fonts (`FormFontLinks`, `components/forms/font-links.ts`): those come with the document, from this site. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
+
+## Phone country
+
+Phone fields start on a country the visitor can change. In order: the form's own **phone country** (`phoneCountry`,
+two letters, MCP `create_form` / `update_form` `phone_country`; null clears it), else the client account's country
+from its time zone (`countryFromTimeZone`: Asia/Kolkata → India; `accountPhoneCountry` reads it with
+`app.account_time_zones`), else the visitor's country from the hosting header, else India. This applies to the hosted
+form and pop-ups (`/f/<form>`, also inside forms.js), forms on pages, the checkout's phone field, and the booking
+page (the calendar's time zone). Zones that name no country (UTC) fall through to the visitor's.
 
 ## QR codes
 

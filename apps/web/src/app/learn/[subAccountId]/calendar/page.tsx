@@ -1,8 +1,8 @@
 import { googleCalendarLink, isEventLink, studentEvents } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { CalendarDays, Download, MapPin, Video } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar", robots: { index: false } };
@@ -11,7 +11,7 @@ export const metadata = { title: "Calendar", robots: { index: false } };
 export default async function Calendar({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId: sub } = await params;
   const { contactId, home, color } = await requirePortal(sub);
-  const { timezone, events } = await withService(getDatabase(), (tx) => studentEvents(tx, sub, contactId));
+  const { timezone, events } = await portalTx((tx) => studentEvents(tx, sub, contactId));
   const day = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: timezone });
   const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone });
   const zone = new Intl.DateTimeFormat("en-IN", { timeZoneName: "short", timeZone: timezone }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? timezone;

@@ -8,6 +8,16 @@ the choices it left open and the changes agreed since.
 **Guiding rule: spend as little as possible until paying users justify it.** Prefer free tiers,
 open-source tools we can self-host later, and designs where usage costs land on the client.
 
+**Region:** the database (Supabase) is in Singapore (ap-southeast-1), so the app's functions run there too:
+`"regions": ["sin1"]` in `vercel.json` (also set in the Vercel dashboard). A function anywhere else pays a
+Pacific round trip (~200 ms) on every query. Don't set `preferredRegion` on a route to anything else.
+
+**Speed:** every database round trip counts, so a page loads its data in one `asUser` transaction with independent
+reads in `Promise.all`, and screens that switch often (the Library's tabs and folders) switch in the browser: a small
+JSON route plus a client cache, loaded ahead on hover, never a full page request. Long lists are paged (the Library:
+100 files, keyset cursor). `apps/e2e/perf/pages.perf.ts` measures pages with the database made far away by
+`scripts/perf/latency-proxy.py`; run it before and after a speed change.
+
 ## Who's who
 
 ```
@@ -81,13 +91,15 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - Opt-in per person: menu → **Two-step sign-in** (`/account/security`) adds an authenticator app
   (Supabase Auth MFA, TOTP: QR code or key, then a first code). Several devices can be added.
   Supabase keeps the secret; we never see or store it. Nothing changes for people who don't add one.
-- The proxy enforces it on every signed-in, non-public request: when the session is password-level
-  (`aal` claim not `aal2`), it asks the database `app.mfa_required()` (reads `auth.mfa_factors` for the
-  caller, so an edited session cookie can't hide a factor) and sends people who have one to `/auth/mfa`
-  (keeping `next`, e.g. an AI app's OAuth consent); API routes answer 401. Sessions of people without a factor
-  are remembered for 30 seconds per server instance, so most requests don't ask (per session, so a new
-  sign-in right after adding an authenticator still asks). Password sign-in goes straight to the code page
-  when the new session needs one. `/auth/*` and `/login` stay open (code page, sign-out, links).
+- Every page, server action and API route that shows or changes account data checks it through `requireRealUser()`
+  (`apps/web/src/lib/session.ts`, which `requireUser`, `asUser` and the other helpers go through), next to the
+  database: when the session is password-level (`aal` claim not `aal2`), it asks `app.mfa_required()` (reads
+  `auth.mfa_factors` for the caller, so an edited session cookie can't hide a factor) and sends people who have one
+  to `/auth/mfa`. Sessions of people without a factor are remembered for a minute per server instance (per session,
+  so a new sign-in right after adding an authenticator still asks). Password sign-in goes straight to the code page,
+  keeping `next` (e.g. an AI app's OAuth consent), when the new session needs one. `/auth/*` and `/login` don't use
+  these helpers (code page, sign-out, links). The proxy used to make this check, but it runs at the edge near each
+  visitor, so it cost a database round trip to Singapore on most clicks.
 - The code page confirms with `challengeAndVerify`; the session becomes `aal2`. A password reset that
   Supabase refuses at `aal1` sends the person to the code page first.
 - Not covered: the MCP endpoint and webhooks (their own keys and tokens), and Supabase's own APIs with a
