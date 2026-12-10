@@ -23,6 +23,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     savePageTrackingCode: async (_tx: unknown, _s: string, id: string, c: { headCode: string; bodyCode: string }) => void calls.push(`code:${id}:${c.headCode}|${c.bodyCode}`),
     getFunnel: async () => ({ name: "Spring class", steps: [{ pageId: "p1", name: "Opt-in", slug: "home" }, { pageId: null, name: "Checkout", slug: null }], forms: [{ id: "f1", name: "Popup" }], workflows: [] }),
     deleteFunnel: async (_tx: unknown, _s: string, id: string) => void calls.push(`deleteFunnel:${id}`),
+    deleteFunnelWithParts: async (_tx: unknown, _s: string, id: string, o: { parts?: boolean }) => (
+      calls.push(`deleteFunnelWithParts:${id}:${o.parts}`), { deleted: true, id, removed: { automations: 1, forms: 1, pages: 1, productArchived: true } }
+    ),
     listAbTests: async (_tx: unknown, _s: string, pageId: string) => [{ ...TEST, pageId }],
     abTestResults: async () => ({ a: { visitors: 200, optIns: 20, bookings: 0, buyers: 0, revenue: {} }, b: { visitors: 200, optIns: 40, bookings: 0, buyers: 0, revenue: {} } }),
     duplicatePageAsVariant: async () => (calls.push("variant"), { id: "v9", slug: "home-b" }),
@@ -91,6 +94,9 @@ describe("MCP page and funnel management tools", () => {
     expect(calls).toEqual(["deleteFunnel:f1"]);
     expect(out.kept.pages).toEqual([{ id: "p1", name: "Opt-in", slug: "home" }]);
     expect(out.kept.forms).toEqual([{ id: "f1", name: "Popup" }]);
+    // delete_parts: its automations, forms and pages go too, and its own product (Paid VSL) is archived.
+    expect(await setup()("delete_funnel", { funnel_id: "f1", delete_parts: true })).toMatchObject({ removed: { automations: 1, forms: 1, pages: 1, productArchived: true } });
+    expect(calls).toEqual(["deleteFunnel:f1", "deleteFunnelWithParts:f1:true"]);
   });
 
   it("runs a split test end to end: start with a copy, read results, change it, end it promoting B", async () => {

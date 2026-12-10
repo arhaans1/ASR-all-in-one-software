@@ -1,11 +1,11 @@
 import { safeHref, studentMembers } from "@asr/core";
 import Link from "next/link";
-import { getDatabase, withService } from "@asr/db";
 import { Search } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Members", robots: { index: false } };
@@ -16,7 +16,7 @@ export default async function Members({ params, searchParams }: { params: Promis
   const { subAccountId: sub } = await params;
   const portal = await requirePortal(sub);
   const q = typeof (await searchParams).q === "string" ? (await searchParams).q!.trim().slice(0, 60) : "";
-  const dir = await withService(getDatabase(), (tx) => studentMembers(tx, sub, portal.contactId, q || null));
+  const dir = await portalTx((tx) => studentMembers(tx, sub, portal.contactId, q || null));
   // Member chat is on: each member gets a Message button.
   const chatOn = portal.home.unread_chats != null;
   return (

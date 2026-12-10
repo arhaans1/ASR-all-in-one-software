@@ -1,5 +1,5 @@
 {
-  "id": "81b1ec5d-c1bd-4ba5-9e2b-20abcb5989a0",
+  "id": "db2b0d4f-81a0-4116-b471-43d446b1c3a7",
   "prevId": "57d01b81-c6b7-4d4f-90df-7dc775587d6e",
   "version": "7",
   "dialect": "postgresql",
@@ -1221,6 +1221,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "management": {
+          "name": "management",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'managed'"
+        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -1319,6 +1326,10 @@
         "sub_accounts_status_check": {
           "name": "sub_accounts_status_check",
           "value": "\"sub_accounts\".\"status\" in ('active', 'suspended')"
+        },
+        "sub_accounts_management_check": {
+          "name": "sub_accounts_management_check",
+          "value": "\"sub_accounts\".\"management\" in ('managed', 'self')"
         },
         "sub_accounts_funnel_type_check": {
           "name": "sub_accounts_funnel_type_check",
@@ -31611,224 +31622,6 @@
         "social_identities_name_check": {
           "name": "social_identities_name_check",
           "value": "(\"social_identities\".\"name\" is null or char_length(\"social_identities\".\"name\") <= 200) and (\"social_identities\".\"username\" is null or char_length(\"social_identities\".\"username\") <= 100)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.social_leads": {
-      "name": "social_leads",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "leadgen_id": {
-          "name": "leadgen_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "form_id": {
-          "name": "form_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "form_name": {
-          "name": "form_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "page_id": {
-          "name": "page_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ad_id": {
-          "name": "ad_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ad_name": {
-          "name": "ad_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "campaign_name": {
-          "name": "campaign_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fields": {
-          "name": "fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "submitted_at": {
-          "name": "submitted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "social_leads_contact_idx": {
-          "name": "social_leads_contact_idx",
-          "columns": [
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "submitted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "social_leads_form_idx": {
-          "name": "social_leads_form_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "form_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "social_leads_sub_account_fk": {
-          "name": "social_leads_sub_account_fk",
-          "tableFrom": "social_leads",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "social_leads_account_fk": {
-          "name": "social_leads_account_fk",
-          "tableFrom": "social_leads",
-          "tableTo": "social_accounts",
-          "columnsFrom": [
-            "account_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "social_leads_contact_fk": {
-          "name": "social_leads_contact_fk",
-          "tableFrom": "social_leads",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "social_leads_account_leadgen_key": {
-          "name": "social_leads_account_leadgen_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "account_id",
-            "leadgen_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "social_leads_ids_check": {
-          "name": "social_leads_ids_check",
-          "value": "\"social_leads\".\"leadgen_id\" ~ '^[0-9]{1,30}$' and \"social_leads\".\"form_id\" ~ '^[0-9]{1,30}$' and \"social_leads\".\"page_id\" ~ '^[0-9]{1,30}$' and (\"social_leads\".\"ad_id\" is null or \"social_leads\".\"ad_id\" ~ '^[0-9]{1,30}$')"
-        },
-        "social_leads_names_check": {
-          "name": "social_leads_names_check",
-          "value": "coalesce(char_length(\"social_leads\".\"form_name\"), 0) <= 300 and coalesce(char_length(\"social_leads\".\"ad_name\"), 0) <= 300 and coalesce(char_length(\"social_leads\".\"campaign_name\"), 0) <= 300"
-        },
-        "social_leads_fields_check": {
-          "name": "social_leads_fields_check",
-          "value": "jsonb_typeof(\"social_leads\".\"fields\") = 'array' and pg_column_size(\"social_leads\".\"fields\") <= 60000"
         }
       },
       "isRLSEnabled": false

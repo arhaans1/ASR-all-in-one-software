@@ -5,6 +5,7 @@ import {
   createCoupon,
   createProduct,
   disconnectPaymentAccount,
+  PAYMENT_PROVIDERS,
   processPlanChange,
   processRefund,
   processSubscriptionCancel,
@@ -39,13 +40,20 @@ const path = (subAccountId: string) => `/s/${subAccountId}/payments`;
 export async function connectAccountAction(subAccountId: string, provider: ProviderKey, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "payments");
+    const secret = formText(form, "secret");
+    const webhookSecret = formText(form, "webhookSecret") || undefined;
+    const mode = formText(form, "mode") as "test" | "live";
     const input =
       provider === "razorpay"
-        ? { provider, publicKey: formText(form, "publicKey"), secret: formText(form, "secret"), webhookSecret: formText(form, "webhookSecret") || undefined }
-        : { provider, secret: formText(form, "secret"), webhookSecret: formText(form, "webhookSecret") || undefined };
+        ? { provider, publicKey: formText(form, "publicKey"), secret, webhookSecret }
+        : provider === "stripe"
+          ? { provider, secret, webhookSecret }
+          : provider === "instamojo"
+            ? { provider, mode, publicKey: formText(form, "publicKey"), secret, webhookSecret: webhookSecret ?? "" }
+            : { provider, mode, publicKey: formText(form, "publicKey"), secret };
     await asUser((tx) => connectPaymentAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input));
     revalidatePath(path(subAccountId));
-    return { message: `${provider === "razorpay" ? "Razorpay" : "Stripe"} connected.` };
+    return { message: `${PAYMENT_PROVIDERS[provider] ?? provider} connected.` };
   });
 }
 

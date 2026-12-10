@@ -32,7 +32,7 @@ export default async function HomePage() {
       {closed ? (
         <EmptyState icon={Inbox} title="This account was closed">
           The agency or client account you used to sign in to was deleted, so there&apos;s nothing to open right now. If that&apos;s a mistake, ask your agency (or
-          platform support) to restore it within 30 days.
+          platform support) to restore it within 7 days.
         </EmptyState>
       ) : agencySignupAllowed() ? (
         <Card className="max-w-md">

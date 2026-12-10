@@ -1,5 +1,4 @@
 import { communityPost, studentPolls } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { ArrowLeft, Heart } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,6 +10,7 @@ import { PortalPoll } from "../../../../_ui/poll";
 import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -19,9 +19,9 @@ const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 export default async function MemberPost({ params }: { params: Promise<{ subAccountId: string; communityId: string; postId: string }> }) {
   const { subAccountId, communityId, postId } = await params;
   const { contactId, home, space, color } = await requirePortal(subAccountId);
-  const post = await withService(getDatabase(), (tx) => communityPost(tx, subAccountId, contactId, postId));
+  const post = await portalTx((tx) => communityPost(tx, subAccountId, contactId, postId));
   if (!post || post.community_id !== communityId) notFound();
-  const poll = (await withService(getDatabase(), (tx) => studentPolls(tx, subAccountId, contactId, [post.id]))).get(post.id);
+  const poll = (await portalTx((tx) => studentPolls(tx, subAccountId, contactId, [post.id]))).get(post.id);
   const general = space.general?.id === communityId;
   const back = general ? `/learn/${subAccountId}` : `/learn/${subAccountId}/groups/${communityId}`;
   const badge = (team: boolean) => (team ? <span className="rounded bg-black px-1.5 py-0.5 text-[10px] font-semibold text-white">TEAM</span> : null);

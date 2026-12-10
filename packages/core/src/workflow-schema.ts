@@ -562,7 +562,11 @@ const simpleSteps = [
   }),
   /** Registers the contact for a webinar's next session (live: its start time), so they get a room link and attendance is tracked. */
   z.object({ id, type: z.literal("register_webinar"), webinarId: z.string().min(1, "Choose a webinar") }),
-  /** Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). */
+  /**
+   * Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). `forwardOnly` (on
+   * unless turned off, 0852): a deal already in a later stage stays there (a buyer who registers again isn't pulled
+   * back); a lost deal always moves. `markWon`: the deal is marked won as it moves.
+   */
   z.object({
     id,
     type: z.literal("move_opportunity"),
@@ -570,6 +574,8 @@ const simpleSteps = [
     stageId: z.string().min(1, "Choose a stage"),
     createIfMissing: z.boolean().default(true),
     title: z.string().trim().max(200).default("{{contact.name}}"),
+    forwardOnly: z.boolean().default(true),
+    markWon: z.boolean().default(false),
   }),
   /** Deletes the contact's latest deal in a pipeline ("" = any), or all of them (up to 50); `openOnly` = open deals only. */
   z.object({
@@ -993,7 +999,7 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "drip":
       return { id: stepId, type, batchSize: 50, every: 1, unit: "hours" };
     case "move_opportunity":
-      return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
+      return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}", forwardOnly: true, markWon: false };
     case "set_opportunity_status":
       return { id: stepId, type, pipelineId: "", status: "won", lostReason: "" };
     case "remove_opportunity":
@@ -1136,7 +1142,7 @@ export function describeStep(s: WorkflowStep): string {
     case "wait_until":
       return `Wait until ${WAIT_UNTIL[s.condition]}${s.condition === "has_tag" ? ` “${s.tag}”` : ""} (at most ${s.amount} ${s.amount === 1 ? s.unit.slice(0, -1) : s.unit})`;
     case "move_opportunity":
-      return "Move deal to a stage";
+      return `Move deal to a stage${s.forwardOnly ? " (only forward)" : ""}${s.markWon ? " and mark it won" : ""}`;
     case "set_opportunity_status":
       return `Mark deal ${OPPORTUNITY_STATUS_WORDS[s.status]}`;
     case "remove_opportunity":

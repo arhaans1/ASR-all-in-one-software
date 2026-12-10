@@ -51,9 +51,9 @@ test("member chat: the team turns it on; one member messages another from Member
   const threadA = a.getByRole("list", { name: "Messages with Ravi S" });
   await expect(threadA.locator('[data-chat-message="mine"]').getByText("Hi Ravi, want to study together this week?")).toBeVisible();
 
-  // B was emailed, without the message text.
+  // B was emailed, without the message text (besides the invite to the portal sent when the team added them).
   const mails = await db`select m.body from messages m join conversations c on c.id = m.conversation_id join contacts k on k.id = c.contact_id
-    where k.sub_account_id = ${subAccountId} and lower(k.email) = ${emailB} and m.direction = 'outbound'`;
+    where k.sub_account_id = ${subAccountId} and lower(k.email) = ${emailB} and m.direction = 'outbound' and m.body not like '%has given you access to%'`;
   expect(mails.length).toBe(1);
   expect(String(mails[0]!.body)).not.toContain("study together");
 

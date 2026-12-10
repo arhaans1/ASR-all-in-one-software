@@ -284,5 +284,8 @@ export const mediaAssets = pgTable(
     index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),
     index("media_assets_job_idx").on(t.jobId),
     index("media_assets_folder_idx").on(t.subAccountId, t.folderId),
+    // The Library's file lists: a folder's live files, newest first, paged by (created_at, id). NULLS FIRST is what
+    // ORDER BY ... DESC means, so the index order serves the sort (with NULLS LAST Postgres would sort every row).
+    index("media_assets_live_folder_idx").on(t.subAccountId, t.folderId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()).where(sql`${t.deletedAt} is null`),
   ],
 );

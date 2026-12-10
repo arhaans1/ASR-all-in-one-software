@@ -1,8 +1,10 @@
-import { courseEnrollments, withService, withUser, type UserTx } from "@asr/db";
+import { courseEnrollments, withService, withServiceRolledBack, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addDomain,
   addLesson,
   addModule,
   connectEmailChannel,
@@ -16,12 +18,17 @@ import {
   listCourses,
   listStudents,
   moveItem,
+  portalLinkMessage,
+  portalOrigin,
+  portalTarget,
   runDueWorkflows,
   saveWorkflow,
   sendStudentLink,
   setEnrollmentStatus,
   setLessonDone,
   setWorkflowStatus,
+  PREVIEW_TTL,
+  signStudentPreviewToken,
   signStudentToken,
   studentCourse,
   studentHome,
@@ -29,6 +36,7 @@ import {
   updateCourse,
   updateLesson,
   updateModule,
+  verifyStudentPreviewToken,
   verifyStudentToken,
   videoEmbed,
   type MailMessage,
@@ -44,7 +52,7 @@ let subAccountId: string;
 const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
 const server = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
 const mails: MailMessage[] = [];
-const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: "<x>" }) });
+const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: `<m${mails.length}>` }) });
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -69,6 +77,15 @@ describe("courses", () => {
     expect(videoEmbed("http://insecure.example.com/x")).toBeNull();
   });
 
+  it("portal links go to the account's live domain, else the app's address", async () => {
+    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://app.test");
+    const d = await as(owner, (tx) => addDomain(tx, { agencyId, subAccountId }, "learn.letsconceive.test"));
+    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://app.test"); // pending
+    await t.admin.execute(sql`update domains set status = 'active' where id = ${d.id}`);
+    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://learn.letsconceive.test");
+    await t.admin.execute(sql`delete from domains where id = ${d.id}`);
+  });
+
   it("builds a course, enrolls students, and the portal shows only what's unlocked", async () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const courseId = await as(owner, (tx) => createCourse(tx, scope, "Conceive Naturally"));
@@ -87,18 +104,43 @@ describe("courses", () => {
     expect((await as(owner, (tx) => getCourse(tx, subAccountId, courseId)))!.modules[0]!.lessons.map((l) => l.title)).toEqual(["Start here", "Welcome"]);
 
     const contactId = await as(owner, (tx) => enrollByEmail(tx, scope, courseId, { email: "Priya@Example.com", name: "Priya Shah" }));
-    // Draft courses don't show in the portal; the sign-in link isn't sent.
-    await server((tx) => sendStudentLink(tx, subAccountId, "priya@example.com", "https://app.test", { transport }));
+    // Draft courses don't show in the portal; the sign-in link isn't sent, and the team is told why.
+    expect(await server((tx) => sendStudentLink(tx, subAccountId, "priya@example.com", "https://app.test", { transport }))).toBe("no_access");
     expect(mails).toHaveLength(0);
+    expect(await as(owner, (tx) => portalTarget(tx, subAccountId, { courseId }))).toEqual({ name: "Conceive Naturally", problem: expect.stringMatching(/"Conceive Naturally" is a draft/) });
+    expect(portalLinkMessage("no_access", "It's a draft.", true)).toBe("Added, but no email was sent: It's a draft.");
     await as(owner, (tx) => updateCourse(tx, subAccountId, courseId, { title: "Conceive Naturally", description: "", coverImageUrl: "", status: "published" }));
-    await server((tx) => sendStudentLink(tx, subAccountId, "nobody@example.com", "https://app.test", { transport }));
-    expect(mails).toHaveLength(0); // unknown email: nothing sent, same response
-    await server((tx) => sendStudentLink(tx, subAccountId, "PRIYA@example.com", "https://app.test", { transport }));
+    expect(await as(owner, (tx) => portalTarget(tx, subAccountId, { courseId }))).toEqual({ name: "Conceive Naturally", problem: null });
+    expect(await server((tx) => sendStudentLink(tx, subAccountId, "nobody@example.com", "https://app.test", { transport }))).toBe("no_access");
+    expect(await server((tx) => sendStudentLink(tx, subAccountId, "not an email", "https://app.test", { transport }))).toBe("invalid");
+    expect(mails).toHaveLength(0); // unknown email: nothing sent
+    // The team's invitation: a welcome email whose link works for 7 days.
+    expect(await server((tx) => sendStudentLink(tx, subAccountId, "priya@example.com", "https://app.test", { transport }, { invite: "Conceive Naturally" }))).toBe("sent");
+    expect(mails.at(-1)).toMatchObject({ to: "priya@example.com", subject: "You now have access to Conceive Naturally" });
+    expect(mails.at(-1)!.text).toContain("Lets Conceive has given you access to Conceive Naturally");
+    expect(mails.at(-1)!.text).toContain(`sign in any time at https://app.test/learn/${subAccountId}`);
+    const inviteToken = mails.at(-1)!.text.match(/\/access\/(\S+)/)![1]!;
+    expect(verifyStudentToken(inviteToken, subAccountId)).toBe(contactId);
+    expect(await server((tx) => sendStudentLink(tx, subAccountId, "PRIYA@example.com", "https://app.test", { transport }))).toBe("sent");
     expect(mails.at(-1)!.to).toBe("priya@example.com");
+    expect(mails.at(-1)!.subject).toBe("Your sign-in link for Lets Conceive");
     const token = mails.at(-1)!.text.match(/\/access\/(\S+)/)![1]!;
     expect(verifyStudentToken(token, subAccountId)).toBe(contactId);
     expect(verifyStudentToken(token, "00000000-0000-4000-8000-000000000000")).toBeNull();
     expect(verifyStudentToken(signStudentToken(subAccountId, contactId, -1000), subAccountId)).toBeNull();
+    // "Preview as member": its own token, which never works as a session (nor a session as a preview).
+    const preview = signStudentPreviewToken(subAccountId, contactId, PREVIEW_TTL);
+    expect(verifyStudentPreviewToken(preview, subAccountId)).toBe(contactId);
+    expect(verifyStudentToken(preview, subAccountId)).toBeNull();
+    expect(verifyStudentPreviewToken(token, subAccountId)).toBeNull();
+    expect(verifyStudentPreviewToken(`preview.${token}`, subAccountId)).toBeNull();
+    expect(verifyStudentPreviewToken(preview, "00000000-0000-4000-8000-000000000000")).toBeNull();
+    expect(verifyStudentPreviewToken(signStudentPreviewToken(subAccountId, contactId, -1000), subAccountId)).toBeNull();
+    // A preview's reads leave nothing behind (student_course records last seen).
+    const seen = async () => (await t.admin.execute<{ s: string | null }>(sql`select last_seen_at::text as s from course_enrollments where contact_id = ${contactId}`))[0]!.s;
+    const before = await seen();
+    expect(await withServiceRolledBack(t.admin, (tx) => studentCourse(tx, subAccountId, contactId, courseId))).toMatchObject({ title: "Conceive Naturally" });
+    expect(await seen()).toBe(before);
 
     const home = (await server((tx) => studentHome(tx, subAccountId, contactId)))!;
     expect(home).toMatchObject({ business_name: "Lets Conceive", courses: [{ title: "Conceive Naturally", lessons: 3, completed: 0 }] });

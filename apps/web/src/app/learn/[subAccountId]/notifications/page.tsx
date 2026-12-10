@@ -1,9 +1,9 @@
 import { markNotificationsRead, notificationHref, studentNotifications, type StudentNotification } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, Megaphone, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Notifications", robots: { index: false } };
@@ -40,9 +40,8 @@ function ago(iso: string) {
 export default async function Notifications({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId: sub } = await params;
   const { contactId, home, color } = await requirePortal(sub);
-  const db = getDatabase();
-  const list = await withService(db, (tx) => studentNotifications(tx, sub, contactId));
-  if (list.unread) await withService(db, (tx) => markNotificationsRead(tx, sub, contactId));
+  const list = await portalTx((tx) => studentNotifications(tx, sub, contactId));
+  if (list.unread) await portalTx((tx) => markNotificationsRead(tx, sub, contactId));
   const seen = list.seen_at ? new Date(list.seen_at).getTime() : 0;
   return (
     <PortalShell sub={sub} tab="community" home={{ ...home, unread_notifications: 0 }}>
