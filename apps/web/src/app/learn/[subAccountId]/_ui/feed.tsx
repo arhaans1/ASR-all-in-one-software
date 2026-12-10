@@ -1,5 +1,4 @@
 import { studentPendingPosts, studentPolls, type CommunityFeed } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { Heart, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -8,6 +7,7 @@ import { MemberImageField } from "./image-field";
 import { PortalPoll } from "./poll";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { portalTx } from "@/lib/learn";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -17,7 +17,7 @@ const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
  */
 export async function Feed({ sub, contactId, feed, base, channel, color }: { sub: string; contactId: string; feed: CommunityFeed; base: string; channel: string | null; color: string }) {
   const communityId = feed.community.id;
-  const [polls, pending] = await withService(getDatabase(), async (tx) => [
+  const [polls, pending] = await portalTx(async (tx) => [
     await studentPolls(tx, sub, contactId, feed.posts.map((p) => p.id)),
     await studentPendingPosts(tx, sub, contactId, communityId),
   ] as const);

@@ -1,6 +1,5 @@
 import { formatMoney, levelFor, priceLabel, studentDocuments, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
 import { KIND_LABEL } from "@asr/core/document-math";
-import { getDatabase, withService } from "@asr/db";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../_ui/load";
@@ -9,6 +8,7 @@ import { PortalShell } from "../_ui/shell";
 import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
 import { saveProfileAction } from "../actions";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My account", robots: { index: false } };
@@ -35,7 +35,7 @@ function docState(d: StudentDocument): { text: string; todo: boolean; late?: boo
 export default async function LearnAccount({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const { contactId, home, color } = await requirePortal(subAccountId);
-  const { subs, profile, docs } = await withService(getDatabase(), async (tx) => ({
+  const { subs, profile, docs } = await portalTx(async (tx) => ({
     subs: await studentSubscriptions(tx, subAccountId, contactId),
     profile: await studentProfile(tx, subAccountId, contactId),
     docs: await studentDocuments(tx, subAccountId, contactId),

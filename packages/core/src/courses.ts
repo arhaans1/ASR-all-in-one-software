@@ -322,6 +322,27 @@ export function verifyStudentToken(token: string | undefined, subAccountId: stri
   return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? contactId : null;
 }
 
+/**
+ * "Preview as member": a team member's read-only look at the portal as one student (docs/COURSES.md "Preview as
+ * member"). Minted only after the team member's own read of the contact passed RLS. Five parts and its own signing
+ * prefix, so it never works as a student session (verifyStudentToken) and a session never works as a preview.
+ */
+export function signStudentPreviewToken(subAccountId: string, contactId: string, ttlMs: number, now = Date.now()) {
+  const body = `preview.${contactId}.${subAccountId}.${Math.floor((now + ttlMs) / 1000)}`;
+  return `${body}.${createHmac("sha256", portalKey()).update(`preview:${body}`).digest("base64url").slice(0, 32)}`;
+}
+
+export function verifyStudentPreviewToken(token: string | undefined, subAccountId: string, now = Date.now()): string | null {
+  const parts = (token ?? "").split(".");
+  if (parts.length !== 5 || parts[0] !== "preview") return null;
+  const [, contactId, sub, exp, sig] = parts as [string, string, string, string, string];
+  if (sub !== subAccountId || !/^[0-9a-f-]{36}$/i.test(contactId) || Number(exp) * 1000 < now) return null;
+  const expected = createHmac("sha256", portalKey()).update(`preview:preview.${contactId}.${sub}.${exp}`).digest("base64url").slice(0, 32);
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? contactId : null;
+}
+
+export const PREVIEW_TTL = 2 * 3_600_000;
+
 export const LINK_TTL = 24 * 3_600_000;
 export const SESSION_TTL = 30 * 24 * 3_600_000;
 

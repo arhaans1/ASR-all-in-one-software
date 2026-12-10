@@ -28,6 +28,20 @@ sign-in form.
 - Code: `sendStudentLink` / `portalTarget` / `portalLinkMessage` in `packages/core/src/courses.ts`,
   `apps/web/src/lib/portal-link.ts` (`emailPortalLink`).
 
+## Preview as member
+
+**Preview** on a student's row (course → Students) or a member's row (community → Members) opens the portal as that
+person sees it, on the course or community, with a bar at the bottom: "Preview as member … Nothing you do here is saved
+or sent" and **Exit preview** (back to the list). It lasts 2 hours.
+
+- Read only: the preview has its own signed cookie (`asr_learn_preview`, a 5-part token with its own signing prefix,
+  `signStudentPreviewToken`), so it never works as the student's session. While it's there, `currentStudent` returns
+  nothing, so every portal action (posting, liking, completing a lesson, quizzes, chat) does nothing; the pages read
+  through `portalTx`, which rolls the transaction back (`withServiceRolledBack`), so "last seen", notifications read and
+  the like aren't recorded.
+- Minted by `startPortalPreview` (`apps/web/src/lib/learn-preview.ts`) after the module check and the team member's own
+  read of the contact (RLS). Signing in for real ends a preview in that browser.
+
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.
 

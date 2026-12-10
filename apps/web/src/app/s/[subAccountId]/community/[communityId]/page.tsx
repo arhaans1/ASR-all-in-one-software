@@ -10,7 +10,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { PostImageField } from "./post-image-field";
-import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -295,6 +295,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <td className={`${table.td} text-muted`}>{zoneTime(m.joinedAt, ctx.subAccount.timezone, SHORT_TIME)}</td>
                     <td className={`${table.td} text-right`}>
                       <div className="flex flex-wrap items-start justify-end gap-1">
+                        {m.status === "active" ? (
+                          <form action={previewMemberAction.bind(null, subAccountId, communityId, m.contactId)}>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`Preview the portal as ${m.name}`}>Preview</SubmitButton>
+                          </form>
+                        ) : null}
                         {m.status === "active" && m.email ? (
                           <ActionForm action={memberLinkAction.bind(null, subAccountId, communityId, m.email)}>
                             <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${m.name}`}>Send sign-in link</SubmitButton>
@@ -325,7 +330,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 </ActionForm>
               </CardBody>
             </Card>
-            <Card><CardHeader title="Where members sign in" /><CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} /></CardBody></Card>
+            <Card><CardHeader title="Where members sign in" description="Preview in the list shows the portal as that member sees it." /><CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} /></CardBody></Card>
           </div>
         </div>
       ) : null}

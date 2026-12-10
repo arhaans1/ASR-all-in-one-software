@@ -1,4 +1,5 @@
-import { courseEnrollments, withService, withUser, type UserTx } from "@asr/db";
+import { courseEnrollments, withService, withServiceRolledBack, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -24,6 +25,8 @@ import {
   setEnrollmentStatus,
   setLessonDone,
   setWorkflowStatus,
+  PREVIEW_TTL,
+  signStudentPreviewToken,
   signStudentToken,
   studentCourse,
   studentHome,
@@ -31,6 +34,7 @@ import {
   updateCourse,
   updateLesson,
   updateModule,
+  verifyStudentPreviewToken,
   verifyStudentToken,
   videoEmbed,
   type MailMessage,
@@ -113,6 +117,19 @@ describe("courses", () => {
     expect(verifyStudentToken(token, subAccountId)).toBe(contactId);
     expect(verifyStudentToken(token, "00000000-0000-4000-8000-000000000000")).toBeNull();
     expect(verifyStudentToken(signStudentToken(subAccountId, contactId, -1000), subAccountId)).toBeNull();
+    // "Preview as member": its own token, which never works as a session (nor a session as a preview).
+    const preview = signStudentPreviewToken(subAccountId, contactId, PREVIEW_TTL);
+    expect(verifyStudentPreviewToken(preview, subAccountId)).toBe(contactId);
+    expect(verifyStudentToken(preview, subAccountId)).toBeNull();
+    expect(verifyStudentPreviewToken(token, subAccountId)).toBeNull();
+    expect(verifyStudentPreviewToken(`preview.${token}`, subAccountId)).toBeNull();
+    expect(verifyStudentPreviewToken(preview, "00000000-0000-4000-8000-000000000000")).toBeNull();
+    expect(verifyStudentPreviewToken(signStudentPreviewToken(subAccountId, contactId, -1000), subAccountId)).toBeNull();
+    // A preview's reads leave nothing behind (student_course records last seen).
+    const seen = async () => (await t.admin.execute<{ s: string | null }>(sql`select last_seen_at::text as s from course_enrollments where contact_id = ${contactId}`))[0]!.s;
+    const before = await seen();
+    expect(await withServiceRolledBack(t.admin, (tx) => studentCourse(tx, subAccountId, contactId, courseId))).toMatchObject({ title: "Conceive Naturally" });
+    expect(await seen()).toBe(before);
 
     const home = (await server((tx) => studentHome(tx, subAccountId, contactId)))!;
     expect(home).toMatchObject({ business_name: "Lets Conceive", courses: [{ title: "Conceive Naturally", lessons: 3, completed: 0 }] });

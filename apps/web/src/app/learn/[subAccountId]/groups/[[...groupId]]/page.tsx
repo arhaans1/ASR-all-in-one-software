@@ -1,5 +1,4 @@
 import { communityFeed, studentJoinInfo } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { Lock, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,6 +7,7 @@ import { JoinGroup } from "../../_ui/join";
 import { requirePortal } from "../../_ui/load";
 import { LOCKED_GROUP, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Groups", robots: { index: false } };
@@ -26,9 +26,9 @@ export default async function Groups({ params, searchParams }: { params: Promise
   const selected = path?.[0] ? groups.find((g) => g.id === path[0]) : (groups.find((g) => g.access) ?? groups[0]);
   if (path?.[0] && !selected) notFound();
   const ch = typeof sp.ch === "string" ? sp.ch : null;
-  const feed = selected?.access ? await withService(getDatabase(), (tx) => communityFeed(tx, sub, portal.contactId, selected.id, ch)) : null;
+  const feed = selected?.access ? await portalTx((tx) => communityFeed(tx, sub, portal.contactId, selected.id, ch)) : null;
   // A locked group without anything to buy may still be joinable (docs/COMMUNITY.md "Joining groups").
-  const join = selected && !selected.access ? await withService(getDatabase(), (tx) => studentJoinInfo(tx, sub, portal.contactId, selected.id)) : null;
+  const join = selected && !selected.access ? await portalTx((tx) => studentJoinInfo(tx, sub, portal.contactId, selected.id)) : null;
   const href = (id: string) => `/learn/${sub}/groups/${id}`;
 
   return (

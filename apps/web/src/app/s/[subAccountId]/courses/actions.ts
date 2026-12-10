@@ -29,6 +29,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { startPortalPreview } from "@/lib/learn-preview";
 import { emailPortalLink } from "@/lib/portal-link";
 import { asUser, requireModule } from "@/lib/session";
 
@@ -156,6 +157,13 @@ export async function enrollAction(sub: string, courseId: string, _: ActionState
     const r = await emailPortalLink(asUser, sub, email, { courseId }, { invite: true, origin: await requestOrigin() });
     return r.status === "sent" ? { message: r.message } : { error: r.message };
   });
+}
+
+/** "Preview" in the students list: the portal as this student sees the course, read only. */
+export async function previewStudentAction(sub: string, courseId: string, contactId: string): Promise<void> {
+  await scope(sub);
+  const origin = await requestOrigin();
+  redirect(await startPortalPreview(sub, contactId, `/c/${courseId}`, `${path(sub, courseId)}?tab=students`, origin.startsWith("https:")));
 }
 
 /** "Send sign-in link" in the students list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
