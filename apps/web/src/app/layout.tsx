@@ -19,6 +19,12 @@ const GeistMono = localFont({
   fallback: ["ui-monospace", "SFMono-Regular", "Roboto Mono", "Menlo", "Monaco", "Liberation Mono", "DejaVu Sans Mono", "Courier New", "monospace"],
 });
 
+// One time limit for every page, set here rather than on single pages. Vercel bundles pages with different
+// settings into separate functions, and a page in its own little-used function starts cold far more often
+// (Channels and Pages did on about a quarter of visits, 1-2 s each, against about 2% for the rest of the app).
+// 300 s covers the slow server actions: AI page generation and rewrites, WhatsApp Embedded Signup, prospecting.
+export const maxDuration = 300;
+
 export const metadata: Metadata = {
   title: { default: "ASR All-in-One", template: "%s · ASR All-in-One" },
   description: "CRM, pipelines and client workspaces for agencies",

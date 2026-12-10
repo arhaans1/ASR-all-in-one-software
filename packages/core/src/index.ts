@@ -222,6 +222,7 @@ export * from "./studio";
 export * from "./ai-gen";
 export * from "./gst";
 export * from "./invoice-emails";
+export * from "./payment-failures";
 export * from "./reputation";
 export * from "./social";
 export * from "./social-publish";

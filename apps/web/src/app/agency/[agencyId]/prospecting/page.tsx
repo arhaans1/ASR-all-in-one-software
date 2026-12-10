@@ -7,8 +7,6 @@ import { asUser, requireAgency } from "@/lib/session";
 import { deleteProspectAuditAction, runProspectAuditAction } from "./actions";
 
 export const metadata = { title: "Prospecting" };
-/** Reading a slow website can take a while. */
-export const maxDuration = 60;
 
 const tone = (score: number): "success" | "warning" | "danger" => (score >= 80 ? "success" : score >= 50 ? "warning" : "danger");
 

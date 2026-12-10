@@ -428,6 +428,45 @@ How each provider runs it:
   and records the first charge; `invoice.paid` records the rest. Stripe has no instalment count, so
   after the last instalment the server sets `cancel_at_period_end` on the Stripe subscription.
 
+## When a recurring payment fails
+
+Arhaan's rule, for client products (courses, communities and memberships sold on subscriptions or instalments): when an
+instalment or a renewal fails, the access it gave is **paused** until the buyer pays, the buyer is emailed a link to pay,
+and the access comes back by itself once the payment goes through. (Agency SaaS plans and ASR's billing of agencies
+have their own rule: docs/HIERARCHY.md "SaaS mode" and "Agency billing" above.)
+
+- **What counts as a failure:** Razorpay `subscription.pending` (a charge failed; Razorpay retries it) and Stripe
+  `invoice.payment_failed`. Each failed charge is recorded once in `subscription_payment_failures` (Razorpay:
+  `pending:<subscription>:<payments made>`; Stripe: the invoice id), with the amount, the provider's reason and the
+  provider's own page for paying it (Stripe's hosted invoice, Razorpay's subscription link), kept on the subscription as
+  `pay_url`. Then the subscription goes past due (`app.subscription_payment_failed`, app_service, after the verified
+  webhook). Razorpay's and Stripe's "paused" events are never failures (see Pausing above).
+- **Pausing access:** when a subscription goes from active to past due, the trigger `subscription_access_on_status`
+  takes away the course enrollment and community membership its product gave through the purchase
+  (`source = 'payment'`), marks them with `paused_subscription_id`, sets the subscription's `access_paused_at`, and adds
+  a contact note. Access given by hand, by an automation or a bundle isn't touched. It isn't paused when another active
+  subscription of the same contact to the same product still pays for it, or when the seller paused the subscription
+  (`paused_at`: no charges are due then).
+- **Restoring it:** when the subscription is active (or completed) again, which a successful retry, a payment through
+  the link or the provider's next charge does, every row marked with it is given back, `access_paused_at` is cleared,
+  its open failures are marked paid (`resolved_at`) and a note says so.
+- **If it ends unpaid** (Razorpay stops retrying and halts it, Stripe cancels it, or it's cancelled by hand): the markers
+  are cleared and the access stays removed; the failure stays "Unpaid".
+- **The email:** the jobs tick (`runPaymentFailureEmails`, like the invoice emails) sends the buyer one email per
+  failure from the account's own email, saved in their conversation: what failed, the amount, and a **Pay now** button
+  (`/pay/retry/<token>`, signed like invoice links). Only while the subscription is still past due, the buyer has an
+  email and the failure is under 7 days old. Steps: `app.payment_failure_emails_due`, `app.payment_failure_mark_emailed`
+  (app_service; marked before sending, so it's sent once).
+- **The Pay now link** (`app.subscription_retry_target`, app_service, after checking the signature) redirects to the
+  provider's page when the subscription is still past due and the page is on razorpay.com, rzp.io or stripe.com. If it's
+  paid already it says "Your payments are up to date"; with no provider page it asks the buyer to contact the business.
+  The buyer's portal (My account) shows **Payment failed — Pay now** with the same link.
+- **Where it shows:** the contact's Payments card ("Access paused" on the subscription, and each failed payment with its
+  date, product, amount and **Paid later** or **Unpaid**), and Payments → Subscriptions ("Access paused").
+- **Sending the link again:** MCP `send_payment_retry_link` (needs `payments.manage`; `app.request_payment_retry_email`
+  clears `emailed_at` so the tick sends it within a minute). `list_payment_failures` lists them.
+- Automations still get "Subscription payment failed" (`set_subscription_state`), for extra reminders.
+
 ## Revenue report
 
 Payments → **Revenue report** (`/s/<id>/payments/revenue`, needs the Payments module; read with the

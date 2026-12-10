@@ -603,8 +603,15 @@ export type WebhookEvent =
       cancelAtPeriodEnd: boolean | null;
       /** Paused or resumed at the provider (docs/PAYMENTS.md "Pausing"); null when the event doesn't say. */
       paused?: boolean | null;
+      /** A charge failed (docs/PAYMENTS.md "When a recurring payment fails"): what it was and where the buyer can pay it. */
+      failure?: SubscriptionFailure;
     }
   | { kind: "ignored" };
+
+/** A failed recurring charge. ref is unique per failed charge (Stripe invoice id, or Razorpay "pending:<sub>:<paid count>"). */
+export type SubscriptionFailure = { ref: string; amount: number | null; reason: string | null; payUrl: string | null };
+
+const httpsUrl = (v: unknown) => (typeof v === "string" && /^https:\/\/[^\s]+$/.test(v) && v.length <= 2000 ? v : null);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ourRefundId = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
@@ -628,8 +635,11 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
       const notes = r.notes && !Array.isArray(r.notes) ? r.notes : {};
       return { kind: "refund", ok: body.event === "refund.processed", paymentId: r.payment_id ?? null, providerRefundId: r.id, amount: Number(r.amount ?? 0), appRefundId: ourRefundId(notes.refund_id) };
     }
-    const sub = (body.payload as { subscription?: { entity?: { id?: string; notes?: Record<string, unknown> | unknown[]; current_end?: number; start_at?: number } } } | undefined)
-      ?.subscription?.entity;
+    const sub = (
+      body.payload as
+        | { subscription?: { entity?: { id?: string; notes?: Record<string, unknown> | unknown[]; current_end?: number; start_at?: number; paid_count?: number; short_url?: string } } }
+        | undefined
+    )?.subscription?.entity;
     if (body.event?.startsWith("subscription.") && sub?.id) {
       const notes = sub.notes && !Array.isArray(sub.notes) ? sub.notes : {};
       const base = { providerSubscriptionId: sub.id, ourId: ourRefundId(notes.subscription_id), periodEnd: unixDate(sub.current_end) };
@@ -656,6 +666,11 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
           "subscription.completed": "completed",
         } as const
       )[body.event as "subscription.activated"];
+      if (body.event === "subscription.pending") {
+        // A renewal or instalment failed; Razorpay retries it. One failure per payment number.
+        const failure = { ref: `pending:${sub.id}:${Number(sub.paid_count ?? 0)}`, amount: null, reason: null, payUrl: httpsUrl(sub.short_url) };
+        return { kind: "subscription_status", ...base, status: "past_due", cancelAtPeriodEnd: null, failure };
+      }
       return status ? { kind: "subscription_status", ...base, status, cancelAtPeriodEnd: null } : { kind: "ignored" };
     }
     if (body.event !== "payment_link.paid") return { kind: "ignored" };
@@ -683,7 +698,16 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
     const meta = (raw.subscription_details as { metadata?: Record<string, unknown> } | null)?.metadata ?? parent?.metadata ?? {};
     const lineMeta = ((raw.lines as { data?: { metadata?: Record<string, unknown> }[] } | undefined)?.data ?? [])[0]?.metadata ?? {};
     const ourId = ourRefundId(meta.subscription_id) ?? ourRefundId(lineMeta.subscription_id);
-    if (body.type === "invoice.payment_failed") return { kind: "subscription_status", providerSubscriptionId: subId, ourId, status: "past_due", periodEnd: null, cancelAtPeriodEnd: null };
+    if (body.type === "invoice.payment_failed") {
+      const err = (raw.last_finalization_error as { message?: unknown } | null)?.message;
+      const failure = {
+        ref: typeof raw.id === "string" ? raw.id : `invoice:${subId}`,
+        amount: typeof raw.amount_due === "number" ? raw.amount_due : null,
+        reason: typeof err === "string" ? err.slice(0, 500) : null,
+        payUrl: httpsUrl(raw.hosted_invoice_url),
+      };
+      return { kind: "subscription_status", providerSubscriptionId: subId, ourId, status: "past_due", periodEnd: null, cancelAtPeriodEnd: null, failure };
+    }
     const charge = invoiceCharge(raw);
     if (!charge || charge.amount <= 0) return { kind: "ignored" };
     return { kind: "subscription_charge", providerSubscriptionId: subId, ourId, ...charge };
