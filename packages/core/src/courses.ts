@@ -322,6 +322,27 @@ export function verifyStudentToken(token: string | undefined, subAccountId: stri
   return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? contactId : null;
 }
 
+/**
+ * "Preview as member": a team member's read-only look at the portal as one student (docs/COURSES.md "Preview as
+ * member"). Minted only after the team member's own read of the contact passed RLS. Five parts and its own signing
+ * prefix, so it never works as a student session (verifyStudentToken) and a session never works as a preview.
+ */
+export function signStudentPreviewToken(subAccountId: string, contactId: string, ttlMs: number, now = Date.now()) {
+  const body = `preview.${contactId}.${subAccountId}.${Math.floor((now + ttlMs) / 1000)}`;
+  return `${body}.${createHmac("sha256", portalKey()).update(`preview:${body}`).digest("base64url").slice(0, 32)}`;
+}
+
+export function verifyStudentPreviewToken(token: string | undefined, subAccountId: string, now = Date.now()): string | null {
+  const parts = (token ?? "").split(".");
+  if (parts.length !== 5 || parts[0] !== "preview") return null;
+  const [, contactId, sub, exp, sig] = parts as [string, string, string, string, string];
+  if (sub !== subAccountId || !/^[0-9a-f-]{36}$/i.test(contactId) || Number(exp) * 1000 < now) return null;
+  const expected = createHmac("sha256", portalKey()).update(`preview:preview.${contactId}.${sub}.${exp}`).digest("base64url").slice(0, 32);
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? contactId : null;
+}
+
+export const PREVIEW_TTL = 2 * 3_600_000;
+
 export const LINK_TTL = 24 * 3_600_000;
 export const SESSION_TTL = 30 * 24 * 3_600_000;
 
@@ -374,6 +395,21 @@ export async function portalTarget(tx: UserTx, subAccountId: string, target: { c
   if (m.status !== "published") return { name: m.name, problem: `"${m.name}" is a draft, so members can't open it yet. Publish it, then send them a sign-in link.` };
   if (m.course_title && m.course_status !== "published") return { name: m.name, problem: `"${m.name}" is the group of the course "${m.course_title}", which is a draft, so members can't open it yet. Publish the course, then send them a sign-in link.` };
   return { name: m.name, problem: null };
+}
+
+/**
+ * Where this account's student portal lives for links the team sends: on the account's own domain once one is live
+ * (`/learn/<account>` works on any of its domains), else `fallback` (the app's address). Read as the team member: domains
+ * need Funnels access, so without it, or on any error, it's the fallback; both addresses work.
+ */
+export async function portalOrigin(tx: UserTx, subAccountId: string, fallback: string): Promise<string> {
+  try {
+    // A savepoint, so a refused read never spoils the caller's transaction.
+    const [d] = await tx.transaction(async (sp) => (await sp.execute(sql`select hostname from public.domains where sub_account_id = ${subAccountId} and status = 'active' order by created_at limit 1`)) as unknown as { hostname: string }[]);
+    return d && /^[a-z0-9.-]+$/.test(d.hostname) ? `https://${d.hostname}` : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /** The team-side message after adding someone or sending a link (never repeats the email: the list shows it). */

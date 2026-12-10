@@ -1,8 +1,8 @@
 import { getPublicProduct, portalReturnPath } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { notFound } from "next/navigation";
 import { CheckoutCard } from "@/components/checkout-card";
 import { requirePortal } from "../../_ui/load";
+import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Checkout", robots: { index: false } };
@@ -15,7 +15,7 @@ export default async function PortalBuy({ params, searchParams }: { params: Prom
   const { subAccountId: sub, productId } = await params;
   const { home } = await requirePortal(sub);
   if (!/^[0-9a-f-]{36}$/i.test(productId)) notFound();
-  const p = await withService(getDatabase(), (tx) => getPublicProduct(tx, productId));
+  const p = await portalTx((tx) => getPublicProduct(tx, productId));
   if (!p || p.subAccountId !== sub) notFound();
   const back = portalReturnPath((await searchParams).from, sub) ?? `/learn/${sub}/learning`;
   const email = home.student.email;

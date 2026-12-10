@@ -1,7 +1,12 @@
 import "server-only";
 import {
+  calendarZoomHosts,
   createCalendar,
   getCalendar,
+  getCalendarConnection,
+  googleViaComposio,
+  hostCalendarStatus,
+  oauthApp,
   listCalendarMembers,
   listCalendars,
   listHostCandidates,
@@ -136,6 +141,23 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
     };
   }
 
+  /** Who can give bookings a calendar event / Meet / Zoom link (no tokens; read with the service role after the person's own read). */
+  async function connections(cal: Awaited<ReturnType<typeof out>>, calendarProvider: string | null) {
+    const [hosts, zoom] = await ctx.service((tx) => Promise.all([hostCalendarStatus(tx, cal.id), calendarZoomHosts(tx, cal.id)]));
+    const hostIds = cal.kind === "single" ? (cal.hostUserId ? [cal.hostUserId] : []) : cal.team.map((m) => m.userId);
+    const byUser = new Map(hosts.map((h) => [h.userId, h.connection]));
+    const list = hostIds.map((userId) => ({ userId, calendar: byUser.get(userId) ?? null, zoom: zoom.includes(userId) }));
+    const google = (c: string | null) => c === "google_direct" || c === "composio_google";
+    return {
+      calendar: calendarProvider,
+      hosts: list,
+      googleViaComposio: googleViaComposio(),
+      googleDirectAvailable: !!oauthApp("google"),
+      meetReady: calendarProvider === "google" || (list.length > 0 && list.every((h) => google(h.calendar))),
+      zoomReady: list.length > 0 && list.every((h) => h.zoom),
+    };
+  }
+
   /** Applies the settings in the order the app saves them: main settings, team, messages, then status. */
   async function apply(tx: UserTx, a: Awaited<ReturnType<typeof admin>>, calendarId: string, s: Settings, name?: string) {
     const sub = a.scope.subAccountId;
@@ -227,12 +249,13 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_calendar",
-    "A calendar's full settings, team and messages, with its booking link and embed code.",
+    "A calendar's full settings, team and messages, with its booking link and embed code. `connections` says which hosts have their own calendar connected and how (google_direct: ASR's Google app; composio_google: Google through Composio, used until ASR's Google app is approved; microsoft), whether each has Zoom, and whether bookings get a Meet / Zoom link.",
     { ...subArg, calendar_id: z.uuid() },
     async ({ sub_account_id, calendar_id }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "calendars");
-      return ctx.as((tx) => out(tx, a.scope.subAccountId, calendar_id));
+      const [cal, own] = await ctx.as(async (tx) => [await out(tx, a.scope.subAccountId, calendar_id), await getCalendarConnection(tx, a.scope.subAccountId, calendar_id)] as const);
+      return { ...cal, connections: await connections(cal, own?.provider ?? null) };
     },
     { readOnly: true },
   );

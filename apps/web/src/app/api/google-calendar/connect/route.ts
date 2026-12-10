@@ -1,0 +1,22 @@
+import { composioFailureReason, googleViaComposio, startComposioGoogle, UserFacingError } from "@asr/core";
+import { NextResponse } from "next/server";
+import { appUrl } from "@/lib/app-url";
+import { asUser, requireUser } from "@/lib/session";
+
+export const dynamic = "force-dynamic";
+
+/** "Connect Google Calendar" (through Composio's managed Google app): sends the person to Google's approval screen. */
+export async function GET() {
+  if (!googleViaComposio()) return new Response("Not found", { status: 404 });
+  const user = await requireUser();
+  const origin = await appUrl();
+  try {
+    const redirect = await asUser((tx) => startComposioGoogle(tx, user.sub, `${origin}/api/google-calendar/callback`));
+    return NextResponse.redirect(redirect);
+  } catch (error) {
+    const reason = composioFailureReason(error);
+    // "setup" means the server's Composio settings need fixing (e.g. COMPOSIO_API_KEY isn't a valid project API key).
+    if (!(error instanceof UserFacingError)) console.error(`google calendar connect failed (${reason})`, (error instanceof Error ? error.message : String(error)).replace(/\b[a-z]{2,4}_[\w*-]{2,}/gi, "[key]"));
+    return NextResponse.redirect(`${origin}/account/calendar?gcal=${reason === "setup" ? "setup" : "error"}`);
+  }
+}

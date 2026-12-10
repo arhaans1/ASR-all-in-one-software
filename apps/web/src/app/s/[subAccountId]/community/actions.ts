@@ -40,6 +40,7 @@ import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { startPortalPreview } from "@/lib/learn-preview";
 import { emailPortalLink } from "@/lib/portal-link";
 import { asUser, requireModule } from "@/lib/session";
 
@@ -250,6 +251,13 @@ export async function addMemberAction(sub: string, id: string, _: ActionState, f
     const r = await emailPortalLink(asUser, sub, email, { communityId: id }, { invite: true, origin: await requestOrigin() });
     return r.status === "sent" ? { message: r.message } : { error: r.message };
   });
+}
+
+/** "Preview" in the members list: the portal as this member sees the community, read only. */
+export async function previewMemberAction(sub: string, id: string, contactId: string): Promise<void> {
+  await scope(sub);
+  const origin = await requestOrigin();
+  redirect(await startPortalPreview(sub, contactId, `/community/${id}`, `${path(sub, id)}?tab=members`, origin.startsWith("https:")));
 }
 
 /** "Send sign-in link" in the members list: a fresh 24-hour link, the same one the portal's sign-in form sends. */

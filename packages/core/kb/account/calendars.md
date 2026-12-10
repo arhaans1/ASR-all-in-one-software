@@ -152,9 +152,10 @@ When a visitor cancels or picks a new time through their link, it shows in your 
 There are two kinds of connection:
 
 - **Your own calendar** (account menu → **Your calendar**): each person connects their Google Calendar or Outlook once. It's used for every calendar they host, including round robin teams. Busy times there aren't offered to people booking you, and bookings you host are added, moved and removed there.
+  **Connect Google Calendar** there currently goes through Composio, the service also used for Zoom, so Google's approval screen names Composio. It works the same way: busy times, events and Meet links. If you later connect Google directly, that connection is used instead.
 - **A calendar's own connection** (calendar settings → **Sync with Google or Outlook**): click **Connect Google Calendar** or **Connect Outlook / Microsoft 365**. Busy times in that calendar block slots here, new bookings appear there, and cancelled bookings are removed. The card shows "Last synced ..." and a **Disconnect** button, or **Needs attention** if something went wrong.
 
-Two-way moves: if the host moves a booked event in their Google or Outlook calendar, the booking moves too (checked every 10 minutes for upcoming bookings). Reminders restart for the new time and a note is added. A move onto another booking is refused with a note. Deleting the event there leaves the booking as it is.
+Two-way moves: if the host moves a booked event in their Google or Outlook calendar, the booking moves too (checked every 10 minutes for upcoming bookings). Reminders restart for the new time and a note is added. A move onto another booking is refused with a note. Deleting the event there leaves the booking as it is. (Not with Google Calendar connected through Composio: reschedule the booking here instead.)
 
 If you see "Calendar sync isn't switched on yet", the sign-in apps haven't been set up on the platform. Ask your agency.
 
