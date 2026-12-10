@@ -10,7 +10,6 @@ import { requestOrigin } from "@/lib/actions";
 import { HtmlPageEditor } from "./html-page-editor";
 import { PageEditor } from "./page-editor";
 
-export const maxDuration = 300; // AI rewrites run as server actions on this page
 
 // The title (generateMetadata) and the editor share one load of the page.
 const loadPage = cache((subAccountId: string, pageId: string) => asUser((tx) => getPage(tx, subAccountId, pageId)));

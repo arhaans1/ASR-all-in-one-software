@@ -626,7 +626,9 @@ The rest of the Payments page. Needs the Payments module; the database checks th
 
 | Tool | What it does |
 |---|---|
-| `list_subscriptions` | Subscriptions and instalment plans, newest first (`contact_id` optional): status (pending, active, past_due, cancelled, completed), price, payments made, period end and whether it ends then. |
+| `list_subscriptions` | Subscriptions and instalment plans, newest first (`contact_id` optional): status (pending, active, past_due, cancelled, completed), price, payments made, period end and whether it ends then, and `accessPaused` (a payment failed, so its course and community are paused until it's paid). |
+| `list_payment_failures` | Failed instalments and renewals, newest first (`contact_id`, `subscription_id`, `open_only` optional): product, amount, reason, when it failed, when the pay link was emailed, and `status` `unpaid` or `paid_later`. |
+| `send_payment_retry_link` | `failure_id` or `subscription_id`: emails the buyer the "Pay now" link again from the account's email (within a minute; needs permission to manage payments). Returns the link. Only when the user asks. |
 | `list_refunds` | Refunds of the account or one `order_id`: amount, reason, status, error, whether access was taken away. |
 | `list_tax_invoices` | GST tax invoices and credit notes (number, date, total) with links to open them in the app. |
 | `refund_order` | `order_id`, `amount` (leave out: everything not refunded yet), `reason`, `revoke_access`. Sent to the gateway at once; a gateway error is the tool's error. Only when the user clearly asks. |

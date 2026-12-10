@@ -94,7 +94,7 @@ The connect action is not one database transaction. In order, each step logged a
 5. `subscribe`, `number`, `register`, then `finish`: run as the server, saving progress
    (`whatsapp_set_registration`).
 
-The channels page sets `maxDuration = 60`, because the server action runs there. The card shows an error if
+The server action runs on the channels page, under the 300 s time limit every page gets from the root layout. The card shows an error if
 the request itself fails, and also when Meta's window finished but no sign-in code reached the page.
 
 The card doesn't rely on the action's reply to show the result. If the request takes longer than 10 s, or it fails

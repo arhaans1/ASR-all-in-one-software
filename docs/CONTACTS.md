@@ -279,6 +279,9 @@ A contact's page shows what they bought and what they can open, next to Deals an
 - **Payments** (people who can see Payments): their latest 10 orders (product, date, coupon, refunds, status) and
   their subscriptions and instalment plans (paid so far, next charge or end date, free trial, status), with the total
   they've spent (paid orders less refunds). **Open payments** goes to the Payments page for refunds and receipts.
+  A subscription whose payment failed shows **Access paused** (its course and community are paused until it's paid),
+  and each failed instalment or renewal is listed with its date, product, amount and **Paid later** or **Unpaid**
+  (docs/PAYMENTS.md "When a recurring payment fails").
 - **Courses and communities** (people who can see Courses or Community): each course they can open, with lessons done
   and where the access came from (given by hand, a purchase, an automation, a bundle), and each community or group
   they're in. **Give course** and **Add to community** pick from this account's courses and communities they don't
