@@ -267,7 +267,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                       <div className="flex flex-wrap items-start justify-end gap-1">
                         {s.status === "active" && s.email ? (
                           <ActionForm action={studentLinkAction.bind(null, subAccountId, courseId, s.email)}>
-                            <SubmitButton variant="ghost" size="sm" aria-label={`Email a sign-in link to ${s.name}`}>Email sign-in link</SubmitButton>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${s.name}`}>Send sign-in link</SubmitButton>
                           </ActionForm>
                         ) : null}
                         <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
@@ -290,7 +290,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                   <Field label="Name" name="name" hint="optional" />
                   <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" name="invite" defaultChecked className="mt-0.5 size-4" />
-                    <span>Email them a sign-in link<span className="block text-xs text-muted">From your account's email, with a link that works for 7 days.</span></span>
+                    <span>Send them a sign-in link<span className="block text-xs text-muted">Sent from this account, with a link that works for 7 days.</span></span>
                   </label>
                   <SubmitButton size="sm">Give access</SubmitButton>
                 </ActionForm>

@@ -152,13 +152,13 @@ export async function enrollAction(sub: string, courseId: string, _: ActionState
     const email = formText(form, "email");
     await asUser((tx) => enrollByEmail(tx, s, courseId, { email, name: formText(form, "name") }));
     revalidatePath(path(sub, courseId));
-    if (form.get("invite") !== "on") return { message: "Student added. No email was sent: use \"Email sign-in link\" in the list when they're ready." };
+    if (form.get("invite") !== "on") return { message: "Student added. No email was sent: use \"Send sign-in link\" in the list when they're ready." };
     const r = await emailPortalLink(asUser, sub, email, { courseId }, { invite: true, origin: await requestOrigin() });
     return r.status === "sent" ? { message: r.message } : { error: r.message };
   });
 }
 
-/** "Email sign-in link" in the students list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
+/** "Send sign-in link" in the students list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
 export async function studentLinkAction(sub: string, courseId: string, email: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);

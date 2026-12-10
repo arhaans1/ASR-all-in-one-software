@@ -31,7 +31,7 @@ community and the courses, Skool-style. This page describes how it fits together
 ## Adding members
 
 Adding a member by email (Members tab, or MCP `add_community_member`) emails them a 7-day sign-in link to the portal
-unless "Email them a sign-in link" is unticked; **Email sign-in link** in the list (MCP `send_portal_link`) sends a
+unless "Send them a sign-in link" is unticked; **Send sign-in link** in the list (MCP `send_portal_link`) sends a
 fresh one. Nothing is sent while the community, or a group's course, is a draft. See docs/COURSES.md "Inviting
 students".
 

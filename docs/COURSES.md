@@ -12,10 +12,10 @@ Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
 ## Inviting students
 
 Adding a student on the course's Students tab (or a member on a community's Members tab, or with the MCP tools
-`enroll_student` / `add_community_member`) emails them by default ("Email them a sign-in link"): "You now have access
+`enroll_student` / `add_community_member`) emails them by default ("Send them a sign-in link"): "You now have access
 to <course>" from the account's own email (Settings → Email: built-in, mailbox or SMTP), with a link that signs them
 in to the portal and works for **7 days**, and the portal address to sign in again later. Each active student and member
-has **Email sign-in link** in the list (MCP `send_portal_link`), which sends the same 24-hour link as the portal's own
+has **Send sign-in link** in the list (MCP `send_portal_link`), which sends the same 24-hour link as the portal's own
 sign-in form.
 
 - Nothing is sent while the course, the community, or a course's group's course is a **draft**: students can't sign in

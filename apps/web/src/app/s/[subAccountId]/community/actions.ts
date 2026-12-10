@@ -246,13 +246,13 @@ export async function addMemberAction(sub: string, id: string, _: ActionState, f
     const email = formText(form, "email");
     await asUser((tx) => addMemberByEmail(tx, s, id, { email, name: formText(form, "name") }));
     revalidatePath(path(sub, id));
-    if (form.get("invite") !== "on") return { message: "Member added. No email was sent: use \"Email sign-in link\" in the list when they're ready." };
+    if (form.get("invite") !== "on") return { message: "Member added. No email was sent: use \"Send sign-in link\" in the list when they're ready." };
     const r = await emailPortalLink(asUser, sub, email, { communityId: id }, { invite: true, origin: await requestOrigin() });
     return r.status === "sent" ? { message: r.message } : { error: r.message };
   });
 }
 
-/** "Email sign-in link" in the members list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
+/** "Send sign-in link" in the members list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
 export async function memberLinkAction(sub: string, id: string, email: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);

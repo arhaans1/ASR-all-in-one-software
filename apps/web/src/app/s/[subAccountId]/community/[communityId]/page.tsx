@@ -297,7 +297,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                       <div className="flex flex-wrap items-start justify-end gap-1">
                         {m.status === "active" && m.email ? (
                           <ActionForm action={memberLinkAction.bind(null, subAccountId, communityId, m.email)}>
-                            <SubmitButton variant="ghost" size="sm" aria-label={`Email a sign-in link to ${m.name}`}>Email sign-in link</SubmitButton>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${m.name}`}>Send sign-in link</SubmitButton>
                           </ActionForm>
                         ) : null}
                         <ActionForm action={setMemberAction.bind(null, subAccountId, communityId, m.id, m.status === "active" ? "removed" : "active")}><SubmitButton variant="ghost" size="sm">{m.status === "active" ? "Remove" : "Restore"}</SubmitButton></ActionForm>
@@ -319,7 +319,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   <Field label="Name" name="name" hint="optional" />
                   <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" name="invite" defaultChecked className="mt-0.5 size-4" />
-                    <span>Email them a sign-in link<span className="block text-xs text-muted">From your account's email, with a link that works for 7 days.</span></span>
+                    <span>Send them a sign-in link<span className="block text-xs text-muted">Sent from this account, with a link that works for 7 days.</span></span>
                   </label>
                   <SubmitButton size="sm">Add member</SubmitButton>
                 </ActionForm>
