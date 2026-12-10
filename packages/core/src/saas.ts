@@ -43,7 +43,7 @@ export async function saasOverview(tx: UserTx, agencyId: string) {
     where p.agency_id = ${agencyId}::uuid and p.saas_plan_id is not null
     order by p.status, p.created_at desc`);
   const [a] = await tx.execute<{ client_grace_days: number }>(sql`select client_grace_days from public.agencies where id = ${agencyId}::uuid`);
-  return { workspaces, products, graceDays: a?.client_grace_days ?? 7 };
+  return { workspaces, products, graceDays: a?.client_grace_days ?? 0 };
 }
 
 export const graceDaysInput = z.coerce.number().int("Whole days only").min(0, "0 to 60 days").max(60, "0 to 60 days");

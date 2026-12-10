@@ -23,6 +23,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Search by agency name or address (slug).
   const needle = q.toLowerCase();
   const shown = needle ? agencies.filter((a) => a.name.toLowerCase().includes(needle) || a.slug.toLowerCase().includes(needle)) : agencies;
+  // ASR's billing paused these for a failed renewal: their client accounts are closed until they pay.
+  const paused = agencies.filter((a) => a.billingPausedAt);
   const openNow = new Set(grants.filter((g) => !g.sub_account_id).map((g) => g.agency_id));
   const totals = {
     agencies: agencies.length,
@@ -112,6 +114,26 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </ul>
         )}
       </Card>
+      {paused.length ? (
+        <Card className="mb-6">
+          <div className="border-b border-line px-5 py-3">
+            <p className="text-sm font-semibold text-ink">Paused for a failed payment ({paused.length})</p>
+            <p className="text-xs text-muted">Their plan renewal didn&apos;t go through, so their client accounts are closed until they pay. The owners were emailed the pay link.</p>
+          </div>
+          <ul className="divide-y divide-line">
+            {paused.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm">
+                <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
+                  {a.name}
+                </Link>
+                <span className="text-xs text-muted">
+                  {planOf(a.plan).label} plan · since {zoneTime(a.billingPausedAt!, DEFAULT_TIME_ZONE, SHORT_TIME)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         {[
           ["Agencies", totals.agencies],
@@ -166,6 +188,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
                       {a.name}
                     </Link>
+                    {a.billingPausedAt ? <Badge tone="danger">Payment failed</Badge> : null}
                     {owner && !openNow.has(a.id) ? (
                       <ActionForm action={ownerOpenAction.bind(null, a.id)}>
                         <SubmitButton variant="secondary" size="sm">Open</SubmitButton>

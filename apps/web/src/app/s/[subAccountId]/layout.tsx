@@ -1,5 +1,6 @@
 import {
   canManage,
+  getAgencyBillingPause,
   isPaused,
   listTeamNotifications,
   supportCanOpen,
@@ -13,6 +14,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
+import { AgencyPausedPage, AgencyPauseBanner } from "@/components/agency-billing-pause";
 import {
   asUser,
   canUseLibrary,
@@ -231,7 +233,14 @@ export default async function SubAccountLayout({
     </div>
   ) : null;
 
-  const alerts = lockedOut ? [] : await alertsLoad();
+  // ASR's billing paused the whole agency for a failed renewal: every membership is closed here (app.can_uncached);
+  // platform support visits keep working, with a banner.
+  const agencyPaused = ctx.agencyBilling.paused;
+  const agencyLockedOut = agencyPaused && ctx.level !== "platform_admin";
+  const agencyWho = ctx.level === "agency_owner" ? "owner" : ctx.agencyMember ? "staff" : "client";
+  const agencyPause = agencyLockedOut && agencyWho === "owner" ? await asUser((tx) => getAgencyBillingPause(tx, ctx.agency.id)).catch(() => null) : null;
+
+  const alerts = lockedOut || agencyLockedOut ? [] : await alertsLoad();
 
   return (
     <AppShell
@@ -245,7 +254,9 @@ export default async function SubAccountLayout({
       branding={ctx.agency.branding}
       support={(await supportLoad()) ? { agencyId: ctx.agency.id, subAccountId, helpBase: `${base}/help` } : null}
     >
-      {lockedOut ? (
+      {agencyLockedOut ? (
+        <AgencyPausedPage agencyId={ctx.agency.id} agencyName={ctx.agency.name} pausedAt={ctx.agencyBilling.pausedAt} payUrl={agencyPause?.payUrl ?? null} who={agencyWho} />
+      ) : lockedOut ? (
         <div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-surface p-6 text-center shadow-xs">
           <h1 className="text-lg font-semibold text-ink">
             This account is paused
@@ -262,6 +273,7 @@ export default async function SubAccountLayout({
         </div>
       ) : (
         <>
+          {agencyPaused && ctx.agencyBilling.pausedAt ? <AgencyPauseBanner agencyId={ctx.agency.id} pausedAt={ctx.agencyBilling.pausedAt} payUrl={null} canPay={false} /> : null}
           {banner}
           <TeamAlerts
             subAccountId={subAccountId}

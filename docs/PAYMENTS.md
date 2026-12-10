@@ -509,6 +509,14 @@ with `PLATFORM_RAZORPAY_KEY_SECRET`) and that the payment was captured, switches
 (`app.apply_billing_event`, `withService`) and sends the owner to the usage page with a "Payment
 received" note. Renewals, failed payments and cancellations still come by signed webhook.
 
+**A failed renewal pauses the agency's client accounts** (docs/HIERARCHY.md "Paused for a failed
+payment"). Razorpay `subscription.pending` or Stripe `invoice.payment_failed` (renewals only) runs
+`app.agency_billing_pause` before `app.apply_billing_event`: `agencies.billing_paused_at` is set, the
+provider's pay link (Razorpay `short_url`, Stripe `hosted_invoice_url`; https on rzp.io, razorpay.com
+or stripe.com only) is kept on `agency_subscriptions.pay_url`, and the owners are emailed it once
+(`app.agency_billing_pause_emailed`). The agency pages keep working with a "Pay now" banner. A charge
+or `active` status clears the pause and the link; a cancellation drops to Free and clears them too.
+
 **Free trials on ASR's plans:** `PLATFORM_PLAN_TRIALS='{"starter":14,"pro":7}'` (days, 1–365; a
 plan left out has no trial).
 - Plan cards show "14-day free trial" and the button says "Start free trial".
@@ -536,7 +544,8 @@ these events:
   `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`,
   `subscription.resumed`.
 - Stripe: `checkout.session.completed`, `customer.subscription.updated`,
-  `customer.subscription.deleted`, `invoice.paid` (issues ASR's GST invoice).
+  `customer.subscription.deleted`, `invoice.paid` (issues ASR's GST invoice), `invoice.payment_failed`
+  (pauses the agency's client accounts and emails the pay link).
 
 **Platform revenue** (`/admin/revenue`, the platform owner only; linked from Super admin). Same date
 range and comparison as the other revenue reports:

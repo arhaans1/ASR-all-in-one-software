@@ -106,7 +106,7 @@ describe("SaaS mode", () => {
     const o = await as(u.owner, (tx) => saasOverview(tx, agencyId));
     expect(o.workspaces.map((w) => w.id)).toEqual([internalSub]);
     expect(o.products.map((p) => [p.name, p.plan_name, p.trial_days]).sort()).toEqual([["Pro monthly", "Pro", null], ["Starter monthly", "Starter", 7]]);
-    expect(o.graceDays).toBe(7);
+    expect(o.graceDays).toBe(0); // new agencies pause straight away (recommended)
   });
 
   it("the first charge creates the account once and invites the owner once; renewals don't create more", async () => {
@@ -128,6 +128,23 @@ describe("SaaS mode", () => {
     const s = await checkout(starterProduct, { name: "Trial Buyer", email: "trial@clinic.example" }, { trialDays: 7 });
     await server((tx) => tx.execute(sql`select app.subscription_trial_started(${internalSub}, 'razorpay', ${s.providerSubscriptionId}, ${s.id}::uuid, ${new Date(Date.now() + 7 * 864e5).toISOString()}::timestamptz)`));
     expect(await accountFor(s.id)).toMatchObject({ name: "Trial Buyer", planId: starter });
+  });
+
+  it("by default a failed payment pauses the account straight away; a successful payment clears the pause", async () => {
+    expect((await t.admin.select({ g: agencies.clientGraceDays }).from(agencies).where(eq(agencies.id, agencyId)))[0]!.g).toBe(0);
+    const s = await checkout(starterProduct, { name: "Asha Rao", email: "asha@clinic.example" });
+    await charge(s, "pay_asha1");
+    const asha = await join(s.id, "asha@clinic.example");
+    const acctId = (await accountFor(s.id))!.id;
+    await status(s, "past_due");
+    const acct = await accountFor(s.id);
+    expect(acct!.billingPauseReason).toBe("payment_failed");
+    expect(acct!.billingPausedAt!.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(await canView(asha, acctId)).toBe(false);
+    expect(await canView(u.owner, acctId)).toBe(true);
+    await charge(s, "pay_asha2");
+    expect(await accountFor(s.id)).toMatchObject({ billingPausedAt: null, billingPauseReason: null });
+    expect(await canView(asha, acctId)).toBe(true);
   });
 
   it("a failed payment pauses the account after the grace period; a payment brings it back", async () => {
