@@ -76,6 +76,7 @@ export function PhoneInput({
   inputClassName,
   required,
   defaultCountry,
+  defaultValue,
 }: {
   id: string;
   name?: string;
@@ -85,9 +86,11 @@ export function PhoneInput({
   inputClassName: string;
   required?: boolean;
   defaultCountry?: CountryCode | null;
+  /** A number to start with (e.g. +919876543210 from the form before the checkout). */
+  defaultValue?: string;
 }) {
   const [country, setCountry] = useVisitorCountry(defaultCountry);
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(defaultValue ?? "");
   const [hint, setHint] = useState<string | null>(null);
   const dial = `+${getCountryCallingCode(country)}`;
   const parsed = value.trim() ? normalizePhone(value, country) : null;

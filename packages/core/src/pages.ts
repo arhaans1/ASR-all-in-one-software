@@ -14,6 +14,7 @@ import { syncGlobalSections } from "./global-sections";
 import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { watchPageBookDelay } from "./page-book-delay";
 import { appOrigin } from "./trigger-links";
 import { webinarJoinPath } from "./webinars";
 import { renderTemplate, type MergeContext } from "./merge-fields";
@@ -109,6 +110,10 @@ export async function createPage(
  */
 export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown, opts: { editedGlobals?: string[] } = {}): Promise<{ sections: StoredSection[] | null }> {
   const parsed = parsePageContent(content);
+  // A funnel's watch page uses the funnel's "Book your call" delay (one stored value): its section keeps none of its own.
+  if (parsed.sections.some((x) => x.type === "vsl_watch" && x.unlockMinutes != null) && (await watchPageBookDelay(tx, subAccountId, pageId))) {
+    parsed.sections = parsed.sections.map((x) => (x.type === "vsl_watch" ? { ...x, unlockMinutes: null } : x));
+  }
   const synced = await syncGlobalSections(tx, subAccountId, pageId, parsed.sections, { edited: opts.editedGlobals });
   parsed.sections = synced.sections;
   // The page's own tracking code is edited separately (savePageTrackingCode); editors that don't send it keep it.

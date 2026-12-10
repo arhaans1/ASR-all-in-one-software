@@ -1,10 +1,10 @@
-import { customValues, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
+import { customValues, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, products, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
+import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
 import { copyName } from "./duplicates";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { createForm, setFormStatus } from "./forms";
+import { createForm, deleteForm, setFormStatus } from "./forms";
 import { newInboundKey } from "./inbound-webhook";
 import { TEMPLATES } from "./funnel-templates";
 import type { ChecklistItem, FunnelTemplate, TemplateContext, TemplateIds } from "./funnel-templates/types";
@@ -20,7 +20,9 @@ import {
   type FunnelKind,
 } from "./funnel-settings";
 import type { PageContent } from "./page-schema";
-import { createPage, publishPage, unpublishPage, withIds } from "./pages";
+import { createPage, deletePage, publishPage, unpublishPage, withIds } from "./pages";
+import type { ProviderKey } from "./payment-provider-base";
+import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -156,6 +158,13 @@ async function createLinkedWebinar(tx: UserTx, scope: Scope, name: string, s: Fu
   return id;
 }
 
+/** "₹99", "Rs. 1,499", "99" → 99 (rupees); null when there's no usable price. */
+export function priceAmount(price: string): number | null {
+  const m = price.replace(/,/g, "").match(/\d+(?:\.\d{1,2})?/);
+  const n = m ? Number(m[0]) : NaN;
+  return Number.isFinite(n) && n >= 1 && n <= 1_000_000 ? n : null;
+}
+
 function templateFor(type: string): FunnelTemplate {
   const t = isFunnelKind(type) ? TEMPLATES[type] : undefined;
   if (!t) throw new UserFacingError(`The ${isFunnelKind(type) ? FUNNEL_KINDS[type].label : type} template is coming next. Pick Free webinar for now.`);
@@ -226,6 +235,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
     const ctx: TemplateContext = { funnelName: name, settings, ids };
     const funnelSlug = slugify(name).slice(0, 50) || "funnel";
     const pageIds: Record<string, string> = {};
+    const pageContents: Record<string, PageContent> = {};
     for (const step of template.steps) {
       if (step.kind !== "page" || !step.page) continue;
       const p = step.page(ctx);
@@ -239,7 +249,37 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       };
       const created = await createPage(tx, scope, { title: `${name}: ${p.title}`.slice(0, 120), slug, content });
       pageIds[step.key] = created.id;
+      pageContents[step.key] = content;
       ids.pagePaths[step.key] = `/p/${scope.subAccountId}/${created.slug}`;
+    }
+    // "{{step.<key>}}" in a page: that page step's address (e.g. the watch page's button to the booking page).
+    for (const [key, content] of Object.entries(pageContents)) {
+      const json = JSON.stringify(content);
+      if (!json.includes("{{step.")) continue;
+      const filled = JSON.parse(json.replace(/\{\{\s*step\.([a-z_]+)\s*\}\}/g, (_, k: string) => ids.pagePaths[k] ?? "#")) as PageContent;
+      await tx.update(pages).set({ content: filled }).where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, pageIds[key]!)));
+    }
+    // The funnel's own product (paid VSL): archived until the funnel is published; its checkout is the offer link.
+    let productId: string | null = null;
+    if (template.product && !settings.offerProductId) {
+      const origin = appOrigin();
+      const path = ids.pagePaths[template.product.redirectStep];
+      productId = await createProduct(tx, base, {
+        name: template.product.name(ctx).slice(0, 200),
+        description: null,
+        price: priceAmount(settings.price) ?? 99,
+        currency: "INR",
+        provider: await defaultOneTimeGateway(tx, scope.subAccountId),
+        tags: [],
+        successMessage: null,
+        redirectUrl: origin && path ? `${origin}${path}` : null,
+        courseId: null,
+        communityId: null,
+      });
+      await tx.update(products).set({ status: "archived" }).where(and(eq(products.subAccountId, scope.subAccountId), eq(products.id, productId)));
+      settings.offerProductId = productId;
+      settings.offerLink = origin ? `${origin}/pay/${productId}` : "";
+      await tx.update(funnels).set({ settings }).where(eq(funnels.id, funnelId));
     }
     // Automations (drafts).
     const wfIds: Record<string, string> = {};
@@ -272,6 +312,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       webinarId: ids.webinarId,
       tags: template.tags,
       customValueKeys: FUNNEL_CUSTOM_VALUES.map((c) => c.key),
+      ...(productId ? { productId } : {}),
     };
     await tx.update(funnels).set({ assets }).where(eq(funnels.id, funnelId));
     return { id: funnelId, name };
@@ -288,6 +329,16 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
  * as the form builder requires. Disqualified answers go to the template's "not a fit" page (the
  * rules themselves are for the user to set).
  */
+/** True when a page shows the form (kept here, not in funnel-steps, which imports this module). */
+function pageShowsForm(content: unknown, formId: string): boolean {
+  if (JSON.stringify(content).includes(`"formId":"${formId}"`)) return true;
+  const html = (content as { html?: unknown }).html;
+  if (typeof html !== "string") return false;
+  const id = formId.toLowerCase();
+  const h = html.toLowerCase();
+  return h.includes(`#popup:${id}`) || new RegExp(`data-asr-(?:popup|form|embed)\\s*=\\s*["']${id}["']`).test(h);
+}
+
 async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelTemplate | undefined, settings: FunnelSettings, formsByKey: Record<string, string>) {
   const origin = appOrigin();
   const [f] = await tx.select({ name: funnels.name, status: funnels.status, subAccountId: funnels.subAccountId, assets: funnels.assets }).from(funnels).where(eq(funnels.id, funnelId));
@@ -303,7 +354,8 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
   const merge = funnelMergeFields(f.name, settings, null, trackedJoinLink(f.assets?.webinarId));
   const linkOf = (url: string | null) => {
     const v = (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => merge[k] ?? "").trim();
-    return /^https:\/\/\S+$/.test(v) ? v : null;
+    // Full https:// links, or the app's own address (its checkout pages; plain http on a local or test server).
+    return /^https:\/\/\S+$/.test(v) || (origin && /^\S+$/.test(v) && v.startsWith(`${origin}/`)) ? v : null;
   };
   /** The next step after index i that can take a visitor. */
   const nextAfter = (i: number) => {
@@ -317,7 +369,8 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
     }
     return null;
   };
-  const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && JSON.stringify(s.content).includes(`"formId":"${formId}"`));
+  // Where a form is shown: a section page's pop-up or form section, or an HTML page's data-asr-popup / form / embed.
+  const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && pageShowsForm(s.content, formId));
   const templateForms = new Map((template?.forms ?? []).map((tf) => [tf.key, tf]));
   for (const [key, formId] of Object.entries(formsByKey)) {
     const tf = templateForms.get(key);
@@ -425,6 +478,8 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
       headCode: input.headCode ?? prev.headCode,
       bodyCode: input.bodyCode ?? prev.bodyCode,
       autoEvents: input.autoEvents ? next.autoEvents : prev.autoEvents,
+      // The "Book your call" delay is edited on the watch page (docs/FUNNELS.md); a save that doesn't send it keeps it.
+      bookAfterMinutes: input.bookAfterMinutes === undefined ? prev.bookAfterMinutes : next.bookAfterMinutes,
     };
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
@@ -439,6 +494,9 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     // A new product or calendar re-points the automations' triggers (step ids stay the same, so this is safe while published).
     const repointed = prev.offerProductId !== next.offerProductId || prev.calendarId !== next.calendarId;
     if (template && (structural || repointed || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
+    // The funnel's own product follows its price.
+    const amount = priceAmount(next.price);
+    if (assets.productId && prev.price !== next.price && amount !== null) await tx.update(products).set({ amount: Math.round(amount * 100) }).where(and(eq(products.subAccountId, scope.subAccountId), eq(products.id, assets.productId)));
     if (prev.calendarId !== next.calendarId) await repointBookingSections(tx, scope.subAccountId, funnelId, prev.calendarId || null, next.calendarId || null);
     await syncFormRedirects(tx, funnelId, template, next, assets.forms ?? {});
     await writeCustomValues(tx, scope, f.name, next, assets.webinarId);
@@ -500,11 +558,33 @@ export async function funnelPlaceholders(tx: UserTx, subAccountId: string, workf
   return left;
 }
 
+/** The gateway the funnel's own product sells through and the gateways the account has connected (null: no product). */
+export async function funnelGateway(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<{ provider: ProviderKey; connected: ProviderKey[] } | null> {
+  if (!productId) return null;
+  const [p] = await tx.select({ provider: products.provider }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  if (!p) return null;
+  const connected = await listPaymentAccounts(tx, subAccountId).catch(() => []);
+  return { provider: p.provider as ProviderKey, connected: connected.map((a) => a.provider as ProviderKey) };
+}
+
+/**
+ * When the funnel's own product sells through a payment gateway the account hasn't connected: what to tell the owner
+ * (until then the checkout says "This product isn't available for purchase right now"). Null when it's fine.
+ */
+export async function funnelGatewayWarning(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<string | null> {
+  const g = await funnelGateway(tx, subAccountId, productId);
+  if (!g || g.connected.includes(g.provider)) return null;
+  const name = PAYMENT_PROVIDERS[g.provider] ?? g.provider;
+  if (g.connected.length) return `The checkout uses ${name}, which isn't connected. Pick a connected gateway in the funnel settings, or connect ${name} (Payments → Connect), before going live.`;
+  return `Connect a payment gateway (${Object.values(PAYMENT_PROVIDERS).join(", ")}: Payments → Connect) before going live. Until then the checkout says the product isn't available.`;
+}
+
 /**
  * Switches the whole funnel on: publishes its pages, turns on its forms and automations, and opens
- * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`.
+ * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`. Returns a warning when its
+ * checkout's payment gateway isn't connected (it still goes live: the pages and forms work, payments don't yet).
  */
-export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}) {
+export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}): Promise<{ warning: string | null }> {
   const f = await getFunnel(tx, subAccountId, funnelId);
   if (!f) throw new UserFacingError("That funnel no longer exists.");
   try {
@@ -514,16 +594,21 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
     if (f.settings.room !== "in_app" && f.type.includes("webinar") && !f.settings.joinLink) throw new UserFacingError(`Add the ${f.settings.room === "zoom" ? "Zoom" : "Google Meet"} link first (funnel settings).`);
     if (!opts.allowPlaceholders) {
       const left = await funnelPlaceholders(tx, subAccountId, f.assets.workflowIds ?? []);
-      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. Edit them, or confirm you want to publish anyway.`);
+      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. They are skipped (not sent) until you edit them. Edit them, or confirm you want to publish anyway.`);
     }
     for (const s of f.steps) if (s.pageId) await publishPage(tx, subAccountId, s.pageId);
     for (const id of f.assets.formIds ?? []) await setFormStatus(tx, subAccountId, id, "active");
     for (const id of f.assets.workflowIds ?? []) await setWorkflowStatus(tx, subAccountId, id, "active");
+    // The funnel's own product goes on sale with it.
+    if (f.assets.productId) await tx.update(products).set({ status: "active" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId)));
     if (f.assets.webinarId) await tx.update(webinars).set({ status: "published" }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
     await tx.update(funnels).set({ status: "published", publishedAt: new Date() }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
   } catch (error) {
     rethrow(error);
   }
+  // A gateway connected since the funnel was made: its product moves to it.
+  await alignFunnelProductGateways(tx, subAccountId);
+  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId || f.settings.offerProductId) };
 }
 
 /** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */
@@ -548,6 +633,32 @@ export async function deleteFunnel(tx: UserTx, subAccountId: string, funnelId: s
   } catch (error) {
     rethrow(error);
   }
+}
+
+/**
+ * Deletes an unpublished funnel. With `parts`, also what its template made: its automations, forms and pages, and its
+ * own product (Paid VSL) is archived (orders keep pointing at it). The pipeline, webinar, contacts and orders stay.
+ */
+export async function deleteFunnelWithParts(tx: UserTx, subAccountId: string, funnelId: string, opts: { parts?: boolean } = {}) {
+  const f = await getFunnel(tx, subAccountId, funnelId);
+  if (!f) throw new UserFacingError("No funnel with that id.");
+  if (f.status === "published") throw new UserFacingError("Unpublish the funnel first.");
+  const deleted = { automations: 0, forms: 0, pages: 0, productArchived: false };
+  try {
+    await deleteFunnel(tx, subAccountId, funnelId);
+    if (opts.parts) {
+      for (const id of f.assets.workflowIds ?? []) (await deleteWorkflow(tx, subAccountId, id), deleted.automations++);
+      for (const id of f.assets.formIds ?? []) (await deleteForm(tx, subAccountId, id), deleted.forms++);
+      for (const s of f.steps) if (s.pageId) (await deletePage(tx, subAccountId, s.pageId), deleted.pages++);
+      if (f.assets.productId) {
+        const rows = await tx.update(products).set({ status: "archived" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId))).returning({ id: products.id });
+        deleted.productArchived = rows.length > 0;
+      }
+    }
+  } catch (error) {
+    rethrow(error);
+  }
+  return { deleted: true, id: funnelId, removed: opts.parts ? deleted : null };
 }
 
 /** Replaces every copied id (and old page address) in a JSON value: uuids are unique, so a plain swap is safe. */
@@ -637,7 +748,8 @@ async function cloneFunnel(tx: UserTx, scope: Scope, funnelId: string, targetSub
     }
     const settings = parseFunnelSettings(storedSettings);
     const base = { agencyId: scope.agencyId, subAccountId: targetSubAccountId };
-    const assets: FunnelAssets = f.assets ?? {};
+    // The Paid VSL's own product stays the original's: a copy uses it (same account) but never archives it with its parts.
+    const { productId: _ownProduct, ...assets }: FunnelAssets = f.assets ?? {};
     const ids = new Map<string, string>();
 
     const [row] = await tx.insert(funnels).values({ ...base, name, type: f.type, settings: storedSettings, createdBy: scope.userId }).returning({ id: funnels.id });

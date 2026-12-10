@@ -1,5 +1,5 @@
 import "server-only";
-import { getPublicProduct, type PageContent } from "@asr/core";
+import { accountPhoneCountry, getPublicProduct, type PageContent } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { ReactNode } from "react";
 import { CheckoutPanel } from "@/components/checkout-card";
@@ -15,6 +15,9 @@ export async function loadPageCheckouts(subAccountId: string, content: PageConte
   const used = content.sections.flatMap((s) => (s.type === "checkout" && s.productId ? [s.productId] : []));
   const ids = [...new Set([...used, ...extraIds.slice(0, EDITOR_PRODUCTS_MAX)])].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (!ids.length) return {};
-  const products = await withService(getDatabase(), (tx) => Promise.all(ids.map((id) => getPublicProduct(tx, id).catch(() => null))));
-  return Object.fromEntries(products.flatMap((p) => (p && p.subAccountId === subAccountId && p.status === "active" ? [[p.id, <CheckoutPanel key={p.id} p={p} embedded />]] : [])));
+  const [products, phoneCountry] = await Promise.all([
+    withService(getDatabase(), (tx) => Promise.all(ids.map((id) => getPublicProduct(tx, id).catch(() => null)))),
+    accountPhoneCountry((fn) => withService(getDatabase(), fn), subAccountId),
+  ]);
+  return Object.fromEntries(products.flatMap((p) => (p && p.subAccountId === subAccountId && p.status === "active" ? [[p.id, <CheckoutPanel key={p.id} p={p} embedded phoneCountry={phoneCountry} />]] : [])));
 }

@@ -234,15 +234,18 @@ without it; subscriptions and instalments need the webhook secret.
 Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md; types include `lead_gen`, an opt-in
 page with an inline form and a download page, and `blank`, "Start from scratch" with no steps); these finish them
 without the app. Steps: `list_funnel_steps`, `add_funnel_step` (`page_id`, or `name` / `page_type` with `start` blank,
-layout or copy + `copy_page_id`, or `name` + `url`), `update_funnel_step`, `duplicate_funnel_step` and
-`remove_funnel_step` (`force`).
+layout or copy + `copy_page_id`, or `name` + `url`), `update_funnel_step` (name, path, url, position, or `page_id`
+to put another page, such as an HTML page with `data-asr-popup` buttons, on a page step; `keep_address` default
+true), `duplicate_funnel_step` and `remove_funnel_step` (`force`).
 
 | Tool | What it does |
 |---|---|
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
 | `duplicate_funnel` | `funnel_id`: a draft copy named "<name> (copy)" with its own pages (drafts at addresses based on the new name), forms (paused), automations (drafts), pipeline and webinar, every id and link swapped, like Duplicate in the app. Returns the copy's id, link and steps. |
 | `copy_funnel_to_account` | `funnel_id`, `target_sub_account_id` (another client account of the same agency; admin of both): the same copy as `duplicate_funnel`, made there, keeping the name and page addresses. The offer product, calendar and Meta dataset are cleared and checkout / upsell steps lose their product; `gaps` lists what to set again. Returns the copy's id, account, link and steps. |
-| `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
+| `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses, and `warning` while the checkout can't take payments (no gateway connected). |
+| `get_funnel` (payments) | Also returns `paymentWarning`: set while the funnel's checkout can't take payments (no payment gateway connected); null when it's fine. `get_paid_vsl_funnel` has the same as `payment.warning`, and its `settings.bookAfterMinutes` is the one Book-button delay (`player.unlock_minutes` in `update_paid_vsl_funnel` sets the same value). |
+| `get_preview_link` | `page_id`, or `funnel_id` + `step` (key such as `watch` / `booking`, name or id), optional `expires_hours` (1–168, default 24). A signed link to the page's saved draft that opens without signing in or paying (drafts, locked steps such as a Paid VSL watch page; section and HTML pages). A checkout step returns its public checkout link. Returns `url`, `expiresAt`, `kind`, `page`. Anyone with the link sees the draft until it expires. docs/FUNNELS.md "Preview links". |
 
 ## Page sections
 
@@ -313,7 +316,8 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
 | `set_page_seo` | `page_id`, optional `title`, `description`, `image_url` (https share image; null removes it) and `noindex` (hide from search engines and the sitemap). Omitted fields are kept; live once the page is published. |
 | `set_page_fonts` | `page_id`, optional `heading_font` and `body_font`: any Google font name (Poppins, DM Sans, Playfair Display…), loaded on the page; null or "" goes back to Modern / Classic. Omitted fields are kept; live once the page is published. Section pages only. |
-| `set_funnel_look` | `funnel_id`, optional `primary_color` (#rrggbb), `style` (light/dark), `font` (sans/serif), `heading_font`, `body_font` (Google font names; null or "" clears). Sets them on every section page of the funnel (admins; drafts until `publish_funnel`); HTML pages are skipped. With no fields it returns the current look. |
+| `set_funnel_look` | `funnel_id`, optional `primary_color` (#rrggbb), `style` (light/dark), `font` (sans/serif), `heading_font`, `body_font` (Google font names; null or "" clears), and theme tokens: `background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2` (gradient buttons), `button_text` (#rrggbb), `radius`, `button_radius` (0–40 px; 40 = pill); null clears one, `clear_tokens` clears all. Sets them on every section page of the funnel (admins; drafts until `publish_funnel`) and on the funnel's forms and pop-ups unless `apply_to_forms: false`; HTML pages are skipped. With no fields it returns the current look. Replies with `updatedPages`, `skippedHtmlPages`, `updatedForms` and the look. |
+| `get_funnel_look` | `funnel_id`: brand colour, light / dark, fonts and theme tokens, with how many section pages, HTML pages and forms share them. |
 | `set_site_settings` | `not_found_page_id` (one of the account's pages, shown with status 404 at missing addresses; null = the standard page) and `favicon_url` (https image, e.g. from `upload_media`; null removes it). Omitted fields are kept. |
 | `set_robots_txt` | `robots_txt` (empty = the default, allow everything); a `Sitemap:` line is added when the text has none. Returns what `/robots.txt` now serves. |
 
@@ -322,6 +326,22 @@ the domain itself), `value`, and `fqdn` (the full name). A subdomain gets a CNAM
 domain an A record to `76.76.21.21`, plus a TXT record when the host asks for proof of ownership. The domain is
 registered with the hosting project for automatic HTTPS, and the jobs tick keeps checking it, so it turns active
 on its own once DNS is in place (`automaticChecks: false` means the hosting settings are missing).
+
+## Email sending and channels
+
+Like **Settings → Email sending** (Conversations in the plan, admins of the account). Emails to contacts
+(automations, funnels, booking messages, broadcasts) go out from `sendingFrom`: the account's own verified
+domain, else the shared fallback address.
+
+| Tool | What to pass |
+| --- | --- |
+| `get_email_settings` | The settings, `sendingFrom`, `usingOwnDomain`, `fallbackAddress`, and each sending domain with `status` (pending / verified / failed), `inUse`, `nextStep` and `dnsRecords`. |
+| `update_email_settings` | Any of `from_local` (before the @, can be set before the domain verifies), `from_name`, `reply_to`, `physical_address`, `domain_id` (a verified domain; null = the shared address), `provider` (`builtin_ses` / `custom_smtp`). Omitted fields are kept; null or "" clears. |
+| `add_email_domain` | `domain` (e.g. email.yourbusiness.in), optional `from_local`. Returns the DNS records: 3 DKIM CNAMEs (required), MAIL FROM MX and SPF TXT on `bounce.<domain>` and DMARC TXT (recommended). Idempotent (`created: false`). |
+| `verify_email_domain` | `domain_id` or `domain`: asks Amazon SES now and returns `status`, `problem`, the records and `sendingFrom`. The app also checks every 10 minutes for 3 days, then daily. On the first verification the account switches to the domain unless it already sends from another verified one. |
+| `remove_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES; sending falls back to the shared address. |
+| `send_test_email` | `to`: one test email with the saved settings; returns the from address used. Only when the user asks. |
+| `get_messaging_channels` | Email (built-in or SMTP, from address, domains), WhatsApp API (phone, setup, registration), WhatsApp (QR) numbers, mailbox (IMAP) and chat widget, each with `status` connected / needs_attention / pending / not_connected. No secrets. |
 
 ## Brand kit
 

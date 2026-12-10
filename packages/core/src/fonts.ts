@@ -39,7 +39,7 @@ export function googleFontHref(family: string): string {
 /** CSS for a font value: quoted families plus a generic fallback. */
 export function fontStack(font: string): string {
   const families = font.split(",").map((f) => f.trim());
-  const serif = /serif|playfair|merriweather|lora|baskerville|georgia|times/i.test(families[0] ?? "") && !/sans/i.test(families[0] ?? "");
+  const serif = /serif|playfair|merriweather|lora|baskerville|georgia|times|fraunces/i.test(families[0] ?? "") && !/sans/i.test(families[0] ?? "");
   const quoted = families.map((f) => (SYSTEM_FONTS.has(f.toLowerCase()) ? f : `"${f}"`));
   if (!families.some((f) => /^(sans-serif|serif|monospace|system-ui)$/i.test(f))) quoted.push(serif ? "serif" : "sans-serif");
   return quoted.join(", ");

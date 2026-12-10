@@ -1,10 +1,10 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FORM_FONTS, FUNNEL_KINDS, listFunnelCopyTargets, funnelStats, getFunnel, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelGateway, listFunnelCopyTargets, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardBody, CardHeader, formatMoney, Input, Label, PageHeader, Select, table } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";
 import { RangeTabs } from "@/components/range-tabs";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
@@ -18,7 +18,7 @@ import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
 import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction, setFunnelLookAction } from "../actions";
 import { CopyToAccountButton } from "./copy-to-account";
 import { DuplicateButton } from "@/components/duplicate-button";
-import { Checklist, FunnelSettingsForm, PublishButton } from "./funnel-panels";
+import { Checklist, FunnelSettingsForm, GatewayPicker, PublishButton } from "./funnel-panels";
 import { StepsEditor, type EditorStep } from "./steps-editor";
 
 const TABS = [
@@ -67,12 +67,18 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const [calendars, products, accountPages] = await lists();
   // Funnel look: starts from the first section page's theme (only admins can change it).
   const look = tab === "overview" && admin ? await asUser((tx) => getFunnelLook(tx, subAccountId, f.id)).catch(() => null) : null;
+  // The checkout's payment gateway (the funnel's own product): owners are warned until it's connected.
+  const checkoutProduct = f.assets.productId || f.settings.offerProductId;
+  const gateway = admin && checkoutProduct ? await asUser((tx) => funnelGateway(tx, subAccountId, checkoutProduct)).catch(() => null) : null;
+  const gatewayMissing = gateway !== null && !gateway.connected.includes(gateway.provider);
   // Other client accounts of the agency this admin manages (Copy to account).
   const copyTargets = admin ? await asUser((tx) => listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId })).catch(() => []) : [];
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
   const fill = (url: string | null) => (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => f.merge[k] ?? "");
+  // Paid VSL: the owner can try the locked watch page (draft, signed in) without paying.
+  const watchPageId = f.type === "paid_vsl_call" ? (f.steps.find((s) => s.key === "watch")?.pageId ?? null) : null;
   const offer = f.settings.offerProductId ? (products.find((p) => p.id === f.settings.offerProductId) ?? null) : null;
   const editorSteps: EditorStep[] = f.steps.map((s) => ({
     id: s.id,
@@ -113,6 +119,11 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 Generate pages with AI
               </Link>
             ) : null}
+            {admin && watchPageId ? (
+              <a href={`/preview/${subAccountId}/${watchPageId}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">
+                Preview watch page
+              </a>
+            ) : null}
             {admin ? <DuplicateButton action={duplicateFunnelAction.bind(null, subAccountId, f.id)} /> : null}
             {admin && copyTargets.length ? <CopyToAccountButton accounts={copyTargets} action={copyFunnelToAccountAction.bind(null, subAccountId, f.id)} /> : null}
             {admin ? <PublishButton subAccountId={subAccountId} funnelId={f.id} published={f.status === "published"} /> : null}
@@ -121,6 +132,27 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
       />
 
       <IdleAutomationsNotice subAccountId={subAccountId} automations={idle} funnelDraft={f.status !== "published"} />
+      {gateway && gatewayMissing ? (
+        <div role="status" data-gateway-missing className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
+          <p className="font-medium">{gateway.connected.length ? `The checkout uses ${PAYMENT_PROVIDERS[gateway.provider]}, which isn't connected` : "Connect a payment gateway before going live"}</p>
+          <p className="mt-0.5 text-muted">
+            Until then the checkout says &ldquo;This product isn&apos;t available for purchase right now&rdquo;. Connect {gateway.connected.length ? PAYMENT_PROVIDERS[gateway.provider] : `one (${Object.values(PAYMENT_PROVIDERS).join(", ")})`} in{" "}
+            <Link href={`${base}/payments`} className="font-medium text-ink underline underline-offset-2">
+              Payments → Connect
+            </Link>
+            {f.type === "paid_vsl_call" && gateway.connected.length ? (
+              <>
+                , or pick a connected gateway on the{" "}
+                <Link href={`${base}/funnels/${f.id}?tab=settings`} className="font-medium text-ink underline underline-offset-2">
+                  Settings
+                </Link>{" "}
+                tab
+              </>
+            ) : null}
+            .
+          </p>
+        </div>
+      ) : null}
       <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Funnel sections">
         {TABS.map(([key, label]) => (
           <Link key={key} href={key === "overview" ? `${base}/funnels/${f.id}` : `${base}/funnels/${f.id}?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
@@ -279,9 +311,19 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 published={f.status === "published"}
                 calendars={calendars.map((c) => ({ id: c.id, name: c.name }))}
                 products={products.map((p) => ({ id: p.id, name: p.name }))}
+                watchPageId={f.type === "paid_vsl_call" ? (f.steps.find((st) => st.key === "watch")?.pageId ?? null) : null}
               />
             </CardBody>
           </Card>
+
+          {f.type === "paid_vsl_call" && gateway ? (
+            <Card>
+              <CardHeader title="Payment gateway" description="The funnel's product is paid through this gateway, into your own account." />
+              <CardBody>
+                <GatewayPicker subAccountId={subAccountId} funnelId={f.id} provider={gateway.provider} gateways={Object.entries(PAYMENT_PROVIDERS).map(([key, name]) => ({ key, name, connected: gateway.connected.includes(key as typeof gateway.provider) }))} canEdit={admin} />
+              </CardBody>
+            </Card>
+          ) : null}
 
           {f.whatsappTemplates.length ? (
             <Card>

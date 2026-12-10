@@ -57,6 +57,7 @@ import { Button, EmptyState, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
+import { thumbUrl } from "@/lib/thumb";
 
 export type { LibraryView };
 
@@ -637,7 +638,7 @@ function FolderMenu({ subAccountId, item, folders, agency, run, onDone }: { subA
 function Thumb({ item, className }: { item: LibraryFile; className?: string }) {
   if (item.mime.startsWith("image/") && item.url)
     // eslint-disable-next-line @next/next/no-img-element -- public library files
-    return <img src={item.url} alt="" loading="lazy" decoding="async" width={item.width ?? undefined} height={item.height ?? undefined} className={cn("bg-surface-muted object-contain", className)} />;
+    return <img src={thumbUrl(item.url)} alt="" loading="lazy" decoding="async" width={item.width ?? undefined} height={item.height ?? undefined} className={cn("bg-surface-muted object-contain", className)} />;
   const Icon = item.mime.startsWith("video/") ? FileVideo : FileText;
   return (
     <span className={cn("flex flex-col items-center justify-center gap-1 bg-surface-muted text-muted", className)}>

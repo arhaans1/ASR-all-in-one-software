@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 /**
@@ -75,5 +75,48 @@ export const sheetVersions = pgTable(
     index("sheet_versions_sheet_idx").on(t.sheetId, t.createdAt.desc()),
     check("sheet_versions_data_check", sql`octet_length(${t.data}::text) <= 10485760`),
     check("sheet_versions_label_check", sql`${t.label} is null or length(${t.label}) between 1 and 100`),
+  ],
+);
+
+/**
+ * Comments on cells, Google Sheets style (docs/SHEETS.md "Comments"). A thread starts with a comment on a cell
+ * (`tab_id` is the Univer tab id, `cell` its A1 address, e.g. "B3") and holds its replies (one level; replies have no
+ * cell). The editor shows them in Univer's own comment panel and moves `cell` when rows or columns are inserted or
+ * deleted above or left of it (people who can edit save the new addresses).
+ *
+ * Same rules as doc comments: anyone who can view the sheet comments (not in the bin); people edit and delete their
+ * own; anyone who can comment resolves and reopens; docs.delete deletes anyone's; only editors move a thread's cell.
+ * `mentions`: the people @mentioned, alerted in the app (app.notify_sheet_comment).
+ */
+export const sheetComments = pgTable(
+  "sheet_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    sheetId: uuid("sheet_id").notNull(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => sheetComments.id, { onDelete: "cascade" }),
+    tabId: text("tab_id"),
+    cell: text("cell"),
+    body: text("body").notNull(),
+    mentions: uuid("mentions").array().notNull().default(sql`'{}'::uuid[]`),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: uuid("resolved_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "sheet_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "sheet_comments_sheet_fk", columns: [t.sheetId, t.subAccountId], foreignColumns: [sheets.id, sheets.subAccountId] }).onDelete("cascade"),
+    index("sheet_comments_sheet_idx").on(t.sheetId, t.createdAt),
+    index("sheet_comments_parent_idx").on(t.parentId),
+    check("sheet_comments_body_check", sql`length(btrim(${t.body})) between 1 and 10000`),
+    check("sheet_comments_mentions_check", sql`cardinality(${t.mentions}) <= 20`),
+    check(
+      "sheet_comments_place_check",
+      sql`(${t.parentId} is null and ${t.tabId} is not null and ${t.cell} is not null and ${t.tabId} ~ '^[A-Za-z0-9_-]{1,64}$' and ${t.cell} ~ '^[A-Z]{1,3}[1-9][0-9]{0,5}$') or (${t.parentId} is not null and ${t.tabId} is null and ${t.cell} is null and ${t.resolvedAt} is null)`,
+    ),
   ],
 );

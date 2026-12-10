@@ -72,6 +72,24 @@ Unsaved changes are saved first, so the file has what you see.
 - **Data validation** (drop-down lists and rules for what a cell may hold) and **links** in cells.
 - **Undo** and **Redo** (Ctrl+Z and Ctrl+Y).
 
+## Comments
+
+Anyone who can open a sheet can comment on it, even with view only.
+
+1. Right-click a cell and choose **Add Comment** (or select the cell and click the comment button in the toolbar).
+2. Type your comment and click **Comment**. Type **@** and a name to mention someone in the account: they get an alert
+   in the app and by email, with a link to the sheet.
+3. Cells with comments show a small marker in the corner. Hover or click the cell to read the thread and reply.
+4. Click **Mark as resolved** when it's done; it moves to resolved comments. Replying reopens it.
+5. Use **More** on your own comment to **Edit** it or **Delete This Comment**. People who can delete docs and sheets
+   can delete anyone's comment. Deleting the first comment deletes the whole thread.
+6. **Comment Management** (in the toolbar or the right-click menu) lists every comment, with filters for this tab or
+   all tabs, resolved or not, and comments that concern you.
+
+Comments stay on their cell when rows or columns are added or removed above them. Other people's new comments show up
+on your screen within a few seconds. Comments aren't part of the sheet's version history, and a sheet in the bin can't
+get new comments.
+
 ## Autosave and editing together
 
 Sheets save on their own a moment after you stop, and at least every 10 seconds while you work. Press **Ctrl+S**
@@ -122,6 +140,8 @@ An AI app connected with the [MCP connector](/help/mcp-connector) can work with 
   `find_replace_in_sheet`.
 - `add_sheet_tab`, `rename_sheet_tab`, `delete_sheet_tab`, `update_sheet` (rename or move), `copy_sheet`.
 - `delete_sheet` and `restore_sheet`, and `list_sheet_versions`, `save_sheet_version`, `restore_sheet_version`.
+- `list_sheet_comments`, `add_sheet_comment` (on a cell such as `'Leads'!B3`), `reply_sheet_comment`,
+  `edit_sheet_comment`, `resolve_sheet_comment` and `delete_sheet_comment`.
 
 Changes from AI apps go through the same saving rules, so they are merged with anyone editing at the same time. The
 same permissions apply as in the app.
@@ -130,6 +150,7 @@ same permissions apply as in the app.
 
 - **"Not saved yet. Retrying…"** Your changes are kept in the editor and saved when the connection is back.
 - **"You can view this sheet but not edit it."** You need "Write and edit docs and sheets".
+- **"Couldn't save the comment. Check your connection."** Your comment wasn't saved; copy it and try again.
 - **"This spreadsheet is too big to save (over 10 MB). Split it into smaller sheets."** Move some tabs into another
   sheet.
 - **"The spreadsheet couldn't load. Reload the page to try again."** Reload the page; if it keeps happening, try

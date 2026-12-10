@@ -3,7 +3,8 @@
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
 import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { formatWatchDelay, parseWatchDelay, watchDelayInput } from "@asr/core/funnel-settings";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
@@ -295,12 +296,16 @@ function ButtonEvents({ section, onChange }: { section: StoredSection; onChange:
 }
 
 /** Links, images, layout, list items and button events for one section. Text itself is edited on the page. */
+/** A funnel's watch page: the funnel's "Book your call" delay, edited here and saved to the funnel. Save returns an error. */
+type BookDelayProp = { funnelName: string; minutes: number; save: (minutes: number) => Promise<string | null> } | null;
+
 export function SectionSettings(props: {
   section: StoredSection;
   onChange: (s: StoredSection) => void;
   formOptions: { id: string; name: string }[];
   calendarOptions: { id: string; name: string }[];
   productOptions?: { id: string; name: string }[];
+  bookDelay?: BookDelayProp;
 }) {
   const { section, onChange } = props;
   return (
@@ -351,12 +356,14 @@ function SectionFields({
   formOptions,
   calendarOptions,
   productOptions = [],
+  bookDelay = null,
 }: {
   section: StoredSection;
   onChange: (s: StoredSection) => void;
   formOptions: { id: string; name: string }[];
   calendarOptions: { id: string; name: string }[];
   productOptions?: { id: string; name: string }[];
+  bookDelay?: BookDelayProp;
 }) {
   const s = section as unknown as Obj;
   const set = (key: string, value: unknown) => onChange({ ...s, [key]: value } as unknown as StoredSection);
@@ -451,6 +458,54 @@ function SectionFields({
           </div>
         ) : null}
         {fieldsOf(withoutLink(s), set)}
+      </div>
+    );
+  }
+  if (section.type === "vsl_watch") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label>Video link</Label>
+          <Input value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="{{funnel.video_url}} or https://youtu.be/…" />
+          <p className="mt-1 text-xs text-muted">YouTube (unlisted), Vimeo or an .mp4 link. {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
+        </div>
+        {bookDelay ? (
+          <FunnelBookDelay delay={bookDelay} />
+        ) : (
+        <div>
+          <Label>Show the button after (minutes watched)</Label>
+          <Input
+            type="number"
+            min={0}
+            max={600}
+            value={section.unlockMinutes ?? ""}
+            placeholder="Funnel setting"
+            step="any"
+            onChange={(e) => set("unlockMinutes", e.target.value === "" ? null : Math.round(Math.max(0, Math.min(600, Number(e.target.value) || 0)) * 60) / 60)}
+          />
+          <p className="mt-1 text-xs text-muted">0.5 is 30 seconds.  Counts time actually watched, and remembers where they got to.</p>
+        </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label>Button text</Label>
+            <Input value={section.ctaLabel} maxLength={80} onChange={(e) => set("ctaLabel", e.target.value)} />
+          </div>
+          <div>
+            <Label>Button link</Label>
+            <Input value={section.ctaHref} onChange={(e) => set("ctaHref", e.target.value)} placeholder="/p/…/book" />
+          </div>
+        </div>
+        <div>
+          <Label>Tag added when the button unlocks</Label>
+          <Input value={section.unlockTag ?? ""} maxLength={50} onChange={(e) => set("unlockTag", e.target.value.trim() ? e.target.value : null)} placeholder="e.g. fn-pvsl-watched" />
+          <p className="mt-1 text-xs text-muted">Starts &ldquo;Tag added&rdquo; automations, e.g. the funnel&apos;s &ldquo;Book your call&rdquo; reminders.</p>
+        </div>
+        <div>
+          <Label>Message for people without access</Label>
+          <Input value={section.lockedText ?? ""} maxLength={300} onChange={(e) => set("lockedText", e.target.value || null)} />
+        </div>
+        {fieldsOf({ heading: section.heading, subheading: section.subheading }, set)}
       </div>
     );
   }
@@ -694,6 +749,61 @@ function SectionFields({
         </div>
       ))}
       <p className="text-xs text-muted">Tip: click any text on the page to change it.</p>
+    </div>
+  );
+}
+
+/**
+ * The "Book your call" delay on a funnel's watch page (docs/FUNNELS.md "Paid VSL call booking"): one stored value, the
+ * funnel's book_after_minutes, the same one MCP get/update_paid_vsl_funnel read and write. Saved to the funnel shortly
+ * after typing (not with the page draft) and used by the live watch page straight away.
+ */
+function FunnelBookDelay({ delay }: { delay: NonNullable<BookDelayProp> }) {
+  const id = useId();
+  const [text, setText] = useState(() => watchDelayInput(delay.minutes));
+  const [state, setState] = useState<"saved" | "editing" | "saving" | { error: string }>("saved");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(delay);
+  latest.current = delay;
+  const saveNow = async (value: string) => {
+    const minutes = parseWatchDelay(value);
+    if (minutes === null) return setState({ error: "Use minutes (10 or 0.5) or m:ss (1:30), up to 600 minutes." });
+    if (minutes === latest.current.minutes) return setState("saved");
+    setState("saving");
+    const error = await latest.current.save(minutes);
+    setState(error ? { error } : "saved");
+  };
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const invalid = parseWatchDelay(text) === null;
+  return (
+    <div>
+      <Label htmlFor={id}>Show the button after (time watched)</Label>
+      <Input
+        id={id}
+        inputMode="decimal"
+        value={text}
+        placeholder="10 or 0:30"
+        aria-invalid={invalid}
+        aria-describedby={`${id}-help`}
+        onChange={(e) => {
+          const v = e.target.value;
+          setText(v);
+          setState("editing");
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => void saveNow(v), 700);
+        }}
+        onBlur={() => {
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = null;
+          void saveNow(text);
+        }}
+      />
+      <p id={`${id}-help`} className="mt-1 text-xs text-muted">
+        Minutes (10, or 0.5 for 30 seconds) or m:ss (1:30). This is the &ldquo;{delay.funnelName}&rdquo; funnel&apos;s one setting: it&apos;s saved to the funnel and the live watch page uses it straight away. Counts time actually watched, and remembers where they got to.
+      </p>
+      <p role="status" className={`mt-1 text-xs ${typeof state === "object" ? "text-red-600" : "text-muted"}`} data-book-delay-state>
+        {typeof state === "object" ? state.error : state === "saving" ? "Saving…" : state === "editing" ? "" : `Saved: ${formatWatchDelay(delay.minutes)}`}
+      </p>
     </div>
   );
 }

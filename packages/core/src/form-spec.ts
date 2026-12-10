@@ -7,6 +7,7 @@ import { formThemeInputSchema, mergeFormTheme } from "./form-theme";
 import { mergePopupHeader, popupHeaderInputSchema } from "./popup-header";
 import { createForm, getForm, newFieldId, saveForm, saveFormInput, type FormRecord } from "./forms";
 import { headlessNames, labelName, normName, resolveHeadlessField } from "./headless-forms";
+import { isCountryCode } from "./phone";
 
 /**
  * Building a form from a short description (the MCP tools create_form / update_form): a list of fields
@@ -47,6 +48,13 @@ export const formSpecSettingsSchema = z
     saveFirstStep: z.boolean(),
     validateLeads: z.boolean(),
     primaryColor: z.string().trim().max(20).nullable(),
+    /** The country phone fields start on (docs/FORMS.md "Phone country"); null: the account's country, else the visitor's. */
+    phoneCountry: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .refine((v) => isCountryCode(v), "Use a two-letter country code such as IN")
+      .nullable(),
     /** Scored assessments (docs/FORMS.md "Scored surveys"); only the parts given change. */
     scoring: z
       .object({
