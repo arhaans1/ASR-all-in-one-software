@@ -42,6 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
           email: String(body.email ?? ""),
           phone: String(body.phone ?? ""),
           bump: body.bump === true,
+          quantity: typeof body.quantity === "number" ? body.quantity : 1,
           coupon: typeof body.coupon === "string" ? body.coupon.slice(0, 30) : "",
           back: typeof body.back === "string" ? body.back.slice(0, 200) : undefined,
           tracking: handoffTracking(handoff, requestTracking(request, body.tracking)),

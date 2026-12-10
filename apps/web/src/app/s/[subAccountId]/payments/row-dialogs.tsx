@@ -37,11 +37,18 @@ export type ProductRow = ProductChoice & {
   stockLimit: number | null;
   showStockLeft: boolean;
   stockSold: number | null;
+  quantityMax: number | null;
+  paymentOptions: { label: string; options: { productId: string; label: string }[] } | null;
 };
 
 /** Products that can be the order bump, upsell or downsell of `p` (`current` stays listed even if archived). */
 export function offerChoices(p: ProductChoice, products: ProductChoice[], current: string | null) {
   return products.filter((b) => b.id !== p.id && b.billing === "one_time" && b.currency === p.currency && b.provider === p.provider && (b.status === "active" || b.id === current));
+}
+
+/** Products that can be a payment option of `p`: same currency, active (`current` stays listed even if archived). */
+export function paymentOptionChoices(p: ProductChoice, products: ProductChoice[], current: string | null) {
+  return products.filter((b) => b.id !== p.id && b.currency === p.currency && (b.status === "active" || b.id === current));
 }
 
 export function ProductDialogs({
@@ -59,7 +66,7 @@ export function ProductDialogs({
   communities: { id: string; label: string }[];
   salesRoles: [string, string][];
   gst: { profileHref: string; registered: boolean; rate: number };
-  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action };
+  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action; options: Action };
 }) {
   return (
     <>
@@ -175,6 +182,31 @@ export function ProductDialogs({
         <Field label="How many can be sold" name="stockLimit" type="number" min={1} max={1000000} defaultValue={p.stockLimit ?? ""} placeholder="Unlimited" hint="empty: unlimited" />
         {p.stockLimit !== null ? <p className="text-xs text-muted">Sold so far: {p.stockSold ?? 0} of {p.stockLimit}.</p> : null}
         <Checkbox label={'Show "Only N left" on the checkout page'} name="showStockLeft" defaultChecked={p.showStockLeft} />
+        {p.billing === "one_time" ? (
+          <Field label="Most a buyer can choose per order" name="quantityMax" type="number" min={2} max={100} defaultValue={p.quantityMax ?? ""} placeholder="1" hint="empty: one each. 2 to 100 shows a quantity picker on the checkout" />
+        ) : null}
+      </FormDialog>
+      <FormDialog
+        trigger="Payment options"
+        triggerVariant="ghost"
+        title={`Payment options for ${p.name}`}
+        description="Let buyers pick how to pay on this checkout, e.g. pay in full or in instalments. Each choice is another product of yours (same currency), so it charges, invoices and gives access exactly as it does on its own. Up to 3 more choices."
+        action={actions.options}
+        submitLabel="Save"
+      >
+        <Field label={`Label for ${p.name} (${p.money})`} name="label" defaultValue={p.paymentOptions?.label ?? ""} maxLength={40} hint="optional" placeholder="Pay in full" />
+        {[1, 2, 3].map((n) => {
+          const o = p.paymentOptions?.options[n - 1];
+          return (
+            <div key={n} className="grid gap-2 sm:grid-cols-2">
+              <SelectField label={`Choice ${n + 1}`} name={`option${n}`} defaultValue={o?.productId ?? ""}>
+                <option value="">None</option>
+                {paymentOptionChoices(p, products, o?.productId ?? null).map((b) => <option key={b.id} value={b.id}>{b.name} ({b.money})</option>)}
+              </SelectField>
+              <Field label="Label" name={`label${n}`} defaultValue={o?.label ?? ""} maxLength={40} hint="optional" placeholder={n === 1 ? "3 monthly payments" : "Product name"} />
+            </div>
+          );
+        })}
       </FormDialog>
       {p.billing === "subscription" ? (
         <FormDialog

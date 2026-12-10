@@ -1,4 +1,4 @@
-import { accountPhoneCountry, getPublicProduct, HANDOFF_PARAM, loadCheckoutHandoff, portalReturnPath, productFunnelLook } from "@asr/core";
+import { accountPhoneCountry, checkoutPaymentOptions, getPublicProduct, HANDOFF_PARAM, loadCheckoutHandoff, portalReturnPath, productFunnelLook } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -18,9 +18,13 @@ export async function generateMetadata({ params }: { params: Promise<{ productId
 }
 
 /** Public checkout: buyer details, then the payment page of the gateway the product uses (Razorpay, PayU, …). */
-export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ productId: string }>; searchParams: Promise<{ coupon?: string | string[]; back?: string | string[]; [HANDOFF_PARAM]?: string | string[] }> }) {
-  const p = await load((await params).productId);
+export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ productId: string }>; searchParams: Promise<{ coupon?: string | string[]; back?: string | string[]; from?: string | string[]; [HANDOFF_PARAM]?: string | string[] } & Record<string, string | string[] | undefined>> }) {
+  const id = (await params).productId;
   const sp = await searchParams;
+  // Payment options (docs/PAYMENTS.md): ?from=<the product whose link was shared> keeps its choices while the buyer
+  // switches between them; without it, the page's own product.
+  const main = typeof sp.from === "string" ? sp.from : id;
+  const [p, options] = await Promise.all([load(id), withService(getDatabase(), (tx) => checkoutPaymentOptions(tx, main, id)).catch(() => [])]);
   // ?back=/learn/<account>/...: after paying, back to that member-portal page.
   const back = p ? portalReturnPath(sp.back, p.subAccountId) : null;
   // A link like /pay/<id>?coupon=DIWALI20 fills in the code (it's still checked on the server).
@@ -34,6 +38,13 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
     token ? withService(getDatabase(), (tx) => loadCheckoutHandoff(tx, token, p.id)).catch(() => null) : null,
   ]);
   const look = checkoutLook(theme);
+  const choices = options.map((o) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && k !== "from") q.set(k, v);
+    if (main !== o.productId) q.set("from", main);
+    const qs = q.toString();
+    return { ...o, href: `/pay/${o.productId}${qs ? `?${qs}` : ""}` };
+  });
   return (
     <>
       <TrackerScript />
@@ -44,6 +55,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
         look={look}
         phoneCountry={phoneCountry}
         handoff={handoff && token ? { token, name: handoff.name, email: handoff.email, phone: handoff.phone } : undefined}
+        choices={choices}
       />
     </>
   );

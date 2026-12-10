@@ -214,6 +214,43 @@ Sell a product a set number of times, like seats in a cohort or limited copies (
     a sold-out bump, and `get_offer` skips a sold-out offer.
   - MCP: `stock_limit` and `show_stock_left` on `create_product` / `update_product`.
 
+## Quantity
+
+For products people buy several of (jars, tickets, seats for a team; GHL's order form quantity): the buyer picks how many.
+
+- On a one-time product's row, **Stock** → **Most a buyer can choose per order** (2 to 100; empty means one each).
+  Subscriptions and instalment plans always sell one.
+- The checkout shows a − / + picker. The price, GST and a percentage coupon are worked out on the total
+  (price × quantity); a fixed coupon comes off once. The order bump is still one.
+- With limited stock the picker stops at what's left, and the server refuses more than is left ("Sorry, only N left.")
+  or more than the product allows, before the payment link is made.
+- The order keeps `quantity`; its amount is the total. Payments shows "× N" on Orders, the invoice line reads
+  "Name × N", and limited stock counts each order's quantity.
+- Data: `products.quantity_max` (null, or 2-100 on one-time products) and `orders.quantity` (1-100, default 1).
+  - `app.price_checkout` and `app.create_checkout_order` take the quantity; `app.product_quantity_max` is server only
+    (withService).
+  - MCP: `quantity_max` on `create_product` / `update_product`; `list_orders` rows carry `quantity`.
+
+## Payment options
+
+Let buyers pick how to pay on one checkout, e.g. "Pay in full ₹9,999" or "3 monthly payments of ₹3,499" (GHL's price
+options).
+
+- Each choice is a product of its own (create the instalment plan, subscription or deposit product first). Open
+  **Payment options** on the main product's row and pick up to 3 other products in the same currency, in order. The
+  main product is always the first choice. Labels are optional; empty shows the product's name.
+- The checkout (/pay/<main>) lists the choices above the price, each with its price (trial included). Picking one opens
+  that product's checkout at /pay/<choice>?from=<main>, so the list stays and the link's other parameters (coupon,
+  back, UTM) come along. Each choice then prices, charges, invoices and gives access exactly as its own checkout does.
+- A choice that gets archived (or changes currency) is left out. With only one left, no choices show. A choice's own
+  link without `?from` is a plain checkout. Payments shows "Payment options: …" under the main product's price.
+- Changing them is for admins, like the rest of a product.
+- Data: `products.payment_options` (jsonb `{ label, options: [{ productId, label }] }`, at most 4 KB).
+  - `app.checkout_payment_options(main, current)` is server only (withService). It returns the choices only when the
+    page's product is one of them and there's more than one.
+  - MCP: `get_payment_options` (what's saved and the choices as buyers see them) and `set_payment_options` (an empty
+    `options` list removes them). `list_products` includes `paymentOptions`.
+
 ## Coupons
 
 Payments → Coupons → New coupon.
