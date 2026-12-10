@@ -1,6 +1,6 @@
 {
-  "id": "a858a9bc-2793-4419-a817-e444ab62bc5c",
-  "prevId": "2d7706bf-36a2-4646-8efa-a735cba25d94",
+  "id": "10b37efc-566f-49ed-b827-3147522ff390",
+  "prevId": "e97d209f-e237-4a31-9b2b-b83ab3c506fa",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9338,7 +9338,7 @@
       "checkConstraints": {
         "payment_accounts_provider_check": {
           "name": "payment_accounts_provider_check",
-          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')"
+          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         }
       },
       "isRLSEnabled": false
@@ -9681,6 +9681,12 @@
           "notNull": true,
           "default": false
         },
+        "payment_options": {
+          "name": "payment_options",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -9795,6 +9801,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "products_payment_options_check": {
+          "name": "products_payment_options_check",
+          "value": "\"products\".\"payment_options\" is null or (jsonb_typeof(\"products\".\"payment_options\") = 'object' and pg_column_size(\"products\".\"payment_options\") <= 4000)"
+        },
         "products_stock_limit_check": {
           "name": "products_stock_limit_check",
           "value": "\"products\".\"stock_limit\" is null or \"products\".\"stock_limit\" between 1 and 1000000"
@@ -9817,7 +9827,7 @@
         },
         "products_provider_check": {
           "name": "products_provider_check",
-          "value": "\"products\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')"
+          "value": "\"products\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         },
         "products_recurring_provider_check": {
           "name": "products_recurring_provider_check",

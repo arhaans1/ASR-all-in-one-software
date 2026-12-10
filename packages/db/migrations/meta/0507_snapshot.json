@@ -1,6 +1,6 @@
 {
-  "id": "2ec8b943-16e0-47e9-b363-96f01a4b9b33",
-  "prevId": "aea8374d-4039-41aa-815a-abcd5ee46e87",
+  "id": "b68fd893-b62a-47a0-875d-74b41f013978",
+  "prevId": "68ed394f-3e73-4836-8846-735a7fe6a3e5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8905,6 +8905,13 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
         "subtotal": {
           "name": "subtotal",
           "type": "integer",
@@ -9190,6 +9197,10 @@
           "name": "orders_offer_check",
           "value": "(\"orders\".\"parent_order_id\" is null) = (\"orders\".\"offer_step\" is null) and (\"orders\".\"offer_step\" is null or \"orders\".\"offer_step\" in ('upsell', 'downsell'))"
         },
+        "orders_quantity_check": {
+          "name": "orders_quantity_check",
+          "value": "\"orders\".\"quantity\" between 1 and 100"
+        },
         "orders_refunded_check": {
           "name": "orders_refunded_check",
           "value": "\"orders\".\"refunded_amount\" between 0 and \"orders\".\"amount\""
@@ -9338,7 +9349,7 @@
       "checkConstraints": {
         "payment_accounts_provider_check": {
           "name": "payment_accounts_provider_check",
-          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')"
+          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         }
       },
       "isRLSEnabled": false
@@ -9681,6 +9692,12 @@
           "notNull": true,
           "default": false
         },
+        "quantity_max": {
+          "name": "quantity_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "payment_options": {
           "name": "payment_options",
           "type": "jsonb",
@@ -9805,6 +9822,10 @@
           "name": "products_payment_options_check",
           "value": "\"products\".\"payment_options\" is null or (jsonb_typeof(\"products\".\"payment_options\") = 'object' and pg_column_size(\"products\".\"payment_options\") <= 4000)"
         },
+        "products_quantity_max_check": {
+          "name": "products_quantity_max_check",
+          "value": "\"products\".\"quantity_max\" is null or (\"products\".\"quantity_max\" between 2 and 100 and \"products\".\"billing\" = 'one_time')"
+        },
         "products_stock_limit_check": {
           "name": "products_stock_limit_check",
           "value": "\"products\".\"stock_limit\" is null or \"products\".\"stock_limit\" between 1 and 1000000"
@@ -9827,7 +9848,7 @@
         },
         "products_provider_check": {
           "name": "products_provider_check",
-          "value": "\"products\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')"
+          "value": "\"products\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         },
         "products_recurring_provider_check": {
           "name": "products_recurring_provider_check",

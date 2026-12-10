@@ -1,5 +1,5 @@
 {
-  "id": "18e8d792-1693-420b-9cec-8d0764d5a1d0",
+  "id": "bc23ce9e-3613-4f94-9056-9b68311ff491",
   "prevId": "32bee35d-fa1d-4feb-86bf-7342f81eaf8f",
   "version": "7",
   "dialect": "postgresql",
@@ -9338,7 +9338,7 @@
       "checkConstraints": {
         "payment_accounts_provider_check": {
           "name": "payment_accounts_provider_check",
-          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')"
+          "value": "\"payment_accounts\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         }
       },
       "isRLSEnabled": false
@@ -9817,7 +9817,7 @@
         },
         "products_provider_check": {
           "name": "products_provider_check",
-          "value": "\"products\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')"
+          "value": "\"products\".\"provider\" in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')"
         },
         "products_recurring_provider_check": {
           "name": "products_recurring_provider_check",
@@ -10055,6 +10055,204 @@
         "refunds_status_check": {
           "name": "refunds_status_check",
           "value": "\"refunds\".\"status\" in ('pending', 'processing', 'succeeded', 'failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.subscription_payment_failures": {
+      "name": "subscription_payment_failures",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subscription_id": {
+          "name": "subscription_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact_id": {
+          "name": "contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_ref": {
+          "name": "provider_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'INR'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "emailed_at": {
+          "name": "emailed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "subscription_payment_failures_sub_account_idx": {
+          "name": "subscription_payment_failures_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "failed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "subscription_payment_failures_contact_idx": {
+          "name": "subscription_payment_failures_contact_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "subscription_payment_failures_sub_account_fk": {
+          "name": "subscription_payment_failures_sub_account_fk",
+          "tableFrom": "subscription_payment_failures",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "subscription_payment_failures_subscription_fk": {
+          "name": "subscription_payment_failures_subscription_fk",
+          "tableFrom": "subscription_payment_failures",
+          "tableTo": "subscriptions",
+          "columnsFrom": [
+            "subscription_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "subscription_payment_failures_ref_key": {
+          "name": "subscription_payment_failures_ref_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "subscription_id",
+            "provider_ref"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "subscription_payment_failures_amount_check": {
+          "name": "subscription_payment_failures_amount_check",
+          "value": "\"subscription_payment_failures\".\"amount\" >= 0"
+        },
+        "subscription_payment_failures_reason_check": {
+          "name": "subscription_payment_failures_reason_check",
+          "value": "\"subscription_payment_failures\".\"reason\" is null or length(\"subscription_payment_failures\".\"reason\") <= 500"
+        },
+        "subscription_payment_failures_ref_check": {
+          "name": "subscription_payment_failures_ref_check",
+          "value": "length(\"subscription_payment_failures\".\"provider_ref\") between 1 and 200"
         }
       },
       "isRLSEnabled": false
@@ -10315,6 +10513,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "access_paused_at": {
+          "name": "access_paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pay_url": {
+          "name": "pay_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "started_at": {
           "name": "started_at",
           "type": "timestamp with time zone",
@@ -10516,6 +10726,10 @@
         "subscriptions_change_mode_check": {
           "name": "subscriptions_change_mode_check",
           "value": "\"subscriptions\".\"change_mode\" is null or \"subscriptions\".\"change_mode\" in ('now', 'cycle_end')"
+        },
+        "subscriptions_pay_url_check": {
+          "name": "subscriptions_pay_url_check",
+          "value": "\"subscriptions\".\"pay_url\" is null or (\"subscriptions\".\"pay_url\" like 'https://%' and length(\"subscriptions\".\"pay_url\") <= 2000)"
         }
       },
       "isRLSEnabled": false
@@ -14379,6 +14593,12 @@
           "notNull": true,
           "default": "'manual'"
         },
+        "paused_subscription_id": {
+          "name": "paused_subscription_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "enrolled_at": {
           "name": "enrolled_at",
           "type": "timestamp with time zone",
@@ -16639,6 +16859,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'manual'"
+        },
+        "paused_subscription_id": {
+          "name": "paused_subscription_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "joined_at": {
           "name": "joined_at",
