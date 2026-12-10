@@ -2,7 +2,7 @@ import { priceLabel, type SaasProduct } from "@asr/core";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
-import { Badge, Card, CardBody, CardHeader, Field } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, SelectField } from "@/components/ui";
 import { setGraceDaysAction } from "./actions";
 
 /**
@@ -76,7 +76,10 @@ export function SellClientAccounts({
         <div className="rounded-lg bg-surface-muted p-4 text-sm text-muted">
           <p className="font-medium text-ink">When payments stop</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            <li>A failed payment: the account keeps working for the grace period while Razorpay or Stripe retries, then it&apos;s paused.</li>
+            <li>
+              A failed payment: the account is paused straight away (recommended), or keeps working for the grace period you pick while Razorpay or Stripe
+              retries. The buyer is emailed a link to pay.
+            </li>
             <li>A cancelled subscription: paused when the paid period ends.</li>
             <li>Paused accounts are closed to the client&apos;s team; you and your staff can still open them. A payment brings the account back.</li>
             <li>You can pause or resume any client account by hand on Client accounts.</li>
@@ -85,13 +88,30 @@ export function SellClientAccounts({
 
         {canManage ? (
           <ActionForm action={setGraceDaysAction.bind(null, agencyId)} successMessage="Saved" className="flex flex-wrap items-end gap-3">
-            <Field label="Grace period after a failed payment (days)" name="graceDays" type="number" min={0} max={60} defaultValue={graceDays} className="w-72" />
+            <SelectField label="After a failed payment" name="graceDays" defaultValue={String(graceDays)} className="w-72">
+              {graceOptions(graceDays).map((d) => (
+                <option key={d} value={d}>
+                  {graceLabel(d)}
+                </option>
+              ))}
+            </SelectField>
             <SubmitButton variant="secondary">Save</SubmitButton>
           </ActionForm>
         ) : (
-          <p className="text-sm text-muted">Grace period after a failed payment: {graceDays} days.</p>
+          <p className="text-sm text-muted">After a failed payment: {graceLabel(graceDays)}.</p>
         )}
       </CardBody>
     </Card>
   );
+}
+
+const GRACE_CHOICES = [0, 1, 3, 7, 14, 30];
+
+/** The choices, plus the agency's current value if it was set to something else before. */
+function graceOptions(current: number): number[] {
+  return GRACE_CHOICES.includes(current) ? GRACE_CHOICES : [...GRACE_CHOICES, current].sort((a, b) => a - b);
+}
+
+export function graceLabel(days: number): string {
+  return days === 0 ? "Pause straight away (recommended)" : `Keep working for ${days} ${days === 1 ? "day" : "days"}, then pause`;
 }

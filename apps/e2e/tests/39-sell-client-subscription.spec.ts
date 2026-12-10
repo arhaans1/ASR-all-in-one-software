@@ -22,7 +22,7 @@ async function subscribe(browser: import("@playwright/test").Browser, productId:
   await buyer.close();
 }
 
-test("selling client accounts on a subscription: the first charge creates the account; a failed payment warns, a payment clears it; cancelling pauses it; subscribing again brings it back", async ({ page, browser }) => {
+test("selling client accounts on a subscription: the first charge creates the account; a failed payment pauses it straight away, a payment clears it; cancelling pauses it; subscribing again brings it back", async ({ page, browser }) => {
   await signUp(page, "Seller Owner", `${unique("seller")}@e2e.test`);
   const agencyId = await createAgency(page, `Seller Agency ${unique("a")}`);
   // The platform owner puts the agency on Starter (5 accounts): Free's one place goes to its own workspace.
@@ -95,21 +95,23 @@ test("selling client accounts on a subscription: the first charge creates the ac
   };
   const card = (p: Page) => p.locator("div.rounded-xl").filter({ has: p.getByText("Meera", { exact: false }) }).filter({ hasText: "Client business" });
 
-  // A payment fails: a grace period (7 days by default), with a warning for the agency; the client keeps working.
+  // A payment fails: paused straight away (the default, no grace period); the client's team is shut out.
   await webhook("subscription.pending");
   await expect.poll(async () => (await accounts())[0]!.billing_pause_reason).toBe("payment_failed");
-  const pausesAt = new Date((await accounts())[0]!.billing_paused_at!);
-  expect(Math.round((pausesAt.getTime() - Date.now()) / 86_400_000)).toBe(7);
+  expect(new Date((await accounts())[0]!.billing_paused_at!).getTime()).toBeLessThanOrEqual(Date.now() + 5_000);
   await page.goto(`/agency/${agencyId}`);
-  await expect(card(page).getByText(/Payment failed: pauses/)).toBeVisible();
+  await expect(card(page).getByText("Paused: payment failed")).toBeVisible();
   await owner.reload();
-  await expect(owner.getByRole("heading", { name: "This account is paused" })).toHaveCount(0);
+  await expect(owner.getByRole("heading", { name: "This account is paused" })).toBeVisible();
 
-  // Razorpay retries and the payment goes through: the warning is gone.
+  // Razorpay retries and the payment goes through: the account is back on.
   await webhook("subscription.charged", { payment: { entity: { id: unique("pay_retry").replace(/-/g, ""), amount: 299900, status: "captured" } } });
   await expect.poll(async () => (await accounts())[0]!).toMatchObject({ billing_paused_at: null });
   await page.reload();
-  await expect(card(page).getByText(/Payment failed/)).toHaveCount(0);
+  await expect(card(page).getByText(/Payment failed|Paused/)).toHaveCount(0);
+  await owner.reload();
+  await expect(owner.getByRole("navigation").first()).toBeVisible();
+  await expect(owner.getByRole("heading", { name: "This account is paused" })).toHaveCount(0);
 
   // Cancelled: paused straight away. The client's team is shut out; the agency still gets in, with a banner.
   await webhook("subscription.cancelled");

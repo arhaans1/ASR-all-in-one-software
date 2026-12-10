@@ -2,6 +2,7 @@ import {
   billingConfig,
   emailUsageByAccount,
   formatMoney,
+  getAgencyBillingPause,
   getAgencyBillingProfile,
   getAgencySubscription,
   getAgencyUsage,
@@ -51,15 +52,16 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   const access = await requireAgency(agencyId);
   const canBill = access.role === "owner" || access.role === "platform_admin";
   const canCap = access.permissions.includes("saas_plans.manage");
-  const [{ usage, email, emailNow }, { subscription, billingProfile, invoices }] = await Promise.all([
+  const [{ usage, email, emailNow }, { subscription, billingProfile, invoices, pause }] = await Promise.all([
     usageLoad(),
     canBill
       ? asUser(async (tx) => ({
           subscription: await getAgencySubscription(tx, agencyId),
           billingProfile: await getAgencyBillingProfile(tx, agencyId),
           invoices: await listAgencyInvoices(tx, agencyId),
+          pause: await getAgencyBillingPause(tx, agencyId),
         }))
-      : { subscription: null, billingProfile: null, invoices: [] },
+      : { subscription: null, billingProfile: null, invoices: [], pause: null },
   ]);
   const billing = billingConfig() !== null;
   const prices = planPriceLabels();
@@ -84,6 +86,23 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
         description="What your plan includes and how much of it you're using."
         actions={<Badge tone="brand">{plan.label} plan</Badge>}
       />
+      {pause ? (
+        // ASR's billing paused the agency for a failed renewal (docs/HIERARCHY.md "Paused for a failed payment").
+        <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink">
+          <p className="min-w-0 flex-1">
+            <span className="font-semibold">
+              Payment failed on {new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" }).format(pause.pausedAt)}.
+            </span>{" "}
+            Your client accounts are paused until it&apos;s paid; they open again as soon as the payment goes through.
+            {pause.payUrl ? null : " Pay from your provider's email, or update your payment method there."}
+          </p>
+          {pause.payUrl ? (
+            <a href={pause.payUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("primary")}>
+              Pay now
+            </a>
+          ) : null}
+        </div>
+      ) : null}
       {canBill && returned === "success" ? (
         <div role="status" className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-ink">
           {subscribed ? `Payment received. You're on the ${plan.label} plan. Thank you!` : "Payment received. Your plan switches on as soon as the provider confirms it (usually under a minute)."}
@@ -137,7 +156,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                       subscription.pendingPlan ? `. Switches to ${PLANS[subscription.pendingPlan as "starter"].label} at the renewal` : ""
                     }`
                 : subscription.status === "past_due"
-                  ? "Your last payment didn't go through. Update your payment method with the provider to keep your plan."
+                  ? "Your last payment didn't go through, so your client accounts are paused. Pay it (or update your payment method with the provider) to open them again."
                   : `Cancelled${until ? ` · ended ${until}` : ""}. You're on the Free plan.`
             }
             actions={
