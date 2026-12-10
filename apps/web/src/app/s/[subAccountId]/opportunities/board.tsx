@@ -21,15 +21,17 @@ import { useEffect, useMemo, useState, useTransition, type ReactNode } from "rea
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CustomFieldsSection } from "@/components/custom-field-input";
-import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea } from "@/components/ui";
+import { Avatar, Badge, Button, cn, Field, formatMoney, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DealRecords } from "./deal-records";
 import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
 import { DealFilters } from "./deal-filters";
 import { DealTable } from "./deal-table";
+import { LostReasonList } from "./lost-reasons";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
@@ -343,12 +345,15 @@ function DealFields({
   deal,
   defaultStageId,
   dealFields,
+  lostReasons = [],
 }: {
   contacts: ContactOption[];
   stages: BoardStage[];
   deal?: BoardDeal;
   defaultStageId?: string;
   dealFields: CustomFieldDef[];
+  /** The account's past lost reasons, suggested when marking the deal lost. */
+  lostReasons?: string[];
 }) {
   const [status, setStatus] = useState<DealStatus>(deal?.status ?? "open");
   return (
@@ -391,7 +396,8 @@ function DealFields({
           {status === "lost" ? (
             <div>
               <Label htmlFor="deal-lost">Why was it lost?</Label>
-              <Textarea id="deal-lost" name="lostReason" defaultValue={deal.lostReason ?? ""} rows={2} placeholder="Budget, timing, chose a competitor…" />
+              <Input id="deal-lost" name="lostReason" list="deal-lost-reasons" defaultValue={deal.lostReason ?? ""} maxLength={500} placeholder="Budget, timing, chose a competitor…" />
+              <LostReasonList id="deal-lost-reasons" reasons={lostReasons} />
             </div>
           ) : null}
         </>
@@ -402,6 +408,7 @@ function DealFields({
 }
 
 export function Board({
+  openDealId,
   subAccountId,
   pipelineId,
   stages,
@@ -416,7 +423,10 @@ export function Board({
   people,
   knownTags,
   workflows,
+  lostReasons,
 }: {
+  /** A deal to open on arrival (`?deal=`). */
+  openDealId?: string;
   subAccountId: string;
   pipelineId: string;
   stages: BoardStage[];
@@ -437,10 +447,12 @@ export function Board({
   people?: { value: string; label: string }[];
   knownTags?: string[];
   workflows?: { value: string; label: string }[];
+  /** The account's past lost reasons, suggested when marking deals lost. */
+  lostReasons?: string[];
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<BoardDeal | null>(null);
+  const [selected, setSelected] = useState<BoardDeal | null>(() => (openDealId ? stages.flatMap((st) => st.opportunities).find((d) => d.id === openDealId) ?? null : null));
   const [addTo, setAddTo] = useState<string | null>(null);
   const [notesFor, setNotesFor] = useState<BoardDeal | null>(null);
   const [fields, setFields] = useState(cardFields);
@@ -606,7 +618,7 @@ export function Board({
         </div>
       ) : null}
       {view === "list" ? (
-        <DealTable subAccountId={subAccountId} stages={shown} status={status} onOpen={setSelected} timeZone={timeZone} people={people} knownTags={knownTags} workflows={workflows} filtered={filterCount > 0} />
+        <DealTable subAccountId={subAccountId} stages={shown} status={status} onOpen={setSelected} timeZone={timeZone} people={people} knownTags={knownTags} workflows={workflows} lostReasons={lostReasons} filtered={filterCount > 0} />
       ) : (
       <DndContext accessibility={accessibility} sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
         {/* data-wide lets the page use the full width (app-shell), so every stage fits on wide screens. */}
@@ -639,9 +651,10 @@ export function Board({
               className="space-y-4"
               onSuccess={() => setSelected(null)}
             >
-              <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} />
+              <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} lostReasons={lostReasons} />
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
+            {access.contacts ? <DealRecords key={`records-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} /> : null}
             <div className="border-t border-line pt-4">
               <ConfirmDialog
                 trigger={

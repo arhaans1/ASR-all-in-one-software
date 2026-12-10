@@ -10,6 +10,7 @@ import {
   type IntakeSecretKind,
   type IntakeSection,
   type IntakeUpload,
+  type IntakeUploadKind,
   INTAKE_UPLOAD_KINDS,
 } from "@asr/core/client-intake-form";
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ExternalLink, Loader2, Lock, Plus, Trash2 } from "lucide-react";
@@ -62,6 +63,8 @@ export function IntakeForm({
   files,
   startStep,
   meta,
+  form = INTAKE_SECTIONS,
+  uploadKinds = INTAKE_UPLOAD_KINDS,
 }: {
   initial: { answers: IntakeAnswers; status: string; secretsSaved: { kind: IntakeSecretKind; updatedAt: string }[]; uploads: IntakeUpload[] };
   onSaveSection: (section: string, values: Record<string, unknown>) => Promise<Result<SaveResult>>;
@@ -72,7 +75,11 @@ export function IntakeForm({
   /** A section to open first (the Onboarding checklist links here with ?step=); "files" is the uploads part. */
   startStep?: string;
   /** The Meta step's partner link and guide: the agency's name and Meta Business ID (Agency settings › Client onboarding). */
-  meta?: { agencyName: string; businessId: string | null };
+  meta?: { agencyName: string; businessId: string | null; instructions?: string | null; videoUrl?: string | null };
+  /** The account's form: the agency's sections and questions (docs/ONBOARDING-REVAMP.md §9), the built-in ones by default. */
+  form?: readonly IntakeSection[];
+  /** The uploads the agency's onboarding steps ask for; no Files step without any. */
+  uploadKinds?: readonly IntakeUploadKind[];
 }) {
   const [answers, setAnswers] = useState<IntakeAnswers>(initial.answers);
   const [status, setStatus] = useState(initial.status);
@@ -80,7 +87,7 @@ export function IntakeForm({
   const [saving, setSaving] = useState<Record<string, "saving" | "saved" | "error">>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploads, setUploads] = useState(initial.uploads);
-  const filesDone = INTAKE_UPLOAD_KINDS.every((k) => uploads.some((u) => u.kind === k));
+  const filesDone = uploadKinds.every((k) => uploads.some((u) => u.kind === k));
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const latest = useRef(answers);
   latest.current = answers;
@@ -133,8 +140,8 @@ export function IntakeForm({
     timers.current[sectionKey] = setTimeout(() => void save(sectionKey), SAVE_DELAY);
   };
 
-  const progress = intakeProgress(answers, [...saved.keys()]);
-  const sections = INTAKE_SECTIONS.filter((s) => sectionShown(s, answers));
+  const progress = intakeProgress(answers, [...saved.keys()], form);
+  const sections = form.filter((s) => sectionShown(s, answers, form));
   const [submitting, startSubmit] = useTransition();
   const submit = () =>
     startSubmit(async () => {
@@ -153,9 +160,11 @@ export function IntakeForm({
   const steps: Step[] = [
     ...sections.map((sec) => {
       const p = progress.sections.find((x) => x.key === sec.key);
-      return { key: sec.key, title: sec.title, short: SHORT_TITLES[sec.key] ?? sec.title, complete: Boolean(p?.complete) };
+      // A built-in section keeps its short name unless the agency renamed it.
+      const builtin = INTAKE_SECTIONS.find((b) => b.key === sec.key);
+      return { key: sec.key, title: sec.title, short: builtin && builtin.title === sec.title ? (SHORT_TITLES[sec.key] ?? sec.title) : sec.title, complete: Boolean(p?.complete) };
     }),
-    { key: "files", title: "Your files", short: "Files", complete: filesDone },
+    ...(uploadKinds.length ? [{ key: "files", title: "Your files", short: "Files", complete: filesDone }] : []),
   ];
   const [stepKey, setStepKey] = useState<string>(() => {
     const wanted = startStep === "uploads" ? "files" : startStep;
@@ -250,6 +259,12 @@ export function IntakeForm({
                 Open Meta Business settings <ExternalLink className="size-3.5" />
               </a>
               <MetaAccessGuide agencyName={meta.agencyName} businessId={meta.businessId} />
+              {meta.videoUrl ? (
+                <a href={meta.videoUrl} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
+                  Watch how to do it <ExternalLink className="size-3.5" />
+                </a>
+              ) : null}
+              {meta.instructions ? <p className="w-full whitespace-pre-line text-muted" data-testid="meta-instructions">{meta.instructions}</p> : null}
             </div>
           ) : null}
           <div className="space-y-4 px-5 py-4">
@@ -291,7 +306,7 @@ export function IntakeForm({
           </div>
         </Card>
       ) : (
-        <IntakeUploads initial={uploads} actions={files} onChange={setUploads} onTicked={announce} />
+        <IntakeUploads initial={uploads} actions={files} onChange={setUploads} onTicked={announce} kinds={uploadKinds} />
       )}
 
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface/95 p-3 shadow-sm backdrop-blur">
@@ -374,10 +389,32 @@ function FieldInput({
             {field.defaultValue ? null : <option value="">Choose…</option>}
             {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </Select>
+          {field.help ? <p className="mt-1 text-xs text-muted">{field.help}</p> : null}
         </div>
       );
+    case "multiselect": {
+      const picked = Array.isArray(value) ? (value as string[]) : [];
+      return (
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium text-ink">
+            {field.label} {hint ? <span className="font-normal text-muted">({hint.toLowerCase()})</span> : null}
+          </legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {field.options.map((o) => (
+              <Checkbox key={o.value} id={`${id}-${o.value}`} label={o.label} checked={picked.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...picked, o.value] : picked.filter((v) => v !== o.value))} />
+            ))}
+          </div>
+          {field.help ? <p className="mt-1 text-xs text-muted">{field.help}</p> : null}
+        </fieldset>
+      );
+    }
     case "checkbox":
-      return <Checkbox id={id} label={field.label} checked={value === true} onChange={(e) => onChange(e.target.checked)} />;
+      return (
+        <div>
+          <Checkbox id={id} label={field.label} checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+          {field.help ? <p className="mt-1 text-xs text-muted">{field.help}</p> : null}
+        </div>
+      );
     case "table":
       return <PillarTable id={id} field={field} rows={Array.isArray(value) ? (value as Record<string, string>[]) : []} onChange={onChange} />;
     case "secret":
@@ -469,7 +506,7 @@ function PillarTable({ id, field, rows, onChange }: { id: string; field: Extract
       <Label htmlFor={`${id}-0-${field.columns[0]!.key}`}>{field.label}</Label>
       {field.help ? <p className="mb-2 text-xs text-muted">{field.help}</p> : null}
       <div className="overflow-x-auto rounded-lg border border-line">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className={cn("w-full text-sm", field.columns.length > 3 && "min-w-[720px]")}>
           <thead className="bg-surface-muted text-left text-xs text-muted">
             <tr>
               {field.columns.map((c) => <th key={c.key} className="px-2 py-2 font-medium">{c.label}</th>)}
@@ -496,7 +533,7 @@ function PillarTable({ id, field, rows, onChange }: { id: string; field: Extract
       </div>
       {shown.length < field.maxRows ? (
         <Button type="button" size="sm" variant="ghost" className="mt-2" onClick={() => onChange([...shown, {}])}>
-          <Plus className="size-4" /> Add a pillar
+          <Plus className="size-4" /> {field.key === "pillars" ? "Add a pillar" : "Add a row"}
         </Button>
       ) : null}
     </div>

@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { decryptSecret, encryptSecret } from "./ai";
 import type { Busy } from "./availability";
+import { composioProxy } from "./composio";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { syncZoomMeeting } from "./zoom";
 
@@ -175,21 +176,54 @@ export async function disconnectMyCalendar(tx: UserTx, userId: string) {
 
 // ── Server side (withService) ───────────────────────────────────────────────────────────
 
+/**
+ * Google Calendar through Composio's managed Google app, for people who connect it on Account → Your calendar
+ * while ASR's own Google OAuth app waits for Google's verification. On when COMPOSIO_API_KEY is set; set
+ * GOOGLE_CALENDAR_VIA_COMPOSIO=off to stop offering it and stop using those connections (a person's direct
+ * Google connection always wins anyway; events already made stay in their Google Calendar).
+ */
+export const googleViaComposio = (env: Record<string, string | undefined> = process.env) =>
+  !!env.COMPOSIO_API_KEY && !/^(off|0|false|no)$/i.test((env.GOOGLE_CALENDAR_VIA_COMPOSIO ?? "").trim());
+
+/** How a person's own calendar is connected: ASR's own OAuth app, or Google through Composio. */
+export type CalendarConnectionProvider = "google_direct" | "composio_google" | "microsoft";
+
 type ConnRow = { id: string; provider: SyncProvider; encrypted_refresh_token: string; encrypted_access_token: string | null; access_expires_at: string | Date | null };
-/** A booking calendar's connection, or a person's own (`userId`). */
-type Conn = ConnRow & { userId: string | null };
+/** A booking calendar's connection, or a person's own (`userId`), with our own tokens. */
+type DirectConn = ConnRow & { via: "direct"; userId: string | null };
+/** A person's own Google Calendar connected through Composio (Composio keeps the tokens). */
+type ComposioConn = { via: "composio"; id: string; provider: "google"; userId: string; accountId: string; composioUserId: string };
+type Conn = DirectConn | ComposioConn;
 
 async function calendarConnection(tx: UserTx, calendarId: string): Promise<Conn | null> {
   const [row] = await tx.execute<ConnRow>(sql`select * from app.get_calendar_connection(${calendarId})`);
-  return row ? { ...row, userId: null } : null;
+  return row ? { ...row, via: "direct", userId: null } : null;
 }
 
+type ComposioRow = { id: string; external_account_id: string; external_user_id: string; status: string };
+const composioConn = (userId: string, r: Omit<ComposioRow, "status">): ComposioConn => ({
+  via: "composio",
+  id: r.id,
+  provider: "google",
+  userId,
+  accountId: r.external_account_id,
+  composioUserId: r.external_user_id,
+});
+
+/** A person's own calendar: their direct connection, else (while it's on) Google through Composio. */
 async function userConnection(tx: UserTx, userId: string): Promise<Conn | null> {
   const [row] = await tx.execute<ConnRow>(sql`select * from app.get_user_calendar_connection(${userId}::uuid)`);
-  return row ? { ...row, userId } : null;
+  if (row) return { ...row, via: "direct", userId };
+  if (!googleViaComposio()) return null;
+  const [g] = await tx.execute<ComposioRow>(sql`select * from app.get_user_meeting_connection(${userId}::uuid, 'google_calendar')`);
+  return g && g.status === "active" ? composioConn(userId, g) : null;
 }
 
 async function noteResult(tx: UserTx, conn: Conn, error: string | null, access?: { token: string; expiresAt: Date }) {
+  if (conn.via === "composio") {
+    await tx.execute(sql`select app.set_meeting_connection_error(${conn.id}::uuid, ${error})`);
+    return;
+  }
   const token = access ? encryptSecret(access.token) : null;
   const expires = access?.expiresAt.toISOString() ?? null;
   await tx.execute(
@@ -199,7 +233,7 @@ async function noteResult(tx: UserTx, conn: Conn, error: string | null, access?:
   );
 }
 
-async function accessToken(tx: UserTx, conn: Conn, f: typeof fetch): Promise<string> {
+async function accessToken(tx: UserTx, conn: DirectConn, f: typeof fetch): Promise<string> {
   if (conn.encrypted_access_token && conn.access_expires_at && new Date(conn.access_expires_at).getTime() > Date.now() + 60_000) {
     return decryptSecret(conn.encrypted_access_token);
   }
@@ -210,27 +244,83 @@ async function accessToken(tx: UserTx, conn: Conn, f: typeof fetch): Promise<str
   return t.accessToken;
 }
 
+type ApiResult = { status: number; ok: boolean; data: unknown };
+
+/**
+ * One call to the connected calendar's API: with our own token, or through Composio's proxy (which adds the
+ * person's Google credentials). Returns the provider's status and JSON body.
+ */
+async function calendarApi(
+  tx: UserTx,
+  conn: Conn,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  url: string,
+  body: unknown,
+  f: typeof fetch,
+  headers: Record<string, string> = {},
+): Promise<ApiResult> {
+  if (conn.via === "composio") {
+    const r = await composioProxy({ accountId: conn.accountId, composioUserId: conn.composioUserId }, method, url, body, f);
+    let data = r.data;
+    if (typeof data === "string") {
+      try {
+        data = JSON.parse(data);
+      } catch {
+        // not JSON
+      }
+    }
+    return { status: r.status, ok: r.status >= 200 && r.status < 300, data };
+  }
+  const token = await accessToken(tx, conn, f);
+  const res = await f(url, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text().catch(() => "");
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // not JSON
+  }
+  return { status: res.status, ok: res.ok, data };
+}
+
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+
+/** Composio busy lookups for 2 minutes (each is a metered call; booking pages reload often). */
+const composioBusy = new Map<string, { at: number; busy: Busy[] }>();
+const BUSY_TTL = 120_000;
+export const clearComposioBusyCache = () => composioBusy.clear();
 
 /** Busy times in one connected calendar. Never throws (problems are noted on the connection). */
 async function busyIn(tx: UserTx, conn: Conn, from: Date, to: Date, f: typeof fetch): Promise<Busy[]> {
+  const key = conn.via === "composio" ? `${conn.id}|${Math.floor(from.getTime() / 300_000)}|${Math.floor(to.getTime() / 3_600_000)}` : null;
+  const hit = key ? composioBusy.get(key) : undefined;
+  if (hit && Date.now() - hit.at < BUSY_TTL) return hit.busy;
+  const busy = await lookUpBusy(tx, conn, from, to, f);
+  if (key && busy) {
+    if (composioBusy.size > 500) composioBusy.clear();
+    composioBusy.set(key, { at: Date.now(), busy });
+  }
+  return busy ?? [];
+}
+
+/** null when the lookup failed (not cached). */
+async function lookUpBusy(tx: UserTx, conn: Conn, from: Date, to: Date, f: typeof fetch): Promise<Busy[] | null> {
   try {
-    const token = await accessToken(tx, conn, f);
     let busy: Busy[];
     if (conn.provider === "google") {
-      const res = await f("https://www.googleapis.com/calendar/v3/freeBusy", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id: "primary" }] }),
-      });
+      const res = await calendarApi(tx, conn, "POST", "https://www.googleapis.com/calendar/v3/freeBusy", { timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id: "primary" }] }, f);
       if (!res.ok) throw new Error(`Google returned ${res.status}`);
-      const body = (await res.json()) as { calendars?: { primary?: { busy?: { start: string; end: string }[] } } };
+      const body = (res.data ?? {}) as { calendars?: { primary?: { busy?: { start: string; end: string }[] } } };
       busy = (body.calendars?.primary?.busy ?? []).map((b) => ({ start: new Date(b.start), end: new Date(b.end) }));
     } else {
       const q = new URLSearchParams({ startDateTime: from.toISOString(), endDateTime: to.toISOString(), $select: "start,end,showAs,isCancelled", $top: "500" });
-      const res = await f(`https://graph.microsoft.com/v1.0/me/calendarView?${q}`, { headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.timezone="UTC"' } });
+      const res = await calendarApi(tx, conn, "GET", `https://graph.microsoft.com/v1.0/me/calendarView?${q}`, undefined, f, { Prefer: 'outlook.timezone="UTC"' });
       if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
-      const body = (await res.json()) as { value?: { start: { dateTime: string }; end: { dateTime: string }; showAs?: string; isCancelled?: boolean }[] };
+      const body = (res.data ?? {}) as { value?: { start: { dateTime: string }; end: { dateTime: string }; showAs?: string; isCancelled?: boolean }[] };
       busy = (body.value ?? [])
         .filter((e) => !e.isCancelled && e.showAs !== "free")
         .map((e) => ({ start: new Date(`${e.start.dateTime.replace(/Z$/, "")}Z`), end: new Date(`${e.end.dateTime.replace(/Z$/, "")}Z`) }));
@@ -239,12 +329,24 @@ async function busyIn(tx: UserTx, conn: Conn, from: Date, to: Date, f: typeof fe
   } catch (error) {
     console.error("calendar busy lookup failed", error);
     await noteResult(tx, conn, errorText(error)).catch(() => {});
-    return [];
+    return null;
   }
 }
 
 type HostConnRow = ConnRow & { member_id: string | null; user_id: string };
-const hostConnections = (tx: UserTx, calendarId: string) => tx.execute<HostConnRow>(sql`select * from app.calendar_host_connections(${calendarId}::uuid)`);
+type ComposioHostRow = Omit<ComposioRow, "status"> & { member_id: string | null; user_id: string };
+
+/** Hosts' own connected calendars (owner, or each team member): direct ones, plus Google through Composio. */
+async function hostConnections(tx: UserTx, calendarId: string): Promise<{ memberId: string | null; conn: Conn }[]> {
+  const direct = await tx.execute<HostConnRow>(sql`select * from app.calendar_host_connections(${calendarId}::uuid)`).catch(() => [] as HostConnRow[]);
+  const viaComposio = googleViaComposio()
+    ? await tx.execute<ComposioHostRow>(sql`select * from app.calendar_google_composio_hosts(${calendarId}::uuid)`).catch(() => [] as ComposioHostRow[])
+    : [];
+  return [
+    ...direct.map((r) => ({ memberId: r.member_id, conn: { ...r, via: "direct" as const, userId: r.user_id } })),
+    ...viaComposio.map((r) => ({ memberId: r.member_id, conn: composioConn(r.user_id, r) })),
+  ];
+}
 
 /**
  * Busy times that block the whole calendar: its own connected calendar, plus (one-person
@@ -254,15 +356,15 @@ export async function externalBusy(tx: UserTx, calendarId: string, from: Date, t
   const conns: Conn[] = [];
   const own = await calendarConnection(tx, calendarId);
   if (own) conns.push(own);
-  for (const r of await hostConnections(tx, calendarId).catch(() => [] as HostConnRow[])) if (!r.member_id) conns.push({ ...r, userId: r.user_id });
+  for (const r of await hostConnections(tx, calendarId)) if (!r.memberId) conns.push(r.conn);
   return (await Promise.all(conns.map((c) => busyIn(tx, c, from, to, f)))).flat();
 }
 
 /** Round robin: each member's busy times in their own connected calendar, by member id. Never throws. */
 export async function memberExternalBusy(tx: UserTx, calendarId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<Map<string, Busy[]>> {
-  const rows = (await hostConnections(tx, calendarId).catch(() => [] as HostConnRow[])).filter((r) => r.member_id);
-  const lists = await Promise.all(rows.map((r) => busyIn(tx, { ...r, userId: r.user_id }, from, to, f)));
-  return new Map(rows.map((r, i) => [r.member_id!, lists[i]!]));
+  const rows = (await hostConnections(tx, calendarId)).filter((r) => r.memberId);
+  const lists = await Promise.all(rows.map((r) => busyIn(tx, r.conn, from, to, f)));
+  return new Map(rows.map((r, i) => [r.memberId!, lists[i]!]));
 }
 
 type SyncAppt = {
@@ -316,8 +418,6 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
     : ((await calendarConnection(tx, a.calendar_id)) ?? (a.host_user_id ? await userConnection(tx, a.host_user_id) : null));
   if (!conn) return "unchanged";
   try {
-    const token = await accessToken(tx, conn, f);
-    const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
     const start = new Date(a.starts_at).toISOString();
     const end = new Date(a.ends_at).toISOString();
     const eventUrl = (id: string) =>
@@ -334,36 +434,42 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
       let meet: string | null = null;
       if (conn.provider === "google") {
         const wantMeet = a.meeting_link === "google_meet";
-        const res = await f(`https://www.googleapis.com/calendar/v3/calendars/primary/events${wantMeet ? "?conferenceDataVersion=1" : ""}`, {
-          method: "POST",
-          headers: auth,
-          body: JSON.stringify({
+        const res = await calendarApi(
+          tx,
+          conn,
+          "POST",
+          `https://www.googleapis.com/calendar/v3/calendars/primary/events${wantMeet ? "?conferenceDataVersion=1" : ""}`,
+          {
             summary: `${a.calendar_name}: ${who}`,
             description,
             location: keepUrl ?? a.location ?? undefined,
             start: { dateTime: start },
             end: { dateTime: end },
             ...(wantMeet ? { conferenceData: { createRequest: { requestId: a.id, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
-          }),
-        });
+          },
+          f,
+        );
         if (!res.ok) throw new Error(`Google returned ${res.status}`);
-        const event = (await res.json()) as { id?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } };
+        const event = (res.data ?? {}) as { id?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } };
         id = event.id;
         meet = wantMeet ? meetLinkOf(event) : null;
       } else {
-        const res = await f("https://graph.microsoft.com/v1.0/me/events", {
-          method: "POST",
-          headers: auth,
-          body: JSON.stringify({
+        const res = await calendarApi(
+          tx,
+          conn,
+          "POST",
+          "https://graph.microsoft.com/v1.0/me/events",
+          {
             subject: `${a.calendar_name}: ${who}`,
             body: { contentType: "text", content: description },
             start: { dateTime: start.replace("Z", ""), timeZone: "UTC" },
             end: { dateTime: end.replace("Z", ""), timeZone: "UTC" },
             ...(keepUrl ?? a.location ? { location: { displayName: keepUrl ?? a.location } } : {}),
-          }),
-        });
+          },
+          f,
+        );
         if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
-        id = ((await res.json()) as { id?: string }).id;
+        id = ((res.data ?? {}) as { id?: string }).id;
       }
       if (id) await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${id}, ${conn.userId}::uuid, ${meet ?? keepUrl})`);
       await noteResult(tx, conn, null);
@@ -371,15 +477,16 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
     }
 
     if (a.status === "booked" && a.external_event_id && opts.moved) {
-      const res = await f(eventUrl(a.external_event_id), {
-        method: "PATCH",
-        headers: auth,
-        body: JSON.stringify(
-          conn.provider === "google"
-            ? { start: { dateTime: start }, end: { dateTime: end } }
-            : { start: { dateTime: start.replace("Z", ""), timeZone: "UTC" }, end: { dateTime: end.replace("Z", ""), timeZone: "UTC" } },
-        ),
-      });
+      const res = await calendarApi(
+        tx,
+        conn,
+        "PATCH",
+        eventUrl(a.external_event_id),
+        conn.provider === "google"
+          ? { start: { dateTime: start }, end: { dateTime: end } }
+          : { start: { dateTime: start.replace("Z", ""), timeZone: "UTC" }, end: { dateTime: end.replace("Z", ""), timeZone: "UTC" } },
+        f,
+      );
       if (res.status === 404 || res.status === 410) {
         // Deleted over there: add it again at the new time.
         await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${null}, ${null}::uuid, ${keepUrl})`);
@@ -391,7 +498,7 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
     }
 
     if (a.status === "cancelled" && a.external_event_id) {
-      const res = await f(eventUrl(a.external_event_id), { method: "DELETE", headers: auth });
+      const res = await calendarApi(tx, conn, "DELETE", eventUrl(a.external_event_id), undefined, f);
       if (!res.ok && res.status !== 404 && res.status !== 410) throw new Error(`Calendar returned ${res.status}`);
       await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${null}, ${null}::uuid, ${null})`);
       await noteResult(tx, conn, null);
@@ -405,33 +512,40 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
   }
 }
 
-/** Which hosts of a calendar have connected their own calendar (service role; no tokens returned). */
-export async function hostCalendarStatus(tx: UserTx, calendarId: string): Promise<{ userId: string; provider: SyncProvider }[]> {
-  const rows = await hostConnections(tx, calendarId).catch(() => [] as HostConnRow[]);
-  return rows.map((r) => ({ userId: r.user_id, provider: r.provider }));
+/** Which hosts of a calendar have connected their own calendar, and how (service role; no tokens returned). */
+export async function hostCalendarStatus(tx: UserTx, calendarId: string): Promise<{ userId: string; provider: SyncProvider; connection: CalendarConnectionProvider }[]> {
+  const rows = await hostConnections(tx, calendarId);
+  const seen = new Set<string>();
+  return rows.flatMap(({ conn }) => {
+    if (!conn.userId || seen.has(conn.userId)) return [];
+    seen.add(conn.userId);
+    return [{ userId: conn.userId, provider: conn.provider, connection: connectionProvider(conn) }];
+  });
 }
+
+const connectionProvider = (conn: Conn): CalendarConnectionProvider => (conn.via === "composio" ? "composio_google" : conn.provider === "google" ? "google_direct" : "microsoft");
 
 // ── Two-way moves ───────────────────────────────────────────────────────────────────────
 
 /** An external event's current time, or why it can't be read ("deleted", "all_day"). */
 export type ExternalEventTime = { start: Date; end: Date } | "deleted" | "all_day";
 
-async function readExternalEvent(conn: Conn, token: string, eventId: string, f: typeof fetch): Promise<ExternalEventTime> {
+async function readExternalEvent(tx: UserTx, conn: Conn, eventId: string, f: typeof fetch): Promise<ExternalEventTime> {
   if (conn.provider === "google") {
-    const res = await f(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await calendarApi(tx, conn, "GET", `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, undefined, f);
     if (res.status === 404 || res.status === 410) return "deleted";
     if (!res.ok) throw new Error(`Google returned ${res.status}`);
-    const e = (await res.json()) as { status?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+    const e = (res.data ?? {}) as { status?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
     if (e.status === "cancelled") return "deleted";
     if (!e.start?.dateTime || !e.end?.dateTime) return "all_day";
     return { start: new Date(e.start.dateTime), end: new Date(e.end.dateTime) };
   }
-  const res = await f(`https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(eventId)}?$select=start,end,isCancelled,isAllDay`, {
-    headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.timezone="UTC"' },
+  const res = await calendarApi(tx, conn, "GET", `https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(eventId)}?$select=start,end,isCancelled,isAllDay`, undefined, f, {
+    Prefer: 'outlook.timezone="UTC"',
   });
   if (res.status === 404 || res.status === 410) return "deleted";
   if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
-  const e = (await res.json()) as { isCancelled?: boolean; isAllDay?: boolean; start?: { dateTime?: string }; end?: { dateTime?: string } };
+  const e = (res.data ?? {}) as { isCancelled?: boolean; isAllDay?: boolean; start?: { dateTime?: string }; end?: { dateTime?: string } };
   if (e.isCancelled) return "deleted";
   if (e.isAllDay || !e.start?.dateTime || !e.end?.dateTime) return "all_day";
   const utc = (s: string) => new Date(`${s.replace(/Z$/, "")}Z`);
@@ -441,16 +555,17 @@ async function readExternalEvent(conn: Conn, token: string, eventId: string, f: 
 /**
  * Checks one synced booking's event and, when the host moved it in their own calendar, moves the
  * booking (a contact note records it; reminders restart, so the visitor gets the new time; a Zoom
- * meeting moves with it). A deleted or all-day event leaves the booking alone. Never throws.
+ * meeting moves with it). A deleted or all-day event leaves the booking alone. Not for Google through Composio
+ * (each check would be a metered Composio call). Never throws.
  */
 export async function pullExternalMove(tx: UserTx, appointmentId: string, f: typeof fetch = fetch): Promise<"moved" | "unchanged" | "conflict" | "skipped"> {
   const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
   if (!a || a.status !== "booked" || !a.external_event_id) return "skipped";
   const conn = a.external_owner_user_id ? await userConnection(tx, a.external_owner_user_id) : await calendarConnection(tx, a.calendar_id);
-  if (!conn) return "skipped";
+  // Through Composio every check is a metered call (every 10 minutes per booking): not worth it; moves made here still sync.
+  if (!conn || conn.via === "composio") return "skipped";
   try {
-    const token = await accessToken(tx, conn, f);
-    const ev = await readExternalEvent(conn, token, a.external_event_id, f);
+    const ev = await readExternalEvent(tx, conn, a.external_event_id, f);
     if (ev === "deleted" || ev === "all_day") return "skipped";
     const same = Math.abs(ev.start.getTime() - new Date(a.starts_at).getTime()) < 1000 && Math.abs(ev.end.getTime() - new Date(a.ends_at).getTime()) < 1000;
     if (same) return "unchanged";

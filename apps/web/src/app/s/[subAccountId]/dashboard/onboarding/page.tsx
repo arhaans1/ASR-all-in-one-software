@@ -1,4 +1,4 @@
-import { getClientIntake, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads, onboardingSettings } from "@asr/core";
+import { accountIntakeForm, getClientIntake, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads, onboardingSettings } from "@asr/core";
 import { ClipboardList, Table2 } from "lucide-react";
 import Link from "next/link";
 import { IntakeForm } from "@/components/projects/intake-form";
@@ -70,7 +70,8 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
     );
   }
 
-  const [intake, uploads] = await asUser((tx) => Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId)]));
+  const [intake, uploads, form] = await asUser((tx) => Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId)]));
+  const settings = onboardingSettings(ctx.agency.branding);
   return (
     <>
       {toggle}
@@ -78,7 +79,9 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
       <IntakeForm
         initial={{ answers: intake.answers, status: intake.status, secretsSaved: intake.secretsSaved, uploads }}
         startStep={sp.step}
-        meta={{ agencyName: ctx.agency.name, businessId: onboardingSettings(ctx.agency.branding).metaBusinessId }}
+        form={form.sections}
+        uploadKinds={form.uploads}
+        meta={{ agencyName: ctx.agency.name, businessId: settings.metaBusinessId, instructions: settings.metaInstructions, videoUrl: settings.metaVideoUrl }}
         onSaveSection={saveIntakeSectionAction.bind(null, subAccountId)}
         onSaveSecret={saveIntakeSecretAction.bind(null, subAccountId)}
         onConnectGateway={connectIntakeGatewayAction.bind(null, subAccountId)}

@@ -73,6 +73,10 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 - Alerts (bell and email, `team_notifications`): `social_approval_requested` to approvers, `social_approval_decided` to
   the author, `social_post_failed` to the author (then the account's admins) when a post fails fully or partly.
 
+The AI connector can list accounts and posts, create and change drafts, send them for approval, schedule, approve and
+delete them (`list_social_accounts`, `list_social_posts`, `create_social_post`, `update_social_post`,
+`review_social_post`, `delete_social_post`; docs/MCP-TOOLS.md "Social planner").
+
 ## Bulk upload (CSV)
 
 **Social planner → Bulk upload** (needs `social.create`) adds many posts at once, like GoHighLevel's CSV upload:
@@ -100,6 +104,36 @@ Under the post text, the composer has a box to **Write with AI**. Describe the p
 - It writes for the chosen accounts: Instagram posts end with 5 to 10 hashtags, Facebook posts have at most 3, and "both" when both kinds of account are picked. It uses the brand kit's business name, tagline, tone of voice and facts. It doesn't invent prices, offers or links; where one is needed it writes a placeholder in square brackets.
 - Nothing is saved until the person saves the post. Per-platform texts and the first comment stay as they are.
 - Cost: it uses the account's own AI key and counts one AI request against the plan's monthly AI requests (feature `social_post`). Code: `writeSocialPostText` in `packages/core/src/ai-writing.ts` and `writeSocialPostAction`.
+
+## RSS feeds
+
+**Social planner → RSS feeds** turns new items from a blog, YouTube channel or news site into posts (GoHighLevel's RSS
+posting). Needs "Write and edit social posts" (`social.create`); scheduling needs "Schedule and publish social posts".
+
+- **Add a feed**: its https address (WordPress `…/feed`, a YouTube channel's
+  `https://www.youtube.com/feeds/videos.xml?channel_id=…`, any RSS or Atom feed), an optional name (the feed's own title
+  otherwise), the accounts, the post text and what happens to new items:
+  - **Save as drafts**: the team finishes them in the planner (add a picture, pick a time);
+  - **Send for approval**: approvers get the usual alert;
+  - **Schedule**: posted as soon as the item is found, or **one a day** at a time in the account's time zone (the next
+    free day after the feed's latest waiting post, at most two weeks ahead). When the account requires approval, they
+    wait for it first.
+- **Post text**: `{{title}}`, `{{link}}` and `{{summary}}` (the item's description without HTML, about 300 characters).
+  Facebook shows a link preview for the link.
+- **Instagram** needs a picture, so feeds make only drafts for Instagram accounts (the database refuses anything else).
+- Items already in the feed when it's added (or when its address changes) are only remembered. Each later read makes at
+  most 5 posts (the newest; the rest are listed as skipped), so a feed that suddenly republishes everything can't flood
+  the planner. Each feed lists its latest items: already there, post made (with a link) or skipped (and why).
+- Feeds are read about once an hour by the jobs tick (`runSocialFeeds`), **Check now** reads it within a minute, and
+  **Turn off** stops it. A feed that can't be read shows why; it's tried again an hour later.
+- The AI connector manages feeds too: `list_social_feeds`, `save_social_feed`, `set_social_feed_status`,
+  `delete_social_feed` (docs/MCP-TOOLS.md "Social planner").
+- Reading: public https addresses only (private and internal addresses are refused, redirects are checked again, at
+  most 3), 10 seconds and 2 MB at most (`fetchFeed` in `packages/core/src/social-feeds.ts`; RSS 2.0, RSS 1.0 and Atom).
+- Database (0631–0632): `social_feeds` (RLS: everyone with the planner sees them; `social.create` adds, changes and
+  removes them, schedule needs `social.publish`; `app.social_feed_guard` checks the accounts, sets `created_by` and
+  resets the reader's columns) and `social_feed_items` (read-only for people). The jobs tick uses
+  `app.social_feeds_due` and `app.social_feed_record` (app_service only), which adds the posts as their feed's creator.
 
 ## Media
 

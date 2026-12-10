@@ -1,4 +1,4 @@
-import { FUNNEL_TYPES, PROJECT_STATUSES, templateTaskCount } from "@asr/core/project-templates";
+import { PROJECT_STATUSES, type FunnelTypeChoice } from "@asr/core/project-templates";
 import { Field, SelectField } from "@/components/ui";
 
 type Defaults = {
@@ -12,17 +12,19 @@ type Defaults = {
 };
 
 /** Project details shared by the "New project" and "Edit project" forms. */
-export function ProjectFields({ operators, defaults = {}, withTemplate }: { operators: { userId: string; name: string | null; email: string | null }[]; defaults?: Defaults; withTemplate?: boolean }) {
+export function ProjectFields({ operators, defaults = {}, templates }: { operators: { userId: string; name: string | null; email: string | null }[]; defaults?: Defaults; templates?: FunnelTypeChoice[] }) {
   return (
     <div className="space-y-4">
       <Field label="Project name" name="name" required autoFocus defaultValue={defaults.name} placeholder="e.g. Free Webinar Funnel" />
-      {withTemplate ? (
-        <SelectField label="Start from" name="template" defaultValue="cam">
-          {FUNNEL_TYPES.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.longName} ({templateTaskCount(f.value)} tasks)
-            </option>
-          ))}
+      {templates ? (
+        <SelectField label="Start from" name="template" defaultValue={templates.some((t) => t.key === "cam") ? "cam" : (templates[0]?.key ?? "")}>
+          {templates
+            .filter((t) => !t.archived)
+            .map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.projectName} ({f.taskCount} tasks)
+              </option>
+            ))}
           <option value="">Empty board</option>
         </SelectField>
       ) : null}

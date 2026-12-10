@@ -5,15 +5,18 @@ import {
   createCoupon,
   createProduct,
   disconnectPaymentAccount,
+  PAYMENT_PROVIDERS,
   processPlanChange,
   processRefund,
   processSubscriptionCancel,
+  processSubscriptionPause,
   requestCreditNote,
   requestInvoice,
   requestPlanChange,
   setProductAccess,
   requestRefund,
   requestSubscriptionCancel,
+  requestSubscriptionPause,
   setCouponStatus,
   setOrderBump,
   setProductOffers,
@@ -37,13 +40,20 @@ const path = (subAccountId: string) => `/s/${subAccountId}/payments`;
 export async function connectAccountAction(subAccountId: string, provider: ProviderKey, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "payments");
+    const secret = formText(form, "secret");
+    const webhookSecret = formText(form, "webhookSecret") || undefined;
+    const mode = formText(form, "mode") as "test" | "live";
     const input =
       provider === "razorpay"
-        ? { provider, publicKey: formText(form, "publicKey"), secret: formText(form, "secret"), webhookSecret: formText(form, "webhookSecret") || undefined }
-        : { provider, secret: formText(form, "secret"), webhookSecret: formText(form, "webhookSecret") || undefined };
+        ? { provider, publicKey: formText(form, "publicKey"), secret, webhookSecret }
+        : provider === "stripe"
+          ? { provider, secret, webhookSecret }
+          : provider === "instamojo"
+            ? { provider, mode, publicKey: formText(form, "publicKey"), secret, webhookSecret: webhookSecret ?? "" }
+            : { provider, mode, publicKey: formText(form, "publicKey"), secret };
     await asUser((tx) => connectPaymentAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input));
     revalidatePath(path(subAccountId));
-    return { message: `${provider === "razorpay" ? "Razorpay" : "Stripe"} connected.` };
+    return { message: `${PAYMENT_PROVIDERS[provider] ?? provider} connected.` };
   });
 }
 
@@ -203,6 +213,18 @@ export async function cancelSubscriptionAction(subAccountId: string, subscriptio
     revalidatePath(path(subAccountId));
     return { message: "Subscription cancelled." };
   }, "cancelSubscription");
+}
+
+/** Pauses or resumes a buyer's subscription (docs/PAYMENTS.md "Pausing"): checked in the database, sent with the client's keys. */
+export async function pauseSubscriptionAction(subAccountId: string, subscriptionId: string, pause: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => requestSubscriptionPause(tx, subscriptionId, pause));
+    const result = await processSubscriptionPause(<T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), subscriptionId);
+    revalidatePath(path(subAccountId));
+    if (result.status === "failed") throw new UserFacingError(result.error ?? (pause ? "The pause didn't go through." : "The resume didn't go through."));
+    return { message: pause ? "Subscription paused. No payments until you resume it." : "Subscription resumed." };
+  }, "pauseSubscription");
 }
 
 export async function changePlanAction(subAccountId: string, subscriptionId: string, _: ActionState, form: FormData): Promise<ActionState> {

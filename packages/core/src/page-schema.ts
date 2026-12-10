@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFontName } from "./fonts";
 import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
@@ -6,6 +7,7 @@ import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 export { buttonEventOf, cleanButtonEvents, EVERGREEN_MAX_MINUTES, evergreenMinutes, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
 export { SOCIAL_NETWORKS, SOCIAL_NETWORK_KEYS, type SocialNetwork } from "./social-networks";
+export { mapLinks } from "./page-links";
 
 /**
  * Pages are a list of typed sections that our components render (no drag-and-drop canvas).
@@ -132,6 +134,14 @@ export const bookingSection = z.object({
   calendarId: z.string().nullable().describe("Id of one of the business's booking calendars (from the list you're given), or null"),
 });
 
+/** Order form (GHL's order form element): a product's checkout on the page, so visitors pay without leaving it. */
+export const checkoutSection = z.object({
+  type: z.literal("checkout"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  productId: z.string().nullable().describe("Id of one of the business's products (list_products), or null"),
+});
+
 export const videoSection = z.object({
   type: z.literal("video"),
   heading: z.string().nullable(),
@@ -142,6 +152,25 @@ export const videoSection = z.object({
   ctaDelaySeconds: z.number().int().describe("Show the button only after this many seconds of the video (0 = straight away)"),
 });
 
+/**
+ * The locked video of a paid VSL funnel (docs/FUNNELS.md "Paid VSL call booking"): only people who paid (or open their
+ * own watch link) can play it; no seeking or speed change, it pauses when the tab is hidden, and the button appears once
+ * they've actually watched `unlockMinutes` (null: the funnel's "Book button after" setting). Not for AI pages.
+ */
+export const vslWatchSection = z.object({
+  type: z.literal("vsl_watch"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  videoUrl: z.string().describe("YouTube (unlisted), Vimeo or .mp4 link"),
+  unlockMinutes: z.number().min(0).max(600).nullable().describe("Minutes; 0.5 is 30 seconds. Only for a page outside a funnel: on a funnel's watch page it's cleared on save and the funnel's book_after_minutes applies (update_paid_vsl_funnel)"),
+  ctaLabel: z.string(),
+  ctaHref: href,
+  /** Added to the contact when the button unlocks (starts "Tag added" automations). */
+  unlockTag: z.string().max(50).nullable(),
+  /** Shown instead of the video to anyone without access. */
+  lockedText: z.string().nullable(),
+});
+
 export const countdownSection = z.object({
   type: z.literal("countdown"),
   heading: z.string().nullable(),
@@ -149,6 +178,11 @@ export const countdownSection = z.object({
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
+  onExpire: z
+    .enum(["text", "hide", "redirect"])
+    .optional()
+    .describe('When the time is up: "text" shows expiredText (the default), "hide" removes the whole section, "redirect" sends the visitor to expireHref'),
+  expireHref: z.string().optional().describe('With onExpire "redirect": a page path like "/offer-closed" or a full https:// URL'),
 });
 
 /** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */
@@ -200,16 +234,6 @@ export const mapSection = z.object({
   zoom: z.number().int().min(3).max(20).describe("15 shows the area, 17 the street, 12 the city"),
 });
 
-/** Google's public map embed and a directions link for an address (no key needed). Null without an address. */
-export function mapLinks(address: string, zoom: number): { embed: string; directions: string } | null {
-  const q = address.trim();
-  if (!q) return null;
-  const z = Math.min(20, Math.max(3, Math.round(zoom) || 15));
-  return {
-    embed: `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`,
-    directions: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`,
-  };
-}
 
 const menuLinks = (max: number) => z.array(z.object({ label: z.string(), href })).max(max);
 
@@ -236,6 +260,35 @@ export const audioSection = z.object({
   type: z.literal("audio"),
   heading: z.string().nullable(),
   audioUrl: z.string().describe('https link to an audio file, or "" if none was given (never invent links)'),
+});
+
+/** Tabs: a heading and 2 to 6 tabs (a label and a paragraph each), e.g. "Who it's for", "What you get", "How it works". */
+export const tabsSection = z.object({
+  type: z.literal("tabs"),
+  heading: z.string().nullable(),
+  items: z.array(z.object({ label: z.string().describe("A short tab name (1 to 3 words)"), body: z.string() })).max(6).describe("2 to 4 tabs"),
+});
+
+/** An image slider (carousel): pictures one at a time with arrows and dots, optionally moving on by itself. */
+export const sliderSection = z.object({
+  type: z.literal("slider"),
+  heading: z.string().nullable(),
+  slides: z.array(z.object({ imageUrl, alt: z.string(), caption: z.string().nullable() })).max(12),
+  autoplay: z.boolean().describe("Moves to the next picture every 5 seconds"),
+});
+
+/** The account's real reviews (docs/REPUTATION.md "Reviews widget"): the ones the team shows, each allowed by the customer. */
+export const reviewsSection = z.object({
+  type: z.literal("reviews"),
+  heading: z.string().nullable(),
+  limit: z.number().int().min(1).max(24).describe("How many reviews to show, newest first"),
+});
+
+/** A divider: a line, dots or just space between sections. */
+export const dividerSection = z.object({
+  type: z.literal("divider"),
+  style: z.enum(["line", "dots", "space"]),
+  size: z.enum(["sm", "md", "lg"]).describe("How much space around it"),
 });
 
 /** A thin announcement bar (an offer, an event, a deadline): a short line, an optional countdown and button; can stay at the top. */
@@ -279,9 +332,13 @@ export const SECTION_SCHEMAS = [
   ctaSection,
   formSection,
   bookingSection,
+  checkoutSection,
   videoSection,
   countdownSection,
   gallerySection,
+  sliderSection,
+  tabsSection,
+  reviewsSection,
   logosSection,
   stepsSection,
   teamSection,
@@ -292,17 +349,19 @@ export const SECTION_SCHEMAS = [
   barSection,
   progressSection,
   audioSection,
+  dividerSection,
   codeSection,
+  vslWatchSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
- * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
+ * What AI models fill in: every section but the order form (a real product), the locked paid-VSL video (it needs a funnel and payment), custom code (only people add code), the picture-only ones (gallery,
  * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
  * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
- * files), and the map (a real address).
+ * files), the map (a real address), the image slider (real pictures), dividers (layout only) and reviews (real customers' words).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection];
+const NOT_FOR_AI: readonly unknown[] = [checkoutSection, vslWatchSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -323,9 +382,13 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   cta: "Call to action",
   form: "Form",
   booking: "Booking calendar",
+  checkout: "Order form",
   video: "Video",
   countdown: "Countdown",
   gallery: "Gallery",
+  slider: "Image slider",
+  tabs: "Tabs",
+  reviews: "Reviews",
   logos: "Logos",
   steps: "Steps",
   team: "Team",
@@ -336,7 +399,9 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   bar: "Announcement bar",
   progress: "Progress bar",
   audio: "Audio",
+  divider: "Divider / space",
   code: "Custom code",
+  vsl_watch: "Locked video (paid VSL)",
 };
 
 export const themeSchema = z.object({
@@ -344,6 +409,63 @@ export const themeSchema = z.object({
   style: z.enum(["light", "dark"]),
   font: z.enum(["sans", "serif"]),
 });
+
+/** A page font: one family name (Google fonts are loaded on the page), or "" for the page's Modern / Classic font. */
+const pageFont = z
+  .string()
+  .trim()
+  .max(40)
+  .refine((v) => v === "" || isFontName(v), "Use a Google font name like Poppins")
+  .describe('A Google font name, e.g. Poppins, DM Sans or Playfair Display; "" for the default');
+
+/**
+ * The stored theme: the AI's theme plus optional fonts (GHL's typography settings): `headingFont` for headings,
+ * `bodyFont` for everything else, each any Google font. Unset or "" keeps the Modern / Classic `font`.
+ * docs/FUNNELS.md "Page fonts".
+ */
+const tokenColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #1f2937");
+const tokenRadius = z.number().int().min(0).max(40);
+
+/**
+ * A page's theme tokens (docs/FUNNELS.md "Funnel theme"; page-tokens.ts renders them): background, cards, text,
+ * headings, secondary text, lines, the brand colour's gradient partner for buttons, button text and corner radii.
+ * Every one optional; unset keeps the page's usual look.
+ */
+export const pageTokensSchema = z
+  .object({
+    background: tokenColor,
+    surface: tokenColor,
+    text: tokenColor,
+    heading: tokenColor,
+    muted: tokenColor,
+    border: tokenColor,
+    accent2: tokenColor,
+    buttonText: tokenColor,
+    radius: tokenRadius,
+    buttonRadius: tokenRadius,
+  })
+  .partial();
+
+/** Changes to a page's tokens: a value sets it, null clears it, a missing key keeps it. */
+export const pageTokensPatchSchema = z
+  .object({
+    background: tokenColor.nullable(),
+    surface: tokenColor.nullable(),
+    text: tokenColor.nullable(),
+    heading: tokenColor.nullable(),
+    muted: tokenColor.nullable(),
+    border: tokenColor.nullable(),
+    accent2: tokenColor.nullable(),
+    buttonText: tokenColor.nullable(),
+    radius: tokenRadius.nullable(),
+    buttonRadius: tokenRadius.nullable(),
+  })
+  .partial();
+
+export const storedThemeSchema = themeSchema.extend({ headingFont: pageFont.optional(), bodyFont: pageFont.optional(), tokens: pageTokensSchema.optional() });
+export type PageTheme = z.infer<typeof storedThemeSchema>;
+
+export { pageFonts } from "./fonts";
 
 const seoSchema = z.object({ title: z.string(), description: z.string() });
 
@@ -414,7 +536,7 @@ export const popupSchema = z.object({
 export type PagePopup = z.infer<typeof popupSchema>;
 
 export type PageContent = {
-  theme: z.infer<typeof themeSchema>;
+  theme: PageTheme;
   seo: z.infer<typeof storedSeoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
@@ -434,17 +556,18 @@ export const MAX_PAGE_HTML = 400_000;
 export const pageHtmlSchema = z.string().trim().min(1, "Add the page's HTML").max(MAX_PAGE_HTML, "The page is too large (400 KB at most)");
 export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeof content.html === "string";
 
+/** The most sections one page can have. */
+export const MAX_PAGE_SECTIONS = 40;
+
+const storedSectionSchema = z.intersection(
+  sectionSchema,
+  z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), tone: z.enum(SECTION_TONES).optional() }),
+);
+
 export const pageContentSchema = z.object({
-  theme: themeSchema,
+  theme: storedThemeSchema,
   seo: storedSeoSchema,
-  sections: z
-    .array(
-      z.intersection(
-        sectionSchema,
-        z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), tone: z.enum(SECTION_TONES).optional() }),
-      ),
-    )
-    .max(40),
+  sections: z.array(storedSectionSchema).max(MAX_PAGE_SECTIONS),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),
@@ -453,6 +576,60 @@ export const pageContentSchema = z.object({
 
 export function parsePageContent(value: unknown): PageContent {
   return pageContentSchema.parse(value) as PageContent;
+}
+
+const FALLBACK_THEME = { primaryColor: "#4f46e5", style: "light", font: "sans" } as const;
+
+/**
+ * Reads stored page content that may not match the schema (seeded as `{}`, or saved before a section's shape
+ * changed), keeping every part that is valid: an unreadable theme or SEO falls back to defaults, and sections that
+ * don't parse are left out. `issues` says what was left out or replaced (empty when the content was valid), so the
+ * editor can say so; the next save writes the readable version. Used where people open a page to edit it, so one bad
+ * section never locks them out of the whole page.
+ */
+export function readPageContent(value: unknown): { content: PageContent; issues: string[] } {
+  const strict = pageContentSchema.safeParse(value);
+  if (strict.success) return { content: strict.data as PageContent, issues: [] };
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const issues: string[] = [];
+  const pick = <T,>(schema: z.ZodType<T>, v: unknown): T | undefined => {
+    const r = schema.safeParse(v);
+    return r.success ? r.data : undefined;
+  };
+  const theme = pick(storedThemeSchema, raw.theme) ?? pick(themeSchema, raw.theme);
+  if (!theme) issues.push("The page's colours and font couldn't be read, so the defaults are used.");
+  const seo = pick(storedSeoSchema, raw.seo);
+  if (!seo && raw.seo !== undefined) issues.push("The page's search settings couldn't be read, so they were cleared.");
+  const sections: z.infer<typeof storedSectionSchema>[] = [];
+  const seen = new Set<string>();
+  let dropped = 0;
+  for (const item of Array.isArray(raw.sections) ? raw.sections : []) {
+    const section = pick(storedSectionSchema, item);
+    if (!section || seen.has(section.id) || sections.length >= MAX_PAGE_SECTIONS) {
+      dropped++;
+      continue;
+    }
+    seen.add(section.id);
+    sections.push(section);
+  }
+  if (dropped) issues.push(`${dropped} section${dropped === 1 ? "" : "s"} couldn't be read and ${dropped === 1 ? "was" : "were"} left out.`);
+  const content: Record<string, unknown> = { theme: theme ?? { ...FALLBACK_THEME }, seo: seo ?? { title: "", description: "" }, sections };
+  for (const [key, schema, label] of [
+    ["popup", popupSchema.nullable(), "pop-up"],
+    ["html", pageHtmlSchema, "HTML"],
+    ["headCode", trackingCodeSchema, "head code"],
+    ["bodyCode", trackingCodeSchema, "body code"],
+  ] as const) {
+    if (raw[key] === undefined) continue;
+    const v = pick(schema as z.ZodType<unknown>, raw[key]);
+    if (v === undefined) issues.push(`The page's ${label} couldn't be read and was left out.`);
+    else content[key] = v;
+  }
+  const result = pageContentSchema.safeParse(content);
+  // Every part was checked on its own, so this only fails if a rule spans parts; then start from a blank page.
+  if (!result.success) return { content: { theme: { ...FALLBACK_THEME }, seo: { title: "", description: "" }, sections: [] } as PageContent, issues: ["The page's content couldn't be read, so it opens blank."] };
+  if (!issues.length) issues.push("Part of the page couldn't be read and was left out.");
+  return { content: result.data as PageContent, issues };
 }
 
 /** A blank section of a type, for "add section" without AI. */
@@ -484,8 +661,12 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Get in touch", subheading: "Leave your details and we'll call you back.", formId: null };
     case "booking":
       return { type, heading: "Book a time", subheading: "Pick a slot that suits you.", calendarId: null };
+    case "checkout":
+      return { type, heading: "Get instant access", subheading: null, productId: null };
     case "video":
       return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
+    case "vsl_watch":
+      return { type, heading: "Watch this before you book", subheading: null, videoUrl: "", unlockMinutes: 10, ctaLabel: "Book your call", ctaHref: "#", unlockTag: null, lockedText: "This video is for people who registered. Open the link in your email to watch." };
     case "countdown":
       return { type, heading: "Starts in", endsAt: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString(), expiredText: "It's started! Join now.", ctaLabel: "Save my seat", ctaHref: POPUP_HREF };
     case "gallery":
@@ -516,6 +697,18 @@ export function blankSection(type: SectionType): Section {
       return { type, label: "Almost there: step 2 of 2", percent: 50 };
     case "audio":
       return { type, heading: "Listen", audioUrl: "" };
+    case "tabs":
+      return { type, heading: "Everything you need to know", items: [
+        { label: "Who it's for", body: "Say who this is for and the problem they have." },
+        { label: "What you get", body: "List what's included." },
+        { label: "How it works", body: "Explain the steps from signing up to getting results." },
+      ] };
+    case "slider":
+      return { type, heading: null, slides: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })), autoplay: true };
+    case "divider":
+      return { type, style: "line", size: "md" };
+    case "reviews":
+      return { type, heading: "What our customers say", limit: 6 };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

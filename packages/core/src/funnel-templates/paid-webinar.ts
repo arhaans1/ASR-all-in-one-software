@@ -182,7 +182,7 @@ export const paidWebinar: FunnelTemplate = {
         exitOn: STOP_BOOKED_PAID,
         steps: [
           tag("w3-tag", TAG.attended),
-          ...move(ctx, "w3-deal", "attended"),
+          ...move(ctx, "w3-deal", "attended", true, { back: true }),
           wait("w3-wait-2h", 2, "hours"),
           email("w3-replay", "Thanks for coming! The replay and next step", `${hi}\n\nReplay: {{funnel.replay_link}}\n\n[Your next offer.] {{funnel.offer_link}}`),
           wait("w3-wait-1d", 1, "days"),

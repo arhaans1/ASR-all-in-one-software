@@ -7,6 +7,7 @@ import {
   prepareAiRequest,
   recordAiUsage,
   suggestReply,
+  summarizeConversation,
   parseConversationBulkAction,
   saveChatWidget,
   saveConversationAi,
@@ -48,12 +49,15 @@ import {
   markConversationUnread,
   setConversationStarred,
   type ChannelKind,
+  type Weekday,
+  createPaymentRequest,
+  type PaymentRequest,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import QRCode from "qrcode";
 import { redirect } from "next/navigation";
-import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -388,6 +392,14 @@ export async function saveChatWidgetAction(subAccountId: string, _: ActionState,
         greeting: formText(form, "greeting"),
         color: formText(form, "color") || undefined,
         askPhone: form.get("askPhone") === "on",
+        hours: {
+          on: form.get("hoursOn") === "on",
+          days: form.getAll("hoursDays").map(String) as Weekday[],
+          from: formText(form, "hoursFrom") || undefined,
+          to: formText(form, "hoursTo") || undefined,
+        },
+        awayMessage: formText(form, "awayMessage"),
+        position: formText(form, "position") === "left" ? "left" : "right",
       }),
     );
     revalidatePath(`${path(subAccountId)}/channels`);
@@ -455,6 +467,19 @@ export async function suggestReplyAction(subAccountId: string, conversationId: s
   }, "suggestReply");
 }
 
+/** "Summarise" (docs/CONVERSATIONS.md): the account's AI sums up the conversation; nothing is saved unless the person adds it as a note. */
+export async function summarizeConversationAction(subAccountId: string, conversationId: string): Promise<DataResult<{ summary: string; nextStep: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { context, credential, brand } = await asUser(async (tx) => ({ context: await loadReplyContext(tx, subAccountId, conversationId), ...(await prepareAiRequest(tx, scope)) }));
+    const ai = createAiClient(credential);
+    const { summary, nextStep, usage } = await summarizeConversation(ai, brand, context);
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "conversation_summary", ...usage }));
+    return { summary, nextStep };
+  }, "summarizeConversation");
+}
+
 /** Bulk actions on the ticked conversations (docs/CONVERSATIONS.md "Bulk actions"). */
 export async function bulkConversationsAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const result = await runAction(async () => {
@@ -467,4 +492,24 @@ export async function bulkConversationsAction(subAccountId: string, _: ActionSta
   });
   if (result?.ok) revalidatePath(path(subAccountId));
   return result;
+}
+
+/**
+ * "Request payment" (docs/CONVERSATIONS.md "Request a payment"): a one-line invoice for the conversation's contact,
+ * marked sent; the reply box gets a message with its link, to check and send on any channel.
+ */
+export async function requestPaymentAction(
+  subAccountId: string,
+  contactId: string,
+  input: { description: string; amount: string; gstRate: string },
+): Promise<DataResult<PaymentRequest>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    if (ctx.level !== "platform_admin" && !ctx.permissions.includes("payments.manage")) throw new UserFacingError("You need permission to manage payments to request one.");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const origin = await requestOrigin();
+    const request = await asUser((tx) => createPaymentRequest(tx, scope, contactId, input, origin));
+    revalidatePath(`/s/${subAccountId}/payments/documents`);
+    return request;
+  }, "requestPayment");
 }

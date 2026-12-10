@@ -155,6 +155,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
               doc={{ ...doc, kind, client: doc.client, sellerState: seller.stateCode ?? null }}
               products={products}
               action={updateDocumentAction.bind(null, subAccountId, doc.id)}
+              ai={{ subAccountId, documentId: doc.id }}
             />
           ) : (
             <Card className="overflow-hidden">

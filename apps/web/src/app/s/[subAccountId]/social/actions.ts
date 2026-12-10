@@ -7,6 +7,11 @@ import {
   recordAiUsage,
   writeSocialPostText,
   SOCIAL_AI_PLATFORMS,
+  checkSocialFeedNow,
+  deleteSocialFeed,
+  saveSocialFeed,
+  setSocialFeedActive,
+  type SocialFeedInput,
   decideSocialPost,
   deleteSocialPost,
   publishSocialPostNow,
@@ -160,4 +165,25 @@ export async function writeSocialPostAction(subAccountId: string, input: { idea:
     await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "social_post", ...result.usage }));
     return result.text;
   }, "writeSocialPost");
+}
+
+/** RSS feeds (docs/SOCIAL.md "RSS feeds"): add, change, check now, turn on or off, remove. */
+export async function saveSocialFeedAction(subAccountId: string, feedId: string | null, input: SocialFeedInput): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "social");
+    const id = await asUser((tx) => saveSocialFeed(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, feedId, input));
+    revalidatePath(`${plannerPath(subAccountId)}/feeds`);
+    return id;
+  }, "saveSocialFeed");
+}
+
+export async function socialFeedAction(subAccountId: string, feedId: string, what: "check" | "on" | "off" | "delete"): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "social");
+    await asUser((tx) =>
+      what === "check" ? checkSocialFeedNow(tx, subAccountId, feedId) : what === "delete" ? deleteSocialFeed(tx, subAccountId, feedId) : setSocialFeedActive(tx, subAccountId, feedId, what === "on"),
+    );
+    revalidatePath(`${plannerPath(subAccountId)}/feeds`);
+    return null;
+  }, "socialFeed");
 }

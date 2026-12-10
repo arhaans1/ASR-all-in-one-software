@@ -147,8 +147,8 @@ export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and
     </Card>
     <Card>
       <CardHeader
-        title="Stopped and failing"
-        description={`${num(p.stopped.cancelled)} cancelled and ${num(p.stopped.completed)} finished instalment plans in this period. ${num(p.stopped.failing)} failing now${p.stopped.atRiskMrr ? ` (${money(p.stopped.atRiskMrr)} MRR at risk)` : ""}.`}
+        title="Stopped, paused and failing"
+        description={`${num(p.stopped.cancelled)} cancelled and ${num(p.stopped.completed)} finished instalment plans in this period. ${num(p.stopped.failing)} failing now${p.stopped.atRiskMrr ? ` (${money(p.stopped.atRiskMrr)} MRR at risk)` : ""}.${p.stopped.paused ? ` ${num(p.stopped.paused)} paused (${money(p.stopped.pausedMrr)} MRR on hold).` : ""}`}
       />
       <div className="overflow-x-auto">
         <table className={table.table}>
@@ -171,7 +171,7 @@ export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and
                   </td>
                   <td className={table.td}>{x.product}</td>
                   <td className={table.td}>
-                    <Badge tone={x.why === "Cancelled" ? "neutral" : "danger"}>{x.why}</Badge>
+                    <Badge tone={x.why === "Cancelled" ? "neutral" : x.why === "Paused" ? "warning" : "danger"}>{x.why}</Badge>
                     {x.at ? <span className="ml-1 text-xs text-muted">{DAY.format(x.at)}</span> : null}
                   </td>
                   <td className={`${table.td} text-right tabular-nums`}>{x.monthly ? money(x.monthly) : "—"}</td>

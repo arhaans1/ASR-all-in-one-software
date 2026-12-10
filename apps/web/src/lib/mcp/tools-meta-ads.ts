@@ -253,7 +253,7 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_meta_campaign",
-    "Create a Meta campaign with the same settings as the app's builder (docs/META_ADS.md): campaign, budget, adset (audience, placements), ad (media library path, texts, link, UTMs, Advantage+ creative). " +
+    "Create a Meta campaign with the same settings as the app's builder (docs/META_ADS.md): campaign, budget, adset (audience, placements), ad (Library file path, texts, link, UTMs, Advantage+ creative). " +
       "It is saved, then created in Meta as campaign, ad set, creative and ad, all PAUSED: nothing spends until set_meta_campaign_active. ad_account_id picks the linked ad account (else the first); " +
       "identity defaults to that account's saved Page / Instagram, and pixels and Pages must be that account's (list_meta_pages with the same ad_account_id). " +
       "Set create_in_meta=false to only save a draft the user can review in the app. Budget amounts are in the ad account's currency (not minor units).",

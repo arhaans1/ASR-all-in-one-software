@@ -17,7 +17,9 @@ import {
   listSubscriptions,
   myPermissions,
   PAYMENT_PROVIDERS,
+  PROVIDER_KEYS,
   priceLabel,
+  type ProviderKey,
   SALES_ROLES,
   SUBSCRIPTION_STATUSES,
   subscriptionPlanOptions,
@@ -35,6 +37,7 @@ import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import {
   cancelSubscriptionAction,
+  pauseSubscriptionAction,
   changePlanAction,
   connectAccountAction,
   createCouponAction,
@@ -59,6 +62,51 @@ import { GstFields } from "./gst-fields";
 import { ProductDialogs, RefundDialog, type ProductChoice } from "./row-dialogs";
 
 export const metadata = { title: "Payments" };
+
+/** What each gateway's card and Connect dialog say (docs/PAYMENTS.md has the full setup). */
+const GATEWAY_SETUP: Record<ProviderKey, { blurb: string; help: string; events: string; keyLabel: string | null; keyPlaceholder?: string; secretLabel: string; secretPlaceholder?: string }> = {
+  razorpay: {
+    blurb: "UPI, cards and netbanking (India).",
+    help: "Razorpay dashboard → Account & Settings → API keys. Test keys work for trying it out.",
+    events:
+      "Events to send: payment_link.paid, refund.processed, refund.failed, subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed (refund events keep refunds made in your dashboard in step; subscription events record renewals).",
+    keyLabel: "Key id",
+    keyPlaceholder: "rzp_live_…",
+    secretLabel: "Key secret",
+  },
+  stripe: {
+    blurb: "Cards worldwide.",
+    help: "Stripe dashboard → Developers → API keys. Use a restricted key with Checkout Sessions write access if you prefer.",
+    events:
+      "Events to send: checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed, invoice.paid, invoice.payment_failed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted (refund events keep refunds made in your dashboard in step; subscription events record renewals).",
+    keyLabel: null,
+    secretLabel: "Secret key",
+    secretPlaceholder: "sk_live_…",
+  },
+  payu: {
+    blurb: "UPI, cards, netbanking and wallets (India). One-time payments.",
+    help: "PayU dashboard → Developers (or Payment Gateway → Key & Salt): the merchant key and salt. Pick Test for keys from test.payu.in.",
+    events: "In PayU's dashboard → Webhooks, add this URL for successful payments. Payments also confirm when the buyer comes back.",
+    keyLabel: "Merchant key",
+    secretLabel: "Salt",
+  },
+  cashfree: {
+    blurb: "UPI, cards, netbanking and wallets (India). One-time payments.",
+    help: "Cashfree dashboard → Developers → API keys (Payment Gateway): the App ID and secret key. Pick Test for sandbox keys.",
+    events: "Sent with every payment link, so payments confirm on their own. For refunds made in Cashfree's dashboard, add this URL under Developers → Webhooks (refund events).",
+    keyLabel: "App ID",
+    keyPlaceholder: "TEST… or your live App ID",
+    secretLabel: "Secret key",
+    secretPlaceholder: "cfsk_ma_…",
+  },
+  instamojo: {
+    blurb: "UPI, cards and netbanking (India). One-time payments in INR.",
+    help: "Instamojo dashboard → API & Plugins: the client ID, client secret and private salt. Pick Test for keys from test.instamojo.com.",
+    events: "Sent with every payment request, so payments confirm on their own. Refunds made in Instamojo's dashboard aren't seen here: refund from Recent orders instead.",
+    keyLabel: "Client ID",
+    secretLabel: "Client secret",
+  },
+};
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
 const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", cancelled: "neutral", completed: "success" } as const;
@@ -179,14 +227,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
           {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
         </SelectField>
       </div>
-      <SelectField label="Collect with" name="provider" defaultValue={accounts[0]?.provider ?? "razorpay"}>
-        <option value="razorpay">Razorpay{connected.has("razorpay") ? "" : " (not connected yet)"}</option>
-        <option value="stripe">Stripe{connected.has("stripe") ? "" : " (not connected yet)"}</option>
-      </SelectField>
       <BillingFields
-        webhookMissing={accounts.length === 0 || accounts.some((a) => !a.hasWebhookSecret)}
+        webhookMissing={!accounts.some((a) => a.provider === "razorpay" || a.provider === "stripe") || accounts.some((a) => (a.provider === "razorpay" || a.provider === "stripe") && !a.hasWebhookSecret)}
         webhookUrls={{ razorpay: `${origin}/api/payments/webhook/razorpay/${subAccountId}`, stripe: `${origin}/api/payments/webhook/stripe/${subAccountId}` }}
         provider={accounts[0]?.provider ?? "razorpay"}
+        // Razorpay and Stripe are always offered (connect later); the others once they're connected.
+        gateways={PROVIDER_KEYS.filter((k) => k === "razorpay" || k === "stripe" || connected.has(k)).map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k) }))}
       />
       <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} />
       <Field label="Limited stock" name="stockLimit" type="number" min={1} max={1000000} placeholder="Unlimited" hint="optional: how many can be sold, e.g. seats" />
@@ -237,13 +283,15 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
 
       {manager ? (
         <div className="mb-6 grid gap-4 md:grid-cols-2">
-          {(["razorpay", "stripe"] as const).map((p) => {
+          {PROVIDER_KEYS.map((p) => {
             const acc = accounts.find((a) => a.provider === p);
+            const g = GATEWAY_SETUP[p];
+            const hosted = p !== "razorpay" && p !== "stripe";
             return (
               <Card key={p}>
                 <CardHeader
                   title={PAYMENT_PROVIDERS[p]}
-                  description={acc ? `Connected · key ending ${acc.keyHint}` : p === "razorpay" ? "UPI, cards and netbanking (India)." : "Cards worldwide."}
+                  description={acc ? `Connected · key ending ${acc.keyHint}` : g.blurb}
                   actions={acc ? <Badge tone={acc.testMode ? "warning" : "success"}>{acc.testMode ? "Test mode" : "Live"}</Badge> : null}
                 />
                 <CardBody className="space-y-3 text-sm">
@@ -252,12 +300,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       <p className="text-muted">Webhook URL (add it in your {PAYMENT_PROVIDERS[p]} dashboard so payments confirm even if the buyer closes the tab):</p>
                       <CopyLink url={`${origin}/api/payments/webhook/${p}/${subAccountId}`} />
                       <p className="text-xs text-muted">
-                        Events to send:{" "}
-                        {p === "razorpay"
-                          ? "payment_link.paid, refund.processed, refund.failed, subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed"
-                          : "checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed, invoice.paid, invoice.payment_failed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted"}
-                        {" "}(refund events keep refunds made in your dashboard in step; subscription events record renewals).
-                        {acc.hasWebhookSecret ? null : <span className="mt-1 block text-warning">No webhook secret saved: subscriptions and instalments can't be sold until you add one (Replace keys).</span>}
+                        {g.events}
+                        {acc.hasWebhookSecret || hosted ? null : <span className="mt-1 block text-warning">No webhook secret saved: subscriptions and instalments can&apos;t be sold until you add one (Replace keys).</span>}
                       </p>
                       <ActionForm action={disconnectAccountAction.bind(null, subAccountId, p)}>
                         <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
@@ -268,14 +312,24 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     trigger={acc ? "Replace keys" : `Connect ${PAYMENT_PROVIDERS[p]}`}
                     triggerVariant={acc ? "secondary" : "primary"}
                     title={`Connect ${PAYMENT_PROVIDERS[p]}`}
-                    description={p === "razorpay" ? "Razorpay dashboard → Account & Settings → API keys. Test keys work for trying it out." : "Stripe dashboard → Developers → API keys. Use a restricted key with Checkout Sessions write access if you prefer."}
+                    description={g.help}
                     action={connectAccountAction.bind(null, subAccountId, p)}
                     submitLabel="Check and save"
                   >
-                    {p === "razorpay" ? <Field label="Key id" name="publicKey" required placeholder="rzp_live_…" autoComplete="off" /> : null}
-                    <Field label={p === "razorpay" ? "Key secret" : "Secret key"} name="secret" type="password" required autoComplete="off" placeholder={p === "stripe" ? "sk_live_…" : undefined} />
-                    <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />
-                    <p className="text-xs text-muted">Keys are encrypted and only used to create checkouts and confirm payments. Money goes straight to your account.</p>
+                    {hosted ? (
+                      <SelectField label="Mode" name="mode" defaultValue={acc && !acc.testMode ? "live" : "test"}>
+                        <option value="test">Test (sandbox: no real money)</option>
+                        <option value="live">Live</option>
+                      </SelectField>
+                    ) : null}
+                    {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
+                    <Field label={g.secretLabel} name="secret" type="password" required autoComplete="off" placeholder={g.secretPlaceholder} />
+                    {p === "instamojo" ? <Field label="Private salt" name="webhookSecret" type="password" required autoComplete="off" /> : null}
+                    {hosted ? null : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
+                    <p className="text-xs text-muted">
+                      Keys are encrypted and only used to create checkouts and confirm payments. Money goes straight to your account.
+                      {hosted ? ` ${PAYMENT_PROVIDERS[p]} takes one-time payments here; use Razorpay or Stripe for subscriptions and instalments.` : null}
+                    </p>
                   </FormDialog>
                 </CardBody>
               </Card>
@@ -452,12 +506,17 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     </td>
                     <td className={table.td}>
                       {x.paidCount}{x.totalCount ? ` of ${x.totalCount}` : ""}
-                      {x.currentPeriodEnd && live ? (
+                      {x.currentPeriodEnd && live && !x.pausedAt ? (
                         <span className="block text-xs text-muted">{x.cancelAtPeriodEnd ? "Ends" : "Next"} {zoneTime(x.currentPeriodEnd, ctx.subAccount.timezone, DAY)}</span>
                       ) : null}
                     </td>
                     <td className={table.td}>
-                      {x.status === "active" && x.paidCount === 0 && x.trialEndsAt ? (
+                      {x.status === "active" && x.pausedAt ? (
+                        <span data-subscription-paused="">
+                          <Badge tone="warning">Paused</Badge>
+                          <span className="block text-xs text-muted">Since {zoneTime(x.pausedAt, ctx.subAccount.timezone, DAY)}</span>
+                        </span>
+                      ) : x.status === "active" && x.paidCount === 0 && x.trialEndsAt ? (
                         <Badge tone="neutral">Free trial</Badge>
                       ) : (
                         <Badge tone={SUB_TONE[x.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[x.status as "active"] ?? x.status}</Badge>
@@ -490,6 +549,29 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                               </option>
                             ))}
                           </SelectField>
+                        </FormDialog>
+                      ) : null}
+                      {canCancel && x.status === "active" && x.billing === "subscription" && x.pausedAt ? (
+                        <FormDialog
+                          trigger="Resume"
+                          triggerVariant="ghost"
+                          title={`Resume ${who}'s subscription`}
+                          description={`${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider} starts charging again from the next billing date.`}
+                          action={pauseSubscriptionAction.bind(null, subAccountId, x.id, false)}
+                          submitLabel="Resume"
+                        >
+                          <p className="text-xs text-muted">Nothing is charged for the time it was paused.</p>
+                        </FormDialog>
+                      ) : canCancel && x.status === "active" && x.billing === "subscription" && !x.cancelAtPeriodEnd && !x.changeProductId && !(x.paidCount === 0 && x.trialEndsAt) ? (
+                        <FormDialog
+                          trigger="Pause"
+                          triggerVariant="ghost"
+                          title={`Pause ${who}'s subscription`}
+                          description={`${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider} takes no payments until you resume it. ${x.provider === "stripe" ? "Invoices due while it's paused are voided." : "Razorpay can't pause subscriptions paid by UPI AutoPay; it says so if this is one."}`}
+                          action={pauseSubscriptionAction.bind(null, subAccountId, x.id, true)}
+                          submitLabel="Pause"
+                        >
+                          <p className="text-xs text-muted">Course and community access from this product stays while it&apos;s paused. The buyer sees &quot;Paused&quot; in My account.</p>
                         </FormDialog>
                       ) : null}
                       {canCancel && live && !(x.cancelAtPeriodEnd && x.status !== "pending") ? (

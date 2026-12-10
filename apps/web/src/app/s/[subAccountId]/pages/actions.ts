@@ -2,8 +2,10 @@
 
 import {
   addPopupForm,
+  setFunnelBookDelay,
   AI_PROVIDERS,
   canManage,
+  copySectionToPage,
   openRouterAuthUrl,
   aiPromptInput,
   createApiToken,
@@ -24,6 +26,7 @@ import {
   getAccountBrandKit,
   generatePage,
   getPage,
+  listPages,
   prepareAiRequest,
   publishPage,
   recordAiUsage,
@@ -46,6 +49,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule, requireSubAccount } from "@/lib/session";
+import { purgeAccountPages } from "@/lib/public-cache";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/pages`;
 
@@ -109,6 +113,16 @@ export async function savePageAction(subAccountId: string, pageId: string, conte
     // The page's tracking code is saved from its own screen; the editor's copy may be stale.
     const { headCode: _h, bodyCode: _b, ...rest } = content;
     return asUser((tx) => savePageContent(tx, subAccountId, pageId, rest, { editedGlobals: editedGlobals.slice(0, 40) }));
+  });
+}
+
+/** The watch page's "Book your call" delay: stored once, as its funnel's setting (docs/FUNNELS.md). Live straight away. */
+export async function setFunnelBookDelayAction(subAccountId: string, funnelId: string, minutes: number | string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const saved = await asUser((tx) => setFunnelBookDelay(tx, subAccountId, funnelId, minutes));
+    revalidatePath(`/s/${subAccountId}/funnels/${funnelId}`);
+    return saved;
   });
 }
 
@@ -214,6 +228,7 @@ export async function publishPageAction(subAccountId: string, pageId: string, pu
   return runDataAction(async () => {
     await scopeFor(subAccountId);
     await asUser((tx) => (publish ? publishPage(tx, subAccountId, pageId) : unpublishPage(tx, subAccountId, pageId)));
+    purgeAccountPages(subAccountId);
     revalidatePath(base(subAccountId));
     return null;
   });
@@ -223,6 +238,8 @@ export async function updatePageDetailsAction(subAccountId: string, pageId: stri
   return runAction(async () => {
     await scopeFor(subAccountId);
     await asUser((tx) => updatePageDetails(tx, subAccountId, pageId, { title: formText(form, "title"), slug: formText(form, "slug") }));
+    // A new address is live at once, and the old one's cached copy goes (docs/FUNNELS.md "Speed").
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${pageId}`);
   });
 }
@@ -237,12 +254,32 @@ export async function duplicatePageAction(subAccountId: string, pageId: string):
   });
 }
 
+/** The account's other section pages, for "Copy to another page" in the editor. */
+export async function copyTargetsAction(subAccountId: string, pageId: string): Promise<DataResult<{ id: string; title: string; slug: string }[]>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const all = await asUser((tx) => listPages(tx, subAccountId));
+    return all.filter((p) => p.id !== pageId && !p.isHtml).map((p) => ({ id: p.id, title: p.title, slug: p.slug }));
+  });
+}
+
+/** Copies a section of the (just saved) page to another page's draft, at the top or the end. */
+export async function copySectionAction(subAccountId: string, pageId: string, sectionId: string, toPageId: string, where: "top" | "end"): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => copySectionToPage(tx, subAccountId, { fromPageId: pageId, sectionId, toPageId, position: where === "top" ? 0 : undefined }));
+    revalidatePath(`${base(subAccountId)}/${toPageId}`);
+    return null;
+  });
+}
+
 export async function deletePageAction(subAccountId: string, pageId: string, _: ActionState): Promise<ActionState> {
   const state = await runAction(async () => {
     await scopeFor(subAccountId);
     await asUser((tx) => deletePage(tx, subAccountId, pageId));
   });
   if (state?.error) return state;
+  purgeAccountPages(subAccountId);
   revalidatePath(base(subAccountId));
   redirect(base(subAccountId));
 }

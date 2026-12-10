@@ -2,7 +2,7 @@
 
 AI apps connected to the MCP endpoint (`/api/mcp`) can set up a client account end to end, without anyone
 clicking through the app. This page lists the setup tools (pipelines, calendars, courses, products,
-payments, domains, media). Automations and WhatsApp templates are in `AUTOMATIONS-MCP.md`; docs (native documents) in `DOCS.md`.
+payments, domains, media). Automations and WhatsApp templates are in `AUTOMATIONS-MCP.md`; docs (native documents) in `DOCS.md`; sheets (spreadsheets) in `SHEETS.md`.
 
 ## Rules every tool follows
 
@@ -34,6 +34,7 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `rename_pipeline_stage` | New `name` for `stage_id` (unique in its pipeline, ignoring case). |
 | `reorder_pipeline_stages` | Every stage id of the pipeline, once each, in the new order. |
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
+| `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
 
 Every pipeline reply is `{ id, name, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
@@ -82,7 +83,8 @@ Admin-only, with the Courses or Community module (the same as the course builder
 | `create_course` | `title` and any of the course settings below, in one call. A course with the same title (any case) is updated instead (`created: false`). |
 | `update_course` | `course_id` and only what changes. |
 | `duplicate_course` | `course_id`: a draft copy with every module and lesson (docs/DUPLICATE.md), returned like `create_course`. |
-| `list_courses`, `get_course`, `enroll_student` | Unchanged. |
+| `list_courses`, `get_course` | Unchanged. |
+| `enroll_student` | Also emails the student a 7-day sign-in link to the portal unless `send_invite` is false; returns `invite` (status and reason, as for `add_community_member`). |
 | `create_community` | `name`, `description`, `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
 | `update_community` | `community_id` and only what changes. |
 | `list_communities` | Communities and course groups with counts and portal links. |
@@ -114,6 +116,52 @@ course's group (null unlinks). To sell access, link a product with `set_product_
 Replies carry `adminUrl` and `portalUrl` (`/learn/<account>/c/<course>`, `/learn/<account>/community/<id>`), and
 the module and lesson ids.
 
+### Assignment answers
+
+| Tool | What it does |
+|---|---|
+| `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
+| `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
+
+### Progress and quiz results
+
+| Tool | What it does |
+|---|---|
+| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, each student's best quiz result per quiz (up to 500), and the Progress tab link. Needs Courses. |
+
+### Lesson comments
+
+| Tool | What it does |
+|---|---|
+| `list_lesson_comments` | `course_id`: the newest 100 comment threads (lesson, author, text, replies), whether comments are on, and the Comments tab link. Needs Courses. |
+| `reply_lesson_comment` | `comment_id`, `text` (up to 2,000 characters): replies as the connected person; the student sees it in the portal. Needs "Edit courses". |
+| `delete_lesson_comment` | Removes a comment and its replies. Needs "Edit courses" (or it's your own reply). |
+
+### Community posts and events
+
+With the Community module, as the connected person (RLS decides: events need "Moderate the community", pinning is
+admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
+
+| Tool | What it does |
+|---|---|
+| `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
+| `pin_community_post` | Pins or unpins a post. |
+| `list_community_events` | Upcoming (default) or past events. |
+| `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
+| `delete_community_event` | Deletes it. |
+| `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
+| `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
+| `list_community_members` | Members (newest first, up to 1,000): name, email, status, how they joined, posts; optional `status` and `query`. |
+| `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back) and, unless `send_invite` is false, emails a 7-day sign-in link to the portal. `invite.status`: sent, blocked (a draft; `invite.reason`), no_access, invalid or failed. |
+| `send_portal_link` | `email` and `course_id` or `community_id`: emails a fresh 24-hour sign-in link to the student portal (the portal sign-in form's email). |
+| `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |
+| `get_community_post` | A post with its comments. |
+| `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
+| `delete_community_comment` | Deletes a comment (moderators, or your own). |
+| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
+
 ## Products and checkout links
 
 Admin-only, with the Payments module (the same as the Payments page). One product has one price: a second price
@@ -130,9 +178,15 @@ Settings: `price` (in rupees, e.g. 699; per period for subscriptions, per instal
 `currency` (default INR), `billing` (one_time / subscription / instalments), `interval` (week / month / year),
 `interval_count`, `instalment_count`, `trial_days`, `end_revokes_access`, `plan_group`, `provider` (default: the
 connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e.g. a funnel's thank-you page),
-`course_id`, `community_id`, `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
+`course_id`, `community_id`, `saas_plan_id` (sells a client plan from `list_client_plans`: a paid checkout creates a
+client account on it; only in the agency's own account, by people who manage client plans; null makes it a normal
+product), `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
 be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
 checkout), `status` (archived stops new sales).
+
+To sell on a funnel page itself, add an **Order form** section (`{"type": "checkout", "heading": …, "subheading": …,
+"productId": "<id from list_products>"}`) with `update_page` or `update_section`; `list_section_types` describes it.
+The visitor pays on the page with the product's own settings (order bump, coupons, GST, upsells).
 
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.
@@ -179,12 +233,39 @@ without it; subscriptions and instalments need the webhook secret.
 
 ## Funnels: settings and publishing
 
-Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md); these finish them without the app.
+Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md; types include `lead_gen`, an opt-in
+page with an inline form and a download page, and `blank`, "Start from scratch" with no steps); these finish them
+without the app. Steps: `list_funnel_steps`, `add_funnel_step` (`page_id`, or `name` / `page_type` with `start` blank,
+layout or copy + `copy_page_id`, or `name` + `url`), `update_funnel_step` (name, path, url, position, or `page_id`
+to put another page, such as an HTML page with `data-asr-popup` buttons, on a page step; `keep_address` default
+true), `duplicate_funnel_step` and `remove_funnel_step` (`force`).
 
 | Tool | What it does |
 |---|---|
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
-| `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
+| `duplicate_funnel` | `funnel_id`: a draft copy named "<name> (copy)" with its own pages (drafts at addresses based on the new name), forms (paused), automations (drafts), pipeline and webinar, every id and link swapped, like Duplicate in the app. Returns the copy's id, link and steps. |
+| `copy_funnel_to_account` | `funnel_id`, `target_sub_account_id` (another client account of the same agency; admin of both): the same copy as `duplicate_funnel`, made there, keeping the name and page addresses. The offer product, calendar and Meta dataset are cleared and checkout / upsell steps lose their product; `gaps` lists what to set again. Returns the copy's id, account, link and steps. |
+| `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses, and `warning` while the checkout can't take payments (no gateway connected). |
+| `get_funnel` (payments) | Also returns `paymentWarning`: set while the funnel's checkout can't take payments (no payment gateway connected); null when it's fine. `get_paid_vsl_funnel` has the same as `payment.warning`, and its `settings.bookAfterMinutes` is the one Book-button delay (`player.unlock_minutes` in `update_paid_vsl_funnel` sets the same value). |
+| `get_preview_link` | `page_id`, or `funnel_id` + `step` (key such as `watch` / `booking`, name or id), optional `expires_hours` (1–168, default 24). A signed link to the page's saved draft that opens without signing in or paying (drafts, locked steps such as a Paid VSL watch page; section and HTML pages). A checkout step returns its public checkout link. Returns `url`, `expiresAt`, `kind`, `page`. Anyone with the link sees the draft until it expires. docs/FUNNELS.md "Preview links". |
+
+## Page sections
+
+Needs the Funnels module. Pages made of sections are built with `create_page` / `update_section` (see `list_section_types`).
+
+| Tool | What it does |
+|---|---|
+| `update_section` | Replace a section (`section_id` + `section`), insert one (`section`, optional `position`; or `global_section_id`), or change only a section's settings (`section_id` and any of these): `tone` (its own background: `soft`, `brand`, `dark`, `light`; null = the page's), `hide_on` (`"mobile"` = computers only, `"desktop"` = phones only; null = both) and `events` (the Meta events its buttons fire, keyed by the button's path: `{ "button": "Lead" }` or `{ "button": { "name": "AddToCart", "value": 1999, "currency": "INR" } }`; null removes them; invalid entries are dropped). A replaced section keeps its global link, background, device setting and button events unless they're passed. |
+| `copy_section` | `from_page_id`, `section_id` (from `get_page`), `to_page_id` (the same page makes a copy on it) and optional `position` (0 = top; default the end). The copy gets a new id and goes into the target's draft; returns `sectionId`, `type` and the target's `editorUrl`. Refused for website (HTML) pages and pages already at 40 sections (docs/FUNNELS.md "Copying a section to another page"). |
+
+## Manual actions
+
+The "Manual action" automation step's queue (docs/AUTOMATIONS-MCP.md "Manual actions").
+
+| Tool | What it does |
+| --- | --- |
+| `list_manual_actions` | Calls, WhatsApp messages and emails waiting for the team (`view`: `pending`, `done`, `skipped`; `assignee`: `"me"`, `"unassigned"` or a user id; `contact_id`), with the contact's phone and email, the automation, who it's given to, and who finished it. |
+| `finish_manual_action` | Marks up to 200 actions `done` or `skipped` with an optional `note`; their automations carry on at once. |
 
 ## Global sections
 
@@ -193,6 +274,9 @@ Needs the Funnels module (docs/FUNNELS.md "Global sections").
 | Tool | What it does |
 |---|---|
 | `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section; its `tone` (background: `soft`, `brand`, `dark`, `light`) goes with the global section. |
+| `make_section_global` | `page_id`, `section_id` (a saved section, from `get_page`), `name`: makes it a global section, like **Make global** in the editor; the page's section is linked to it. Returns `globalSectionId`. |
+| `rename_global_section` | `global_section_id`, `name`. |
+| `delete_global_section` | `global_section_id`: deletes it; every page using it keeps its copy (draft and live) as its own. Returns `pagesKeepingTheirCopy`. |
 
 ## Funnel stats
 
@@ -226,12 +310,16 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 |---|---|
 | `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. A domain already in this account is returned and checked again (`created: false`). |
 | `verify_domain` | `domain_id` or `hostname`: checks now. `status` active means DNS is in place; `ssl` active means HTTPS answers. |
+| `remove_domain` | `domain_id` or `hostname` (admins): disconnects the domain and releases it at the host; its redirects, robots.txt and site settings go with it, and pages stay at their app links. Only when the user clearly asks. |
 | `attach_domain` | What opens at the root: `home_page_id` (null clears it) or `funnel_id` (its first page). Other published pages open at `https://<domain>/<slug>`. |
 | `list_domains` | Every connected domain with its status and the records still needed. |
 | `list_redirects` | `domain_id` or `hostname`: its URL redirects (`hiddenByPage` marks one a published page at the same address overrides), its own robots.txt, what `/robots.txt` serves, and the sitemap link. |
 | `add_redirect` | `path` (the old address, e.g. `/old-offer`; a pasted link is cut to its address), `target` (a path on the domain or a full link), optional `permanent` (default true = 301; false = 302). Saving the same address again changes its target. |
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
 | `set_page_seo` | `page_id`, optional `title`, `description`, `image_url` (https share image; null removes it) and `noindex` (hide from search engines and the sitemap). Omitted fields are kept; live once the page is published. |
+| `set_page_fonts` | `page_id`, optional `heading_font` and `body_font`: any Google font name (Poppins, DM Sans, Playfair Display…), loaded on the page; null or "" goes back to Modern / Classic. Omitted fields are kept; live once the page is published. Section pages only. |
+| `set_funnel_look` | `funnel_id`, optional `primary_color` (#rrggbb), `style` (light/dark), `font` (sans/serif), `heading_font`, `body_font` (Google font names; null or "" clears), and theme tokens: `background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2` (gradient buttons), `button_text` (#rrggbb), `radius`, `button_radius` (0–40 px; 40 = pill); null clears one, `clear_tokens` clears all. Sets them on every section page of the funnel (admins; drafts until `publish_funnel`) and on the funnel's forms and pop-ups unless `apply_to_forms: false`; HTML pages are skipped. With no fields it returns the current look. Replies with `updatedPages`, `skippedHtmlPages`, `updatedForms` and the look. |
+| `get_funnel_look` | `funnel_id`: brand colour, light / dark, fonts and theme tokens, with how many section pages, HTML pages and forms share them. |
 | `set_site_settings` | `not_found_page_id` (one of the account's pages, shown with status 404 at missing addresses; null = the standard page) and `favicon_url` (https image, e.g. from `upload_media`; null removes it). Omitted fields are kept. |
 | `set_robots_txt` | `robots_txt` (empty = the default, allow everything); a `Sitemap:` line is added when the text has none. Returns what `/robots.txt` now serves. |
 
@@ -240,6 +328,22 @@ the domain itself), `value`, and `fqdn` (the full name). A subdomain gets a CNAM
 domain an A record to `76.76.21.21`, plus a TXT record when the host asks for proof of ownership. The domain is
 registered with the hosting project for automatic HTTPS, and the jobs tick keeps checking it, so it turns active
 on its own once DNS is in place (`automaticChecks: false` means the hosting settings are missing).
+
+## Email sending and channels
+
+Like **Settings → Email sending** (Conversations in the plan, admins of the account). Emails to contacts
+(automations, funnels, booking messages, broadcasts) go out from `sendingFrom`: the account's own verified
+domain, else the shared fallback address.
+
+| Tool | What to pass |
+| --- | --- |
+| `get_email_settings` | The settings, `sendingFrom`, `usingOwnDomain`, `fallbackAddress`, and each sending domain with `status` (pending / verified / failed), `inUse`, `nextStep` and `dnsRecords`. |
+| `update_email_settings` | Any of `from_local` (before the @, can be set before the domain verifies), `from_name`, `reply_to`, `physical_address`, `domain_id` (a verified domain; null = the shared address), `provider` (`builtin_ses` / `custom_smtp`). Omitted fields are kept; null or "" clears. |
+| `add_email_domain` | `domain` (e.g. email.yourbusiness.in), optional `from_local`. Returns the DNS records: 3 DKIM CNAMEs (required), MAIL FROM MX and SPF TXT on `bounce.<domain>` and DMARC TXT (recommended). Idempotent (`created: false`). |
+| `verify_email_domain` | `domain_id` or `domain`: asks Amazon SES now and returns `status`, `problem`, the records and `sendingFrom`. The app also checks every 10 minutes for 3 days, then daily. On the first verification the account switches to the domain unless it already sends from another verified one. |
+| `remove_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES; sending falls back to the shared address. |
+| `send_test_email` | `to`: one test email with the saved settings; returns the from address used. Only when the user asks. |
+| `get_messaging_channels` | Email (built-in or SMTP, from address, domains), WhatsApp API (phone, setup, registration), WhatsApp (QR) numbers, mailbox (IMAP) and chat widget, each with `status` connected / needs_attention / pending / not_connected. No secrets. |
 
 ## Brand kit
 
@@ -250,13 +354,14 @@ on its own once DNS is in place (`automaticChecks: false` means the hosting sett
 
 See docs/BRAND-KIT.md.
 
-## Media
+## Media and the Library
 
 `upload_media` adds images (PNG, JPEG, WebP, GIF, up to 15 MB) and videos (MP4, MOV, up to 50 MB) to a client
-account's media library and returns their public URLs for pages, emails, lessons, course covers and products.
+account's Library and returns their public URLs for pages, emails, lessons, course covers and products.
 
-- One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (brand, product_boxes,
-  lms_banners, image_ads, testimonials, emails, social, other) and `funnel_id`.
+- One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (the category pickers and
+  generators use: brand, coach_images, testimonials, case_studies, product_boxes, lms_banners, image_ads, emails,
+  social, other), `folder_path` (the Library folder, made if missing) and `funnel_id`.
 - Up to 20 files: `files: [{ url | base64, name?, folder? }]`. One bad file doesn't stop the others; each result
   says `ok` with its `id` and `url`, or the `error`.
 - Links must be public https addresses. Google Drive share links (Share → Copy link, shared as "Anyone with the
@@ -265,10 +370,65 @@ account's media library and returns their public URLs for pages, emails, lessons
 - The type comes from the file's bytes, not its name. Files are named by their content, so the same file added
   again returns the same library item (`existing: true`).
 
-Access is the media library's: the person must be able to add files there (`app.media_can`: Project Studio, Pages &
-websites, Conversations, Automations, the social planner or Meta Ads). MCP requests have no Supabase session, so
-after that check the file is stored with the server key (a CLAUDE.md exception) and the library row is added as
-the person (RLS, audit). If the row is refused, the file is removed again.
+The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the top tab, e.g.
+`05 Strategy and Copy/Landing page copy` (names compare case-insensitively):
+
+| Tool | What it does |
+|---|---|
+| `list_library` | Without `path`: every folder (with `fixed` for the agency's fixed folders) and the Unfiled count. With `path` (or `Unfiled`): its folders and files. `archived: true`: deleted files. |
+| `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
+| `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
+| `delete_library_folder` | `path` of an empty custom folder. |
+| `upload_library_file` | `folder_path` (made if missing) and `url` / `base64` / `files`: PDF, DOCX, PPTX, PPT, XLSX (50 MB, checked by their bytes, no macros) plus images and videos. |
+| `get_library_file` | `file_id`: details and a link (documents: a private link for 10 minutes). |
+| `move_library_files` | `file_ids`, `to_path` (`""` / `Unfiled` = no folder). |
+| `rename_library_file` | `file_id`, `name`. |
+| `delete_library_file` | `file_id` (archived), `restore: true` brings it back. |
+| `get_client_delivery` | `agency_id`: the agency's Library folder template. |
+| `start_client_delivery` | `agency_id`, `starter` (`coaching_funnels` or null for blank). |
+| `set_library_template` | `agency_id`, `folders: [{ key?, name, files?, funnels?, responses?, children: [{ key?, name, files? }] }]`. Keep a folder's `key` when renaming it. |
+| `apply_library_template` | `agency_id`: adds missing template folders to existing accounts (never removes or renames). |
+
+Access is the Library's: `app.library_can` (the media library's modules, the Media permission, or Client
+onboarding). MCP requests have no Supabase session, so after that check files are stored with the server key (a
+CLAUDE.md exception) and the library row is added as the person (RLS, audit). If the row is refused, the file is
+removed again. Document links are signed with the server key only after the person's own read of the row passed RLS.
+
+## Help center
+
+The help articles the app shows under Help (docs/SUPPORT.md). Anyone signed in searches and reads published client-account
+and agency articles; ASR support staff also see drafts and super admin articles, and are the only ones who can write.
+
+| Tool | What it does |
+|---|---|
+| `search_help_articles` | `query` (optional; without it, every article in help-center order), `audience` (`account`, `agency`, `admin`), `limit`. Returns `slug`, `title`, `summary`, `audience`, `area`, `published` and a `snippet`. |
+| `get_help_article` | One article by `slug`, with its Markdown `content`. |
+| `create_help_article` | Staff: `slug`, `title`, `content` (Markdown), optional `summary`, `audience`, `area`, `position`, `published` (default a draft). |
+| `update_help_article` | Staff: by `slug`; any of the fields above, `new_slug` to change its address. |
+| `delete_help_article` | Staff: deletes it for everyone (a built-in one returns at the next sync). |
+| `sync_help_articles` | Staff: brings in the built-in articles: `added`, `updated` (nobody had edited them), `unchanged`, `edited` (changed by staff, left alone). |
+
+## Support tickets
+
+Tickets to ASR's support team (docs/SUPPORT.md). Customers (an agency's team, a client account's people) raise and
+answer their tickets; ASR support staff work the inbox. `ticket` is the number (`1042` or `#1042`) or id. Every check is
+in the database, as in the app.
+
+| Tool | What it does |
+|---|---|
+| `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
+| `ask_support` | Ask ASR's help assistant (`question`; a new chat needs `sub_account_id` or `agency_id`, the next questions `conversation_id`). Answers from the help articles: `answer`, `articles`, `confident`, `suggest_human`. Once a person has the chat it returns its `status` only (they answer in the app and by email). |
+| `request_human_support` | Hand a chat (`conversation_id`) to ASR's support team; `as_ticket` turns it into a ticket. |
+| `list_support_tickets` | Tickets you can see, and chats handed to a person (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
+| `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
+| `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
+| `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |
+| `list_support_inbox` | Staff: tickets and chats from every agency (`status`, default `open`; `assigned`: `me`, `none` or a user id; `query`), with counts. |
+| `add_support_note` | Staff: a note only staff see, never emailed. |
+| `set_support_status` | Staff: `status` and / or `priority`. |
+| `assign_support_ticket` | Staff: `to` = `me`, `none` or a support staff member's user id. |
+| `list_support_staff` | Staff: the support team. |
+| `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
 
 ## Goals
 
@@ -291,6 +451,104 @@ behind, not_started or ended) and `url` (Reporting).
 Goals inside automations (the workflow `goal` step and exit goals) and A/B test goals are separate: they're set
 with `create_workflow` / `update_workflow` and the A/B test tools.
 
+## Lead scoring rules
+
+"When a contact does X, add or take away N points" (docs/CONTACTS.md "Scoring rules"). Each rule is an automation in
+the **Lead scoring** folder; these tools only change rules, never other automations (use `update_workflow` for those).
+Changing rules needs an admin with Automations, the same as the rules page.
+
+| Tool | What it does |
+|---|---|
+| `list_lead_scoring_rules` | The rules (`id`, `name`, `event`, `ref`, `points`, `on`), automations in the folder that were edited into something else (`other`), the `events` and the page `url`. |
+| `save_lead_scoring_rule` | `event`, `points` (-1000 to 1000, not 0), optional `ref` (the form / calendar / product / page / trigger link / webinar / course id, or the tag for `tag_added`; empty = any) and `ref_label` (its name, for the rule's name). With `rule_id` it changes that rule. Turned on straight away. |
+| `set_lead_scoring_rule_status` | `rule_id`, `on`. Points already given stay. |
+| `delete_lead_scoring_rule` | Deletes the rule; points already given stay. |
+
+## Custom field groups
+
+Who can change custom fields (`settings.edit`, enforced by RLS) manages groups; `list_custom_fields` shows fields by
+group.
+
+| Tool | What it does |
+|---|---|
+| `create_custom_field` `group` | Puts the new field under that group (by name; made if missing). |
+| `save_custom_field_group` | Adds a group (`name`), renames one (`group_id` + `name`; not the system groups) and / or moves it (`move` up / down). `object` contact (default) or opportunity. |
+| `delete_custom_field_group` | Deletes a group; its fields move to Ungrouped with their values. |
+| `move_custom_fields` | `field_keys` into `group_id` (null: Ungrouped). |
+
+## Contact activity
+
+| Tool | What it does |
+|---|---|
+| `get_contact_activity` | `contact_id`, optional `kinds` (message, call, note, task, appointment, deal, payment, form, automation) and `limit` (1-200, default 50): the contact's Activity timeline, newest first, each item with `title`, `detail`, `by` and its app `url`. Each kind follows its module and RLS (docs/CONTACTS.md "Activity"). |
+
+## Smart lists, tags, trigger links and the chat widget
+
+Same checks as their pages: smart lists need Contacts (saving and deleting need "Edit contacts", enforced by RLS),
+renaming and deleting tags is admin-only;
+trigger links need Automations (creating and deleting are admin-only); the chat widget needs Conversations (changing
+it is admin-only).
+
+| Tool | What it does |
+|---|---|
+| `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
+| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
+| `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
+| `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
+| `delete_tag` | Takes it off every contact (admins); other uses stay. |
+| `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
+| `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
+| `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
+| `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
+| `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
+| `delete_trigger_link` | Deletes it; links already sent stop working. |
+| `get_chat_widget` | The widget's settings and `embedCode` (paste before `</body>`), or `widget: null` if it isn't set up. |
+| `update_chat_widget` | Sets it up or changes it; only what's passed changes: `enabled`, `title`, `greeting`, `color` (#rrggbb), `ask_phone`, `hours` (`on`, `days`, `from`, `to` in the account's time zone), `away_message`, `position` (left / right). Returns the `embedCode`. |
+
+## Social planner
+
+Needs the Social planner module. Every change runs as the connected person, so the planner's rules apply (RLS and
+`app.social_post_rules`; approval when the account requires it). Accounts are connected in the app, and posts go out
+from the planner's publisher at their time. There's no "post now".
+
+| Tool | What it does |
+|---|---|
+| `list_social_accounts` | Connected Facebook Pages and Instagram accounts (`id`, `platform`, `name`, `followers`, `status`) and `requireApproval`. |
+| `list_social_posts` | Posts between `from` and `to` (default: the last 7 days to 30 days ahead; at most 120 days), plus drafts without a date (`include_undated`, default true), optionally one `status`. Each has its accounts' status, link and insights. |
+| `create_social_post` | `body`, `media_ids` (media library ids from `upload_media`; several images make a carousel), `format` post / reel, `first_comment`, `account_ids`, `account_texts` (account id → its own text), `scheduled_at` (ISO with offset) and `action`: `draft`, `approval` or `schedule`. Checked against Meta's limits first. |
+| `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
+| `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
+| `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
+| `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
+| `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
+| `delete_social_feed` | Removes the feed; posts it made stay. |
+
+## Email signature and agency menu links
+
+Both run as the connected person: the signature is their own profile row; menu links need an agency owner
+(`white_label.manage`; others are refused by RLS).
+
+| Tool | What it does |
+|---|---|
+| `get_email_signature` | The person's email signature (null when none) and the page link. |
+| `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
+| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
+| `move_menu_link` | `direction` up or down. |
+| `delete_menu_link` | Removes it from every client account. |
+
+## Website audits (agency Prospecting)
+
+For agency members (docs/PROSPECTING.md). Audits are saved for the agency team.
+
+| Tool | What it does |
+|---|---|
+| `run_website_audit` | `agency_id`, `business_name`, `url`: reads the public home page, robots.txt and sitemap.xml and scores 25 checks in four areas. Returns `score`, `scores` per area, `failed` checks with `fix`, `passed` and the shareable `reportUrl`. |
+| `list_website_audits` | The agency's audits, newest first. |
+| `get_website_audit` | One audit in full. |
+
 ## Attribution
 
 Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md).
@@ -307,6 +565,14 @@ Read-only; needs Reporting, and counts only what the person can see in Calendars
 |---|---|
 | `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
 
+## Pipeline report
+
+Read-only; needs Reporting, and counts only the deals the person can see (docs/REPORTING.md "Pipeline").
+
+| Tool | What it does |
+|---|---|
+| `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
+
 ## Conversation and email reports
 
 Read-only; needs Reporting, and counts only what the person can see in Conversations (docs/REPORTING.md "Conversations" and "Emails").
@@ -315,7 +581,237 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 |---|---|
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
+
+## Webinars: settings, questions, host console and YouTube
+
+The webinar editor and host console. Needs the Webinars module. Webinar ids come from `list_webinars`; registrations,
+analytics and watch time are `list_webinar_registrations` and `get_webinar_analytics`.
+
+| Tool | What it does |
+|---|---|
+| `get_webinar` | `webinar_id`: every setting (kind, status, video / stream and Zoom/Meet links, time zone, live start or evergreen schedule, room, `moments`, reminder emails, replay, tags, pitch time) and its links: editor, registration page `/w/<id>`, tracked join link. |
+| `create_webinar` | `title`, plus any `update_webinar` setting: a draft, evergreen at 11:00 and 19:00 unless set otherwise. |
+| `update_webinar` | `webinar_id` and only what changes: `title`, `description`, `kind` (`live` / `evergreen`), `status` (`published` opens registration), `video_url`, `join_url`, `duration_minutes`, `timezone`, `starts_at` (live; `"2026-12-10T19:00"` in the webinar's time zone), `daily_times`, `schedule` (`weekdays`, `specificDates`, `blackoutDates`, `justInTime`, `instantWatch`, `sessionsShown`; merged), `room` (`hostName`, `hostTitle`, `chat`, `attendees`, `reactions`, `lateJoinMinutes`; merged), `moments` (scripted chat, offers, polls, handouts, announcements; replaces the list), `reminders` (by kind; merged), `password` (`null` removes it), `replay_hours`, `tags`, `pitch_at_seconds`. The editor's checks apply. |
+| `delete_webinar` | `webinar_id`: deletes it with its registrations, questions and chat. Contacts stay. |
+| `copy_webinar_as_evergreen` | `webinar_id` of a live webinar whose session has ended: a draft evergreen copy that replays the live chat, offers, polls and handouts at the times they were shown. |
+| `list_webinar_questions` | `webinar_id`: attendees' questions, newest first, with answers and whether hidden. |
+| `answer_webinar_question` | `question_id`, `answer` (the attendee sees it in the room; `""` removes it) and/or `hidden`. |
+| `get_webinar_live` | `webinar_id` of a live webinar: the host console (status, minutes in, what's showing, chat mode, viewers, registered, moments, poll votes, the latest chat messages, attendees online). |
+| `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
+| `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
+| `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
+| `disconnect_youtube` | Disconnects the account's YouTube channel: deletes and revokes the saved sign-in and clears every webinar's stored broadcast. |
+
+## Payments: refunds, subscriptions, tax invoices, gateways
+
+The rest of the Payments page. Needs the Payments module; the database checks the refund / manage-payments permissions, and gateway calls use the client's own keys as the app's trusted server step, after the person's request is recorded. Ids are checked to belong to the account. Amounts are in rupees (or the currency's main unit).
+
+| Tool | What it does |
+|---|---|
+| `list_subscriptions` | Subscriptions and instalment plans, newest first (`contact_id` optional): status (pending, active, past_due, cancelled, completed), price, payments made, period end and whether it ends then. |
+| `list_refunds` | Refunds of the account or one `order_id`: amount, reason, status, error, whether access was taken away. |
+| `list_tax_invoices` | GST tax invoices and credit notes (number, date, total) with links to open them in the app. |
+| `refund_order` | `order_id`, `amount` (leave out: everything not refunded yet), `reason`, `revoke_access`. Sent to the gateway at once; a gateway error is the tool's error. Only when the user clearly asks. |
+| `cancel_subscription` | `subscription_id`, `when` `period_end` (default) or `now`, at the gateway. |
+| `pause_subscription` | `subscription_id`, `paused` (true pauses, false resumes), at the gateway, like Pause / Resume on the Payments page: no charges while paused. |
+| `get_revenue_report` | Payments → Revenue: gross, net after refunds, GST, one-time vs recurring, orders, refunds, average order, the change from the previous period, by month, by product and by sales role, and subscriptions (active, MRR, expected charges). `range` (`7d`, `30d` (default), `90d`, `this_month`, `last_month`, `12m`, `this_fy`, `last_fy`) or `from` + `to` (YYYY-MM-DD, India time). Money here is in paise (the smallest unit), as `amountsIn` says. |
+| `change_subscription_plan` | `subscription_id`, `product_id` (a plan in the same plan group): dearer plans start now (the gateway charges the difference), cheaper ones at the next renewal. |
+| `issue_order_invoice` | `order_id`: the GST tax invoice for a paid order without one (needs the business profile's GSTIN, legal name and address, and GST on the product). Returns its link. |
+| `issue_credit_note` | `refund_id`: the GST credit note for a refund that went through once the order had its invoice. Returns its link. |
+| `duplicate_product` | `product_id`: a copy with its own checkout link; change it with `update_product`. |
+| `disconnect_payment_gateway` | `provider` (e.g. `razorpay`): deletes the saved keys, so its checkouts, refunds and subscription changes stop until it's connected again. |
+| `delete_meta_dataset` | `dataset_id` (admins): removes a Meta dataset; the site falls back to none and funnels using it stop loading the Pixel. Switching one on or off is `save_meta_dataset` `enabled`. |
+## Pages and funnels: details, copies, code, deleting and split tests
+
+The rest of what the page and funnel editors do. Needs the Funnels module; deleting a funnel is admin-only. Page ids come from `list_pages`, funnel ids from `list_funnels`.
+
+| Tool | What it does |
+|---|---|
+| `update_page_details` | `page_id`, `title` and/or `slug` (lowercase letters, numbers and dashes), like Page details in the editor; a live page moves at once. A funnel step's address is refused here: use `update_funnel_step`, which keeps the old address working (308). |
+| `duplicate_page` | `page_id`: a draft copy, "<title> (copy)" at "<address>-copy", with its sections or HTML, SEO and popup form; its tracking code only for people with the custom code permission. Returns the copy's id and links. |
+| `set_page_popup` | A section page's pop-up form (buttons linking to `#popup`): `form_id`, or `new_form: true` to create the usual opt-in form (name, email, phone) like "Add a pop-up form" in the editor; the header (`heading`, `image_url`, `kicker`, `price`, `offer`, `subheading`; null clears one, left out keeps it) and `auto_open` / `auto_delay_seconds` / `auto_scroll_percent` / `auto_repeat`. `form_id: null` removes the pop-up. Not for HTML pages (they use `data-asr-popup`). |
+| `delete_page` | `page_id`: deletes it for good. When it was a funnel step, `note` says which step is left without a page (attach another with `add_funnel_step` or remove the step). |
+| `set_page_code` | `page_id`, `head_code` and/or `body_code` (only what's passed changes, `""` removes it): the page's own code after the site's and funnel's. Needs "Custom JS/CSS on pages". Live after `publish_page`. |
+| `delete_funnel` | `funnel_id` (admins): deletes the funnel record. Its pages, forms, automations, pipeline and webinar stay; `kept` lists the pages, forms and automations so they can be deleted or reused. |
+| `set_form_status` | `form_id`, `status` `active` or `paused`: a paused form stays on its pages but takes no new submissions. |
+| `duplicate_form` | `form_id`: a copy with the same fields, settings and actions, "<name> (copy)". Returns its id, editor link and public link. |
+| `delete_form` | `form_id`: deletes the form and its submissions for good (contacts it created stay). Pages showing it show nothing there. |
+| `list_ab_tests` | `page_id`: the page's split tests, running first, with `results` per version (visitors, opt-ins, bookings, buyers, revenue) and `verdict` (conversion rates, `lift`, `confidence`, `winner` once both have 100 visitors and 95% confidence). |
+| `start_ab_test` | `page_id` and either `variant_page_id` (another page of the same kind) or `copy: true` (a draft copy as B: edit and publish it; until then everyone sees A); `split_percent` (share that sees B, default 50) and `goal` `opt_in` (default), `booking` or `purchase`. One running test per page. |
+| `update_ab_test` | `page_id`, `test_id`, `split_percent` and/or `goal` of the running test. Visitors already split keep their version. |
+| `end_ab_test` | `page_id`, `test_id`, `winner` `a`, `b` or `none`; `promote_b` with winner `b` copies B's design into page A (draft, and live when B is live), which keeps its address, funnel step and code. |
 | `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |
+| `run_custom_report` | Builds and runs a custom report (docs/REPORTING.md "Custom reports"): `source` contacts / deals / appointments / payments, `measure` count or value (deals, payments; paise), `group_by` (none, day, week, month, or per source: source, owner, tag; pipeline, stage, status, owner; calendar, status, assigned; product, provider), `filters` (`pipeline_id`, `deal_status`, `calendar_id`, `appointment_status`, `tag`, `product_id`), `days` 7 / 30 / 90 / 365, `chart`. `save_as` saves it for the team; `report_id` runs a saved one. Counted as the connected person. Returns `title`, `rows` (`label`, `value`), `total`, `report_id` and `url`. |
+| `list_custom_reports` | The account's saved custom reports: `id`, `name`, `shows` (in words), `definition`, `url`. |
+
+## Reputation
+
+Review requests and the reviews widget (docs/REPUTATION.md), with the same permissions as the app (Reputation turned
+on for the person; `reputation.send` to send, `reputation.manage` for settings and showing reviews):
+
+- `list_review_requests`: requests, newest first (optionally for one `contact_id`), with the rating, private feedback,
+  the customer's words for the website (`testimonial`), `public_ok` and `shown`; also the last 30 days' numbers, the
+  settings, and the widget's `widget_url` and `embed_code`.
+- `update_review_settings`: `review_url` (https), `message` (with `{{link}}`), `email_subject`; only what's passed changes.
+- `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
+  lands in their conversation. Returns the request id and the delivery status.
+- `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
+
+## Appointments, deals, team invitations, webinars and course structure
+
+| Tool | What it does |
+|---|---|
+| `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
+| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). |
+| `update_opportunity` | Besides `stage_id` and `status` / `lost_reason`: `title`, `value` and `contact_id`. Only what's passed changes; returns the deal with a link that opens it on the board. |
+| `delete_opportunity` | Deletes a deal (the contact stays). |
+| `list_team_invitations` | Pending invitations to the client account's team (admins): email, sent, expires, expired. |
+| `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
+| `revoke_team_invitation` | Cancels a pending invitation of this client account. |
+| `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
+| `delete_course` | Deletes a course with its content, students' access and progress (admins). |
+| `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
+| `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
+| `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
+| `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
+
+Everything runs as the signed-in person under row-level security, so module access and team permissions apply as in
+the app; the calendar push after a move or status change is the same trusted step the app's actions use.
+
+## Deleting and copying
+
+Each runs as the person under row-level security. The item is looked up first (an id from another client account
+is refused) and, where the database would quietly ignore a delete the person isn't allowed, again afterwards, so
+the tool says so instead of reporting success. Ask the user before deleting.
+
+| Tool | What it does |
+|---|---|
+| `delete_workflow` | Deletes an automation with its history and runs (pause it with `set_workflow_status` to stop it for now). |
+| `duplicate_workflow` | Copies an automation as a draft ("<name> (copy)"); an incoming-webhook trigger gets a new link. Returns `id` and `url`. |
+| `stop_workflow_run` | Stops one contact's run (admins); `enrollment_id` from `get_workflow`'s recent activity, which must belong to `workflow_id`. A run that already ended is left alone. |
+| `delete_calendar` | Deletes a calendar (admins) with its appointments; `update_calendar` `status: "paused"` stops bookings instead. |
+| `delete_custom_value` | Deletes a custom value; `{{custom_values.<key>}}` then shows nothing. |
+| `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
+| `delete_project` | Deletes a project with its board, updates and notes. |
+| `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Contact extras
+
+| Tool | What it does |
+|---|---|
+| `pin_contact_note` | Pins a note to the top of its contact's notes (`pinned: false` unpins). Note ids from `get_contact`. |
+| `delete_contact_call` | Deletes a logged call (who logged it, or an admin). |
+| `update_custom_field` | Renames a custom field (by `field_key`) or changes its choices or placeholder (admins); only what's passed changes; key and type stay. The app's own fields are refused. |
+| `delete_custom_field` | Deletes a custom field and its values on every contact (or deal) (admins). |
+| `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
+| `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
+
+`update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
+
+## Roles and people's access
+
+Only this client account's own role templates (`place: "account"` in `list_roles`) are edited or deleted here; the
+built-in and agency roles belong to the agency. The database functions check that the person may make the change and
+never hand out keys they don't hold. Nobody changes their own access.
+
+| Tool | What it does |
+|---|---|
+| `update_role` | Changes an own role's name, `data_scope` and / or full permission list (only what's passed); applies to everyone holding it. Returns `holders`. |
+| `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
+| `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
+| `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+| `list_teams` | The account's teams and who is on each (for the `team` data scope). |
+| `save_team` | Creates a team (`name`) or changes one (`team_id`): its name and, with `member_ids`, exactly who is on it (people who work in the account). |
+| `delete_team` | Deletes a team; nobody loses access to the account. |
+
+## Documents: drafts, signers and payments
+
+| Tool | What it does |
+|---|---|
+| `delete_document` | Deletes a draft (sent ones are voided with `void_document`). |
+| `list_document_signers` | The other signers in order, whether they signed, and each one's own link once the document is sent. |
+| `add_document_signer` | Adds a contact who signs on their own link (up to 5; signing on, nobody signed yet). |
+| `remove_document_signer` | Takes a signer off (before anyone signed). |
+| `send_document_to_signer` | Emails or WhatsApps a signer their link (after the document went to the client). |
+| `remove_document_payment` | Takes back an invoice payment recorded by mistake; online payments are refunded from Payments instead. |
+| `clear_document_payment` | Takes back a payment marked the old way (one amount on the invoice, no payment rows); online payments are refunded from Payments instead. |
+| `refresh_document_client` | Copies the client's current details (and state, for the place of supply) from the linked contact and company onto the document. Countersigning stays in the app: it's a person's signature. |
+
+## Community settings
+
+| Tool | What it does |
+|---|---|
+| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
+| `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
+| `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
+| `delete_community_channel` | Deletes a channel with every post in it (admins); a community keeps at least one channel. |
+
+## Project and custom object details
+
+| Tool | What it does |
+|---|---|
+| `update_project` | Changes a project's name, operator or links (Drive, assets, start video, worksheet; `""` clears); only what's passed. |
+| `update_custom_object` | Renames a custom object (by id or key), its description or main field label; key, fields and records stay. |
+
+`update_conversation` also takes `mark_read` (unread count to 0, as opening it does).
+
+## More deletes and pins
+
+| Tool | What it does |
+|---|---|
+| `delete_team_task` | Deletes a task from a team board you can edit (yours by default). |
+| `delete_website_audit` | Deletes a saved website audit of this agency (who ran it, or an admin); its report link stops working. |
+| `pin_custom_report` | Shows a saved custom report on your own Dashboard (`pinned: false` takes it off). |
+
+## Agency settings
+
+| Tool | What it does |
+|---|---|
+| `get_agency_settings` | The agency's name, brand colour, logo, Meta Business ID and onboarding welcome video. |
+| `update_agency_settings` | Agency owners change the name, brand colour (dark enough for white text), Meta Business ID or welcome video (`""` removes those two); the rest stays. |
+
+## Agency team, field order and community posts
+
+| Tool | What it does |
+|---|---|
+| `set_agency_member_role` | Agency owners make someone on the team an owner or staff (at least one owner stays). |
+| `remove_agency_member` | Agency owners remove someone else from the agency team. |
+| `reorder_custom_fields` | Puts custom fields in the order of the keys given; other fields keep their places. |
+| `delete_community_post` | Deletes a community post with its comments and uploaded image (moderators or its writer). |
+| `get_activity_log` | Who changed what, newest first: the whole agency (`agency_id`), one client account (admins) or one contact's history; filters by person, action and item type, paged with `before`. |
+| `get_agency_usage` | The agency's plan and this month's use of it: client accounts, seats, contacts, built-in emails, WhatsApp and AI requests. |
+
+## Agency templates
+
+Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The database checks "Manage templates" for each step.
+
+| Tool | What it does |
+|---|---|
+| `list_templates` | The agency's templates: what each holds, its version, accounts with copies, plans using it and its share link. |
+| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template. |
+| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. |
+| `refresh_template` | Captures it again from its source account as the next version. |
+| `list_template_accounts` | Accounts with copies from it and the version each last got. |
+| `push_template` | Pushes the current version into up to 100 accounts: untouched copies updated, new items added as drafts, nothing deleted. |
+| `share_template` | Turns its share link on (a new link) or off. |
+| `import_shared_template` | Imports a copy of another agency's shared template from its link. |
+| `delete_template` | Deletes a template; accounts keep what they got. |
+
+## Client plans and features
+
+| Tool | What it does |
+|---|---|
+| `list_client_plans` | The agency's client plans (price in rupees, interval, template, each feature's state), every account's plan and overrides, and the feature list. |
+| `save_client_plan` | Adds a plan, or changes one's name, price or interval; the rest stays. |
+| `delete_client_plan` | Deletes a client plan. |
+| `set_plan_feature` | A plan switches one feature on, locks it (upgrade prompt) or hides it; null follows the default. |
+| `set_plan_template` | The template new accounts on the plan are set up from (or none). |
+| `set_client_plan` | Puts a client account on a plan, or none. |
+| `set_client_feature` | Overrides one feature for one account (null removes the override). |
+| `list_upgrade_requests` | Open requests from clients for locked features. |
+| `resolve_upgrade_request` | Marks one handled. |
+| `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
+| `dismiss_client_onboarding` | Takes one off the attention list. |
 
 ## Your notifications
 

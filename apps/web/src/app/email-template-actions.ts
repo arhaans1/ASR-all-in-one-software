@@ -1,6 +1,6 @@
 "use server";
 
-import { deleteEmailTemplate, duplicateEmailTemplate, emailTemplateChoices, saveEmailTemplate, visibleModules, type EmailDesign, type EmailTemplateChoice } from "@asr/core";
+import { deleteEmailTemplate, duplicateEmailTemplate, emailTemplateChoices, saveEmailTemplate, visibleModules, writeEmail, type EmailDesign, type EmailDraft, type EmailTemplateChoice } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
 import { runDataAction, type DataResult } from "@/lib/actions";
@@ -47,5 +47,13 @@ export async function duplicateEmailTemplateAction(subAccountId: string, id: str
     const copy = await asUser((tx) => duplicateEmailTemplate(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, id));
     revalidatePath(library(subAccountId));
     return copy;
+  });
+}
+
+/** "Write with AI" in the email designer (docs/EMAIL-TEMPLATES.md): a draft from the account's own AI key, nothing saved. */
+export async function writeEmailAction(subAccountId: string, input: { instruction: string; subject: string; current: string }): Promise<DataResult<EmailDraft>> {
+  return runDataAction(async () => {
+    const ctx = await requireSender(subAccountId);
+    return writeEmail(asUser, { agencyId: ctx.agency.id, subAccountId }, input);
   });
 }

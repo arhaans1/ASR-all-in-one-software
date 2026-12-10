@@ -1,8 +1,9 @@
 "use client";
 
+import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2 } from "lucide-react";
+  ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -10,14 +11,14 @@ import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
-import { PageRenderer } from "@/components/page/page-renderer";
+import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { changeKey, emptyHistory, isTextTarget, recordChange, redoStep, undoStep } from "@/lib/edit-history";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { addPopupFormAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
+import { addPopupFormAction, copySectionAction, copyTargetsAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, setFunnelBookDelayAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
 import { GlobalSectionsDialog, MakeGlobalDialog } from "./global-sections";
 import { SectionSettings } from "./section-settings";
 
@@ -46,9 +47,13 @@ export function PageEditor({
   forms,
   formOptions,
   calendars,
+  reviews,
   calendarOptions,
+  checkouts = {},
+  productOptions = [],
   brandColors = [],
   globals: initialGlobals = [],
+  bookDelay: initialBookDelay = null,
 }: {
   subAccountId: string;
   pageId: string;
@@ -61,17 +66,28 @@ export function PageEditor({
   forms: Record<string, PublicFormData>;
   formOptions: { id: string; name: string }[];
   calendars: Record<string, BookingCalendarData>;
+  reviews: PageReviews;
   calendarOptions: { id: string; name: string }[];
+  /** "Order form" sections: each product's checkout, rendered on the server, and the products to choose from. */
+  checkouts?: Record<string, ReactNode>;
+  productOptions?: { id: string; name: string }[];
   /** The account's brand kit colours (docs/BRAND-KIT.md), offered next to the colour picker. */
   brandColors?: string[];
   /** The account's global sections (docs/FUNNELS.md "Global sections"). */
   globals?: GlobalSectionItem[];
+  /** On a funnel's watch page: the funnel's "Book your call" delay, the one stored value its video section edits. */
+  bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
 }) {
+  const [bookDelay, setBookDelay] = useState(initialBookDelay);
   const [content, setContent] = useState(initial);
   const [save, setSave] = useState<SaveState>("saved");
   const [live, setLive] = useState(published);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [rewriteFor, setRewriteFor] = useState<string | null>(null);
+  // "Copy to another page" (docs/FUNNELS.md): the section, and the account's other section pages once loaded.
+  const [copyFor, setCopyFor] = useState<string | null>(null);
+  const [copyTargets, setCopyTargets] = useState<{ id: string; title: string; slug: string }[] | null>(null);
+  const [copying, startCopying] = useTransition();
   const [addAt, setAddAt] = useState<number | null>(null);
   const [details, setDetails] = useState(false);
   const [popupOpen, setPopupOpen] = useState(false);
@@ -259,6 +275,7 @@ export function PageEditor({
           <ToolButton label="Make global" onClick={() => setMakeGlobalFor(s.id)}><Layers /></ToolButton>
         )}
         <ToolButton label="Duplicate" onClick={() => insert(i + 1, { ...structuredClone(s), id: newId() })}><Copy /></ToolButton>
+        <ToolButton label="Copy to another page" onClick={() => void openCopy(s.id)}><ClipboardCopy /></ToolButton>
         <ToolButton label="Delete section" disabled={sections.length <= 1} onClick={() => change({ ...content, sections: sections.filter((x) => x.id !== s.id) })}><Trash2 /></ToolButton>
       </div>
       {children}
@@ -269,6 +286,18 @@ export function PageEditor({
       </div>
     </div>
   );
+
+  const openCopy = async (sectionId: string) => {
+    setCopyFor(sectionId);
+    setCopyTargets(null);
+    const res = await copyTargetsAction(subAccountId, pageId);
+    if (!res.ok) {
+      setCopyFor(null);
+      return void toast.error(res.error);
+    }
+    setCopyTargets(res.data);
+  };
+  const copySection = sections.find((s) => s.id === copyFor);
 
   const settingsSection = sections.find((s) => s.id === settingsFor);
   const rewriteSection = sections.find((s) => s.id === rewriteFor);
@@ -316,6 +345,41 @@ export function PageEditor({
           <option value="sans">Modern font</option>
           <option value="serif">Classic font</option>
         </Select>
+        <Dialog
+          trigger={
+            <Button type="button" size="sm" variant="secondary" className="h-8 text-xs">
+              {content.theme.headingFont || content.theme.bodyFont ? [content.theme.headingFont, content.theme.bodyFont].filter(Boolean).join(" / ") : "Google fonts"}
+            </Button>
+          }
+          title="Page fonts"
+          description="Any Google font (fonts.google.com), loaded on the page. Leave a box empty to use the Modern or Classic font."
+        >
+          <div className="space-y-3">
+            {(["headingFont", "bodyFont"] as const).map((key) => (
+              <div key={key}>
+                <Label htmlFor={`page-${key}`}>{key === "headingFont" ? "Headings" : "Text, buttons and forms"}</Label>
+                <Input
+                  id={`page-${key}`}
+                  list="page-font-list"
+                  value={content.theme[key] ?? ""}
+                  placeholder={key === "headingFont" ? "e.g. Playfair Display" : "e.g. Poppins"}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 40);
+                    const theme = { ...content.theme };
+                    if (v.trim()) theme[key] = v;
+                    else delete theme[key];
+                    change({ ...content, theme });
+                  }}
+                />
+              </div>
+            ))}
+            <datalist id="page-font-list">
+              {FORM_FONTS.map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
+          </div>
+        </Dialog>
         <div className="ml-auto flex items-center gap-2">
           <a
             href={`/preview/${subAccountId}/${pageId}`}
@@ -391,13 +455,88 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} />
         </EditContext.Provider>
       </div>
 
       <Sheet open={settingsSection !== undefined} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsSection ? `${SECTION_LABELS[settingsSection.type]} settings` : ""} description="Links, images, layout and list items.">
-        {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} calendarOptions={calendarOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
+        {settingsSection ? <SectionSettings
+            section={settingsSection}
+            formOptions={formOptions}
+            calendarOptions={calendarOptions}
+            productOptions={productOptions}
+            onChange={(s) => replace(settingsSection.id, s)}
+            bookDelay={
+              bookDelay
+                ? {
+                    funnelName: bookDelay.funnelName,
+                    minutes: bookDelay.minutes,
+                    save: async (m) => {
+                      const res = await setFunnelBookDelayAction(subAccountId, bookDelay.funnelId, m);
+                      if (!res.ok) return res.error;
+                      setBookDelay({ ...bookDelay, minutes: res.data });
+                      return null;
+                    },
+                  }
+                : null
+            }
+          /> : null}
       </Sheet>
+
+      <Dialog
+        open={copySection !== undefined}
+        onOpenChange={(o) => !o && !copying && setCopyFor(null)}
+        title="Copy to another page"
+        description={copySection ? `A copy of this ${SECTION_LABELS[copySection.type].toLowerCase()} section goes into the other page's draft. Publish that page to put it live.` : ""}
+      >
+        {copyTargets === null ? (
+          <p className="flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" /> Loading your pages…</p>
+        ) : copyTargets.length === 0 ? (
+          <p className="text-sm text-muted">There's no other page to copy to yet. Create one under Pages first (website pages made of HTML can't take sections).</p>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              const toPageId = String(f.get("toPage") ?? "");
+              const where = f.get("where") === "top" ? "top" : "end";
+              const target = copySection!;
+              const to = copyTargets.find((p) => p.id === toPageId);
+              startCopying(async () => {
+                // The copy is made from the saved page, so save the latest edits first.
+                if (save !== "saved" && !(await flush())) return;
+                const res = await copySectionAction(subAccountId, pageId, target.id, toPageId, where);
+                if (!res.ok) return void toast.error(res.error);
+                setCopyFor(null);
+                toast.success(`Section copied to "${to?.title ?? "the page"}".`, {
+                  action: { label: "Open it", onClick: () => router.push(`/s/${subAccountId}/pages/${toPageId}`) },
+                });
+              });
+            }}
+            className="space-y-3"
+          >
+            <div>
+              <Label htmlFor="copy-to-page">Page</Label>
+              <Select id="copy-to-page" name="toPage" required defaultValue="">
+                <option value="" disabled>Choose a page</option>
+                {copyTargets.map((p) => (
+                  <option key={p.id} value={p.id}>{p.title} (/{p.slug})</option>
+                ))}
+              </Select>
+            </div>
+            <fieldset className="flex gap-4 text-sm">
+              <legend className="sr-only">Where on the page</legend>
+              <label className="flex items-center gap-1.5"><input type="radio" name="where" value="end" defaultChecked /> At the end</label>
+              <label className="flex items-center gap-1.5"><input type="radio" name="where" value="top" /> At the top</label>
+            </fieldset>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={copying}>
+                {copying ? <Loader2 className="animate-spin" /> : <ClipboardCopy />} Copy section
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
 
       <Dialog open={rewriteSection !== undefined} onOpenChange={(o) => !o && !aiBusy && setRewriteFor(null)} title="Rewrite with AI" description="Say what to change. Your AI key is used.">
         <form

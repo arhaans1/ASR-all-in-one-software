@@ -325,23 +325,71 @@ export function verifyStudentToken(token: string | undefined, subAccountId: stri
 export const LINK_TTL = 24 * 3_600_000;
 export const SESSION_TTL = 30 * 24 * 3_600_000;
 
+/** What happened to a sign-in link or invitation (team side and MCP show it; the public form never does). */
+export type PortalLinkResult = "sent" | "no_access" | "failed" | "invalid";
+
+export const INVITE_TTL = 7 * 24 * 3_600_000;
+
 /**
- * Emails a sign-in link (run withService). Always resolves the same way whether or not the email
- * has access, so the form doesn't reveal who is enrolled.
+ * Emails a sign-in link (run withService). The public sign-in form ignores the result, so it doesn't reveal who is
+ * enrolled. `invite`: the team just gave them access to this course or community (the team side and MCP, after the
+ * person's own add went through RLS): a welcome email whose link works for 7 days.
  */
-export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}) {
+export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}, opts: { invite?: string } = {}): Promise<PortalLinkResult> {
   const parsed = z.email().safeParse(email.trim().toLowerCase());
-  if (!parsed.success) return;
+  if (!parsed.success) return "invalid";
   const [student] = await tx.execute<{ contact_id: string; first_name: string | null; business_name: string }>(sql`select * from app.student_lookup(${subAccountId}, ${parsed.data})`);
-  if (!student) return;
-  const link = `${origin}/learn/${subAccountId}/access/${signStudentToken(subAccountId, student.contact_id, LINK_TTL)}`;
-  const subject = `Your sign-in link for ${student.business_name}`;
-  const body = `Hi ${student.first_name || "there"},\n\nUse this link to open your courses (it works for 24 hours):\n${link}\n\nIf you didn't ask for it, you can ignore this email.`;
+  if (!student) return "no_access";
+  const portal = `${origin}/learn/${subAccountId}`;
+  const link = `${portal}/access/${signStudentToken(subAccountId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}`;
+  const hi = `Hi ${student.first_name || "there"},`;
+  const what = opts.invite?.trim().slice(0, 150);
+  const subject = what ? `You now have access to ${what}` : `Your sign-in link for ${student.business_name}`;
+  const body = what
+    ? `${hi}\n\n${student.business_name} has given you access to ${what}.\n\nOpen it here (this link signs you in and works for 7 days):\n${link}\n\nAfter that, sign in any time at ${portal} with this email address: we'll email you a new link.`
+    : `${hi}\n\nUse this link to open your courses (it works for 24 hours):\n${link}\n\nIf you didn't ask for it, you can ignore this email.`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${subject}, ${body}) as id`);
-  if (!row?.id) return;
-  // They asked for it just now, so it goes out even with Do not disturb on.
+  if (!row?.id) return "failed";
+  // They asked for it just now (or the team just gave them access), so it goes out even with Do not disturb on.
   const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body, requested: true };
-  await deliverMessage(tx, q, deps);
+  return (await deliverMessage(tx, q, deps)) === "sent" ? "sent" : "failed";
+}
+
+/**
+ * The course or community someone was just added to, and why they can't use it in the portal yet (problem null:
+ * nothing in the way). Read as the team member (RLS); null when it isn't there or they can't see it. A course or
+ * community still in draft, or a course's group whose course is a draft, keeps members out (app.student_has_access).
+ */
+export async function portalTarget(tx: UserTx, subAccountId: string, target: { courseId: string } | { communityId: string }): Promise<{ name: string; problem: string | null } | null> {
+  if ("courseId" in target) {
+    const [c] = (await tx.execute(sql`select title, status from public.courses where id = ${target.courseId} and sub_account_id = ${subAccountId}`)) as unknown as { title: string; status: string }[];
+    if (!c) return null;
+    return { name: c.title, problem: c.status === "published" ? null : `"${c.title}" is a draft, so students can't open it yet. Publish it, then send them a sign-in link.` };
+  }
+  const [m] = (await tx.execute(sql`
+    select cm.name, cm.status, co.title as course_title, co.status as course_status
+    from public.communities cm left join public.courses co on co.id = cm.course_id
+    where cm.id = ${target.communityId} and cm.sub_account_id = ${subAccountId}`)) as unknown as { name: string; status: string; course_title: string | null; course_status: string | null }[];
+  if (!m) return null;
+  if (m.status !== "published") return { name: m.name, problem: `"${m.name}" is a draft, so members can't open it yet. Publish it, then send them a sign-in link.` };
+  if (m.course_title && m.course_status !== "published") return { name: m.name, problem: `"${m.name}" is the group of the course "${m.course_title}", which is a draft, so members can't open it yet. Publish the course, then send them a sign-in link.` };
+  return { name: m.name, problem: null };
+}
+
+/** The team-side message after adding someone or sending a link (never repeats the email: the list shows it). */
+export function portalLinkMessage(result: PortalLinkResult, problem: string | null, invite: boolean) {
+  const not = invite ? "Added, but no email was sent: " : "Not sent: ";
+  if (problem) return `${not}${problem}`;
+  switch (result) {
+    case "sent":
+      return invite ? "Added. They got an email with a link that signs them in to the portal." : "Sign-in link sent.";
+    case "no_access":
+      return `${not}they have no active access in this account's portal.`;
+    case "invalid":
+      return `${not}that isn't a valid email address.`;
+    default:
+      return `${invite ? "Added, but t" : "T"}he email couldn't be sent. Check Settings → Email (the failed message is in the contact's conversation).`;
+  }
 }
 
 export type StudentHome = {

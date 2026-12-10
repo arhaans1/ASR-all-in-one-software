@@ -41,13 +41,16 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     ...buildEnv,
     NODE_ENV: "production",
     PORT: String(APP_PORT),
-    DATABASE_URL: e2eDatabaseUrl(),
+    // E2E_APP_DATABASE_URL: the app alone through another address (scripts/perf/latency-proxy.py adds latency).
+    DATABASE_URL: process.env.E2E_APP_DATABASE_URL ?? e2eDatabaseUrl(),
     APP_URL,
     APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     CRON_SECRET,
     ALLOW_AGENCY_SIGNUP: "true",
     E2E_MOCK_URL: `http://127.0.0.1:${MOCK_PORT}`,
-    NODE_OPTIONS: `--import=${preloadPath}`,
+    // Like Vercel's runtime: require() of an ES module fails (ERR_REQUIRE_ESM), so a dependency that only works with
+    // Node's require(esm) breaks the e2e run instead of production (the 7 Dec PDF export outage, #477 / #478).
+    NODE_OPTIONS: `--import=${preloadPath} --no-experimental-require-module`,
     // Built-in email through the SES mock; replies through the SNS mock.
     AWS_SES_ACCESS_KEY_ID: "AKIAE2EEXAMPLE",
     AWS_SES_SECRET_ACCESS_KEY: "e2e-secret",
@@ -69,6 +72,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     // People's own Google calendars (token swaps, free/busy and events go to the mock; the consent screen is stubbed by the tests).
     GOOGLE_OAUTH_CLIENT_ID: "e2e-google-client",
     GOOGLE_OAUTH_CLIENT_SECRET: "e2e-google-secret",
+    // These specs cover ASR's own Google app; Google Calendar through Composio is covered by packages/core/test/google-composio.test.ts.
+    GOOGLE_CALENDAR_VIA_COMPOSIO: "off",
     // Agencies paying ASR for their plan (subscriptions and payments go to the Razorpay mock; Checkout is stubbed by the tests).
     PLATFORM_RAZORPAY_KEY_ID: PLATFORM_RAZORPAY.keyId,
     PLATFORM_RAZORPAY_KEY_SECRET: PLATFORM_RAZORPAY.secret,

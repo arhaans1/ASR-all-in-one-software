@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne } from "@asr/core";
+import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,7 +10,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { PostImageField } from "./post-image-field";
-import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -27,7 +27,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           const c = await getCommunity(tx, subAccountId, communityId);
           if (!c) return null;
           const settings = tab === "settings";
-          const [posts, scheduled, pending, members, requests, courses, grants, products, events] = await oneByOne(
+          const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal] = await oneByOne(
             () => tab === "feed" ? listPosts(tx, communityId, channelId) : [],
             () => tab === "feed" ? listScheduledPosts(tx, subAccountId, communityId) : [],
             () => tab === "feed" ? listPendingPosts(tx, subAccountId, communityId) : [],
@@ -39,8 +39,9 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             () => tab === "events"
               ? oneByOne(() => listCommunityEvents(tx, communityId), () => listCommunityEvents(tx, communityId, "past"), () => accountTimeZone(tx, subAccountId)).then(([upcoming, past, tz]) => ({ upcoming, past, tz }))
               : null,
+            () => tab === "members" ? portalTarget(tx, subAccountId, { communityId }) : null,
           );
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events };
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -293,7 +294,14 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <td className={table.td}>{m.posts}</td>
                     <td className={`${table.td} text-muted`}>{zoneTime(m.joinedAt, ctx.subAccount.timezone, SHORT_TIME)}</td>
                     <td className={`${table.td} text-right`}>
-                      <ActionForm action={setMemberAction.bind(null, subAccountId, communityId, m.id, m.status === "active" ? "removed" : "active")}><SubmitButton variant="ghost" size="sm">{m.status === "active" ? "Remove" : "Restore"}</SubmitButton></ActionForm>
+                      <div className="flex flex-wrap items-start justify-end gap-1">
+                        {m.status === "active" && m.email ? (
+                          <ActionForm action={memberLinkAction.bind(null, subAccountId, communityId, m.email)}>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${m.name}`}>Send sign-in link</SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                        <ActionForm action={setMemberAction.bind(null, subAccountId, communityId, m.id, m.status === "active" ? "removed" : "active")}><SubmitButton variant="ghost" size="sm">{m.status === "active" ? "Remove" : "Restore"}</SubmitButton></ActionForm>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -305,9 +313,14 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             <Card>
               <CardHeader title="Add a member" />
               <CardBody>
+                {data.portalProblem ? <p className="mb-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-ink">{data.portalProblem}</p> : null}
                 <ActionForm action={addMemberAction.bind(null, subAccountId, communityId)} resetOnSuccess className="space-y-3">
                   <Field label="Email" name="email" type="email" required />
                   <Field label="Name" name="name" hint="optional" />
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="invite" defaultChecked className="mt-0.5 size-4" />
+                    <span>Send them a sign-in link<span className="block text-xs text-muted">Sent from this account, with a link that works for 7 days.</span></span>
+                  </label>
                   <SubmitButton size="sm">Add member</SubmitButton>
                 </ActionForm>
               </CardBody>
@@ -436,7 +449,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="teamOnly" defaultChecked={x.teamOnly} className="accent-brand" /> Team only</label>
                     <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
                   </ActionForm>
-                  <ActionForm action={deleteChannelAction.bind(null, subAccountId, communityId, x.id)}><SubmitButton variant="ghost" size="sm" className="text-danger" confirm={`Delete the ${x.name} channel? Its posts move to the general feed.`}>Delete</SubmitButton></ActionForm>
+                  <ActionForm action={deleteChannelAction.bind(null, subAccountId, communityId, x.id)}><SubmitButton variant="ghost" size="sm" className="text-danger" confirm={`Delete the ${x.name} channel and every post in it? This can't be undone.`}>Delete</SubmitButton></ActionForm>
                 </li>
               ))}
             </ul>

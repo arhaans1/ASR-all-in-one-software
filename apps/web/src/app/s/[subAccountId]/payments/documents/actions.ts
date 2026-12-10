@@ -33,11 +33,12 @@ import {
   countersignDocument,
   type DocumentKind,
   type SendChannel,
+  writeDocumentText,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const base = (sub: string) => `/s/${sub}/payments/documents`;
@@ -421,4 +422,12 @@ export async function deleteRecurringAction(sub: string, id: string): Promise<Ac
   });
   if (result?.ok) refresh(sub);
   return result;
+}
+
+/** "Write with AI" on a proposal or contract (docs/DOCUMENTS.md "Write with AI"): returns the text; nothing is saved. */
+export async function writeDocumentTextAction(sub: string, id: string, input: { instruction: string; draft: string }): Promise<DataResult<{ text: string }>> {
+  return runDataAction(async () => {
+    const { scope } = await manager(sub);
+    return writeDocumentText(asUser, { agencyId: scope.agencyId, subAccountId: sub }, id, input);
+  });
 }

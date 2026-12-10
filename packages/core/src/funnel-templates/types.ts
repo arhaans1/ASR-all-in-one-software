@@ -45,7 +45,10 @@ export type TemplateStep = {
   kind: "page" | "form" | "calendar" | "checkout" | "webinar" | "link";
   /** Page steps: the URL slug after the funnel's own slug ("" = the funnel's slug itself). */
   slugSuffix?: string;
-  /** Page steps: the page content (sections without ids). `popupForm`: the form key buttons linking to "#popup" open. */
+  /**
+   * Page steps: the page content (sections without ids). `popupForm`: the form key buttons linking to "#popup" open.
+   * "{{step.<key>}}" in it becomes that page step's address once every page exists.
+   */
   page?: (ctx: TemplateContext) => { title: string; theme?: Partial<PageContent["theme"]>; sections: Section[]; popupForm?: string; popup?: { heading: string; subheading: string } };
   /** Link steps: the link (merge tags allowed, e.g. "{{funnel.offer_link}}"). */
   url?: string;
@@ -76,6 +79,11 @@ export type FunnelTemplate = {
   defaults: (now: Date) => Partial<FunnelSettings>;
   tags: string[];
   pipeline?: { stages: { key: string; name: string }[] };
+  /**
+   * Make the funnel's own product (one-time, INR, Razorpay, at the funnel's price; archived until the funnel is
+   * published) and use its checkout as the offer link. After paying, buyers go to `redirectStep`'s page.
+   */
+  product?: { name: (ctx: TemplateContext) => string; redirectStep: string };
   /** Create a linked live webinar (any room: with Zoom or Meet it records attendance through the tracked join link) with its built-in reminder emails off. */
   webinar?: boolean;
   forms: TemplateForm[];

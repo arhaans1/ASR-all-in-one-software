@@ -9,6 +9,7 @@ import {
   type QuizQuestion,
   addLesson,
   addModule,
+  buildCourseWithAi,
   createCourse,
   deleteCourse,
   deleteLesson,
@@ -27,7 +28,8 @@ import {
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { emailPortalLink } from "@/lib/portal-link";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string, id?: string) => `/s/${sub}/courses${id ? `/${id}` : ""}`;
@@ -147,9 +149,21 @@ export async function courseContentAction(sub: string, courseId: string, op: Op)
 export async function enrollAction(sub: string, courseId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    await asUser((tx) => enrollByEmail(tx, s, courseId, { email: formText(form, "email"), name: formText(form, "name") }));
+    const email = formText(form, "email");
+    await asUser((tx) => enrollByEmail(tx, s, courseId, { email, name: formText(form, "name") }));
     revalidatePath(path(sub, courseId));
-    return { message: "Student added. Share the student portal link with them." };
+    if (form.get("invite") !== "on") return { message: "Student added. No email was sent: use \"Send sign-in link\" in the list when they're ready." };
+    const r = await emailPortalLink(asUser, sub, email, { courseId }, { invite: true, origin: await requestOrigin() });
+    return r.status === "sent" ? { message: r.message } : { error: r.message };
+  });
+}
+
+/** "Send sign-in link" in the students list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
+export async function studentLinkAction(sub: string, courseId: string, email: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const r = await emailPortalLink(asUser, sub, email, { courseId }, { invite: false, origin: await requestOrigin() });
+    return r.status === "sent" ? { message: r.message } : { error: r.message };
   });
 }
 
@@ -196,5 +210,15 @@ export async function reviewAssignmentAction(sub: string, courseId: string, subm
     const status = formText(form, "status") === "approved" ? "approved" : "changes";
     await asUser((tx) => reviewAssignment(tx, sub, submissionId, { status, feedback: formText(form, "feedback") }));
     revalidatePath(path(sub, courseId));
+  });
+}
+
+/** "Build with AI": a draft course outline from a description, with the account's own AI key (docs/COURSES.md "Build with AI"). */
+export async function buildCourseWithAiAction(sub: string, input: { description: string }): Promise<DataResult<{ id: string; title: string; summary: string; modules: number; lessons: number }>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const out = await buildCourseWithAi(asUser, s, input);
+    revalidatePath(path(sub));
+    return out;
   });
 }

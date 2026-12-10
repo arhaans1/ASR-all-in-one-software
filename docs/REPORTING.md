@@ -5,6 +5,14 @@ numbers for the last 7, 30 or 90 days in the account's time zone: goals (docs/GO
 sales and where leads came from. Everything is read as the signed-in person (row-level security), so a module the
 person can't open counts as zero rather than failing.
 
+## Print or save as PDF
+
+Every report (the Reporting page, Attribution, Appointments, Pipeline, Conversations, Team, Emails, each custom
+report, a form's Analytics and the agency's Reports page) has **Print or save as PDF** at the top. It opens the browser's print dialog, where "Save as PDF" is one of the
+printers. The printed page shows the report alone: the app's menu and top bar, the button itself, the links to other
+reports and a custom report's Edit / Delete buttons are left off, and the chart colours are kept. The date range
+chosen at the top is printed with it.
+
 ## Dashboard
 
 Opening a client account (`/s/<account>`) lands on its **Dashboard** (`/s/<account>/dashboard`), GHL's home screen;
@@ -125,7 +133,8 @@ Stage history: each time a deal is added or its stage (or pipeline) changes, the
 pipeline only), the stage it went to, who moved it and when. Nobody writes or edits it by hand; it goes when the deal is
 deleted. Deals added before the history began count as entering their current stage when they were added. It reads as
 the signed-in person: the Opportunities module and their data scope (a person who sees only their own deals sees only
-those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`.
+those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`. MCP: `get_pipeline_report`
+(docs/MCP-TOOLS.md "Pipeline report").
 
 ## Conversations
 
@@ -201,3 +210,37 @@ inbox and AI replies.
 It reads as the signed-in person: without the Conversations module there is nothing to count. Code: `emailReport`
 and `emailTable` in `packages/core/src/email-report.ts`. MCP: `get_email_report` (docs/MCP-TOOLS.md "Conversation
 and email reports").
+
+## Custom reports
+
+Reporting → **Custom reports** (GoHighLevel's custom report builder): build a report, see it as you go, save it for
+the team.
+
+| Field | Choices |
+| --- | --- |
+| Data | Contacts (dated by when they were added), Deals (when added; won deals when won), Appointments (appointment time), Payments (when paid). Only the data whose module the person can open is offered |
+| Measure | How many; for deals their value, for payments the amount received less refunds |
+| Group by | Total only, day, week (from Monday) or month in the account's time zone, and per data: lead source, owner or tag (contacts: a contact with two tags is in both, the total counts it once); pipeline, stage, status or owner (deals); calendar, status or team member (appointments); product or payment provider (payments) |
+| Filters | Contacts: a tag. Deals: pipeline, status. Appointments: calendar, status. Payments: product |
+| Show as | Bar chart, table (with a total) or a single number |
+| Range | Last 7, 30 or 90 days, or 12 months |
+
+- The builder's fields are a plain form: each change redraws the preview, which is the report exactly as it would be
+  saved. Changing the data keeps what still fits and resets the rest.
+- Groups are the top 25 by value; the rest are added up as "Everything else" (not for tags).
+- A saved report stores only its definition (`custom_reports`, checked by `customReportSchema`); the numbers are
+  counted when it's opened, **as the viewer**: row-level security applies, so someone limited to their own contacts
+  counts only theirs, and someone without Opportunities sees no deals.
+- Everyone with Reporting sees the account's reports and saves their own; the person who made one, or an admin of the
+  account, edits or deletes it (`0815_custom_reports_fns.sql`). **Download CSV** on a report.
+- Code: `packages/core/src/custom-reports.ts`; pages under `apps/web/src/app/s/[subAccountId]/reporting/custom`.
+  MCP: `run_custom_report` (build, run, optionally save) and `list_custom_reports` (docs/MCP-TOOLS.md).
+  Tests: `packages/core/test/custom-reports.test.ts`, `packages/db/test/rls.test.ts` ("custom reports"), e2e
+  `187-custom-reports.spec.ts`.
+
+### On your dashboard
+
+**Show on my dashboard** on a saved report adds it to a **My reports** section under the Dashboard's widgets, for you
+only (your preferences, `dashboardReports`, up to 24 across your accounts; the Dashboard shows the ones of the account
+you're in). They're counted as you each time the Dashboard opens. **Remove from my dashboard** takes it off; a
+deleted report drops off by itself.
