@@ -284,6 +284,13 @@ export const reviewsSection = z.object({
   limit: z.number().int().min(1).max(24).describe("How many reviews to show, newest first"),
 });
 
+/** The order the visitor just paid for, on a thank-you page (docs/FUNNELS.md "Order confirmation"): products, add-ons, discount, tax and total. Hidden when the page wasn't opened from a checkout. */
+export const orderConfirmationSection = z.object({
+  type: z.literal("orderConfirmation"),
+  heading: z.string().nullable().describe("Shown above the order; {{first_name}} is the buyer's first name"),
+  note: z.string().nullable().describe("A line under the total, e.g. where the receipt was sent or what happens next"),
+});
+
 /** A divider: a line, dots or just space between sections. */
 export const dividerSection = z.object({
   type: z.literal("divider"),
@@ -339,6 +346,7 @@ export const SECTION_SCHEMAS = [
   sliderSection,
   tabsSection,
   reviewsSection,
+  orderConfirmationSection,
   logosSection,
   stepsSection,
   teamSection,
@@ -359,9 +367,10 @@ export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
  * What AI models fill in: every section but the order form (a real product), the locked paid-VSL video (it needs a funnel and payment), custom code (only people add code), the picture-only ones (gallery,
  * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
  * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
- * files), the map (a real address), the image slider (real pictures), dividers (layout only) and reviews (real customers' words).
+ * files), the map (a real address), the image slider (real pictures), dividers (layout only), reviews (real customers' words)
+ * and the order confirmation (the buyer's real order).
  */
-const NOT_FOR_AI: readonly unknown[] = [checkoutSection, vslWatchSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
+const NOT_FOR_AI: readonly unknown[] = [checkoutSection, vslWatchSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection, orderConfirmationSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -389,6 +398,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   slider: "Image slider",
   tabs: "Tabs",
   reviews: "Reviews",
+  orderConfirmation: "Order confirmation",
   logos: "Logos",
   steps: "Steps",
   team: "Team",
@@ -709,6 +719,8 @@ export function blankSection(type: SectionType): Section {
       return { type, style: "line", size: "md" };
     case "reviews":
       return { type, heading: "What our customers say", limit: 6 };
+    case "orderConfirmation":
+      return { type, heading: "Thank you, {{first_name}}! Your order is confirmed", note: "We've emailed your receipt. Check your inbox for the next steps." };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

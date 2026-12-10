@@ -42,6 +42,7 @@ import { paymentManageTools } from "./tools-payments-manage";
 import { trackingTools } from "./tools-tracking";
 import { paymentGatewayTools } from "./tools-payment-gateway";
 import { projectTools } from "./tools-projects";
+import { pushTools } from "./tools-push";
 import { prospectingTools } from "./tools-prospecting";
 import { settingsTools } from "./tools-settings";
 import { socialTools } from "./tools-social";
@@ -120,5 +121,6 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   studioTools(tool, ctx);
   whatsappTools(tool, ctx);
   metaAdsTools(tool, ctx);
+  pushTools(tool, ctx);
   return server;
 }

@@ -325,7 +325,9 @@ export function startMocks(port: number) {
       if (svc) {
         const host = svc[1]!;
         const path = svc[2] ?? "/";
-        const service = /\.googleapis\.com$/.test(host)
+        const service = host === "fcm.googleapis.com"
+          ? "fcm"
+          : /\.googleapis\.com$/.test(host)
           ? "google"
           : host === "api.razorpay.com"
             ? "razorpay"
@@ -352,6 +354,8 @@ export function startMocks(port: number) {
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
         if (service === "google") return googleApi(req, res, host, path, raw);
         if (host === "backend.composio.dev") return composio(req, res, path, raw);
+        // Web Push: accepted, except addresses ending in /gone (the device was unsubscribed).
+        if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
         if (host === "93.184.216.34") return prospectSite(res, path);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
