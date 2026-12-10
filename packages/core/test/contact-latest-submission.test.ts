@@ -349,6 +349,29 @@ describe("Move deal in an Order paid automation", () => {
     expect(await moves()).toEqual(expected);
   });
 
+  it("only forward is the default for new Move deal steps; 0852 keeps steps saved without it as they were", async () => {
+    const p = await pipeline("Default fwd", ["New", "Booked"]);
+    const step = { id: "m", type: "move_opportunity", pipelineId: p.id, stageId: p.stage("New"), createIfMissing: true, title: "{{contact.name}}" } as unknown as WorkflowStep;
+    const wf = await workflow("New step", { type: "tag_added", tag: "default-fwd" }, step);
+    const stored = async () => ((await t.admin.execute(sql`select steps from workflows where id = ${wf}`)) as unknown as { steps: Record<string, unknown>[] }[])[0]!.steps[0]!;
+    expect(await stored()).toMatchObject({ forwardOnly: true, markWon: false });
+    const c = (await as((tx) => createContact(tx, scope(), { firstName: "Def", email: "default-fwd@example.com" }))).id;
+    await t.admin.insert(opportunities).values({ agencyId, subAccountId, pipelineId: p.id, stageId: p.stage("Booked"), contactId: c, title: "Def", value: "0" });
+    await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${c}::uuid, 'tag_added', null, 'default-fwd')`);
+    await runDueWorkflows(run);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("Booked") });
+
+    // A step stored before the default changed (no forwardOnly): 0852 writes false, so it still moves back.
+    await t.admin.execute(sql`update workflows set steps = jsonb_build_array((steps->0) - 'forwardOnly') where id = ${wf}`);
+    const m = readFileSync(new URL("../../db/migrations/0852_move_forward_default.sql", import.meta.url), "utf8");
+    await t.admin.execute(sql.raw(m));
+    expect(await stored()).toMatchObject({ forwardOnly: false });
+    await t.admin.execute(sql`update workflow_enrollments set status = 'completed' where workflow_id = ${wf}`);
+    await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${c}::uuid, 'tag_added', null, 'default-fwd')`);
+    await runDueWorkflows(run);
+    expect((await deals(c))[0]).toMatchObject({ stageId: p.stage("New") });
+  });
+
   it("an Order paid run for another product's order doesn't take its amount", async () => {
     const p = await pipeline("Other", ["Paid"]);
     const prod = await product("Book");

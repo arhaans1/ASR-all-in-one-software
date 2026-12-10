@@ -2066,7 +2066,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           </label>
           {s.createIfMissing ? <div className="sm:col-span-2"><Label htmlFor={f("t")}>New deal name</Label><Input id={f("t")} value={s.title} disabled={disabled} onChange={(e) => onChange({ title: e.target.value })} /></div> : null}
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input type="checkbox" checked={s.forwardOnly ?? false} disabled={disabled} onChange={(e) => onChange({ forwardOnly: e.target.checked })} />
+            <input type="checkbox" checked={s.forwardOnly ?? true} disabled={disabled} onChange={(e) => onChange({ forwardOnly: e.target.checked })} />
             Only move it forward (a deal already in a later stage stays there)
           </label>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">

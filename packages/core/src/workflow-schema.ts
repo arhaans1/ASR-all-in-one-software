@@ -560,9 +560,9 @@ const simpleSteps = [
   /** Registers the contact for a webinar's next session (live: its start time), so they get a room link and attendance is tracked. */
   z.object({ id, type: z.literal("register_webinar"), webinarId: z.string().min(1, "Choose a webinar") }),
   /**
-   * Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). `forwardOnly`: a
-   * deal already in a later stage stays there (a buyer who registers again isn't pulled back). `markWon`: the deal is
-   * marked won as it moves.
+   * Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). `forwardOnly` (on
+   * unless turned off, 0852): a deal already in a later stage stays there (a buyer who registers again isn't pulled
+   * back); a lost deal always moves. `markWon`: the deal is marked won as it moves.
    */
   z.object({
     id,
@@ -571,7 +571,7 @@ const simpleSteps = [
     stageId: z.string().min(1, "Choose a stage"),
     createIfMissing: z.boolean().default(true),
     title: z.string().trim().max(200).default("{{contact.name}}"),
-    forwardOnly: z.boolean().default(false),
+    forwardOnly: z.boolean().default(true),
     markWon: z.boolean().default(false),
   }),
   /** Deletes the contact's latest deal in a pipeline ("" = any), or all of them (up to 50); `openOnly` = open deals only. */
@@ -996,7 +996,7 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "drip":
       return { id: stepId, type, batchSize: 50, every: 1, unit: "hours" };
     case "move_opportunity":
-      return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}", forwardOnly: false, markWon: false };
+      return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}", forwardOnly: true, markWon: false };
     case "set_opportunity_status":
       return { id: stepId, type, pipelineId: "", status: "won", lostReason: "" };
     case "remove_opportunity":

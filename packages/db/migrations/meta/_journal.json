@@ -3445,6 +3445,13 @@
       "when": 1796741437151,
       "tag": "0851_deal_forward_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 492,
+      "version": "7",
+      "when": 1796741497151,
+      "tag": "0852_move_forward_default",
+      "breakpoints": true
     }
   ]
 }
