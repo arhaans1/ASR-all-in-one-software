@@ -34,8 +34,8 @@ vi.mock("@asr/core", async (importOriginal) => {
       return "form-new";
     },
     savePageContent: async (_tx: unknown, _s: string, id: string, content: unknown) => void calls.push(["save_page", id, content]),
-    setFunnelLook: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["look", id, input]), { updated: 3, skipped: 1 }),
-    getFunnelLook: async () => ({ theme: { primaryColor: "#aa3366", style: "dark", font: "sans", headingFont: "Poppins" }, sectionPages: 3, htmlPages: 1 }),
+    setFunnelLook: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["look", id, input]), { updated: 3, skipped: 1, forms: 2 }),
+    getFunnelLook: async () => ({ theme: { primaryColor: "#aa3366", style: "dark", font: "sans", headingFont: "Poppins", tokens: { background: "#ffffff" } }, sectionPages: 3, htmlPages: 1, forms: 2 }),
     setPageFonts: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => (calls.push(["fonts", id, input]), { primaryColor: "#123456", headingFont: input.headingFont ?? undefined }),
     listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
     getBoard: async (_tx: unknown, _s: string, pipelineId: string) => (calls.push(["board", pipelineId]), [{ id: `${pipelineId}-s1`, name: "New", total: 0, opportunities: [] }]),
@@ -277,6 +277,35 @@ describe("MCP create_custom_field and forms", () => {
     expect(read).not.toHaveProperty("updatedPages");
     expect(read).toMatchObject({ look: { primaryColor: "#aa3366" } });
     await expect(setup("user")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL, style: "light" })).rejects.toThrow(/Only admins/);
+  });
+
+  it("set_funnel_look maps theme tokens, clears them, and leaves forms alone on request; get_funnel_look reads", async () => {
+    const out = await setup("admin")("set_funnel_look")({
+      sub_account_id: SUB,
+      funnel_id: FUNNEL,
+      background: "#FFFFFF",
+      surface: "#f6faf3",
+      text_color: "#1c232b",
+      heading_color: "#0c1118",
+      muted_color: "#5b6672",
+      border_color: null,
+      accent_2: "#1f6d0a",
+      button_text: "#ffffff",
+      radius: 18,
+      button_radius: 40,
+      apply_to_forms: false,
+    });
+    expect(calls).toEqual([
+      ["look", FUNNEL, { tokens: { background: "#FFFFFF", surface: "#f6faf3", text: "#1c232b", heading: "#0c1118", muted: "#5b6672", border: null, accent2: "#1f6d0a", buttonText: "#ffffff", radius: 18, buttonRadius: 40 }, forms: false }],
+    ]);
+    expect(out).toMatchObject({ updatedPages: 3, updatedForms: 2, forms: 2, look: { tokens: { background: "#ffffff" } } });
+    calls.length = 0;
+    await setup("admin")("set_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL, clear_tokens: true, accent_2: "#000000" });
+    expect((calls[0] as [string, string, { tokens: unknown }])[2].tokens).toBeNull();
+    calls.length = 0;
+    // Reading needs no admin and changes nothing.
+    expect(await setup("user")("get_funnel_look")({ sub_account_id: SUB, funnel_id: FUNNEL })).toMatchObject({ look: { primaryColor: "#aa3366", tokens: { background: "#ffffff" } }, sectionPages: 3, htmlPages: 1, forms: 2 });
+    expect(calls).toEqual([]);
   });
 
   it("list_opportunities without a pipeline lists every pipeline", async () => {

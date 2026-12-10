@@ -1,6 +1,7 @@
 "use client";
 
-import { parseWatchDelay, ROOM_KINDS, watchDelayInput, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
+import { formatWatchDelay, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
+import Link from "next/link";
 import { CheckCircle2, Circle, Globe, Loader2, PauseCircle, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -24,10 +25,13 @@ export function FunnelSettingsForm({
   published,
   calendars,
   products,
+  watchPageId = null,
 }: {
   subAccountId: string;
   funnelId: string;
   type: string;
+  /** Paid VSL: the watch page, where the "Book your call" delay is edited (its one stored value is the funnel's). */
+  watchPageId?: string | null;
   initial: FunnelSettings;
   webinar: boolean;
   canEdit: boolean;
@@ -36,7 +40,6 @@ export function FunnelSettingsForm({
   products: Option[];
 }) {
   const [s, setS] = useState(initial);
-  const [delay, setDelay] = useState(() => watchDelayInput(initial.bookAfterMinutes));
   const [busy, start] = useTransition();
   const router = useRouter();
   const set = <K extends keyof FunnelSettings>(k: K, v: FunnelSettings[K]) => setS((x) => ({ ...x, [k]: v }));
@@ -69,10 +72,10 @@ export function FunnelSettingsForm({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        const bookAfterMinutes = paidVsl ? parseWatchDelay(delay) : s.bookAfterMinutes;
-        if (bookAfterMinutes === null) return void toast.error("Book button delay: use minutes (10 or 0.5) or m:ss (1:30), up to 600 minutes.");
+        // The "Book your call" delay is edited on the watch page; this save leaves it as it is.
+        const { bookAfterMinutes: _delay, ...rest } = s;
         start(async () => {
-          const res = await saveFunnelSettingsAction(subAccountId, funnelId, { ...s, bookAfterMinutes });
+          const res = await saveFunnelSettingsAction(subAccountId, funnelId, rest);
           if (!res.ok) return void toast.error(res.error);
           toast.success("Funnel settings saved.");
           router.refresh();
@@ -108,10 +111,19 @@ export function FunnelSettingsForm({
       {paidVsl ? (
         <>
           {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo or an .mp4 link. It plays on the watch page with no seeking or speed change.")}
-          <div>
-            <Label htmlFor="fs-bookAfterMinutes">&ldquo;Book your call&rdquo; button after (time watched)</Label>
-            <Input id="fs-bookAfterMinutes" inputMode="decimal" value={delay} onChange={(e) => setDelay(e.target.value)} placeholder="10 or 0:30" aria-invalid={parseWatchDelay(delay) === null} disabled={!canEdit} />
-            <p className="mt-1 text-xs text-muted">Minutes (10, or 0.5 for 30 seconds) or m:ss (1:30). Counts time actually watched (paused or hidden tabs don&apos;t count) and remembers where they got to. 0 shows it straight away.</p>
+          <div data-book-delay-summary>
+            <p className="text-sm font-medium">&ldquo;Book your call&rdquo; button after (time watched)</p>
+            <p className="mt-1 text-sm">{formatWatchDelay(initial.bookAfterMinutes)}</p>
+            <p className="mt-1 text-xs text-muted">
+              Set on the watch page: open it and click the video section&apos;s settings
+              {watchPageId ? (
+                <>
+                  {" "}
+                  (<Link className="underline" href={`/s/${subAccountId}/pages/${watchPageId}`}>edit the watch page</Link>)
+                </>
+              ) : null}
+              . It&apos;s the funnel&apos;s one setting, also read and changed with MCP get/update_paid_vsl_funnel.
+            </p>
           </div>
         </>
       ) : null}

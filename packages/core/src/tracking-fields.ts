@@ -29,8 +29,8 @@ export type TouchKey = (typeof TOUCH_KEYS)[number];
 /**
  * How a new value is written to a contact that already has one:
  * - touch: the latest touch, replaced as a whole when a submission carries a touch;
- * - latest: overwritten when the new value isn't empty (identifiers, page, IP, browser);
- * - once: written only while the contact's value is empty (first touch, landing page, referrer, visitor).
+ * - latest: overwritten when the new value isn't empty (identifiers, visitor, page, IP, browser);
+ * - once: written only while the contact's value is empty (first touch, landing page, referrer, first visitor).
  */
 export type TrackingRule = "touch" | "latest" | "once";
 
@@ -65,12 +65,14 @@ export const TRACKING_FIELDS: readonly TrackingField[] = [
   { key: "landing_page_url", label: "Landing page", type: "url", rule: "once", max: 1000 },
   { key: "event_source_url", label: "Last page", type: "url", rule: "latest", max: 1000 },
   { key: "initial_referrer", label: "First referrer", type: "url", rule: "once", max: 1000 },
-  { key: "visitor_id", label: "Visitor id", type: "text", rule: "once", max: 64 },
+  { key: "visitor_id", label: "Visitor id", type: "text", rule: "latest", max: 64 },
   { key: "session_id", label: "Session id", type: "text", rule: "latest", max: 64 },
   { key: "user_agent", label: "Browser (user agent)", type: "text", rule: "latest", max: 500 },
   { key: "ip_address", label: "IP address", type: "text", rule: "latest", max: 45 },
   { key: "event_id", label: "Last event id", type: "text", rule: "latest", max: 100 },
   ...TOUCH_KEYS.map((k) => ({ key: `first_${k}`, label: `First ${TOUCH_LABELS[k].replace(/^(Campaign|Ad|Placement|Device)\b/, (w) => w.toLowerCase())}`, type: "text" as const, rule: "once" as const, max: TOUCH_MAX })),
+  // Set by the database from the first visitor_id it gets (0848).
+  { key: "first_visitor_id", label: "First visitor id", type: "text", rule: "once", max: 64 },
 ];
 
 export const TRACKING_KEYS: readonly string[] = TRACKING_FIELDS.map((f) => f.key);

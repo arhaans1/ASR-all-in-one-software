@@ -68,7 +68,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   // Funnel look: starts from the first section page's theme (only admins can change it).
   const look = tab === "overview" && admin ? await asUser((tx) => getFunnelLook(tx, subAccountId, f.id)).catch(() => null) : null;
   // The checkout's payment gateway (the funnel's own product): owners are warned until it's connected.
-  const gateway = admin && f.assets.productId ? await asUser((tx) => funnelGateway(tx, subAccountId, f.assets.productId)).catch(() => null) : null;
+  const checkoutProduct = f.assets.productId || f.settings.offerProductId;
+  const gateway = admin && checkoutProduct ? await asUser((tx) => funnelGateway(tx, subAccountId, checkoutProduct)).catch(() => null) : null;
   const gatewayMissing = gateway !== null && !gateway.connected.includes(gateway.provider);
   // Other client accounts of the agency this admin manages (Copy to account).
   const copyTargets = admin ? await asUser((tx) => listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId })).catch(() => []) : [];
@@ -310,6 +311,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 published={f.status === "published"}
                 calendars={calendars.map((c) => ({ id: c.id, name: c.name }))}
                 products={products.map((p) => ({ id: p.id, name: p.name }))}
+                watchPageId={f.type === "paid_vsl_call" ? (f.steps.find((st) => st.key === "watch")?.pageId ?? null) : null}
               />
             </CardBody>
           </Card>

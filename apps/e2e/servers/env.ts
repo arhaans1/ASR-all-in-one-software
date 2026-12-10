@@ -41,7 +41,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     ...buildEnv,
     NODE_ENV: "production",
     PORT: String(APP_PORT),
-    DATABASE_URL: e2eDatabaseUrl(),
+    // E2E_APP_DATABASE_URL: the app alone through another address (scripts/perf/latency-proxy.py adds latency).
+    DATABASE_URL: process.env.E2E_APP_DATABASE_URL ?? e2eDatabaseUrl(),
     APP_URL,
     APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     CRON_SECRET,

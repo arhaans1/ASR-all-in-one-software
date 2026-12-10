@@ -147,7 +147,7 @@ export const cam: FunnelTemplate = {
       name: "W4 Call booked: prep",
       build: (ctx) => ({
         trigger: { type: "appointment_booked", calendarId: ctx.settings.calendarId || null },
-        steps: [...move(ctx, "w4-deal", "booked", false), notify("w4-notify", "Assessment call booked: {{contact.name}}", "{{contact.name}} booked an assessment call."), untilCall(ctx, "w4-wait-24h", 1, "days"), email("w4-prep", "Before our call tomorrow", `${hi}\n\n[Prep content.]`)],
+        steps: [...move(ctx, "w4-deal", "booked", false, { back: true }), notify("w4-notify", "Assessment call booked: {{contact.name}}", "{{contact.name}} booked an assessment call."), untilCall(ctx, "w4-wait-24h", 1, "days"), email("w4-prep", "Before our call tomorrow", `${hi}\n\n[Prep content.]`)],
       }),
     },
     {

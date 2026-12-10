@@ -22,7 +22,7 @@ import {
 import type { PageContent } from "./page-schema";
 import { createPage, deletePage, publishPage, unpublishPage, withIds } from "./pages";
 import type { ProviderKey } from "./payment-provider-base";
-import { createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
+import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -329,6 +329,16 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
  * as the form builder requires. Disqualified answers go to the template's "not a fit" page (the
  * rules themselves are for the user to set).
  */
+/** True when a page shows the form (kept here, not in funnel-steps, which imports this module). */
+function pageShowsForm(content: unknown, formId: string): boolean {
+  if (JSON.stringify(content).includes(`"formId":"${formId}"`)) return true;
+  const html = (content as { html?: unknown }).html;
+  if (typeof html !== "string") return false;
+  const id = formId.toLowerCase();
+  const h = html.toLowerCase();
+  return h.includes(`#popup:${id}`) || new RegExp(`data-asr-(?:popup|form|embed)\\s*=\\s*["']${id}["']`).test(h);
+}
+
 async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelTemplate | undefined, settings: FunnelSettings, formsByKey: Record<string, string>) {
   const origin = appOrigin();
   const [f] = await tx.select({ name: funnels.name, status: funnels.status, subAccountId: funnels.subAccountId, assets: funnels.assets }).from(funnels).where(eq(funnels.id, funnelId));
@@ -359,7 +369,8 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
     }
     return null;
   };
-  const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && JSON.stringify(s.content).includes(`"formId":"${formId}"`));
+  // Where a form is shown: a section page's pop-up or form section, or an HTML page's data-asr-popup / form / embed.
+  const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && pageShowsForm(s.content, formId));
   const templateForms = new Map((template?.forms ?? []).map((tf) => [tf.key, tf]));
   for (const [key, formId] of Object.entries(formsByKey)) {
     const tf = templateForms.get(key);
@@ -467,6 +478,8 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
       headCode: input.headCode ?? prev.headCode,
       bodyCode: input.bodyCode ?? prev.bodyCode,
       autoEvents: input.autoEvents ? next.autoEvents : prev.autoEvents,
+      // The "Book your call" delay is edited on the watch page (docs/FUNNELS.md); a save that doesn't send it keeps it.
+      bookAfterMinutes: input.bookAfterMinutes === undefined ? prev.bookAfterMinutes : next.bookAfterMinutes,
     };
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
@@ -593,7 +606,9 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
   } catch (error) {
     rethrow(error);
   }
-  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId) };
+  // A gateway connected since the funnel was made: its product moves to it.
+  await alignFunnelProductGateways(tx, subAccountId);
+  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId || f.settings.offerProductId) };
 }
 
 /** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */

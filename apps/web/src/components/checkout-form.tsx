@@ -2,11 +2,12 @@
 
 import { Loader2, Lock, Tag } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { isCountryCode, type CountryCode } from "@asr/core/phone";
 import { PhoneInput } from "@/components/forms/phone-input";
 import { openRazorpayCheckout, type RazorpayOptions } from "@/lib/razorpay-checkout";
 import { browserTracking } from "@/lib/tracker-client";
 
-const inputCls = "mt-1.5 w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--cp)] focus:ring-2 focus:ring-[var(--cp)]/25";
+const inputCls = "mt-1.5 w-full rounded-[var(--ck-btn-r,0.75rem)] border border-[var(--ck-border,rgb(0_0_0/0.15))] bg-[var(--ck-input,#fff)] text-[var(--ck-text,inherit)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--cp)] focus:ring-2 focus:ring-[var(--cp)]/25";
 
 export type CheckoutBump = { name: string; amount: number; headline: string | null; description: string | null };
 type Quote = { subtotal: number; bumpAmount: number; discount: number; amount: number; currency: string; couponCode: string | null; couponError: string | null; tax?: number };
@@ -17,6 +18,9 @@ const money = (amount: number, currency: string) => new Intl.NumberFormat("en-IN
  * Buyer details, the order bump tick-box and a coupon box. Prices shown here come from the server
  * (/api/pay/<id>/quote), which also prices the real checkout; nothing here sets a price.
  */
+/** Straight from a funnel's form: the signed hand-off and the details it filled in (the buyer can still change them). */
+export type CheckoutHandoffPrefill = { token: string; name: string; email: string; phone: string };
+
 export function CheckoutForm({
   productId,
   amount,
@@ -31,6 +35,8 @@ export function CheckoutForm({
   back,
   prefill,
   phoneRequired = false,
+  phoneCountry,
+  handoff,
 }: {
   productId: string;
   amount: number;
@@ -50,6 +56,9 @@ export function CheckoutForm({
   prefill?: { name: string; email: string };
   /** The gateway needs the buyer's phone (PayU, Cashfree). */
   phoneRequired?: boolean;
+  /** The country the phone field starts on (the client account's); unset: the visitor's. */
+  phoneCountry?: string | null;
+  handoff?: CheckoutHandoffPrefill;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +105,7 @@ export function CheckoutForm({
       const res = await fetch(`/api/pay/${productId}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied, back, tracking: browserTracking() }),
+        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied, back, tracking: browserTracking(), handoff: handoff?.token }),
       });
       const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
       if (res.ok && body.razorpay && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
@@ -113,17 +122,17 @@ export function CheckoutForm({
 
   return (
     <form onSubmit={submit} className="space-y-4" style={{ "--cp": color } as React.CSSProperties}>
-      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name} className={inputCls} /></label>
+      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name ?? handoff?.name} className={inputCls} /></label>
       {prefill ? (
         <p className="text-sm">
           <span className="font-medium">Email</span>
-          <span className="mt-1.5 block rounded-xl bg-black/5 px-3.5 py-2.5 text-[15px] text-black/70">{prefill.email}</span>
-          <span className="mt-1 block text-xs text-black/50">Access is added to this account.</span>
+          <span className="mt-1.5 block rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] px-3.5 py-2.5 text-[15px] text-[var(--ck-muted,rgb(0_0_0/0.7))]">{prefill.email}</span>
+          <span className="mt-1 block text-xs text-[var(--ck-muted,rgb(0_0_0/0.5))]">Access is added to this account.</span>
         </p>
       ) : (
-        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
+        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" defaultValue={handoff?.email} className={inputCls} /></label>
       )}
-      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} />
+      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} defaultCountry={isCountryCode(phoneCountry) ? (phoneCountry!.toUpperCase() as CountryCode) : null} defaultValue={handoff?.phone} />
 
       {bump ? (
         <label className="flex cursor-pointer gap-3 rounded-xl border-2 border-dashed p-4" style={{ borderColor: color, backgroundColor: `${color}0d` }}>
@@ -139,7 +148,7 @@ export function CheckoutForm({
           />
           <span className="text-sm">
             <span className="block font-semibold">{bump.headline || `Yes, add ${bump.name} for ${money(bump.amount, currency)}`}</span>
-            {bump.description ? <span className="mt-1 block whitespace-pre-line text-black/70">{bump.description}</span> : null}
+            {bump.description ? <span className="mt-1 block whitespace-pre-line text-[var(--ck-muted,rgb(0_0_0/0.7))]">{bump.description}</span> : null}
             {bump.headline ? <span className="mt-1 block font-medium">+ {money(bump.amount, currency)}</span> : null}
           </span>
         </label>
@@ -161,7 +170,7 @@ export function CheckoutForm({
                 type="button"
                 disabled={quoting || !coupon.trim()}
                 onClick={() => void getQuote(withBump, coupon.trim())}
-                className="shrink-0 rounded-xl border border-black/15 px-4 text-sm font-medium disabled:opacity-50"
+                className="shrink-0 rounded-[var(--ck-btn-r,0.75rem)] border border-[var(--ck-border,rgb(0_0_0/0.15))] px-4 text-sm font-medium disabled:opacity-50"
               >
                 {quoting ? <Loader2 className="size-4 animate-spin" /> : "Apply"}
               </button>
@@ -181,19 +190,19 @@ export function CheckoutForm({
       ) : null}
 
       {quote && (quote.discount > 0 || quote.bumpAmount > 0 || (quote.tax ?? 0) > 0) ? (
-        <dl className="space-y-1 rounded-xl bg-black/[0.03] p-4 text-sm">
-          <div className="flex justify-between"><dt className="text-black/60">Subtotal</dt><dd>{money(quote.subtotal, quote.currency)}</dd></div>
+        <dl className="space-y-1 rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.03))] p-4 text-sm">
+          <div className="flex justify-between"><dt className="text-[var(--ck-muted,rgb(0_0_0/0.6))]">Subtotal</dt><dd>{money(quote.subtotal, quote.currency)}</dd></div>
           {quote.discount > 0 ? <div className="flex justify-between text-green-700"><dt>Coupon {quote.couponCode}</dt><dd>−{money(quote.discount, quote.currency)}</dd></div> : null}
-          {(quote.tax ?? 0) > 0 ? <div className="flex justify-between"><dt className="text-black/60">GST</dt><dd>{money(quote.tax!, quote.currency)}</dd></div> : null}
+          {(quote.tax ?? 0) > 0 ? <div className="flex justify-between"><dt className="text-[var(--ck-muted,rgb(0_0_0/0.6))]">GST</dt><dd>{money(quote.tax!, quote.currency)}</dd></div> : null}
           <div className="flex justify-between font-semibold"><dt>Total</dt><dd>{money(quote.amount, quote.currency)}</dd></div>
         </dl>
       ) : null}
 
       {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
-      <button type="submit" disabled={busy || quoting} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>
+      <button type="submit" disabled={busy || quoting} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--ck-btn-r,0.75rem)] px-5 py-3 font-semibold text-[var(--ck-btn-text,#fff)] disabled:opacity-60" style={{ background: `var(--ck-btn-bg, ${color})` }}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />} {payLabel ?? (total === 0 ? "Get it free" : `Pay ${money(total, currency)}`)}
       </button>
-      {recurringNote ? <p className="text-center text-xs text-black/50">{recurringNote}</p> : null}
+      {recurringNote ? <p className="text-center text-xs text-[var(--ck-muted,rgb(0_0_0/0.5))]">{recurringNote}</p> : null}
     </form>
   );
 }

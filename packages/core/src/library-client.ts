@@ -116,3 +116,33 @@ export function templateKey(folderName: string, taken: Iterable<string>): string
   for (let n = 2; used.has(k); n++) k = `${base}_${n}`;
   return k;
 }
+
+/** What the Library's right side shows: a folder, the Unfiled files, the archived files, or the onboarding answers. */
+export type LibraryView = { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "archived" } | { kind: "responses" };
+
+/** The Library's address query (?f=<folder id> | ?f=unfiled | ?archived=1 | ?responses=1). */
+export type LibrarySearch = { f?: string | null; archived?: string | null; responses?: string | null };
+
+/**
+ * The view an address asks for (the server page and the browser both use this). No folder, or one that doesn't
+ * exist: the first tab the person sees (hidden tabs only for agency people), else the Unfiled files.
+ */
+export function libraryView(search: LibrarySearch, folders: LibraryFolder[], opts: { agency: boolean; responsesTabId: string | null }): LibraryView {
+  if (search.archived === "1") return { kind: "archived" };
+  if (search.responses === "1" && opts.responsesTabId) return { kind: "responses" };
+  if (search.f === "unfiled") return { kind: "unfiled" };
+  if (search.f && folders.some((f) => f.id === search.f)) return { kind: "folder", id: search.f };
+  const first = childFolders(folders, null).find((f) => opts.agency || !f.hidden);
+  return first ? { kind: "folder", id: first.id } : { kind: "unfiled" };
+}
+
+/** The address of a view on a Library page (`base`: "/s/<id>/media" or "/s/<id>/dashboard/library"). */
+export function libraryHref(base: string, v: LibraryView | null): string {
+  if (!v) return base;
+  if (v.kind === "folder") return `${base}?f=${v.id}`;
+  if (v.kind === "unfiled") return `${base}?f=unfiled`;
+  return v.kind === "archived" ? `${base}?archived=1` : `${base}?responses=1`;
+}
+
+/** A stable key for a view (the browser's cache of loaded files). */
+export const libraryViewKey = (v: LibraryView) => (v.kind === "folder" ? `f:${v.id}` : v.kind);

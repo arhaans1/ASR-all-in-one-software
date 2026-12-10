@@ -378,7 +378,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_ab_variant", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_ab_running", "page_ab_variant", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -3070,7 +3070,7 @@ describe("native tracking (T4)", () => {
     for (const sub of [ids.subA1, ids.subA2]) { // (agency B is deleted earlier in this file)
       const sys = await t.admin.select({ key: d.key }).from(d).where(and(eq(d.subAccountId, sub), eq(d.isSystem, true), eq(d.readOnly, true)));
       expect(sys.map((r) => r.key)).toEqual(expect.arrayContaining(["utm_source", "fbc", "fbp", "ip_address", "event_id", "first_utm_campaign"]));
-      expect(sys).toHaveLength(42);
+      expect(sys).toHaveLength(43);
     }
     // Nobody calls the helpers directly: not visitors, not signed-in people.
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

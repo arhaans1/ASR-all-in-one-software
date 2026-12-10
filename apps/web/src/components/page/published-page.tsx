@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import Script from "next/script";
 import { PageRenderer } from "@/components/page/page-renderer";
 import { TrackerScript } from "@/components/tracker-script";
-import { isOwnClientDomain, requestHost } from "@/lib/hosts";
+import { onClientDomain } from "@/lib/cdn-internal";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import type { VslWatchClient } from "./vsl-watch";
@@ -13,17 +13,17 @@ import type { VslWatchClient } from "./vsl-watch";
 type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVisitor>>>;
 
 /** A published page built from sections, as visitors see it: the tracker, the sections, forms, calendars and tracking code. */
-export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = null }: { subAccountId: string; page: PublishedPage; thankYou: string | null; vsl?: VslWatchClient | null }) {
+export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = null, cached = false, appAddress = false }: { subAccountId: string; page: PublishedPage; thankYou: string | null; vsl?: VslWatchClient | null; cached?: boolean; appAddress?: boolean }) {
   const [forms, calendars, checkouts, reviews, tracking] = await Promise.all([
     loadPageForms(subAccountId, page.content),
     loadPageCalendars(subAccountId, page.content),
     loadPageCheckouts(subAccountId, page.content),
     loadPageReviews(subAccountId, page.content),
-    loadTracking(subAccountId, page.id, page.content, thankYou),
+    appAddress ? NO_TRACKING : loadTracking(subAccountId, page.id, page.content, thankYou, cached),
   ]);
   return (
     <>
-      <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} />
+      <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} cached={cached} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
       <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} />
       {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
@@ -39,9 +39,11 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
  * A thank-you page reached after a payment (?asr_ty=<signed reference>) also fires the browser
  * Purchase / Subscribe / StartTrial with the server event's id, so Meta counts it once.
  */
-async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null) {
-  const none: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
-  if (!(await isOwnClientDomain(requestHost(await headers()), subAccountId))) return none;
+const NO_TRACKING: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
+async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null, cached: boolean) {
+  const none = NO_TRACKING;
+  // A cached copy is on the client's own domain (/cdn/page), unless it's an app address's copy (`appAddress`, /cdn/p-page).
+  if (!cached && !onClientDomain(await headers(), subAccountId)) return none;
   const [t, paid] = await Promise.all([
     withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null),
     thankYou ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null) : null,

@@ -94,7 +94,8 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   visitor.on("pageerror", (e) => errors.push(e.message));
   await visitor.route("https://cdn.e2e.test/**", (r) => r.fulfill({ status: 404, body: "" }));
   const email = `${unique("priya")}@gmail.com`;
-  await visitor.goto(landingUrl);
+  // From an ad: UTMs and Meta's click id, carried from the pop-up to the checkout (docs/PAYMENTS.md "From a form to the checkout").
+  await visitor.goto(`${landingUrl}?utm_source=facebook&utm_campaign=launch&utm_content=vsl-ad&fbclid=E2EvslClick123`);
   await expect(visitor.getByRole("heading", { name: "Get 10 clients a month" })).toBeVisible();
   await visitor.getByRole("link", { name: "Watch for ₹149" }).or(visitor.getByRole("button", { name: "Watch for ₹149" })).first().click();
   const sheet = visitor.locator("[data-asr-popup-shell]");
@@ -104,17 +105,26 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   await sheet.getByRole("textbox", { name: /^Email/ }).fill(email);
   await sheet.getByRole("checkbox").check();
   await sheet.getByRole("button", { name: "Continue to payment" }).click();
-  await visitor.waitForURL(/\/pay\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  await visitor.waitForURL(/\/pay\/[0-9a-f-]{36}\?.*asr_h=/, { timeout: 30_000 });
   await expect(visitor.getByText(/149/).first()).toBeVisible();
-  const fillIfEmpty = async (label: RegExp, value: string) => {
-    const box = visitor.getByLabel(label).first();
-    if (!(await box.inputValue())) await box.fill(value);
-  };
-  await fillIfEmpty(/name/i, "Priya Nair");
-  await fillIfEmpty(/email/i, email);
-  await fillIfEmpty(/phone|whatsapp/i, "98450 55555");
+  // The hand-off filled in the buyer's details from the form.
+  await expect(visitor.getByLabel("Your name")).toHaveValue("Priya Nair");
+  await expect(visitor.getByLabel("Email")).toHaveValue(email);
+  await expect(visitor.locator("#co-phone")).toHaveValue("+919845055555");
   await visitor.getByRole("button", { name: /pay/i }).first().click();
   await visitor.waitForURL(/localhost:4010\/rzp\//);
+  // The pending order already belongs to the form's contact and keeps the funnel's tracking (for Meta's Purchase).
+  const [lead] = await db<{ id: string }[]>`select id from contacts where sub_account_id = ${sub} and email = ${email}`;
+  const [pending] = await db<{ contact_id: string | null; tracking: Record<string, string> }[]>`select contact_id, tracking from orders where sub_account_id = ${sub} and customer->>'email' = ${email}`;
+  expect(pending!.contact_id).toBe(lead!.id);
+  expect(pending!.tracking).toMatchObject({ utm_source: "facebook", utm_campaign: "launch", utm_content: "vsl-ad", fbclid: "E2EvslClick123", initial_referrer: "direct" });
+  expect(pending!.tracking.fbc).toMatch(/^fb\.1\.\d+\.E2EvslClick123$/);
+  expect(pending!.tracking.landing_page_url).toContain(landingUrl);
+  // The form response: the landing page, never forms.js's internal parameters.
+  const [submission] = await db<{ tracking: Record<string, string>; meta: Record<string, string> }[]>`select tracking, meta from form_submissions where contact_id = ${lead!.id}`;
+  expect(submission!.tracking).toMatchObject({ utm_source: "facebook", fbclid: "E2EvslClick123", initial_referrer: "direct" });
+  expect(submission!.tracking.event_source_url).toContain(landingUrl);
+  expect(JSON.stringify(submission)).not.toMatch(/asr_trk|asr_style/);
   await expect(visitor.locator("[data-amount]")).toHaveText("INR 149.00");
   await visitor.getByRole("link", { name: "Pay now" }).click();
   await visitor.waitForURL((u) => u.pathname === watchUrl, { timeout: 30_000 });

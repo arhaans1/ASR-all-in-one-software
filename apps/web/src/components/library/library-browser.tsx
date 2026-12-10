@@ -1,6 +1,19 @@
 "use client";
 
-import { childFolders, folderTrail, LIBRARY_ACCEPT, LIBRARY_DOC_MIMES, libraryDocMime, moveTargets, type LibraryFile, type LibraryFolder } from "@asr/core/library-client";
+import {
+  childFolders,
+  folderTrail,
+  LIBRARY_ACCEPT,
+  LIBRARY_DOC_MIMES,
+  libraryDocMime,
+  libraryHref,
+  libraryView,
+  libraryViewKey,
+  moveTargets,
+  type LibraryFile,
+  type LibraryFolder,
+  type LibraryView,
+} from "@asr/core/library-client";
 import {
   Archive,
   ArchiveRestore,
@@ -26,8 +39,8 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   archiveFileAction,
@@ -44,9 +57,37 @@ import { Button, EmptyState, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
+import { thumbUrl } from "@/lib/thumb";
 
-/** What the right side shows: a folder, the Unfiled files, the archived files, or the onboarding answers. */
-export type LibraryView = { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "archived" } | { kind: "responses" };
+export type { LibraryView };
+
+/** One loaded page of a folder's files (the server's first, then "Load more"). */
+type FilesPage = { files: LibraryFile[]; next: string | null };
+
+/** How the folder links switch views in the browser (no server round trip for the page) and load ahead on hover. */
+type Nav = { base: string; go: (v: LibraryView | null) => void; prefetch: (v: LibraryView | null) => void };
+
+/**
+ * A link to a Library view. A plain click switches in the browser: the address changes (back and forward work, the
+ * link opens in a new tab as usual) and the files come from the cache, or one small request. Hover or focus loads it
+ * ahead.
+ */
+function ViewLink({ nav, to, ...rest }: { nav: Nav; to: LibraryView | null } & Omit<ComponentProps<typeof Link>, "href" | "prefetch">) {
+  return (
+    <Link
+      {...rest}
+      href={libraryHref(nav.base, to)}
+      prefetch={false}
+      onMouseEnter={() => nav.prefetch(to)}
+      onFocus={() => nav.prefetch(to)}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        nav.go(to);
+      }}
+    />
+  );
+}
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
@@ -65,8 +106,8 @@ export function LibraryBrowser({
   subAccountId,
   base,
   folders: allFolders,
-  view,
-  files,
+  view: servedView,
+  page: servedPage,
   unfiled,
   agency,
   responsesTabId = null,
@@ -76,8 +117,9 @@ export function LibraryBrowser({
   /** The page's address ("/s/<id>/media" or "/s/<id>/dashboard/library"). */
   base: string;
   folders: LibraryFolder[];
+  /** The view the server rendered, and the first page of its files. */
   view: LibraryView;
-  files: LibraryFile[];
+  page: FilesPage;
   /** How many files sit in no folder (the Unfiled tab shows only while there are some). */
   unfiled: number;
   /** Agency people: rename and hide fixed folders, see hidden ones. */
@@ -111,8 +153,119 @@ export function LibraryBrowser({
     return allFolders.filter((f) => !folderTrail(allFolders, f.id).some((x) => hidden.has(x.id)));
   }, [agency, allFolders]);
 
-  const href = (v: LibraryView | null) =>
-    !v ? base : v.kind === "folder" ? `${base}?f=${v.id}` : v.kind === "unfiled" ? `${base}?f=unfiled` : v.kind === "archived" ? `${base}?archived=1` : `${base}?responses=1`;
+  // The view comes from the address, so the browser's back and forward buttons work after in-browser switches.
+  const params = useSearchParams();
+  const view = useMemo(
+    () => libraryView({ f: params.get("f"), archived: params.get("archived"), responses: params.get("responses") }, allFolders, { agency, responsesTabId }),
+    [params, allFolders, agency, responsesTabId],
+  );
+  const viewKey = libraryViewKey(view);
+
+  // Loaded files per view. The server's render (first load, or router.refresh() after a change) starts a new cache.
+  const [store, setStore] = useState(() => ({ gen: 0, pages: new Map([[libraryViewKey(servedView), servedPage]]) }));
+  const [served, setServed] = useState(servedPage);
+  if (served !== servedPage) {
+    setServed(servedPage);
+    setStore((s) => ({ gen: s.gen + 1, pages: new Map([[libraryViewKey(servedView), servedPage]]) }));
+  }
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const inflight = useRef(new Set<string>());
+  const storeRef = useRef(store);
+  useEffect(() => {
+    storeRef.current = store;
+  }, [store]);
+
+  const fetchPage = useCallback(
+    async (v: LibraryView, before?: string | null): Promise<FilesPage> => {
+      const q = new URLSearchParams(v.kind === "archived" ? { archived: "1" } : { f: v.kind === "folder" ? v.id : "unfiled" });
+      if (before) q.set("before", before);
+      const res = await fetch(`/api/library/${subAccountId}/files?${q}`, { headers: { accept: "application/json" } });
+      const body = (await res.json().catch(() => null)) as (FilesPage & { error?: string }) | null;
+      if (!res.ok || !body?.files) throw new Error(body?.error ?? "The files didn't load. Check your connection and try again.");
+      return body;
+    },
+    [subAccountId],
+  );
+  /** Loads a view's first page into the cache (once; does nothing if it's there or on its way). */
+  const load = useCallback(
+    async (v: LibraryView, quiet = false) => {
+      if (v.kind === "responses") return;
+      const { gen, pages } = storeRef.current;
+      const key = libraryViewKey(v);
+      if (pages.has(key) || inflight.current.has(`${gen}:${key}`)) return;
+      inflight.current.add(`${gen}:${key}`);
+      try {
+        const page = await fetchPage(v);
+        setStore((s) => (s.gen === gen ? { gen, pages: new Map(s.pages).set(key, page) } : s));
+      } catch (error) {
+        if (!quiet) setLoadError((error as Error).message);
+      } finally {
+        inflight.current.delete(`${gen}:${key}`);
+      }
+    },
+    [fetchPage],
+  );
+  const resolve = useCallback((v: LibraryView | null) => v ?? libraryView({}, allFolders, { agency, responsesTabId }), [allFolders, agency, responsesTabId]);
+  const nav: Nav = useMemo(
+    () => ({
+      base,
+      prefetch: (v) => void load(resolve(v), true),
+      go: (v) => {
+        setLoadError(null);
+        window.history.pushState(null, "", libraryHref(base, v));
+        void load(resolve(v));
+      },
+    }),
+    [base, load, resolve],
+  );
+  // The open view isn't loaded (back / forward to it, or a switch whose prefetch hadn't finished): load it.
+  useEffect(() => {
+    void load(view);
+  }, [view, store.gen, load]);
+  // Once the page is idle, load the top tabs ahead so switching between them is instant (once per page load: after a
+  // change, tabs load again on hover or click).
+  const tabsAhead = childFolders(allFolders, null)
+    .filter((f) => agency || !f.hidden)
+    .slice(0, 8)
+    .map((f) => f.id)
+    .join(",");
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      for (const id of tabsAhead ? tabsAhead.split(",") : []) {
+        if (cancelled) return;
+        await load({ kind: "folder", id }, true);
+      }
+    };
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 300));
+    const handle = idle(() => void run());
+    return () => {
+      cancelled = true;
+      (window.cancelIdleCallback ?? window.clearTimeout)(handle);
+    };
+  }, [tabsAhead, load]);
+
+  const current = store.pages.get(viewKey);
+  const files = current?.files ?? [];
+  const loading = view.kind !== "responses" && !current;
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMore = async () => {
+    if (!current?.next) return;
+    const { gen } = store;
+    setLoadingMore(true);
+    try {
+      const more = await fetchPage(view, current.next);
+      setStore((s) => {
+        const had = s.pages.get(viewKey);
+        return s.gen === gen && had ? { gen, pages: new Map(s.pages).set(viewKey, { files: [...had.files, ...more.files], next: more.next }) } : s;
+      });
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const currentId = view.kind === "folder" ? view.id : null;
   const trail = folderTrail(folders, currentId);
   const tab = view.kind === "responses" ? (folders.find((f) => f.id === responsesTabId) ?? null) : (trail[0] ?? null);
@@ -173,21 +326,22 @@ export function LibraryBrowser({
         {tabs.map((f) => {
           const active = tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
           return (
-            <Link
+            <ViewLink
               key={f.id}
-              href={href({ kind: "folder", id: f.id })}
+              nav={nav}
+              to={{ kind: "folder", id: f.id }}
               aria-current={active ? "page" : undefined}
               className={cn("-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", active ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink", f.hidden && "opacity-60")}
             >
               {f.hidden ? <EyeOff className="size-3.5" aria-label="Hidden from the client" /> : null}
               {f.name}
-            </Link>
+            </ViewLink>
           );
         })}
         {unfiled > 0 || !tabs.length ? (
-          <Link href={href({ kind: "unfiled" })} aria-current={view.kind === "unfiled" ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", view.kind === "unfiled" ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+          <ViewLink nav={nav} to={{ kind: "unfiled" }} aria-current={view.kind === "unfiled" ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", view.kind === "unfiled" ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
             {tabs.length ? `Unfiled (${unfiled})` : "Files"}
-          </Link>
+          </ViewLink>
         ) : null}
         <NameDialog
           title="New top-level folder"
@@ -201,9 +355,9 @@ export function LibraryBrowser({
           onSave={(name) => createFolderAction(subAccountId, { parentId: null, name })}
           onDone={() => router.refresh()}
         />
-        <Link href={href(view.kind === "archived" ? null : { kind: "archived" })} className="ml-auto inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted hover:bg-surface-muted hover:text-ink">
+        <ViewLink nav={nav} to={view.kind === "archived" ? null : { kind: "archived" }} className="ml-auto inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted hover:bg-surface-muted hover:text-ink">
           <Archive className="size-4" /> {view.kind === "archived" ? "Back to the Library" : "Archived"}
-        </Link>
+        </ViewLink>
       </nav>
 
       <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
@@ -211,10 +365,10 @@ export function LibraryBrowser({
         <aside aria-label="Folders in this tab" className="hidden md:block">
           {tab ? (
             <ul className="space-y-0.5 text-sm">
-              <TreeNode folder={tab} folders={folders} currentId={currentId} trail={trail.map((f) => f.id)} href={(id) => href({ kind: "folder", id })} depth={0} />
+              <TreeNode key={tab.id} folder={tab} folders={folders} currentId={currentId} trail={trail.map((f) => f.id)} nav={nav} depth={0} />
               {responsesTabId && tab.id === responsesTabId ? (
                 <li>
-                  <Link href={href({ kind: "responses" })} aria-current={view.kind === "responses" ? "page" : undefined} className={cn("flex items-center gap-1.5 rounded-md py-1 pr-2 pl-6", view.kind === "responses" ? "bg-brand-soft font-medium text-brand" : "text-muted hover:bg-surface-muted hover:text-ink")}>
+                  <Link href={libraryHref(base, { kind: "responses" })} aria-current={view.kind === "responses" ? "page" : undefined} className={cn("flex items-center gap-1.5 rounded-md py-1 pr-2 pl-6", view.kind === "responses" ? "bg-brand-soft font-medium text-brand" : "text-muted hover:bg-surface-muted hover:text-ink")}>
                     <ClipboardList className="size-4 shrink-0" aria-hidden /> Onboarding responses
                   </Link>
                 </li>
@@ -232,9 +386,9 @@ export function LibraryBrowser({
                 trail.map((f, i) => (
                   <span key={f.id} className="flex items-center gap-1">
                     {i ? <ChevronRight className="size-3.5 text-subtle" aria-hidden /> : null}
-                    <Link href={href({ kind: "folder", id: f.id })} aria-current={i === trail.length - 1 ? "page" : undefined} className={cn("rounded-md px-1.5 py-0.5 hover:bg-surface-muted", i === trail.length - 1 ? "font-semibold text-ink" : "text-muted")}>
+                    <ViewLink nav={nav} to={{ kind: "folder", id: f.id }} aria-current={i === trail.length - 1 ? "page" : undefined} className={cn("rounded-md px-1.5 py-0.5 hover:bg-surface-muted", i === trail.length - 1 ? "font-semibold text-ink" : "text-muted")}>
                       {f.name}
-                    </Link>
+                    </ViewLink>
                     {i === trail.length - 1 && f.systemKey ? <Lock className="size-3.5 text-subtle" aria-label="A fixed folder from the agency" /> : null}
                   </span>
                 ))
@@ -290,7 +444,14 @@ export function LibraryBrowser({
               onDrop={onDrop}
               className={cn("min-h-64 rounded-xl border-2 border-dashed p-3 transition-colors", dragging ? "border-brand bg-brand-soft/40" : "border-transparent")}
             >
-              {!subfolders.length && !files.length ? (
+              {loadError && loading ? (
+                <EmptyState icon={FolderOpen} title="The files didn't load">
+                  {loadError}{" "}
+                  <button type="button" className="font-medium text-brand hover:underline" onClick={() => (setLoadError(null), void load(view))}>
+                    Try again
+                  </button>
+                </EmptyState>
+              ) : !loading && !subfolders.length && !files.length ? (
                 <EmptyState icon={view.kind === "archived" ? Archive : FolderOpen} title={view.kind === "archived" ? "Nothing archived" : "Nothing here yet"}>
                   {canUpload ? "Drop files here or press Upload: images, MP4 / MOV videos, PDF, Word, PowerPoint and Excel files." : null}
                 </EmptyState>
@@ -303,15 +464,22 @@ export function LibraryBrowser({
                         {subfolders.map((f) => (
                           <li key={f.id} className={cn("group flex items-center gap-2 bg-surface px-3 py-2.5", layout === "grid" && "rounded-xl border border-line hover:border-line-strong", f.hidden && "opacity-60")}>
                             <Folder className="size-5 shrink-0 fill-brand-soft text-brand" aria-hidden />
-                            <Link href={href({ kind: "folder", id: f.id })} className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                            <ViewLink nav={nav} to={{ kind: "folder", id: f.id }} className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
                               {f.name}
-                            </Link>
+                            </ViewLink>
                             {f.systemKey ? <Lock className="size-3.5 shrink-0 text-subtle" aria-label="A fixed folder from the agency" /> : null}
                             <FolderMenu subAccountId={subAccountId} item={f} folders={folders} agency={agency} run={run} onDone={() => router.refresh()} />
                           </li>
                         ))}
                       </ul>
                     </section>
+                  ) : null}
+                  {loading ? (
+                    <div data-testid="library-loading" aria-busy="true" aria-label="Loading files" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                      {Array.from({ length: 10 }, (_, i) => (
+                        <div key={i} className="aspect-square animate-pulse rounded-xl bg-surface-muted" />
+                      ))}
+                    </div>
                   ) : null}
                   {files.length ? (
                     <section aria-label="Files">
@@ -329,6 +497,13 @@ export function LibraryBrowser({
                           ))}
                         </ul>
                       )}
+                      {current?.next ? (
+                        <div className="mt-4 flex justify-center">
+                          <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
+                            {loadingMore ? "Loading…" : "Load more files"}
+                          </Button>
+                        </div>
+                      ) : null}
                     </section>
                   ) : null}
                 </>
@@ -343,9 +518,16 @@ export function LibraryBrowser({
   );
 }
 
-function TreeNode({ folder, folders, currentId, trail, href, depth }: { folder: LibraryFolder; folders: LibraryFolder[]; currentId: string | null; trail: string[]; href: (id: string) => string; depth: number }) {
+function TreeNode({ folder, folders, currentId, trail, nav, depth }: { folder: LibraryFolder; folders: LibraryFolder[]; currentId: string | null; trail: string[]; nav: Nav; depth: number }) {
   const kids = childFolders(folders, folder.id);
   const [open, setOpen] = useState(depth === 0 || trail.includes(folder.id));
+  // Opening a folder deeper down (from the right side) opens its parents here.
+  const trailKey = trail.join("/");
+  const [seenTrail, setSeenTrail] = useState(trailKey);
+  if (seenTrail !== trailKey) {
+    setSeenTrail(trailKey);
+    if (trail.includes(folder.id) && !open) setOpen(true);
+  }
   const active = currentId === folder.id;
   return (
     <li>
@@ -357,15 +539,15 @@ function TreeNode({ folder, folders, currentId, trail, href, depth }: { folder: 
         ) : (
           <span className="w-[1.125rem]" />
         )}
-        <Link href={href(folder.id)} aria-current={active ? "page" : undefined} className={cn("flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1", active ? "bg-brand-soft font-medium text-brand" : "text-ink hover:bg-surface-muted", folder.hidden && "opacity-60")}>
+        <ViewLink nav={nav} to={{ kind: "folder", id: folder.id }} aria-current={active ? "page" : undefined} className={cn("flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1", active ? "bg-brand-soft font-medium text-brand" : "text-ink hover:bg-surface-muted", folder.hidden && "opacity-60")}>
           {active || open ? <FolderOpen className="size-4 shrink-0" aria-hidden /> : <Folder className="size-4 shrink-0" aria-hidden />}
           <span className="truncate">{folder.name}</span>
-        </Link>
+        </ViewLink>
       </div>
       {open && kids.length ? (
         <ul className="space-y-0.5">
           {kids.map((k) => (
-            <TreeNode key={k.id} folder={k} folders={folders} currentId={currentId} trail={trail} href={href} depth={depth + 1} />
+            <TreeNode key={k.id} folder={k} folders={folders} currentId={currentId} trail={trail} nav={nav} depth={depth + 1} />
           ))}
         </ul>
       ) : null}
@@ -456,7 +638,7 @@ function FolderMenu({ subAccountId, item, folders, agency, run, onDone }: { subA
 function Thumb({ item, className }: { item: LibraryFile; className?: string }) {
   if (item.mime.startsWith("image/") && item.url)
     // eslint-disable-next-line @next/next/no-img-element -- public library files
-    return <img src={item.url} alt="" loading="lazy" className={cn("bg-surface-muted object-contain", className)} />;
+    return <img src={thumbUrl(item.url)} alt="" loading="lazy" decoding="async" width={item.width ?? undefined} height={item.height ?? undefined} className={cn("bg-surface-muted object-contain", className)} />;
   const Icon = item.mime.startsWith("video/") ? FileVideo : FileText;
   return (
     <span className={cn("flex flex-col items-center justify-center gap-1 bg-surface-muted text-muted", className)}>

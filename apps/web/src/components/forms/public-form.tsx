@@ -3,12 +3,15 @@
 import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
 import type { FormField, FormLayout } from "@asr/core/form-schema";
 import type { PopupHeader } from "@asr/core/popup-header";
-import { formButtonStyle, formThemeCss, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme, type FormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme";
+import { googleFontFamily, googleFontHref } from "@asr/core/fonts";
+import { FormFontLinks } from "./font-links";
+import type { FormTheme } from "@asr/core/form-theme";
+import { formButtonStyle, formThemeCss, hasFormTheme, resolveFormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme-look";
 import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
-import { getCountryCallingCode, normalizePhone, type CountryCode } from "@asr/core/phone";
+import { getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking, firePixelEvent, sendFormEvent } from "@/lib/tracker-client";
+import { browserTracking, firePixelEvent, parentReferrer, sendFormEvent, syncParentTracking } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
@@ -17,7 +20,7 @@ export type PublicFormData = {
   id: string;
   fields: FormField[];
   /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string; theme?: Partial<FormTheme>; popup?: PopupHeader };
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string; theme?: Partial<FormTheme>; popup?: PopupHeader; phoneCountry?: string | null };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
@@ -33,11 +36,17 @@ type AfterTap = (fn: () => void) => void;
 const AfterTapContext = createContext<AfterTap>((fn) => fn());
 const TAP_WINDOW_MS = 800;
 
-/** The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). */
-function captureMeta(): Record<string, string> {
+/**
+ * The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). In a forms.js pop-up
+ * or embed the page is the one around the form (`parentPage`), not the frame's own address, and the referrer is that
+ * page's (sent by the page; inside the frame document.referrer is the page itself, so it's never used there).
+ */
+function captureMeta(parentPage?: string, parentRef?: string): Record<string, string> {
   if (typeof window === "undefined") return {};
-  const meta: Record<string, string> = { page: window.location.href.slice(0, 300) };
-  if (document.referrer) meta.referrer = document.referrer.slice(0, 300);
+  const meta: Record<string, string> = { page: (parentPage || window.location.href).slice(0, 300) };
+  if (parentPage) {
+    if (parentRef) meta.referrer = parentRef.slice(0, 300);
+  } else if (document.referrer) meta.referrer = document.referrer.slice(0, 300);
   return meta;
 }
 
@@ -68,7 +77,10 @@ export function PublicForm({
   theme?: ResolvedFormTheme | null;
 }) {
   // Phone fields default to the visitor's country (from the hosting header), else India.
-  const [country, setCountry] = useVisitorCountry(defaultCountry, !preview && form.fields.some((f) => f.kind === "phone"));
+  // (or the form's / client account's country when the page passes one: docs/FORMS.md "Phone country").
+  const fontLinks = useContext(FormFontLinks);
+  const formCountry = isCountryCode(form.settings.phoneCountry) ? (form.settings.phoneCountry!.toUpperCase() as CountryCode) : undefined;
+  const [country, setCountry] = useVisitorCountry(defaultCountry ?? formCountry, !preview && form.fields.some((f) => f.kind === "phone"));
   const [values, setValues] = useState<FormValues>(() => {
     const init: FormValues = {};
     if (typeof window !== "undefined") {
@@ -166,9 +178,11 @@ export function PublicForm({
   // The form's theme (docs/FORMS.md "Design") comes first so the custom CSS can still change anything.
   const look = themeOverride !== undefined ? themeOverride : hasFormTheme(form.settings.theme) ? resolveFormTheme(form.settings.theme, primary, pageLook) : null;
   const fontFamily = googleFontFamily(look?.font);
+  const headingFamily = googleFontFamily(look?.headingFont);
   const css = (
     <>
-      {fontFamily ? <link rel="stylesheet" href={googleFontHref(fontFamily)} /> : null}
+      {fontLinks && fontFamily ? <link rel="stylesheet" href={googleFontHref(fontFamily)} /> : null}
+      {fontLinks && headingFamily && headingFamily !== fontFamily ? <link rel="stylesheet" href={googleFontHref(headingFamily)} /> : null}
       {look ? <style data-asr-form-theme={form.id} dangerouslySetInnerHTML={{ __html: formThemeCss(form.id, look) }} /> : null}
       {form.settings.customCss ? <style data-asr-form-css={form.id} dangerouslySetInnerHTML={{ __html: safeFormCss(form.settings.customCss) }} /> : null}
     </>
@@ -192,11 +206,13 @@ export function PublicForm({
     try {
       if (!(await checkStep())) return;
       const hp = (new FormData(formEl).get("company_website") as string) ?? "";
+      // In a pop-up or embed, the page's tracking as it is now (not as it was when the frame loaded).
+      if (parent) await syncParentTracking();
       const tracking = browserTracking();
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ values, meta: captureMeta(), tracking, hp }),
+        body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined, parent ? parentReferrer() : undefined), tracking, hp }),
       });
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {

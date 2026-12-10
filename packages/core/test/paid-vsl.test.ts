@@ -129,7 +129,9 @@ describe("updatePaidVsl", () => {
     expect(o.landing?.hero).toMatchObject({ heading: "Get more clients", ctaLabel: "Watch for ₹149" });
     expect(o.landing?.popup).toMatchObject({ heading: "One small step" });
     expect(o.form?.submitLabel).toBe("Pay ₹149 and watch");
-    expect(o.watch?.player).toMatchObject({ unlockMinutes: 1, effectiveUnlockMinutes: 1, ctaLabel: "Book my call", lockedText: "Buy first" });
+    // The player's minutes are the funnel's "Book your call" setting (one source of truth): the section keeps none.
+    expect(o.settings).toMatchObject({ bookAfterMinutes: 1 });
+    expect(o.watch?.player).toMatchObject({ unlockMinutes: null, effectiveUnlockMinutes: 1, ctaLabel: "Book my call", lockedText: "Buy first" });
     expect(o.pipeline?.stages.find((s) => s.key === "watched")?.name).toBe("Watched VSL");
   });
 
@@ -144,9 +146,10 @@ describe("updatePaidVsl", () => {
     const p3 = (await as((tx) => getFunnel(tx, sub3, f3.id)))!.assets.productId;
     await t.admin.insert(paymentAccounts).values({ agencyId, subAccountId: sub3, provider: "stripe", publicKey: "pk_test_x", encryptedSecret: "x", keyHint: "…x" });
     expect(await as((tx) => funnelGatewayWarning(tx, sub3, p3))).toBe("The checkout uses Razorpay, which isn't connected. Pick a connected gateway in the funnel settings, or connect Razorpay (Payments → Connect), before going live.");
-    // Publishing still goes live, with the warning.
+    // Publishing moves the funnel's product to the gateway that is connected, so nothing is left to warn about.
     const published = await as((tx) => publishFunnel(tx, sub3, f3.id, { allowPlaceholders: true }));
-    expect(published.warning).toContain("isn't connected");
+    expect(published.warning).toBeNull();
+    expect(await as((tx) => funnelGateway(tx, sub3, p3))).toEqual({ provider: "stripe", connected: ["stripe"] });
     expect((await as((tx) => getFunnel(tx, sub3, f3.id)))!.status).toBe("published");
     await as((tx) => updatePaidVsl(tx, { agencyId, subAccountId: sub3, userId: owner }, f3.id, { gateway: "stripe" }));
     expect(await as((tx) => funnelGatewayWarning(tx, sub3, p3))).toBeNull();
@@ -177,7 +180,7 @@ describe("updatePaidVsl", () => {
     await as((tx) => updatePaidVsl(tx, scope(), funnelId, { bookAfterMinutes: 3 }));
     const o = await as((tx) => paidVslOverview(tx, subAccountId, funnelId));
     expect(o.settings).toMatchObject({ videoUrl: "https://vimeo.com/42", whatsappChannel: "none", bookAfterMinutes: 3 });
-    await as((tx) => updatePaidVsl(tx, scope(), funnelId, { whatsappChannel: "qr", bookAfterMinutes: 2 }));
+    await as((tx) => updatePaidVsl(tx, scope(), funnelId, { whatsappChannel: "qr", bookAfterMinutes: 1 }));
   });
 
   it("qualifying questions need a calendar; with one, the calendar gets them and the booking page shows it", async () => {

@@ -38,7 +38,7 @@ export function VslWatchBlock({ url, access, editing, lockedText, button }: { ur
   }
   if (!access) {
     return (
-      <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl bg-black/90 p-6 text-center text-white">
+      <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-[var(--card-r,1rem)] bg-black/90 p-6 text-center text-white">
         <Lock className="size-8 opacity-80" />
         <p className="max-w-md text-base">{lockedText || "This video is for people who registered."}</p>
       </div>
@@ -122,12 +122,12 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
   const yt = youtubeId(url);
   const embed = yt ? null : videoEmbed(url);
   let player: ReactNode;
-  if (yt) player = <WrappedPlayer url={url} mode="locked" startAt={access.position} onPlayingChange={onPlaying} onProgress={onPosition} startLabel={access.firstName ? `Welcome, ${access.firstName}! Press play` : "Press play"} className="rounded-2xl shadow-xl" />;
+  if (yt) player = <WrappedPlayer url={url} mode="locked" startAt={access.position} onPlayingChange={onPlaying} onProgress={onPosition} startLabel={access.firstName ? `Welcome, ${access.firstName}! Press play` : "Press play"} className="rounded-[var(--card-r,1rem)] shadow-xl" />;
   else if (embed?.kind === "iframe" && embed.provider === "Vimeo") player = <VimeoLocked src={embed.src} startAt={access.position} onPlaying={onPlaying} onPosition={onPosition} />;
   else if (embed?.kind === "video") player = <FileLocked src={embed.src} startAt={access.position} onPlaying={onPlaying} onPosition={onPosition} />;
   else
     player = (
-      <div className="flex aspect-video w-full items-center justify-center rounded-2xl bg-black p-6 text-center text-white/80">
+      <div className="flex aspect-video w-full items-center justify-center rounded-[var(--card-r,1rem)] bg-black p-6 text-center text-white/80">
         <PlayCircle className="mr-2 size-6" /> {url ? "This video link can't be locked. Use a YouTube, Vimeo or .mp4 link." : "The video isn't added yet."}
       </div>
     );
@@ -167,7 +167,7 @@ type LockedProps = { src: string; startAt: number; onPlaying: (p: boolean) => vo
 
 function Shield({ playing, started, onToggle, children }: { playing: boolean; started: boolean; onToggle: () => void; children: ReactNode }) {
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-xl select-none" onContextMenu={(e) => e.preventDefault()}>
+    <div className="relative aspect-video w-full overflow-hidden rounded-[var(--card-r,1rem)] bg-black shadow-xl select-none" onContextMenu={(e) => e.preventDefault()}>
       {children}
       <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={onToggle} className="group absolute inset-0 z-10 flex cursor-pointer items-center justify-center">
         {!playing ? (

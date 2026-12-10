@@ -1,4 +1,4 @@
-import { DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
+import { countryFromTimeZone, DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { formSubmissions, forms, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -32,7 +32,7 @@ import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 import { answerText, signaturePath } from "./form-signature";
-import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
+import { cleanPageUrl, cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
 import { accountTimeZones } from "./custom-values";
@@ -238,6 +238,16 @@ export async function getPublicForm(tx: UserTx, formId: string): Promise<PublicF
 }
 
 /** Several public forms in one query (the same function per id); ids that aren't a live form are left out. */
+/**
+ * The country a client account's phone fields start on when a form doesn't set its own (docs/FORMS.md "Phone
+ * country"): from the account's time zone (Asia/Kolkata → India). Null when the zone names no country. `run` is
+ * withService (app.account_time_zones).
+ */
+export async function accountPhoneCountry(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, subAccountId: string): Promise<CountryCode | null> {
+  const tz = (await accountTimeZones(run, [subAccountId]).catch(() => new Map<string, string>())).get(subAccountId);
+  return countryFromTimeZone(tz);
+}
+
 export async function getPublicForms(tx: UserTx, formIds: string[]): Promise<PublicForm[]> {
   const ids = [...new Set(formIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
   if (ids.length === 0) return [];
@@ -454,25 +464,28 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   const cleanMeta: Record<string, string> = Object.fromEntries(
     Object.entries(meta)
       .filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && !k.startsWith("survey_") && typeof v === "string")
-      .map(([k, v]) => [k, v.slice(0, 300)])
+      // forms.js's internal parameters (asr_trk, asr_style…) never stay on a stored address.
+      .map(([k, v]) => [k, (((k === "page" || k === "referrer") && cleanPageUrl(v)) || v).slice(0, 300)])
       .slice(0, 15),
   );
   if (score !== null) cleanMeta.survey_score = String(Math.max(-9999999, Math.min(9999999, score)));
   if (outcomeIndex !== null) cleanMeta.survey_outcome = String(outcomeIndex);
-  await tx.execute(
-    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb)`,
+  const [saved] = await tx.execute<{ id: string | null }>(
+    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb) as id`,
   );
+  // The contact the response went to: only for the server (the checkout hand-off), never sent to the browser.
+  const contactId = saved?.id ?? null;
   if (disqualified) {
     const d = form.settings.disqualify;
-    return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null };
+    return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null, contactId };
   }
   if (score !== null) {
     const label = outcome?.label ?? "";
     // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
     const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
-    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null, score, outcome: outcome?.label ?? null };
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null, score, outcome: outcome?.label ?? null, contactId };
   }
-  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null };
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null, contactId };
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);

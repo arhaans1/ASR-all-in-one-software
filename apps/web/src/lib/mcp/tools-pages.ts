@@ -1,4 +1,5 @@
 import "server-only";
+import { purgeAccountPages } from "@/lib/public-cache";
 import {
   addPopupForm,
   duplicateFunnel,
@@ -23,6 +24,10 @@ import {
   getFunnel,
   getForm,
   getPage,
+  pagePreviewPath,
+  pagePreviewToken,
+  PREVIEW_LINK_DEFAULT_HOURS,
+  PREVIEW_LINK_MAX_HOURS,
   cleanPopupImage,
   copyFunnelToAccount,
   copySectionToPage,
@@ -36,8 +41,10 @@ import {
   renameFunnelStep,
   setFunnelStepPath,
   setFunnelStepUrl,
+  replaceFunnelStepPage,
   publishFunnelStepPage,
   publishFunnel,
+  funnelGatewayWarning,
   publishPage,
   saveFunnelSettings,
   setFunnelChecklistItem,
@@ -68,6 +75,7 @@ import {
 import { requireModuleAccess } from "./access";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
+import type { UserTx } from "@asr/db";
 
 /** The AI page shape, plus the optional heading / body fonts (docs/FUNNELS.md "Page fonts"). */
 const pageBody = aiPageSchema.omit({ title: true }).extend({ theme: storedThemeSchema });
@@ -438,18 +446,20 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool("unpublish_page", "Take a live page offline (its draft is kept). Only when the user asks.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
     const a = await ctx.account(sub_account_id);
-    return ctx.as(async (tx) => {
+    const result = await ctx.as(async (tx) => {
       const page = await getPage(tx, a.scope.subAccountId, page_id);
       if (!page) throw new UserFacingError("No page with that id.");
       await unpublishPage(tx, a.scope.subAccountId, page_id);
       if (canManage(a.level)) await syncPageFunnels(tx, a.scope.subAccountId, page_id);
       return { ok: true };
     });
+    purgeAccountPages(a.scope.subAccountId);
+    return result;
   });
 
   tool("publish_page", "Make the page's current draft live. Only when the user asks.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
     const a = await ctx.account(sub_account_id);
-    return ctx.as(async (tx) => {
+    const result = await ctx.as(async (tx) => {
       const page = await getPage(tx, a.scope.subAccountId, page_id);
       if (!page) throw new UserFacingError("No page with that id.");
       await publishPage(tx, a.scope.subAccountId, page_id);
@@ -457,6 +467,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       if (canManage(a.level)) await syncPageFunnels(tx, a.scope.subAccountId, page_id);
       return { ok: true, liveUrl: urls(a.scope.subAccountId).live(page.slug), domainUrls: await domainUrls(tx, a.scope.subAccountId, page_id, page.slug) };
     });
+    purgeAccountPages(a.scope.subAccountId);
+    return result;
   });
 
   const funnelUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/funnels/${id}`;
@@ -571,11 +583,15 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     { readOnly: true },
   );
 
-  tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist.", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
+  tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist. paymentWarning is set when its checkout can't take payments yet (no payment gateway connected, or not the product's).", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
     const a = await ctx.account(sub_account_id);
-    const f = await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, funnel_id));
+    const [f, paymentWarning] = await ctx.as(async (tx) => {
+      const f = await getFunnel(tx, a.scope.subAccountId, funnel_id);
+      return [f, f ? await funnelGatewayWarning(tx, a.scope.subAccountId, f.assets.productId || f.settings.offerProductId).catch(() => null) : null] as const;
+    });
     if (!f) throw new UserFacingError("No funnel with that id.");
     return {
+      paymentWarning,
       id: f.id,
       name: f.name,
       type: f.type,
@@ -591,6 +607,49 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       url: funnelUrl(a.scope.subAccountId, f.id),
     };
   }, { readOnly: true });
+
+  tool(
+    "get_preview_link",
+    "A signed link that opens a page's saved draft without signing in or paying (docs/FUNNELS.md \"Preview links\"): drafts, and funnel steps locked for visitors, e.g. a Paid VSL watch page (its video plays here and the Book button unlocks after the funnel's book_after_minutes, nothing is saved). Give page_id, or funnel_id with step (the step's key such as watch / booking, its name or its id). Works for section pages and website (HTML) pages. The link expires after expires_hours (default 24, at most 168). A checkout step returns its checkout link (already public). Anyone with the link can see the draft until it expires: share it only with people who should.",
+    {
+      ...subArg,
+      page_id: z.uuid().optional(),
+      funnel_id: z.uuid().optional(),
+      step: z.string().min(1).max(120).optional().describe("With funnel_id: the step's key (landing, sales, watch, booking, confirmation, …), name or id"),
+      expires_hours: z.number().int().min(1).max(PREVIEW_LINK_MAX_HOURS).optional().describe(`Hours the link works (default ${PREVIEW_LINK_DEFAULT_HOURS})`),
+    },
+    async ({ sub_account_id, page_id, funnel_id, step, expires_hours }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const sub = a.scope.subAccountId;
+      let pageId = page_id ?? null;
+      if (!pageId) {
+        if (!funnel_id || !step) throw new UserFacingError("Give page_id, or funnel_id with step.");
+        const f = await ctx.as((tx) => getFunnel(tx, sub, funnel_id));
+        if (!f) throw new UserFacingError("No funnel with that id.");
+        const want = step.trim().toLowerCase();
+        const s = f.steps.find((x) => x.id === want || x.key.toLowerCase() === want) ?? f.steps.find((x) => x.name.trim().toLowerCase() === want);
+        if (!s) throw new UserFacingError(`No step "${step}" in this funnel. Its steps: ${f.steps.map((x) => x.key).join(", ")}.`);
+        if (!s.pageId) {
+          const productId = f.assets.productId || f.settings.offerProductId;
+          if (s.kind === "checkout" && productId) return { kind: "checkout", step: s.key, url: `${ctx.origin}/pay/${productId}`, note: "The checkout is public: no preview link is needed." };
+          throw new UserFacingError("That step has no page to preview.");
+        }
+        pageId = s.pageId;
+      }
+      // Read as the person (RLS): only pages they can see get a link.
+      const page = await ctx.as((tx) => getPage(tx, sub, pageId!));
+      if (!page) throw new UserFacingError("No page with that id.");
+      const { token, expiresAt } = pagePreviewToken(page.id, expires_hours ?? PREVIEW_LINK_DEFAULT_HOURS);
+      return {
+        kind: page.content.html !== undefined ? "html" : "sections",
+        page: { id: page.id, title: page.title, published: page.publishedAt !== null },
+        url: `${ctx.origin}${pagePreviewPath(sub, page.id, token)}`,
+        expiresAt: expiresAt.toISOString(),
+      };
+    },
+    { readOnly: true },
+  );
 
   tool(
     "update_funnel",
@@ -624,7 +683,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => {
+      const result = await ctx.as(async (tx) => {
         const warning = published ? (await publishFunnel(tx, sub, funnel_id, { allowPlaceholders: !!allow_placeholders }))?.warning : null;
         if (!published) await unpublishFunnel(tx, sub, funnel_id);
         const f = (await getFunnel(tx, sub, funnel_id))!;
@@ -636,12 +695,39 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           ...(warning ? { warning } : {}),
         };
       });
+      purgeAccountPages(sub);
+      return result;
     },
   );
 
+  /** Theme token arguments (docs/FUNNELS.md "Funnel theme"): snake_case in MCP, null clears one. */
+  const tokenArgs = {
+    background: z.string().nullable().optional().describe("Page background, #rrggbb"),
+    surface: z.string().nullable().optional().describe("Cards, the booking box and the pop-up form's box, #rrggbb"),
+    text_color: z.string().nullable().optional().describe("Body text, #rrggbb"),
+    heading_color: z.string().nullable().optional().describe("Headings, #rrggbb"),
+    muted_color: z.string().nullable().optional().describe("Secondary text, #rrggbb"),
+    border_color: z.string().nullable().optional().describe("Lines and input borders, #rrggbb"),
+    accent_2: z.string().nullable().optional().describe("Gradient partner of primary_color: buttons become a gradient from primary_color to this, #rrggbb"),
+    button_text: z.string().nullable().optional().describe("Text on buttons, #rrggbb"),
+    radius: z.number().int().min(0).max(40).nullable().optional().describe("Corner radius of cards and boxes in px"),
+    button_radius: z.number().int().min(0).max(40).nullable().optional().describe("Corner radius of buttons and inputs in px (40 = pill)"),
+  };
+  type TokenArgs = { [K in keyof typeof tokenArgs]?: string | number | null };
+  const TOKEN_KEYS: Record<keyof typeof tokenArgs, string> = { background: "background", surface: "surface", text_color: "text", heading_color: "heading", muted_color: "muted", border_color: "border", accent_2: "accent2", button_text: "buttonText", radius: "radius", button_radius: "buttonRadius" };
+  const tokenPatch = (args: TokenArgs): Record<string, unknown> | undefined => {
+    const out: Record<string, unknown> = {};
+    for (const [k, key] of Object.entries(TOKEN_KEYS)) if (args[k as keyof TokenArgs] !== undefined) out[key] = args[k as keyof TokenArgs];
+    return Object.keys(out).length ? out : undefined;
+  };
+  const lookReply = async (tx: UserTx, sub: string, funnelId: string) => {
+    const look = await getFunnelLook(tx, sub, funnelId);
+    return { look: look.theme, sectionPages: look.sectionPages, htmlPages: look.htmlPages, forms: look.forms, url: funnelUrl(sub, funnelId) };
+  };
+
   tool(
     "set_funnel_look",
-    'Set the look of every section page in a funnel at once (admins): brand colour (#rrggbb), style (light or dark), font (sans = Modern, serif = Classic) and Google fonts for headings and text (heading_font, body_font; null or "" back to the default). Omitted fields are kept on each page. Changes the drafts; publish_funnel makes them live. Website (HTML) pages keep their own look. Call with no fields to read the current look (the first page\'s).',
+    'Set the look of every section page in a funnel at once (admins): brand colour (#rrggbb), style (light or dark), font (sans = Modern, serif = Classic), Google fonts for headings and text (heading_font, body_font; null or "" back to the default), and theme tokens to match a design such as the client\'s own HTML landing page: background, surface (cards, booking box, pop-up box), text_color, heading_color, muted_color, border_color, accent_2 (buttons become a gradient from primary_color to it), button_text, radius and button_radius (px). A token set to null is cleared; clear_tokens removes them all. The watch, booking and thank-you pages, the booking calendar on them and the funnel\'s forms (their pop-ups too, on HTML pages as well) take the look; apply_to_forms: false leaves the forms alone. Omitted fields are kept. Changes the drafts; publish_funnel makes them live. Website (HTML) pages keep their own design. Call with no fields to read the current look (or use get_funnel_look).',
     {
       ...subArg,
       funnel_id: z.uuid(),
@@ -650,23 +736,37 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       font: z.enum(["sans", "serif"]).optional(),
       heading_font: z.string().max(40).nullable().optional(),
       body_font: z.string().max(40).nullable().optional(),
+      ...tokenArgs,
+      clear_tokens: z.boolean().optional().describe("Remove every theme token from the funnel's pages"),
+      apply_to_forms: z.boolean().optional().describe("Also give the funnel's forms this look (default true)"),
     },
-    async ({ sub_account_id, funnel_id, primary_color, style, font, heading_font, body_font }) => {
+    async ({ sub_account_id, funnel_id, primary_color, style, font, heading_font, body_font, clear_tokens, apply_to_forms, ...rest }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
+      const tokens = clear_tokens ? null : tokenPatch(rest);
       return ctx.as(async (tx) => {
-        const changing = [primary_color, style, font, heading_font, body_font].some((v) => v !== undefined);
-        const result = changing ? await setFunnelLook(tx, sub, funnel_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font }) : null;
-        const look = await getFunnelLook(tx, sub, funnel_id);
-        return { ...(result ? { updatedPages: result.updated, skippedHtmlPages: result.skipped } : {}), look: look.theme, sectionPages: look.sectionPages, htmlPages: look.htmlPages, url: funnelUrl(sub, funnel_id) };
+        const changing = [primary_color, style, font, heading_font, body_font, tokens].some((v) => v !== undefined);
+        const result = changing ? await setFunnelLook(tx, sub, funnel_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font, tokens, forms: apply_to_forms }) : null;
+        return { ...(result ? { updatedPages: result.updated, skippedHtmlPages: result.skipped, updatedForms: result.forms } : {}), ...(await lookReply(tx, sub, funnel_id)) };
       });
     },
   );
 
   tool(
+    "get_funnel_look",
+    "A funnel's look: brand colour, light / dark, fonts and theme tokens (background, surface, text, heading, muted, border, accent2, buttonText, radius, buttonRadius), from its first section page, with how many section pages, HTML pages and forms share it. set_funnel_look changes it.",
+    { ...subArg, funnel_id: z.uuid() },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as((tx) => lookReply(tx, sub, funnel_id));
+    },
+  );
+
+  tool(
     "update_funnel_step",
-    "Change one funnel step (admins): rename it, change a page step's web address (the old address keeps working with a 308 redirect, and the funnel's forms follow), set a link or checkout step's link (https:// or a {{funnel.*}} field such as {{funnel.offer_link}}), or move it (position 1 = first). Forms always send people to the next step after their page. Step ids come from get_funnel.",
+    "Change one funnel step (admins): rename it, change a page step's web address (the old address keeps working with a 308 redirect, and the funnel's forms follow), set a link or checkout step's link (https:// or a {{funnel.*}} field such as {{funnel.offer_link}}), move it (position 1 = first), or put another page of the account on a page step with page_id (e.g. a website (HTML) page from create_website_page as the landing step: the step keeps its role, and with keep_address (default) the page takes over the step's web address and domain home page, the old page moving to <address>-old). The reply lists the funnel forms the old page showed; on an HTML page, buttons with data-asr-popup=\"<form id>\" open that form as a pop-up in the funnel's look (set_funnel_look) and send people to the next step. Forms always send people to the next step after their page. Step ids come from get_funnel.",
     {
       ...subArg,
       funnel_id: z.uuid(),
@@ -675,23 +775,40 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       path: z.string().min(1).max(64).optional().describe("Page steps: the new web address, e.g. thank-you (lowercase letters, numbers and dashes)"),
       url: z.string().min(1).max(2000).optional().describe("Link and checkout steps: https://… or {{funnel.offer_link}}"),
       position: z.number().int().min(1).optional().describe("Move the step to this position (1 = first)"),
+      page_id: z.uuid().optional().describe("Page steps: show this page of the account instead (list_pages); it can't be another funnel's step"),
+      keep_address: z.boolean().optional().describe("With page_id: the new page takes over the step's web address and domain home page (default true)"),
     },
-    async ({ sub_account_id, funnel_id, step_id, name, path, url, position }) => {
+    async ({ sub_account_id, funnel_id, step_id, name, path, url, position, page_id, keep_address }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
-      if (name === undefined && path === undefined && url === undefined && position === undefined) throw new UserFacingError("Pass at least one of name, path, url or position.");
+      if (name === undefined && path === undefined && url === undefined && position === undefined && page_id === undefined) throw new UserFacingError("Pass at least one of name, path, url, position or page_id.");
       const sub = a.scope.subAccountId;
       let previousPath: string | undefined;
+      let replaced: Awaited<ReturnType<typeof replaceFunnelStepPage>> | undefined;
       await ctx.as(async (tx) => {
+        if (page_id !== undefined) replaced = await replaceFunnelStepPage(tx, sub, funnel_id, step_id, page_id, { keepAddress: keep_address });
         if (name !== undefined) await renameFunnelStep(tx, sub, funnel_id, step_id, name);
         if (path !== undefined) previousPath = (await setFunnelStepPath(tx, sub, funnel_id, step_id, path)).previous;
         if (url !== undefined) await setFunnelStepUrl(tx, sub, funnel_id, step_id, url);
         if (position !== undefined) await moveFunnelStep(tx, sub, funnel_id, step_id, position - 1);
       });
+      // A new address or page is live at once, and the old address redirects (docs/FUNNELS.md "Speed").
+      if (path !== undefined || page_id !== undefined) purgeAccountPages(sub);
       const f = await ctx.as((tx) => getFunnel(tx, sub, funnel_id));
       return {
         steps: f?.steps.map((s, i) => ({ position: i + 1, id: s.id, name: s.name, kind: s.kind, slug: s.slug, url: s.url, liveUrl: s.slug ? urls(sub).live(s.slug) : null })),
         ...(previousPath ? { redirect: `${urls(sub).live(previousPath)} now sends visitors to the new address (308).` } : {}),
+        ...(replaced
+          ? {
+              replaced: {
+                pageId: replaced.pageId,
+                slug: replaced.slug,
+                previousPageId: replaced.previousPageId,
+                previousSlug: replaced.previousSlug,
+                forms: replaced.forms.map((f) => ({ ...f, ...(f.shownOnNewPage ? {} : { hint: `Add data-asr-popup="${f.formId}" to the new page's buttons to open this form as a pop-up.` }) })),
+              },
+            }
+          : {}),
         url: funnelUrl(sub, funnel_id),
       };
     },
@@ -766,6 +883,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         if (position === 1 && f.steps.length) await moveFunnelStep(tx, sub, funnel_id, added.id, 0);
         if (publish && added.pageId) await publishFunnelStepPage(tx, sub, funnel_id, added.id);
       });
+      if (publish) purgeAccountPages(sub);
       return stepList(sub, funnel_id);
     },
   );

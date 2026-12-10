@@ -3,5 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildEnv } from "./env";
 
-const r = spawnSync("pnpm", ["exec", "next", "build"], { cwd: fileURLToPath(new URL("../../web", import.meta.url)), env: { ...process.env, ...buildEnv }, stdio: "inherit" });
+const cwd = fileURLToPath(new URL("../../web", import.meta.url));
+// The web package's own build script (the light form first, then Next.js).
+const r = spawnSync("pnpm", ["run", "build"], { cwd, env: { ...process.env, ...buildEnv }, stdio: "inherit" });
 process.exit(r.status ?? 1);

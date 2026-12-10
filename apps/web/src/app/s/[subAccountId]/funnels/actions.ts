@@ -33,6 +33,7 @@ import type { z } from "zod";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { purgeAccountPages } from "@/lib/public-cache";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/funnels`;
 
@@ -86,7 +87,8 @@ export async function createFunnelAction(subAccountId: string, input: { type: st
   }, "createFunnel");
 }
 
-export async function saveFunnelSettingsAction(subAccountId: string, funnelId: string, settings: FunnelSettings): Promise<DataResult<null>> {
+/** Saves the settings form. Without bookAfterMinutes the "Book your call" delay is kept (it's edited on the watch page). */
+export async function saveFunnelSettingsAction(subAccountId: string, funnelId: string, settings: Omit<FunnelSettings, "bookAfterMinutes"> & { bookAfterMinutes?: number }): Promise<DataResult<null>> {
   return runDataAction(async () => {
     const scope = await adminScope(subAccountId);
     await asUser((tx) => saveFunnelSettings(tx, scope, funnelId, settings));
@@ -123,6 +125,7 @@ export async function publishFunnelAction(subAccountId: string, funnelId: string
       await unpublishFunnel(tx, subAccountId, funnelId);
       return null;
     });
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return warning;
   });
@@ -152,6 +155,8 @@ export async function setFunnelStepPathAction(subAccountId: string, funnelId: st
   return runDataAction(async () => {
     await adminScope(subAccountId);
     const r = await asUser((tx) => setFunnelStepPath(tx, subAccountId, funnelId, stepId, slug));
+    // The old address redirects now, not when the edge-cached copy runs out (docs/FUNNELS.md "Speed").
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return r.slug;
   });
@@ -192,6 +197,7 @@ export async function publishFunnelStepPageAction(subAccountId: string, funnelId
   return runDataAction(async () => {
     await adminScope(subAccountId);
     await asUser((tx) => publishFunnelStepPage(tx, subAccountId, funnelId, stepId));
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return null;
   });
