@@ -34,6 +34,7 @@ export * from "./page-ai";
 export * from "./brand-kit";
 export * from "./page-schema";
 export * from "./pages";
+export * from "./page-versions";
 export * from "./html-speed";
 export * from "./html-fonts";
 export * from "./page-funnel-step";
