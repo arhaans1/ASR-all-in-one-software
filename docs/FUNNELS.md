@@ -1058,7 +1058,8 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   the server notes which ones the page showed, and the browser loads those before taking over). `/cdn/site` renders
   them itself (no second request to `/cdn/page`); visits of their own (split tests, thank-you pages, watch links, and
   `/p/<account>/<slug>` addresses) go to `/site/<account>/<slug>` instead of `/p`. Pages with an Order form section
-  stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it. `PAGE_LITE=off` sends every
+  stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it, and so do pages with an Order
+  confirmation section, which reads the buyer's order on the server. `PAGE_LITE=off` sends every
   built page back to the Next.js app.
 - **Timing headers:** every response from `/cdn/site` has `server-timing: render;dur=…;desc="cached copy made <time>"`
   (the time the copy was made, so an old date means a HIT), alongside Vercel's `x-vercel-cache`. Pages drawn per visit
