@@ -52,6 +52,10 @@ export const SOCIAL_SCOPES = [
   "business_management",
 ] as const;
 
+/** The permissions the Connect dialog asks for: plus the lead form ones when SOCIAL_META_LEADS=1 (docs/SOCIAL.md). */
+export const socialScopes = (env: Record<string, string | undefined> = process.env): string[] =>
+  env.SOCIAL_META_LEADS === "1" ? [...SOCIAL_SCOPES, "leads_retrieval", "pages_manage_ads"] : [...SOCIAL_SCOPES];
+
 type SocialState = { subAccountId: string; userId: string; exp: number; n: string };
 function stateKey() {
   const raw = process.env.APP_ENCRYPTION_KEY;
@@ -78,7 +82,7 @@ export function verifySocialState(state: string, now = Date.now()): SocialState 
 
 export function socialAuthorizeUrl(redirectUri: string, state: string, app = socialMetaApp()) {
   if (!app) throw new UserFacingError("Facebook and Instagram publishing isn't set up yet.");
-  const p = new URLSearchParams({ client_id: app.appId, redirect_uri: redirectUri, state, response_type: "code", scope: SOCIAL_SCOPES.join(",") });
+  const p = new URLSearchParams({ client_id: app.appId, redirect_uri: redirectUri, state, response_type: "code", scope: socialScopes().join(",") });
   return `https://www.facebook.com/${(process.env.SOCIAL_GRAPH_VERSION || process.env.META_GRAPH_VERSION || "v21.0")}/dialog/oauth?${p}`;
 }
 

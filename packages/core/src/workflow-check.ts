@@ -177,6 +177,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "social_comment_keyword", platform: "instagram", accountId: null, postIds: ["17895695668004550"], keywords: ["guide", "link"] },
   { type: "social_dm", platform: null, accountId: null },
   { type: "instagram_story", accountId: null, kind: "story_mention" },
+  { type: "facebook_lead_form", accountId: null, formIds: [] },
 ];
 
 /** The step reference shown by the MCP tools. */

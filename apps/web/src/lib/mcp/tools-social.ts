@@ -8,12 +8,15 @@ import {
   getSocialPost,
   getSocialSettings,
   listMedia,
+  listLeadForms,
   listSocialAccounts,
   listSocialFeedItems,
   listSocialFeeds,
+  listSocialLeads,
   listSocialPosts,
   saveSocialFeed,
   setSocialFeedActive,
+  socialLeadsEnabled,
   SOCIAL_FEED_DEFAULT_TEMPLATE,
   SOCIAL_FORMATS,
   SOCIAL_MAX_MEDIA,
@@ -279,5 +282,41 @@ export function socialTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  // Facebook Lead Ads (docs/SOCIAL.md "Lead forms"): leads arrive by Meta's webhook; here they're read only. People with
+  // Contacts see them (RLS decides which contacts).
+  const leadsAccount = async (sub?: string) => {
+    const a = await ctx.account(sub);
+    requireModuleAccess(a, "contacts");
+    return a;
+  };
+
+  tool(
+    "list_facebook_lead_forms",
+    "Facebook Lead Ads forms that have sent leads to this client account (newest first), with the connected Page they came through. Use a form id in list_facebook_leads or in the \"facebook_lead_form\" automation trigger's forms. Off (empty, enabled false) until Facebook lead forms are switched on for the app.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await leadsAccount(sub_account_id);
+      const forms = await ctx.as((tx) => listLeadForms(tx, a.scope.subAccountId));
+      return { enabled: socialLeadsEnabled(), forms: forms.map((f) => ({ id: f.id, name: f.name, accountId: f.accountId })) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "list_facebook_leads",
+    "The latest Facebook Lead Ads leads (newest first): the contact they were matched to or added as, the form, ad and campaign, the Page, every answer, and when it was sent. Narrow to one form (list_facebook_lead_forms) or one contact. Leads are added by Meta's webhook only; there's no create or delete.",
+    { ...subArg, form_id: z.string().regex(/^[0-9]{1,30}$/).optional(), contact_id: z.uuid().optional(), limit: z.number().int().min(1).max(200).default(50) },
+    async ({ sub_account_id, form_id, contact_id, limit }) => {
+      const a = await leadsAccount(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const leads = await ctx.as((tx) => listSocialLeads(tx, sub, { formId: form_id ?? null, contactId: contact_id ?? null, limit }));
+      return {
+        leads: leads.map((l) => ({ id: l.id, contactId: l.contactId, formId: l.formId, formName: l.formName, adName: l.adName, campaignName: l.campaignName, page: l.page, answers: l.fields, submittedAt: l.submittedAt.toISOString() })),
+        url: `${ctx.origin}/s/${sub}/contacts`,
+      };
+    },
+    { readOnly: true },
   );
 }

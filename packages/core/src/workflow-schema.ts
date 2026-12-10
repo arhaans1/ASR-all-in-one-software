@@ -66,6 +66,7 @@ export const TRIGGER_TYPES = {
   social_comment_keyword: "Comment with a keyword (Facebook / Instagram)",
   social_dm: "New Facebook / Instagram DM",
   instagram_story: "Instagram story reply or mention",
+  facebook_lead_form: "Facebook lead form submitted (Lead Ads)",
   inbound_webhook: "Inbound webhook (Zapier, Make, Pabbly, your website…)",
   lead_score_reached: "Lead score reached",
   review_rated: "Rated us in a review request (stars)",
@@ -257,6 +258,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("social_dm"), platform: socialPlatform, accountId: socialAccountId }),
   /** Someone replied to the Instagram account's story, or mentioned it in theirs; null kind = either. */
   z.object({ type: z.literal("instagram_story"), accountId: socialAccountId, kind: z.enum(["story_reply", "story_mention"]).nullable().default(null) }),
+  /** A Facebook Lead Ads form was submitted on the Page (null account = any Page; no form ids = any form). */
+  z.object({ type: z.literal("facebook_lead_form"), accountId: socialAccountId, formIds: z.array(z.string().trim().regex(/^[0-9]{1,30}$/, "Form ids are numbers (as Meta shows them)")).max(50).default([]) }),
 ]);
 
 /** Triggers that can be narrowed to one product. */

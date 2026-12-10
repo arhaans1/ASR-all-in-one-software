@@ -29,7 +29,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", list: "First; second", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; objects: (Opt & { primaryLabel: string; fields: Opt[] })[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; objects: (Opt & { primaryLabel: string; fields: Opt[] })[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[]; leadForms: (Opt & { accountId: string })[]; leadsOn: boolean };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -326,6 +326,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                             ? { type, platform: null, accountId: null }
                             : type === "instagram_story"
                               ? { type, accountId: null, kind: null }
+                            : type === "facebook_lead_form"
+                              ? { type, accountId: null, formIds: [] }
                               : type === "lead_score_reached"
                                 ? { type, score: 50 }
                                 : { type },
@@ -419,7 +421,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               <div>
                 <Label>Trigger</Label>
                 <Select value={trigger.type} disabled={!canEdit} onChange={(e) => setTriggerType(e.target.value as TriggerType)} aria-label="Trigger">
-                  {Object.entries(TRIGGER_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  {Object.entries(TRIGGER_TYPES).filter(([k]) => k !== "facebook_lead_form" || options.leadsOn || trigger.type === k).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Select>
               </div>
               {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
@@ -790,6 +792,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   </p>
                 </>
               ) : null}
+              {trigger.type === "facebook_lead_form" ? <LeadFormTriggerFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {isSocialTrigger(trigger.type) ? <SocialTriggerFields trigger={trigger as SocialTrigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "tag_added" || trigger.type === "tag_removed" ? (
                 <div>
@@ -2251,6 +2254,56 @@ function SocialTriggerFields({ trigger, options, disabled, onChange }: { trigger
         {trigger.type === "social_dm" || trigger.type === "instagram_story"
           ? "The contact is matched by their Facebook / Instagram id, or added as a new contact. Reply with the DM step within 24 hours."
           : "The commenter is matched by their Facebook / Instagram id, or added as a new contact. Use the reply and private reply steps to answer the comment."}
+      </p>
+    </>
+  );
+}
+
+/** "Facebook lead form submitted": the Page and the forms (empty = any). Forms that already sent leads can be picked. */
+function LeadFormTriggerFields({ trigger, options, disabled, onChange }: { trigger: Extract<WorkflowTrigger, { type: "facebook_lead_form" }>; options: Options; disabled: boolean; onChange: (t: WorkflowTrigger) => void }) {
+  const [formId, setFormId] = useState("");
+  const pages = options.socialAccounts.filter((a) => a.platform === "facebook");
+  const forms = options.leadForms.filter((f) => !trigger.accountId || f.accountId === trigger.accountId);
+  const add = (id: string) => {
+    const v = id.trim();
+    if (!/^[0-9]{1,30}$/.test(v) || trigger.formIds.includes(v) || trigger.formIds.length >= 50) return;
+    onChange({ ...trigger, formIds: [...trigger.formIds, v] });
+  };
+  const label = (id: string) => options.leadForms.find((f) => f.id === id)?.name ?? `Form ${id}`;
+  return (
+    <>
+      <div>
+        <Label htmlFor="trig-lead-page">Facebook Page</Label>
+        <Select id="trig-lead-page" value={trigger.accountId ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, accountId: e.target.value || null })}>
+          <option value="">Any connected Page</option>
+          {pages.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          {trigger.accountId && !pages.some((a) => a.id === trigger.accountId) ? <option value={trigger.accountId}>Disconnected Page</option> : null}
+        </Select>
+        {pages.length === 0 ? <p className="mt-1 text-xs text-muted">Connect a Facebook Page in Social planner → Accounts first.</p> : null}
+      </div>
+      <div className="sm:col-span-2">
+        <Label htmlFor="trig-lead-form" hint={trigger.formIds.length ? `Any of the ${trigger.formIds.length} picked` : "Any form. Pick forms to narrow it."}>Lead forms</Label>
+        <div className="flex flex-wrap items-center gap-2">
+          {trigger.formIds.map((id) => (
+            <span key={id} className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand bg-brand/10 px-3 py-1 text-sm text-brand">
+              <span className="truncate">{label(id)}</span>
+              {!disabled ? <button type="button" aria-label={`Remove ${label(id)}`} onClick={() => onChange({ ...trigger, formIds: trigger.formIds.filter((x) => x !== id) })}>×</button> : null}
+            </span>
+          ))}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {forms.length ? (
+            <Select aria-label="Pick a lead form" className="max-w-sm" value="" disabled={disabled} onChange={(e) => add(e.target.value)}>
+              <option value="">Pick a form that sent leads…</option>
+              {forms.filter((f) => !trigger.formIds.includes(f.id)).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </Select>
+          ) : null}
+          <Input id="trig-lead-form" className="h-9 max-w-48" value={formId} disabled={disabled} placeholder="or a form id" onChange={(e) => setFormId(e.target.value)} />
+          <Button type="button" size="sm" variant="secondary" disabled={disabled || !/^[0-9]{1,30}$/.test(formId.trim())} onClick={() => { add(formId); setFormId(""); }}>Add</Button>
+        </div>
+      </div>
+      <p className="text-xs text-muted sm:col-span-2">
+        The contact is matched by email or phone, or added. Answers whose question key matches one of your contact fields fill it; every answer is saved in a note on the contact. The form id is in Meta&apos;s Instant Forms library (Publishing tools → Forms).
       </p>
     </>
   );

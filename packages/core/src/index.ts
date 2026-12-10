@@ -228,6 +228,7 @@ export * from "./reputation";
 export * from "./social";
 export * from "./social-publish";
 export * from "./social-engage";
+export * from "./social-leads";
 export * from "./social-privacy";
 export * from "./two-factor";
 export * from "./billing-details";

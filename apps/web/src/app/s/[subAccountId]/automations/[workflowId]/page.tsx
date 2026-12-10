@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomObjects, listCustomValues, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pageChoices, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
+import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomObjects, listCustomValues, listLeadForms, listMetaDatasets, listSocialAccounts, listSocialPostChoices, socialLeadsEnabled, listTemplates, listTriggerLinks, pageChoices, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -18,7 +18,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
       ? asUser(async (tx) => {
           const wf = await getWorkflow(tx, subAccountId, workflowId);
           if (!wf) return null;
-          const [progress, funnel, fields, links, templates, channels, datasets, socialAccounts, socialPosts, customValues, broadcastList, objects] = await oneByOne(
+          const [progress, funnel, fields, links, templates, channels, datasets, socialAccounts, socialPosts, customValues, broadcastList, objects, leadForms] = await oneByOne(
             () => workflowProgress(tx, workflowId),
             () => workflowFunnelDataset(tx, subAccountId, workflowId),
             () => listCustomFields(tx, subAccountId).catch(() => []),
@@ -32,8 +32,9 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
             () => listBroadcasts(tx, subAccountId).catch(() => []),
             // Needs Contacts too (RLS); without it the trigger's object list is empty.
             () => listCustomObjects(tx, subAccountId).catch(() => []),
+            () => listLeadForms(tx, subAccountId).catch(() => []),
           );
-          return { wf, progress, funnel, fields, links, templates: templates.map(templateChoice), channels, datasets, socialAccounts, socialPosts, customValues, broadcastList, objects };
+          return { wf, progress, funnel, fields, links, templates: templates.map(templateChoice), channels, datasets, socialAccounts, socialPosts, customValues, broadcastList, objects, leadForms };
         })
       : Promise.resolve(null),
   );
@@ -130,6 +131,8 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
           funnel: data.funnel,
           socialAccounts: data.socialAccounts.map((a) => ({ id: a.id, name: a.username ? `${a.name} (@${a.username})` : a.name, platform: a.platform })),
           socialPosts: data.socialPosts,
+          leadForms: data.leadForms,
+          leadsOn: socialLeadsEnabled(),
         }}
       />
     </>

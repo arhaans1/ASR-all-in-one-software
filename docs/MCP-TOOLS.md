@@ -544,6 +544,8 @@ from the planner's publisher at their time. There's no "post now".
 | `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
 | `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
 | `delete_social_feed` | Removes the feed; posts it made stay. |
+| `list_facebook_lead_forms` | Facebook lead forms that sent leads to this account (`id`, `name`, Page `accountId`) and `enabled` (whether `SOCIAL_META_LEADS` is on). Needs Contacts. |
+| `list_facebook_leads` | Leads from Facebook Lead Ads, newest first (`form_id`, `contact_id`, `limit` up to 200): contact, form, ad, campaign, Page, every answer and time. Needs Contacts. |
 
 ## Email signature and agency menu links
 

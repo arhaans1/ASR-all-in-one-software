@@ -311,9 +311,36 @@ and message reactions / reads are not used.)
 `app.social_route`, `app.social_identity_name`, `app.social_record_inbound`, `app.social_send_context`,
 `app.social_send_result`, `app.social_outbox_due`, `app.workflow_social_queue`, `app.social_account_tokens`,
 `app.social_webhooks_result`, `app.social_insights_due`, `app.social_insights_save`, `app.social_followers_due`,
-`app.social_followers_save`, and `app.social_meta_user_disconnect` (Meta's data deletion / deauthorize callbacks). People only read `social_identities` and `social_comments` (Conversations module and the
+`app.social_followers_save`, `app.social_record_lead` (Facebook lead forms), and `app.social_meta_user_disconnect` (Meta's data deletion / deauthorize callbacks). People only read `social_identities` and `social_comments` (Conversations module and the
 contact in their scope); the insights, follower and webhook columns are set by the server only (reset on insert,
 no update grant).
+
+## Lead forms (Facebook Lead Ads)
+
+Like GoHighLevel's "Facebook lead form submitted". Off until `SOCIAL_META_LEADS=1` is set in Vercel; with it on:
+
+- **Connect** also asks for `leads_retrieval` and `pages_manage_ads` (both need Meta App Review; Pages connected
+  earlier reconnect once to grant them), and each Page is subscribed to the `leadgen` webhook field beside `feed` and
+  `messages` ("Turn on comments and messages" re-subscribes existing Pages).
+- **The webhook** (`/api/social/meta/webhook`, same signature check) gets `leadgen` changes naming the lead. For every
+  client account that connected the Page, the server reads the lead (`GET /{leadgen_id}`: answers, form, ad, campaign)
+  and the form's name with the Page token, then calls `app.social_record_lead`:
+  - the contact is matched by email or phone, or added with source "Facebook lead form: <form name>"; `full_name` is
+    split into first and last name;
+  - every other answer is offered by its question key (lower case, `a-z 0-9 _`, e.g. "What is your budget?" →
+    `what_is_your_budget`), and fills the contact field with that key (read-only system fields are left alone);
+  - the lead is stored once per account in `social_leads` (Meta's retries are ignored) and all answers go in a note;
+  - leads without an email or phone are skipped, and Meta errors (a token without `leads_retrieval`) are logged
+    without the token and don't fail the webhook.
+- **Automations**: the trigger "Facebook lead form submitted (Lead Ads)" (`facebook_lead_form`, shown in the builder
+  only while the flag is on) can be narrowed to one Page and to forms (picked from forms that already sent leads, or
+  by the form id from Meta's Instant Forms library). The run keeps `context.lead` (form, ad, campaign, lead id).
+- **Who sees leads**: people with Contacts who can see the contact (RLS); only the server writes them. Merging
+  contacts moves the leads to the kept contact.
+- **MCP**: `list_facebook_lead_forms` (forms that sent leads, and whether the flag is on) and `list_facebook_leads`
+  (filter by `form_id` or `contact_id`; answers, ad, campaign, Page, time). Both need Contacts and only read.
+
+To test before App Review, use Meta's Lead Ads Testing Tool with a Page you admin while the app is in development mode.
 
 ## Data deletion and deauthorize (Meta app settings)
 

@@ -4,6 +4,7 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { decryptSecret } from "./ai";
 import { socialMetaApp } from "./social";
 import { GraphError, graphClient } from "./social-publish";
+import { parseLeadgenWebhook, recordLeadEvent, socialLeadsEnabled } from "./social-leads";
 
 /**
  * Social planner, stage 2 (docs/SOCIAL.md): Facebook Page and Instagram comments and DMs in Conversations, replies
@@ -22,6 +23,9 @@ const safeError = (e: unknown) => (e instanceof Error ? e.message : "error").rep
 
 /** Page webhook fields the app subscribes each Page to (Instagram's fields are set on the app itself; see docs). */
 export const SOCIAL_PAGE_WEBHOOK_FIELDS = ["feed", "messages"] as const;
+/** The fields each Page is subscribed to: plus "leadgen" (Facebook lead forms) when SOCIAL_META_LEADS=1. */
+export const socialPageWebhookFields = (env: Record<string, string | undefined> = process.env): string[] =>
+  socialLeadsEnabled(env) ? [...SOCIAL_PAGE_WEBHOOK_FIELDS, "leadgen"] : [...SOCIAL_PAGE_WEBHOOK_FIELDS];
 /** Meta's limits on text. */
 export const SOCIAL_TEXT_LIMITS = { facebookComment: 8000, instagramComment: 2200, facebookDm: 2000, instagramDm: 1000 } as const;
 export const socialTextLimit = (platform: "facebook" | "instagram", kind: "comment_reply" | "private_reply" | "dm") =>
@@ -211,6 +215,9 @@ export async function handleSocialWebhook(run: Run, raw: string, signature: stri
       console.error("social webhook: couldn't record an event", safeError(error));
     }
   }
+  if (socialLeadsEnabled()) {
+    for (const ev of parseLeadgenWebhook(body)) recorded += await recordLeadEvent(run, ev, { ...deps, appSecret: secret });
+  }
   return { ok: true, recorded };
 }
 
@@ -311,7 +318,7 @@ export async function subscribeSocialWebhooks(run: Run, subAccountId: string, op
   for (const p of pages) {
     let error: string | null = null;
     try {
-      await graphClient(p.token, { fetch: opts.fetch, appSecret: proofSecret(opts), base: opts.base }).post(`${p.pageId}/subscribed_apps`, { subscribed_fields: SOCIAL_PAGE_WEBHOOK_FIELDS.join(",") });
+      await graphClient(p.token, { fetch: opts.fetch, appSecret: proofSecret(opts), base: opts.base }).post(`${p.pageId}/subscribed_apps`, { subscribed_fields: socialPageWebhookFields().join(",") });
     } catch (e) {
       error = e instanceof GraphError ? e.message : "Couldn't turn on comments and messages.";
     }
