@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne } from "@asr/core";
+import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -330,7 +330,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 </ActionForm>
               </CardBody>
             </Card>
-            <Card><CardHeader title="Where members sign in" description="Preview in the list shows the portal as that member sees it." /><CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} /></CardBody></Card>
+            <Card><CardHeader title="Where members sign in" description="Preview in the list shows the portal as that member sees it." /><CardBody><CopyLink url={`${await asUser(async (tx) => portalOrigin(tx, subAccountId, await requestOrigin()))}/learn/${subAccountId}`} /></CardBody></Card>
           </div>
         </div>
       ) : null}

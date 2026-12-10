@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addDomain,
   addLesson,
   addModule,
   connectEmailChannel,
@@ -18,6 +19,7 @@ import {
   listStudents,
   moveItem,
   portalLinkMessage,
+  portalOrigin,
   portalTarget,
   runDueWorkflows,
   saveWorkflow,
@@ -73,6 +75,15 @@ describe("courses", () => {
     expect(videoEmbed("https://cdn.example.com/v.mp4")).toEqual({ kind: "video", src: "https://cdn.example.com/v.mp4" });
     expect(videoEmbed("javascript:alert(1)")).toBeNull();
     expect(videoEmbed("http://insecure.example.com/x")).toBeNull();
+  });
+
+  it("portal links go to the account's live domain, else the app's address", async () => {
+    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://app.test");
+    const d = await as(owner, (tx) => addDomain(tx, { agencyId, subAccountId }, "learn.letsconceive.test"));
+    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://app.test"); // pending
+    await t.admin.execute(sql`update domains set status = 'active' where id = ${d.id}`);
+    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://learn.letsconceive.test");
+    await t.admin.execute(sql`delete from domains where id = ${d.id}`);
   });
 
   it("builds a course, enrolls students, and the portal shows only what's unlocked", async () => {
