@@ -592,6 +592,41 @@ change, remove). The AI page builder can write and rewrite this section (with no
 The AI page builder doesn't add either (funnel steps and real files); add them in the editor or through MCP
 `update_page`.
 
+## Tabs, image slider and dividers
+
+- **Tabs:** an optional heading and up to 6 tabs, each a label and its text ("Who it's for", "What you get", "How it
+  works"). Visitors click a tab, or use the arrow keys, Home and End once a tab has focus; screen readers hear real
+  tabs. The AI page builder can write this section.
+- **Image slider:** an optional heading and up to 12 pictures (link, description for screen readers, optional
+  caption), one at a time with previous and next arrows and a dot per picture. **Move to the next picture every 5 seconds**
+  turns on autoplay; it pauses while the pointer or keyboard focus is on the slider, and is off for visitors who ask
+  their device for less motion and inside the editor. Pictures without a link are left out of the live page. Not for
+  the AI builder (it needs real pictures).
+- **Divider / space:** **Show** a thin line, three dots or just space, with **Space** small, medium or large, to
+  separate sections. Not for the AI builder.
+
+## Reviews section
+
+**Reviews** shows the account's own reviews on the page: the newest ones the team chose to show in Reputation (**Show on
+website**), each allowed by the customer on their rating page (docs/REPUTATION.md "Reviews widget"). Settings: a
+heading and **How many reviews** (1 to 24). Cards have the stars, the customer's words, first name and last initial,
+and the month. The live page leaves the section out until there's a review to show (or while Reputation is off); the
+editor says what to do instead. Read signed out through `app.public_reviews` (`loadPageReviews` in
+`apps/web/src/lib/page-forms.ts`). Not for the AI builder (real customers' words only).
+
+## Order confirmation
+
+**Order confirmation** goes on the thank-you page a checkout sends buyers to. After a payment it shows the order: number
+and date, the product, the order bump, upsells and downsells taken after it, the coupon discount, GST and the total paid;
+for a subscription or instalment plan, how it renews (and when a free trial ends). The heading may use `{{first_name}}`
+(the buyer's first name, "there" without one); a note goes under the total. The checkout's return address carries the
+signed thank-you reference (`asr_ty`, the one the browser Purchase event uses); the page server checks it
+(`thankYouOrder` in `packages/core/src/order-confirmation.ts`) and reads the order with `app.thankyou_order`
+(withService), shown only when it's a payment of the page's own account made in the last two days. No email or phone is
+shown, so a forwarded link shows little. Anyone who opens the page without paying sees nothing in its place; the editor
+and preview show a sample order. Not for the AI builder (a real order only). From the MCP it's a section like any other
+(`list_section_types`, `update_section`).
+
 ## Section backgrounds
 
 Every section's settings have **Background**: the page's (the default), a light tint of the brand colour, the brand
@@ -824,6 +859,26 @@ Section pages can hold your own HTML too: the **Custom code** section (sandboxed
 custom forms and pop-up buttons work inside it). Buttons on section pages linking to `#popup:<form id>` open that
 form in a pop-up (plain `#popup` still opens the page's own popup form). See docs/CUSTOM-PAGES.md.
 
+## Version history
+
+Every page (built from sections or HTML) keeps its earlier versions in `page_versions` (migrations 0445/0446). The
+`app.page_version` trigger on `pages` writes them, so every way of changing a page is covered (the editor's autosave,
+the HTML editor, AI rewrites, the MCP connector):
+
+- **Draft**: the draft as it was before an edit, at most one every 10 minutes (so autosave doesn't fill the list), with
+  the time it was last saved.
+- **Published**: each new published copy (publishing the same copy again adds nothing).
+- **Before a restore**: the draft that a restore replaced, always, so a restore can be undone.
+
+The newest 50 per page are kept (older ones are pruned by the trigger, unaudited; people can't insert, change or remove
+versions, and deleting the page removes them, audited). Anyone who can open the account's pages can read them (RLS on
+the `funnels` module).
+
+In the editor: **More → Version history** lists them newest first (when, kind, a short summary of the sections, who).
+**Restore** (`restorePageVersion`, page-versions.ts) copies a version into the draft; the live page changes only when
+it's published. The page's own tracking code is left as it is (it's edited separately and needs the custom code
+permission). MCP: `list_page_versions`, `get_page_version` (with the content) and `restore_page_version`.
+
 ## A/B tests
 
 Any published page (built from sections, or HTML) can split its visitors between itself (A) and another
@@ -1003,7 +1058,8 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   the server notes which ones the page showed, and the browser loads those before taking over). `/cdn/site` renders
   them itself (no second request to `/cdn/page`); visits of their own (split tests, thank-you pages, watch links, and
   `/p/<account>/<slug>` addresses) go to `/site/<account>/<slug>` instead of `/p`. Pages with an Order form section
-  stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it. `PAGE_LITE=off` sends every
+  stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it, and so do pages with an Order
+  confirmation section, which reads the buyer's order on the server. `PAGE_LITE=off` sends every
   built page back to the Next.js app.
 - **Timing headers:** every response from `/cdn/site` has `server-timing: render;dur=…;desc="cached copy made <time>"`
   (the time the copy was made, so an old date means a HIT), alongside Vercel's `x-vercel-cache`. Pages drawn per visit

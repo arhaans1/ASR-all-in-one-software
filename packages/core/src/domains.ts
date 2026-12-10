@@ -123,12 +123,13 @@ export async function publishedPageKind(tx: UserTx, subAccountId: string, slug: 
 
 /**
  * For visitors (withAnon): whether a live page built from sections renders light (it has no "Order form" section,
- * whose checkout the Next.js app renders; docs/FUNNELS.md "Speed"). False for anything else.
+ * whose checkout the Next.js app renders, and no "Order confirmation" section; docs/FUNNELS.md "Speed"). False for
+ * anything else.
  */
 export async function publishedPageLight(tx: UserTx, subAccountId: string, slug: string): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !/^[a-z0-9-]{1,64}$/.test(slug)) return false;
   const rows = await tx.execute<{ light: boolean }>(
-    sql`select not (content::jsonb ? 'html') and not jsonb_path_exists(content::jsonb, '$.sections[*] ? (@.type == "checkout")') as light from app.get_published_page(${subAccountId}::uuid, ${slug})`,
+    sql`select not (content::jsonb ? 'html') and not jsonb_path_exists(content::jsonb, '$.sections[*] ? (@.type == "checkout" || @.type == "orderConfirmation")') as light from app.get_published_page(${subAccountId}::uuid, ${slug})`,
   );
   return rows[0]?.light === true;
 }
