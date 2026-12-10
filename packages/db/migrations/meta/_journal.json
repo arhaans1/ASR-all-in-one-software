@@ -3473,6 +3473,13 @@
       "when": 1796741677151,
       "tag": "0855_google_calendar_composio_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 496,
+      "version": "7",
+      "when": 1796741737151,
+      "tag": "0856_portal_purchases_fns",
+      "breakpoints": true
     }
   ]
 }
