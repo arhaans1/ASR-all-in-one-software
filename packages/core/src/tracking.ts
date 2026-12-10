@@ -117,12 +117,24 @@ export const isValidEventId = (v: unknown): v is string => typeof v === "string"
 
 // ── Merging visits ──────────────────────────────────────────────────────────────────────────
 
+/** What forms.js adds to a pop-up's or embed's address (the page's look, the page's tracking): never stored. */
+const INTERNAL_PARAMS = ["asr_trk", "asr_style", "asr_parent", "asr_popup"];
+
+/** A page address as stored: http(s) only, without forms.js's internal parameters. */
 const cleanUrl = (v: unknown, max = 1000): string | undefined => {
   if (typeof v !== "string") return undefined;
   const u = toUrl(v.trim());
   if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) return undefined;
+  if (u.searchParams.has("asr_parent")) u.searchParams.delete("embed");
+  for (const k of INTERNAL_PARAMS) u.searchParams.delete(k);
+  if (/(^#|&)asr_trk=/.test(u.hash)) u.hash = "";
   return u.toString().slice(0, max);
 };
+export { cleanUrl as cleanPageUrl };
+
+/** The first referrer of a visit that came from nowhere (typed, bookmarked, an app): like the original GHL script. */
+export const DIRECT_REFERRER = "direct";
+const cleanReferrer = (v: unknown, max = 1000): string | undefined => (v === DIRECT_REFERRER ? DIRECT_REFERRER : cleanUrl(v, max));
 
 const sameTouch = (a: Touch | undefined, b: Touch | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
@@ -152,6 +164,7 @@ export function mergeTracking(prev: TrackingState | null, visit: { touch: Touch 
       changed = true;
     }
   }
+  const firstVisit = !prev?.lp && !prev?.ir;
   if (!state.ir && visit.referrer) {
     const ref = cleanUrl(visit.referrer);
     // Our own pages linking to each other aren't a referrer.
@@ -160,6 +173,11 @@ export function mergeTracking(prev: TrackingState | null, visit: { touch: Touch 
       state.ir = ref;
       changed = true;
     }
+  }
+  // The first visit came from nowhere: say so, rather than leaving it blank.
+  if (!state.ir && firstVisit && state.lp) {
+    state.ir = DIRECT_REFERRER;
+    changed = true;
   }
   return changed ? state : (prev ?? state);
 }
@@ -205,7 +223,7 @@ export function decodeState(raw: string | undefined | null): TrackingState | nul
     if (f) state.f = f;
     if (l) state.l = l;
     const lp = cleanUrl(o.lp);
-    const ir = cleanUrl(o.ir);
+    const ir = cleanReferrer(o.ir);
     if (lp) state.lp = lp;
     if (ir) state.ir = ir;
     return state;
@@ -275,6 +293,7 @@ export function sanitizeIncoming(obj: unknown): TrackingValues {
     else if (f.key === "fbp") clean = isValidFbp(v) ? v : undefined;
     else if (f.key === "visitor_id" || f.key === "session_id") clean = isValidId(v) ? v : undefined;
     else if (f.key === "event_id") clean = isValidEventId(v) ? v : undefined;
+    else if (f.key === "initial_referrer") clean = cleanReferrer(v, f.max);
     else if (f.type === "url") clean = cleanUrl(v, f.max);
     else clean = isValidValue(v, f.max) ? v.trim() : undefined;
     if (clean) out[f.key] = clean;
@@ -305,9 +324,12 @@ export function fillFromBrowser(server: TrackingValues, browser: TrackingValues)
   return out;
 }
 
-/** The visitor's IP from the hosting headers: the first x-forwarded-for address, else x-real-ip. */
+/**
+ * The visitor's IP from the hosting headers. A client domain behind Cloudflare reaches us from Cloudflare's addresses, so
+ * its cf-connecting-ip (the visitor) comes first; then x-real-ip and the first x-forwarded-for address (Vercel's).
+ */
 export function requestIp(headers: { get(name: string): string | null }): string | null {
-  const candidates = [...(headers.get("x-forwarded-for") ?? "").split(","), headers.get("x-real-ip") ?? ""].map((s) => s.trim()).filter(Boolean);
+  const candidates = [headers.get("cf-connecting-ip") ?? "", headers.get("x-real-ip") ?? "", ...(headers.get("x-forwarded-for") ?? "").split(",")].map((s) => s.trim()).filter(Boolean);
   const valid = candidates.filter(isValidIp);
   return valid[0] ?? null;
 }
@@ -367,7 +389,9 @@ export function linkClickTracking(input: { headers: { get(name: string): string 
 
 export type CookieSpec = { name: string; value: string; maxAge: number; httpOnly: boolean };
 
-const BOT = /bot|crawl|spider|slurp|facebookexternalhit|facebookcatalog|whatsapp|telegram|preview|headless|lighthouse|pingdom|monitor|curl|wget|python-requests|httpclient/i;
+// Headless browsers are not on the list: a headless Chrome runs the page like a person's browser (pop-ups, forms), and
+// automated launch tests use one; they get a visit like anyone else. Our own cache warming (`ASR-cache-warm`) doesn't.
+const BOT = /bot|crawl|spider|slurp|facebookexternalhit|facebookcatalog|whatsapp|telegram|preview|lighthouse|pingdom|monitor|curl|wget|python-requests|httpclient|cache-warm/i;
 
 /** Prefetches and robots don't count as visits: no cookies for them. */
 export function shouldTrack(headers: { get(name: string): string | null }): boolean {
@@ -422,6 +446,12 @@ export function visitTracking(input: { url: string; cookie: CookieReader; referr
 
 /** The page's tracking values for its HTML (website pages, hosted forms): passed proxy → page in a request header. */
 export const TRACKING_HEADER = "x-asr-trk";
+/**
+ * This page view's tracking for pages served from the edge cache (the same HTML for every visitor): the proxy sets it
+ * (readable by the page, two minutes) and the tracker reads it, since the cached HTML can't carry it.
+ */
+export const PAGE_VISIT_COOKIE = "_asr_pv";
+export const PAGE_VISIT_MAX_AGE = 120;
 export const encodeFields = (v: TrackingValues) => b64urlEncode(JSON.stringify(v));
 export function decodeFields(raw: string | null | undefined): TrackingValues {
   if (!raw || raw.length > 12_000) return {};
@@ -481,6 +511,12 @@ export const TRACK_EVENT_PATH = "/api/track/event";
 export const TRACK_VIEW_PATH = "/api/track/view";
 
 /**
+ * Where an edge-cached page (the same HTML for every visitor) gets this visit's tracking and the visitor's first-party
+ * cookies right after it loads (same origin; docs/FUNNELS.md "Speed (edge cache)").
+ */
+export const TRACK_VISIT_PATH = "/api/track/visit";
+
+/**
  * The tracker's JavaScript (without the <script> element), for React pages.
  *
  * `asrTracking.track(name, data, eventId)` fires the Pixel only (standard names with track, others with trackCustom) and
@@ -494,20 +530,42 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
   const token = typeof options.pageToken === "string" && /^[A-Za-z0-9._-]{10,120}$/.test(options.pageToken) ? options.pageToken : "";
   const names: Record<string, string> = {};
   for (const [d, n] of Object.entries(options.names ?? {})) if (/^[A-Za-z]{1,40}$/.test(d) && typeof n === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)) names[d] = n;
-  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, l: options.lead !== false, n: names };
+  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, V: TRACK_VISIT_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE };
   const core =
+    // A page from the edge cache has no visit inside: it's in the proxy's short-lived cookie. A form in a pop-up or embed
+    // (forms.js) takes the page around it's tracking from #asr_trk: that's the visit that counts.
+    "function rd(s){try{var b=atob(s.replace(/-/g,'+').replace(/_/g,'/')),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);var o=JSON.parse(new TextDecoder().decode(u));return o&&typeof o==='object'?o:null}catch(x){return null}}" +
+    "function put(o){if(!o)return;for(var i=0;i<c.K.length;i++){var v=o[c.K[i]];if(typeof v==='string'&&v.length<=2000)data[c.K[i]]=v}}" +
+    "if(!data.visitor_id){try{var m=new RegExp('(?:^|; *)'+c.C+'=([A-Za-z0-9_-]+)').exec(d.cookie||'');if(m)put(rd(m[1]))}catch(x){}}" +
+    // In a pop-up or embed the page that counts is the one around the frame (its address came with #asr_trk); anywhere
+    // else this page, without forms.js's internal parameters.
+    "var P=null;try{var h=/[#&]asr_trk=([A-Za-z0-9_-]+)/.exec(location.hash||'');if(h){var po=rd(h[1]);put(po);if(po&&typeof po.event_source_url==='string'&&/^https?:/.test(po.event_source_url))P=po.event_source_url}}catch(x){}" +
+    "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
     "function send(u,b){try{if(!(navigator.sendBeacon&&navigator.sendBeacon(u,new Blob([b],{type:'text/plain'}))))fetch(u,{method:'POST',body:b,keepalive:true,credentials:'omit',headers:{'content-type':'text/plain'}}).catch(function(){})}catch(x){}}" +
-    "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(location.href).slice(0,1000);o.event_id=id();return o}," +
+    "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(P||here()).slice(0,1000);o.event_id=id();return o}," +
     "track:function(n,v,e){if(typeof n!=='string'||!N.test(n)||typeof w.fbq!=='function')return;try{w.fbq(c.s.indexOf(n)>=0?'track':'trackCustom',n,v&&typeof v==='object'?v:{},e?{eventID:String(e)}:{})}catch(x){}}," +
     "lead:function(n,e){if(c.l&&e)t.track(n||'Lead',{},e)}," +
     "name:function(x){var v=c.n&&c.n[x];return typeof v==='string'&&N.test(v)?v:x}," +
     "event:function(n,v){if(typeof n!=='string'||!N.test(n))return null;var e=id();v=v&&typeof v==='object'?v:{};t.track(n,v,e);if(!c.k)return e;" +
     "var b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get()});" +
     "send(c.u,b);return e}};" +
+    // In a pop-up or embed the page around the frame may get its visit later (an edge-cached page asks the server after
+    // it loads, and forms.js can load the frame before that): the page sends its tracking again ('asr:trk') when it has
+    // it, and `sync` asks for it right before a submission (waits at most `ms`, then goes on with what it has). It also
+    // sends its referrer (`t.referrer`), which the submission keeps as the page's referrer.
+    "if(P&&w.parent&&w.parent!==w){var Q=[];w.addEventListener('message',function(e){var m=e.data;if(e.source!==w.parent||!m||m.type!=='asr:trk'||!m.trk||typeof m.trk!=='object')return;" +
+    "put(m.trk);if(typeof m.trk.event_source_url==='string'&&/^https?:/.test(m.trk.event_source_url))P=m.trk.event_source_url.slice(0,1000);" +
+    // The page's own referrer (inside the frame, document.referrer is the page itself): an http(s) address or 'direct'.
+    "if(typeof m.ref==='string'&&(m.ref==='direct'||/^https?:/.test(m.ref)))t.referrer=m.ref.slice(0,300);var f=Q;Q=[];for(var i=0;i<f.length;i++)f[i]()});" +
+    "t.sync=function(ms){return new Promise(function(r){var done=0,fin=function(){if(!done){done=1;r(t.get())}};Q.push(fin);setTimeout(fin,ms>0?ms:3000);try{w.parent.postMessage({type:'asr:trk:get'},'*')}catch(x){fin()}})}}" +
     // A published page (it has a token) counts one view per load for funnel stats.
-    "if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}));";
+    "function view(){if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}))}" +
+    // An edge-cached page carries no visit (no proxy ran): the server sets this visit's cookies and sends its tracking back.
+    // Scripts that need it can wait for the 'asr:tracking' event; forms get their inputs filled again.
+    "if(!data.visitor_id&&!P&&c.V){t.pending=true;try{fetch(c.V,{method:'POST',credentials:'same-origin',headers:{'content-type':'text/plain'},body:JSON.stringify({u:here(),r:d.referrer||''})})" +
+    ".then(function(r){return r.ok?r.json():null}).then(function(o){t.pending=false;if(!o||!o.fields)return;put(o.fields);view();if(t.refill)t.refill();try{w.dispatchEvent(new Event('asr:tracking'))}catch(x){}}).catch(function(){t.pending=false})}catch(x){t.pending=false;view()}}else view();";
   const fill = options.autofill
     ? "var keys=" + scriptJson(PAGE_KEYS) + ";" +
       "function ours(f){return (f.getAttribute('action')||'').indexOf('/api/forms/site/')>=0}" +
@@ -517,7 +575,7 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
       "function all(){for(var i=0;i<d.forms.length;i++)fill(d.forms[i],data)}" +
       "d.addEventListener('submit',function(e){var f=e.target;if(!f||f.tagName!=='FORM'||e.defaultPrevented)return;var v=t.get();if(!fill(f,v))return;" +
       "var el=f.querySelector('input[name=\"event_id\"]');t.lead('Lead',el&&el.value||v.event_id)},true);" +
-      "if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',all);else all();"
+      "t.refill=all;if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',all);else all();"
     : "";
   return `(function(w,d,data,c){${core}${fill}})(window,document,${scriptJson(data)},${scriptJson(cfg)});`;
 }

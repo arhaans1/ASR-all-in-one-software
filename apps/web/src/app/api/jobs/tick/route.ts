@@ -1,7 +1,9 @@
-import { pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, purgeOrphanFiles, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
+import { deploymentId, kickDeployWarm, purgePublicCache, warmAccountPages } from "@/lib/public-cache";
+import { appUrl } from "@/lib/app-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,6 +22,15 @@ async function tick(request: Request) {
   if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
   const db = getDatabase();
   const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn);
+  // Live pages whose content changed (database triggers queue their cache tags): refreshed first (docs/FUNNELS.md "Speed").
+  const staleTags = await run((tx) => claimPublicCacheTags(tx)).catch((error) => (console.error("public cache claim failed", error instanceof Error ? error.message : "error"), [] as string[]));
+  if (staleTags.length) {
+    purgePublicCache(staleTags);
+    warmAccountPages(staleTags.filter((t) => t.startsWith("site:")).map((t) => t.slice(5)));
+  }
+  // A new deployment starts with an empty edge cache: its first tick warms every live page (docs/FUNNELS.md "Speed").
+  const deployment = deploymentId();
+  if (deployment && (await run((tx) => claimDeployWarm(tx, deployment)).catch(() => false))) await kickDeployWarm(await appUrl());
   // Date reminders (birthdays, renewals…) enroll their contacts first, once a day per workflow.
   await runDateTriggers(run).catch((error) => console.error("date triggers failed", error));
   await runStaleDealTriggers(run).catch((error) => console.error("stale deal triggers failed", error));
@@ -80,6 +91,9 @@ async function tick(request: Request) {
   // Recurring invoices whose date has come: made from their template and emailed (docs/DOCUMENTS.md "Recurring invoices").
   const recurringInvoices = await runRecurringInvoices(run).catch((error) => (console.error("recurring invoices failed", error instanceof Error ? error.message : "error"), null));
   if (recurringInvoices) total.emails += recurringInvoices.sent;
+  // Support tickets (docs/SUPPORT.md): copies of new tickets and staff replies to customers, unread notices to staff.
+  const supportEmails = await runSupportEmails(run).catch((error) => (console.error("support emails failed", error instanceof Error ? error.message : "error"), null));
+  if (supportEmails) total.emails += supportEmails.sent;
   // Paid bookings not paid within 30 minutes give their slot back.
   const holdsReleased = await runBookingHolds(run).catch((error) => (console.error("booking holds failed", error), 0));
   // Booking confirmations and reminders (email / WhatsApp).
@@ -110,9 +124,11 @@ async function tick(request: Request) {
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // RSS feeds in the social planner: each about once an hour; new items become posts (docs/SOCIAL.md "RSS feeds").
   const socialFeeds = Date.now() - started < 50_000 ? await runSocialFeeds(run, {}, { limit: 10, deadline: started + 52_000 }).catch((error) => (console.error("social feeds failed", error instanceof Error ? error.message : "error"), null)) : null;
-  // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
+  // Agencies and client accounts deleted (archived) 7 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, waRegistrations, socialOutbox, socialInsights, socialFeeds, communityPosts });
+  // Then the Storage files of places that no longer exist (privacy policy: nothing kept beyond 7 days).
+  const filesPurged = new Date().getUTCMinutes() % 5 === 3 ? await purgeOrphanFiles(run).catch((error) => (console.error("file purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
+  return Response.json({ ...total, pagesRefreshed: staleTags.length, purged, filesPurged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, waRegistrations, socialOutbox, socialInsights, socialFeeds, communityPosts });
 }
 
 export const GET = tick;

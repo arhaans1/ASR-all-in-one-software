@@ -9,6 +9,7 @@ import {
   createSubAccount,
   createWebinar,
   createYouTubeLive,
+  disconnectYouTube,
   getWebinar,
   parseYouTubeLive,
   signYouTubeState,
@@ -36,6 +37,7 @@ function fakeGoogle(calls: Call[], opts: { liveEnabled?: boolean } = {}): typeof
     const body = init?.body instanceof URLSearchParams ? Object.fromEntries(init.body) : init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method: init?.method ?? "GET", url, body, auth: (init?.headers as Record<string, string> | undefined)?.Authorization ?? null });
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+    if (url.href === "https://oauth2.googleapis.com/revoke") return new Response("{}", { status: 200 });
     if (url.href === "https://oauth2.googleapis.com/token") {
       tokens += 1;
       return json({ access_token: `access-${tokens}`, refresh_token: body?.grant_type === "authorization_code" ? "refresh-1" : undefined, expires_in: 3600 });
@@ -149,5 +151,33 @@ describe("Connect YouTube", () => {
     const f = fakeGoogle([], { liveEnabled: false });
     await t.admin.update(webinars).set({ youtube: null }).where(eq(webinars.id, webinarId));
     await expect(as(owner, (tx) => createYouTubeLive(tx, subAccountId, webinarId, f))).rejects.toThrow("Live streaming isn't turned on");
+  });
+
+  it("disconnect revokes the sign-in at Google and deletes the tokens and every stored broadcast at once", async () => {
+    const calls: Call[] = [];
+    const f = fakeGoogle(calls);
+    await t.admin.update(webinars).set({ youtube: null, videoUrl: null }).where(eq(webinars.id, webinarId));
+    const created = await as(owner, (tx) => createYouTubeLive(tx, subAccountId, webinarId, f));
+    const other = await as(owner, (tx) => createWebinar(tx, { agencyId, subAccountId, userId: owner }, "Pasted link"));
+    await t.admin.update(webinars).set({ youtube: { broadcastId: "x", streamId: "y", encryptedStreamKey: "v1.z" }, videoUrl: "https://vimeo.com/1" }).where(eq(webinars.id, other));
+
+    // Team members who aren't admins can't.
+    await expect(as(staff, (tx) => disconnectYouTube(tx, subAccountId, f))).rejects.toThrow("Only admins");
+    expect(await as(staff, (tx) => youtubeConnection(tx, subAccountId))).not.toBeNull();
+
+    calls.length = 0;
+    await as(owner, (tx) => disconnectYouTube(tx, subAccountId, f));
+    expect(calls.map((c) => [c.url.href, c.body])).toEqual([["https://oauth2.googleapis.com/revoke", { token: "refresh-1" }]]);
+    expect(await t.admin.select().from(youtubeConnections).where(eq(youtubeConnections.subAccountId, subAccountId))).toEqual([]);
+    const rows = await t.admin.select({ id: webinars.id, youtube: webinars.youtube, videoUrl: webinars.videoUrl }).from(webinars).where(eq(webinars.subAccountId, subAccountId));
+    expect(rows.find((w) => w.id === webinarId)).toMatchObject({ youtube: null, videoUrl: null });
+    expect(created.watchUrl).toContain("youtube.com");
+    expect(rows.find((w) => w.id === other)).toMatchObject({ youtube: null, videoUrl: "https://vimeo.com/1" });
+
+    // Google being down doesn't block it.
+    await as(owner, (tx) => connectYouTube(tx, { agencyId, subAccountId, userId: owner }, "code-2", "https://app.test/cb", f));
+    const down = (async (input: string | URL | Request) => (String(input).endsWith("/revoke") ? Promise.reject(new Error("offline")) : f(input))) as typeof fetch;
+    await as(owner, (tx) => disconnectYouTube(tx, subAccountId, down));
+    expect(await as(owner, (tx) => youtubeConnection(tx, subAccountId))).toBeNull();
   });
 });

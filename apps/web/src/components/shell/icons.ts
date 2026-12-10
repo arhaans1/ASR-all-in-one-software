@@ -1,4 +1,6 @@
 import {
+  LifeBuoy,
+  Inbox,
   AtSign,
   Share2,
   Images,
@@ -74,6 +76,8 @@ export const NAV_ICONS = {
   email: AtSign,
   link: Link2,
   docs: NotebookText,
+  help: LifeBuoy,
+  inbox: Inbox,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

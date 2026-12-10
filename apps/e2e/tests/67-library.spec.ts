@@ -199,6 +199,63 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await expect(tabs.getByRole("link", { name: "10 Reports" })).toBeVisible();
 });
 
+// The Library switches tabs and folders in the browser (no page request), keeps what it loaded, and shows files 100 at a time.
+test("Library: tabs switch without a page request, back and forward work, and long folders load more", async ({ page }) => {
+  const { agencyId, subAccountId } = await newWorkspace(page, "LibFast");
+  const tabs = page.getByRole("navigation", { name: "Library folders" });
+  await page.goto(`/agency/${agencyId}/client-delivery`);
+  await page.getByRole("button", { name: "Copy this starter" }).click();
+  await expect(page.getByTestId("template-tab-ads")).toBeVisible();
+  await page.getByRole("button", { name: "Apply to existing accounts" }).click();
+  await expect(page.getByText(/Missing folders added to 1 client account/)).toBeVisible();
+  const [ads] = await db`select id from media_folders where sub_account_id = ${subAccountId} and system_key = 'ads'`;
+  const [assets] = await db`select id from media_folders where sub_account_id = ${subAccountId} and system_key = 'client_assets'`;
+  const [owner] = await db`select user_id from agency_members where agency_id = ${agencyId} limit 1`;
+  await db`insert into media_assets (agency_id, sub_account_id, folder, folder_id, bucket, name, path, mime, size_bytes, created_by, created_at)
+    select ${agencyId}, ${subAccountId}, 'other', ${ads!.id}, 'library', 'Ad brief ' || g || '.pdf', ${subAccountId} || '/docs/' || gen_random_uuid() || '.pdf', 'application/pdf', 1000, ${owner!.user_id},
+      now() - (g || ' seconds')::interval
+    from generate_series(1, 105) g`;
+
+  // The first tab: the newest 100 files, then "Load more files" for the rest.
+  await page.goto(`/s/${subAccountId}/media`);
+  const files = page.getByRole("region", { name: "Files" });
+  await expect(files.getByRole("button", { name: /^Preview Ad brief/ })).toHaveCount(100);
+  await expect(files.getByRole("button", { name: "Preview Ad brief 1.pdf" })).toBeVisible();
+  await expect(files.getByRole("button", { name: "Preview Ad brief 105.pdf" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Load more files" }).click();
+  await expect(files.getByRole("button", { name: /^Preview Ad brief/ })).toHaveCount(105);
+  await expect(page.getByRole("button", { name: "Load more files" })).toHaveCount(0);
+
+  // Switching tabs and folders: the address changes, but no request for the Library page goes to the server.
+  const pageRequests: string[] = [];
+  page.on("request", (r) => {
+    // The Library page itself (the menu prefetches other pages, which is fine).
+    if ((r.headers()["rsc"] || r.resourceType() === "document") && new URL(r.url()).pathname.endsWith("/media")) pageRequests.push(r.url());
+  });
+  await tabs.getByRole("link", { name: "02 Client Assets" }).click();
+  await expect(page).toHaveURL(new RegExp(`/media\\?f=${assets!.id}$`));
+  await expect(page.getByRole("region", { name: "02 Client Assets", exact: true })).toBeVisible();
+  await page.getByRole("complementary", { name: "Folders in this tab" }).getByRole("link", { name: "Logos" }).click();
+  await expect(page.getByRole("navigation", { name: "Folder path" }).getByRole("link", { name: "Logos" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("library-loading")).toHaveCount(0);
+  await page.goBack();
+  await expect(tabs.getByRole("link", { name: "02 Client Assets" })).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(tabs.getByRole("link", { name: "01 Ads" })).toHaveAttribute("aria-current", "page");
+  // Back on the first tab, its files (all 105 loaded before) show straight from the browser's cache.
+  await expect(files.getByRole("button", { name: /^Preview Ad brief/ })).toHaveCount(105);
+  await page.goForward();
+  await expect(tabs.getByRole("link", { name: "02 Client Assets" })).toHaveAttribute("aria-current", "page");
+  expect(pageRequests).toEqual([]);
+
+  // The address still opens the folder directly (a new tab, a reload).
+  await page.reload();
+  await expect(tabs.getByRole("link", { name: "02 Client Assets" })).toHaveAttribute("aria-current", "page");
+  // The files address refuses a malformed folder.
+  const res = await page.request.get(`/api/library/${subAccountId}/files?f=nonsense`);
+  expect(res.status()).toBe(400);
+});
+
 test("the agency logo: a bad file is refused; a PNG uploads, shows, and can be removed", async ({ page }) => {
   const { agencyId } = await newWorkspace(page, "Logo");
   await page.goto(`/agency/${agencyId}/settings`);

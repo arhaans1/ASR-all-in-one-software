@@ -1,12 +1,12 @@
 "use server";
 
-import { addSendingDomain, canManage, checkSendingDomain, defaultSes, listSendingDomains, removeSendingDomain, saveEmailInbound, saveEmailSettings, sendTestEmail, UserFacingError } from "@asr/core";
-import { getDatabase, withService, type UserTx } from "@asr/db";
+import { addSendingDomain, canManage, removeSendingDomain, saveEmailInbound, saveEmailSettings, sendTestEmail, UserFacingError, verifySendingDomainNow } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
-const path = (sub: string) => `/s/${sub}/conversations/email`;
+const path = (sub: string) => `/s/${sub}/settings/email`;
 
 async function requireAdmin(subAccountId: string) {
   const ctx = await requireModule(subAccountId, "conversations");
@@ -46,20 +46,17 @@ export async function addDomainAction(subAccountId: string, _prev: ActionState, 
     const ctx = await requireAdmin(subAccountId);
     await asUser((tx) => addSendingDomain(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "domain")));
     revalidatePath(path(subAccountId));
-    return { message: "Domain added. Now add the DNS records below." };
+    return { message: "Domain added. Now add the DNS records below; emails switch to it once it's verified." };
   }, "addSendingDomain");
 }
 
 export async function verifyDomainAction(subAccountId: string, domainId: string, _prev: ActionState, _form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireAdmin(subAccountId);
-    const domain = (await asUser((tx) => listSendingDomains(tx, subAccountId))).find((d) => d.id === domainId);
-    if (!domain) throw new UserFacingError("Domain not found.");
-    const ses = defaultSes();
-    if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
-    const r = await withService(getDatabase(), (tx: UserTx) => checkSendingDomain(tx, domain.id, domain.domain, ses));
+    const { result: r, domain } = await verifySendingDomainNow(asUser, (fn) => withService(getDatabase(), fn), subAccountId, domainId);
     revalidatePath(path(subAccountId));
-    if (r.status === "verified") return { message: `${domain.domain} is verified.` };
+    if (r.status === "verified" && domain?.inUse) return { message: `${domain.domain} is verified. Emails now go out from it.` };
+    if (r.status === "verified") return { message: `${domain?.domain ?? "The domain"} is verified.` };
     if (r.error) throw new UserFacingError(r.error);
     return { message: "Not verified yet. DNS changes can take a few minutes to a few hours; we keep checking." };
   }, "verifySendingDomain");

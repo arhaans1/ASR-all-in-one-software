@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { listMediaAction } from "@/app/media-actions";
+import { thumbUrl } from "@/lib/thumb";
 import { Button, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 
@@ -66,7 +67,7 @@ export function MediaPicker({ onPick }: { onPick: (url: string) => void }) {
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={m.url} alt={m.name} loading="lazy" className="aspect-square w-full bg-surface-muted object-contain" />
+              <img src={thumbUrl(m.url)} alt={m.name} loading="lazy" decoding="async" className="aspect-square w-full bg-surface-muted object-contain" />
               <span className="block truncate px-2 py-1 text-xs text-muted">{m.name}</span>
             </button>
           </li>

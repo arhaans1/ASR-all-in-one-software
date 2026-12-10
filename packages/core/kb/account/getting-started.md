@@ -1,0 +1,156 @@
+---
+title: Getting started in your account
+summary: A tour of a client account, what the sidebar sections mean, how to switch between accounts, what is in your user menu, and how modules decide what you can open.
+area: general
+position: 10
+---
+
+A client account is the workspace for one business: its contacts, deals, conversations, calendars, pages, automations and everything else. This article walks you through the parts of the screen you use every day: the sidebar, the account switcher at the top of it, your user menu at the bottom, and the modules that decide which menu items you see.
+
+The app may show your agency's own name, logo and colour. Everything below works the same either way.
+
+## Where you land when you sign in
+
+- If you work in **one** client account, signing in takes you straight into it and opens its **Dashboard**.
+- If you work in **several** client accounts, you first see a list called **Your accounts**. Pick one to open it.
+- If your agency has not given you access to any module yet, the account opens a page that says **Nothing here yet** and "Ask your account admin to give you access to a module." Ask an admin of the account (or your agency) to change your access on the [Team](/help/account-team) page.
+
+## The sidebar
+
+The sidebar sits on the left on a computer. On a phone or small screen, tap the menu button (three lines) at the top left to slide it open, and tap a menu item or the X to close it.
+
+The sidebar has up to four sections. You only see the sections and items you have access to.
+
+### CRM
+
+This is where the work happens. It lists:
+
+- **Dashboard**: today's work and the account's key numbers. See [Dashboard](/help/dashboard).
+- One item for each module you can open, in this order: **Contacts**, **Opportunities**, **Conversations**, **Calendars**, **Pages & websites**, **Automations**, **Payments**, **Webinars**, **Reporting**, **Courses**, **Community**, **Reputation**, **Social planner**, **Meta Ads**, **Project Studio** and **Docs**.
+- Some items come with the module they belong to:
+  - **Funnels** and **Forms** appear right after **Pages & websites** (they use the same permission).
+  - **Broadcasts** appears right after **Conversations** (it uses the Conversations permission).
+  - **Library** (your images, videos and files) appears after Project Studio, Pages & websites, Conversations or Automations, whichever comes first for you. People who only have Client onboarding see it at the end of the list.
+- **Client onboarding** and **Projects** are not sidebar items. They show as the **Onboarding** and **Project overview** tabs at the top of the Dashboard.
+
+While a page is loading, the item you clicked lights up and shows a small spinner.
+
+### Upgrade
+
+If your plan has a module **locked**, it is listed here as, for example, **Webinars (locked)**. Clicking it opens a page that explains the feature isn't part of your current plan.
+
+To ask for it:
+
+1. Click the locked item under **Upgrade**.
+2. Click **Request upgrade**.
+3. You see "Requested. [your agency] will see it on their dashboard." Your agency decides whether to switch it on.
+
+Your data and settings stay as they are while a feature is locked. When it's switched on, its pages and data open again. Modules your plan **hides** are not listed at all.
+
+### Links
+
+Your agency can add its own menu links (for example a help page, a booking link or a training portal). They show under **Links**:
+
+- A link with a small arrow icon opens in a new browser tab.
+- Other links open inside the app, with **Open in a new tab** at the top right. If the page stays blank, that site doesn't allow being shown inside another app: use **Open in a new tab**.
+
+### Manage
+
+Admins of the account (people who can change its settings) see:
+
+- **Team**: invite people and set what they can open. See [Team, roles and permissions](/help/account-team).
+- **Settings**: the account's name, time zone, logo, brand kit and GST details. See [Account settings](/help/account-settings).
+- **Custom values**: reusable details like a booking link or support number. See [Custom values](/help/custom-values).
+- **Activity**: who changed what in the account. See [Activity log](/help/activity-log).
+
+People who aren't admins but have the **See the team** permission see only **Team** here, as a read-only list.
+
+## Switching accounts (the workspace switcher)
+
+The block at the top of the sidebar shows the account you're in: its logo (or first letter), its name, and under it your role (for example **Admin** or **Team member**). Agency staff also see the agency's name there.
+
+To switch:
+
+1. Click the account name at the top of the sidebar.
+2. Pick another account from the list. A tick marks the one you're in.
+
+What the list shows depends on who you are:
+
+- **People who work only in client accounts** see a plain list headed **Your account** or **Your accounts**, plus **All accounts** at the top when they have more than one. **All accounts** opens the full list of your accounts. With only one account, there's nothing to switch to.
+- **Agency staff** see **All workspaces**, then their **Agencies**, then client accounts grouped under each agency (the current agency first). A support visit by the platform's support team shows as "Support visit · ends [time]".
+
+## Your user menu
+
+Your name and email are at the bottom of the sidebar. Click them to open your user menu. These settings belong to **you**, not to the account, and follow you into every account you work in:
+
+- **All accounts** or **All workspaces** (when you have more than one place to work): opens the list of your accounts.
+- **Your calendar**: connect your own Google Calendar or Outlook once. Busy times block your booking slots, and bookings go into it. You can also connect Zoom here.
+- **Connected AI apps**: AI assistants (such as Claude or ChatGPT) you've allowed to work in the app as you. They can do only what your role allows. See [Connect AI apps (MCP)](/help/mcp-connector).
+- **Email signature**: added under the emails you send from Conversations, in every client account you work in.
+- **Two-step sign-in**: after your password (or Google, or a sign-in link), you also enter a code from an authenticator app on your phone.
+- **Install app**: install the app on your phone or computer so it opens in its own window. On iPhone and iPad it shows the steps (open the page in Safari, tap **Share**, then **Add to Home Screen**). If it's already installed, the menu shows **App installed**.
+- **Theme**: **Light**, **Dark** or **Match device**. Your choice is saved to your profile, so it follows you to other devices.
+- **Sign out**.
+
+## What modules are
+
+A **module** is one area of the product, such as Contacts or Calendars. Modules do two jobs:
+
+1. **They build your menu.** You see a sidebar item only for the modules you can open.
+2. **They control access to data.** If you can't open a module, you can't see its data anywhere, including on the Dashboard, in reports and through connected AI apps.
+
+Whether you can open a module depends on two things:
+
+- **The account's plan.** Your agency's plan for this account switches each module on, **locked** (listed under Upgrade) or **hidden**.
+- **Your role and permissions.** Account owners and admins can open every module on the plan. A **Team member** starts with only the Dashboard and gets modules one by one. Each module also has finer permissions, for example **Open contacts**, **Add contacts**, **Edit contacts**, **Delete contacts**. Admins set these on the Team page.
+
+The modules are:
+
+| Module | What it's for |
+| --- | --- |
+| Contacts | Your people, companies, custom objects, tags, tasks. See [Contacts](/help/contacts) |
+| Opportunities | Pipelines and deals. See [Opportunities](/help/opportunities) |
+| Conversations | The shared inbox (email, WhatsApp, website chat) and Broadcasts. See [Conversations](/help/conversations) |
+| Calendars | Booking calendars and appointments. See [Calendars](/help/calendars) |
+| Pages & websites | Pages, funnels, websites and forms. See [Funnels and websites](/help/funnels-and-websites) |
+| Automations | Workflows that run steps for you. See [Automations](/help/automations) |
+| Payments | Products, checkouts, orders and subscriptions. See [Payments](/help/payments) |
+| Webinars | Live and evergreen webinars. See [Webinars](/help/webinars) |
+| Reporting | Reports and custom reports. See [Reporting](/help/reporting) |
+| Courses | Online courses and the student portal. See [Courses](/help/courses) |
+| Community | Member communities. See [Community](/help/community) |
+| Reputation | Review requests and reviews. See [Reputation](/help/reputation) |
+| Social planner | Facebook and Instagram posting. See [Social planner](/help/social-planner) |
+| Meta Ads | Facebook and Instagram ad campaigns. See [Meta Ads](/help/meta-ads) |
+| Client onboarding | The onboarding form and checklist (a Dashboard tab). See [Client onboarding and projects](/help/client-onboarding-and-projects) |
+| Projects | Project phases and tasks (a Dashboard tab) |
+| Project Studio | Drafts, reviews and approvals. See [Project Studio](/help/project-studio) |
+| Docs | Written documents your team works on together. See [Docs](/help/docs) |
+
+## Banners you might see
+
+- **Alerts for you**: if something needs your attention (for example, a WhatsApp (QR) number you use was disconnected), a notice appears at the top of the page with a button such as **Reconnect** or **Open the note**. Use the X to dismiss it.
+- **Payment problem**: if the latest payment for the account didn't go through, a yellow notice says the account will be paused on a date unless the payment is made. Contact your agency if you need help.
+- **This account is paused**: the account was paused by your agency, its subscription ended, or a payment failed. Your data is kept safe. Contact your agency to turn it back on. (Agency staff can still open a paused account and see a red notice instead.)
+- **You are viewing as [name]**: someone is using "Log in as" to see the app as another team member. See [Team, roles and permissions](/help/account-team).
+
+## Use it from AI apps (MCP)
+
+If you connect an AI app, these tools help it find its way around:
+
+- `list_workspaces`: the agencies and client accounts you can work in, with your role. The AI starts here.
+- `get_workspace`: your access in one client account: your role and which modules you can use.
+
+See [Connect AI apps (MCP)](/help/mcp-connector) for how to connect one.
+
+## FAQ
+
+**I can't see a menu item a colleague has.** Your role or permissions don't include that module, or the plan has it hidden. Ask an admin of the account to check your access on the Team page.
+
+**Why is a module listed under Upgrade?** The account's plan has it locked. Click it and use **Request upgrade**.
+
+**Where are Client onboarding and Projects?** They're tabs at the top of the Dashboard: **Onboarding** and **Project overview**.
+
+**How do I go back to the list of my accounts?** Click the account name at the top of the sidebar and choose **All accounts** (or **All workspaces** for agency staff). You can also find it in your user menu.
+
+**Where do I get more help?** See [Help and support](/help/help-and-support).

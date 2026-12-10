@@ -19,7 +19,7 @@ import {
   LIBRARY_BUCKET,
   libraryImportPath,
   libraryPaths,
-  listLibraryFiles,
+  listLibraryFilesPage,
   listLibraryFolders,
   MEDIA_IMPORT_MAX_FILES,
   mediaImportPath,
@@ -67,6 +67,9 @@ const folderOut = (f: LibraryFolder, paths: Map<string, string>) => ({ id: f.id,
  * the person (the buckets' insert rule) files are stored with the server key (CLAUDE.md exception, as upload_media),
  * checked by their bytes first, and removed again if the library row is refused.
  */
+/** Files per list_library call. */
+const MCP_PAGE = 200;
+
 export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
   const store = deps.store ?? ((bucket) => mediaImportStore(process.env, fetch, bucket === "library" ? LIBRARY_BUCKET : "media"));
   const download = deps.download ?? downloadPublicFile;
@@ -83,25 +86,30 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "list_library",
-    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) and how many files are Unfiled. With path: that folder's sub-folders and files. archived: true lists deleted (archived) files instead.",
-    { ...subArg, path: pathArg.optional(), archived: z.boolean().optional() },
-    async ({ sub_account_id, path, archived }) => {
+    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) and how many files are Unfiled. With path: that folder's sub-folders and files, newest first, 200 at a time (nextCursor: pass it as cursor for the next ones). archived: true lists deleted (archived) files instead.",
+    { ...subArg, path: pathArg.optional(), archived: z.boolean().optional(), cursor: z.string().max(200).optional().describe("nextCursor from the previous call, for the next files.") },
+    async ({ sub_account_id, path, archived, cursor }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const folders = await ctx.as((tx) => listLibraryFolders(tx, sub));
       const paths = libraryPaths(folders);
-      if (archived) return { archived: (await ctx.as((tx) => listLibraryFiles(tx, sub, { folderId: null, archived: true }))).map((f) => fileOut(f, paths)) };
+      if (archived) {
+        const page = await ctx.as((tx) => listLibraryFilesPage(tx, sub, { folderId: null, archived: true, before: cursor, limit: MCP_PAGE }));
+        return { archived: page.files.map((f) => fileOut(f, paths)), nextCursor: page.next };
+      }
       if (!path?.trim()) {
         const unfiled = await ctx.as((tx) => countUnfiled(tx, sub));
         return { folders: folders.map((f) => folderOut(f, paths)).sort((x, y) => (x.path ?? "").localeCompare(y.path ?? "", undefined, { numeric: true })), unfiledFiles: unfiled, libraryUrl: `${ctx.origin}/s/${sub}/media` };
       }
       const folder = path.trim().toLowerCase() === "unfiled" ? null : findLibraryFolder(folders, path);
       if (!folder && path.trim().toLowerCase() !== "unfiled") throw new UserFacingError(`There's no folder "${path}". Call list_library without path to see the folders.`);
-      const files = await ctx.as((tx) => listLibraryFiles(tx, sub, { folderId: folder?.id ?? null }));
+      const page = await ctx.as((tx) => listLibraryFilesPage(tx, sub, { folderId: folder?.id ?? null, before: cursor, limit: MCP_PAGE }));
+      const files = page.files;
       return {
         folder: folder ? folderOut(folder, paths) : { path: "Unfiled" },
         folders: folders.filter((f) => f.parentId === (folder?.id ?? "-")).map((f) => folderOut(f, paths)),
         files: files.map((f) => fileOut(f, paths)),
+        nextCursor: page.next,
         url: `${ctx.origin}/s/${sub}/media${folder ? `?f=${folder.id}` : "?f=unfiled"}`,
       };
     },

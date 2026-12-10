@@ -18,6 +18,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     processRefund: async (service: (fn: (tx: string) => Promise<unknown>) => Promise<unknown>, id: string) => (await service(async (tx) => calls.push(`${tx}:processRefund:${id}`)), { status: processStatus, error: processStatus === "failed" ? "Razorpay: no balance" : null }),
     requestSubscriptionCancel: async (tx: string, id: string, atEnd: boolean) => (calls.push(`${tx}:cancel:${id}:${atEnd}`), "requested"),
     processSubscriptionCancel: async (service: (fn: (tx: string) => Promise<unknown>) => Promise<unknown>, id: string) => (await service(async (tx) => calls.push(`${tx}:processCancel:${id}`)), { status: "period_end", error: null }),
+    requestSubscriptionPause: async (tx: string, id: string, pause: boolean) => void calls.push(`${tx}:pause:${id}:${pause}`),
+    processSubscriptionPause: async (service: (fn: (tx: string) => Promise<unknown>) => Promise<unknown>, id: string) => (await service(async (tx) => calls.push(`${tx}:processPause:${id}`)), processStatus === "failed" ? { status: "failed", error: "Razorpay: can't pause" } : { status: "paused", error: null }),
+    subAccountRevenue: async (tx: string, sub: string, r: { preset: string; fromDay: string; toDay: string }) => (calls.push(`${tx}:revenue:${sub}:${r.preset}:${r.fromDay}:${r.toDay}`), { currency: "INR", totals: { gross: 199900 } }),
     requestPlanChange: async (tx: string, id: string, p: string) => (calls.push(`${tx}:plan:${id}:${p}`), "cycle_end"),
     processPlanChange: async () => ({ status: "scheduled", error: null }),
     requestInvoice: async (tx: string, id: string) => (calls.push(`${tx}:invoice:${id}`), "inv1"),
@@ -117,6 +120,28 @@ describe("MCP payments management tools", () => {
     await expect(setup("user")("delete_meta_dataset", { dataset_id: "d1" })).rejects.toThrow(/Only admins/);
     await run("delete_meta_dataset", { dataset_id: "d1" });
     expect(calls).toEqual(["user:disconnect:razorpay", "user:deleteDataset:d1"]);
+  });
+
+  it("pauses and resumes as the person, then at the gateway; only subscriptions in this account", async () => {
+    const run = setup();
+    expect(await run("pause_subscription", { subscription_id: "s1", paused: true })).toMatchObject({ status: "paused" });
+    expect(await run("pause_subscription", { subscription_id: "s1", paused: false })).toMatchObject({ message: "Subscription resumed." });
+    expect(calls).toEqual(["user:pause:s1:true", "service:processPause:s1", "user:pause:s1:false", "service:processPause:s1"]);
+    processStatus = "failed";
+    await expect(run("pause_subscription", { subscription_id: "s1", paused: true })).rejects.toThrow("Razorpay: can't pause");
+    inAccount = false;
+    calls.length = 0;
+    await expect(run("pause_subscription", { subscription_id: "s1", paused: true })).rejects.toThrow(/No subscription/);
+    expect(calls).toEqual([]);
+  });
+
+  it("reads the Revenue report for a preset or a custom range, as the person", async () => {
+    const run = setup("user");
+    expect(await run("get_revenue_report", { range: "this_month" })).toMatchObject({ currency: "INR", amountsIn: "paise", url: `https://crm.example.test/s/${SUB}/payments/revenue` });
+    await run("get_revenue_report", { from: "2026-04-01", to: "2026-06-30" });
+    expect(calls[0]).toMatch(new RegExp(`^user:revenue:${SUB}:this_month:`));
+    expect(calls[1]).toBe(`user:revenue:${SUB}:custom:2026-04-01:2026-06-30`);
+    await expect(run("get_revenue_report", { from: "2026-04-01" })).rejects.toThrow(/both from and to/);
   });
 
   it("needs the Payments module", async () => {

@@ -1,8 +1,8 @@
-import { forms, funnels, pages, pipelineStages, workflows, withUser, type UserTx } from "@asr/db";
-import { asc, eq, inArray } from "drizzle-orm";
+import { forms, funnels, funnelSteps, pages, pipelineStages, workflows, withUser, type UserTx } from "@asr/db";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, duplicateFunnel, getFunnel, instantiateFunnelTemplate, publishFunnel } from "../src";
+import { copyFunnelToAccount, createAgency, createSubAccount, duplicateFunnel, getFunnel, instantiateFunnelTemplate, listFunnelCopyTargets, publishFunnel } from "../src";
 
 process.env.APP_URL = "https://crm.example.test";
 
@@ -11,6 +11,8 @@ let owner: string;
 let outsider: string;
 let agencyId: string;
 let subAccountId: string;
+let otherSubAccountId: string;
+let otherAgencySubAccountId: string;
 const as = <T>(fn: (tx: UserTx) => Promise<T>, sub = owner) => withUser(t.admin, { sub }, fn);
 const scope = () => ({ agencyId, subAccountId, userId: owner });
 const funnel = async (id: string) => (await as((tx) => getFunnel(tx, subAccountId, id)))!;
@@ -21,6 +23,9 @@ beforeAll(async () => {
   outsider = await t.createUser("outsider@example.com");
   agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+  otherSubAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Bright Eyes" }));
+  const otherAgency = await as((tx) => createAgency(tx, { name: "Other", slug: "other" }), outsider);
+  otherAgencySubAccountId = await as((tx) => createSubAccount(tx, { agencyId: otherAgency, name: "Elsewhere" }), outsider);
 });
 
 afterAll(async () => {
@@ -98,5 +103,53 @@ describe("duplicateFunnel", () => {
     expect((await funnel(b.id)).steps.map((s) => s.slug).filter(Boolean)).toEqual(slugs.map((s) => s.replace(/^free-guide/, "free-guide-copy-2")));
 
     await expect(as((tx) => duplicateFunnel(tx, scope(), id), outsider)).rejects.toThrow();
+  });
+
+  it("copies a funnel into another client account of the agency: same name and addresses, account-only links cleared", async () => {
+    const { id } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "April class" }));
+    const product = "00000000-0000-4000-8000-000000000001";
+    await t.admin
+      .update(funnels)
+      .set({ settings: sql`${funnels.settings} || ${JSON.stringify({ offerProductId: product, calendarId: "00000000-0000-4000-8000-000000000002" })}::jsonb` })
+      .where(eq(funnels.id, id));
+    const [step] = await t.admin.select({ id: funnelSteps.id }).from(funnelSteps).where(eq(funnelSteps.funnelId, id)).orderBy(desc(funnelSteps.position)).limit(1);
+    await t.admin.update(funnelSteps).set({ refId: product }).where(eq(funnelSteps.id, step!.id));
+    const original = await funnel(id);
+
+    expect((await as((tx) => listFunnelCopyTargets(tx, scope()))).map((a) => a.name)).toEqual(["Bright Eyes"]);
+    const copy = await as((tx) => copyFunnelToAccount(tx, scope(), id, otherSubAccountId));
+    expect(copy.name).toBe("April class");
+    expect(copy.gaps.sort()).toEqual(["calendar", "product", "productSteps"]);
+
+    const f = (await as((tx) => getFunnel(tx, otherSubAccountId, copy.id)))!;
+    expect(f.status).toBe("draft");
+    expect(f.settings.offerProductId).toBe("");
+    expect(f.settings.calendarId).toBe("");
+    expect(f.steps.map((s) => [s.key, s.name, s.slug])).toEqual(original.steps.map((s) => [s.key, s.name, s.slug]));
+    expect(f.steps.find((s) => s.key === original.steps.find((o) => o.refId === product)?.key)?.refId ?? null).toBeNull();
+    expect(f.forms.map((x) => x.name)).toEqual(original.forms.map((x) => x.name));
+    expect(f.forms.every((x) => x.status === "paused")).toBe(true);
+    expect(f.workflows.every((w) => w.status === "draft")).toBe(true);
+
+    // Everything was made in the other account, and nothing in it points back at the first one's funnel.
+    const rows = await t.admin.select({ sub: pages.subAccountId, content: pages.content }).from(pages).where(inArray(pages.id, f.steps.map((s) => s.pageId).filter(Boolean) as string[]));
+    expect(rows.every((r) => r.sub === otherSubAccountId)).toBe(true);
+    const wfRows = await t.admin.select({ sub: workflows.subAccountId, trigger: workflows.trigger }).from(workflows).where(inArray(workflows.id, f.workflows.map((w) => w.id)));
+    expect(wfRows.every((r) => r.sub === otherSubAccountId)).toBe(true);
+    const formRows = await t.admin.select({ sub: forms.subAccountId, settings: forms.settings }).from(forms).where(inArray(forms.id, f.forms.map((x) => x.id)));
+    expect(formRows.every((r) => r.sub === otherSubAccountId)).toBe(true);
+    const copied = JSON.stringify([rows, wfRows, formRows]);
+    for (const old of [id, ...original.forms.map((x) => x.id), ...original.steps.map((s) => s.pageId).filter(Boolean)] as string[]) expect(copied).not.toContain(old);
+    expect(copied).not.toContain(`/p/${subAccountId}/april-class`);
+    expect(copied).toContain(`/p/${otherSubAccountId}/april-class`);
+
+    // A second copy gets a unique name and addresses there.
+    const again = await as((tx) => copyFunnelToAccount(tx, scope(), id, otherSubAccountId));
+    expect(again.name).toBe("April class (2)");
+
+    // Not into the same account, another agency's account, or by someone who can't manage the target.
+    await expect(as((tx) => copyFunnelToAccount(tx, scope(), id, subAccountId))).rejects.toThrow(/another client account/);
+    await expect(as((tx) => copyFunnelToAccount(tx, scope(), id, otherAgencySubAccountId))).rejects.toThrow(/same agency/);
+    await expect(as((tx) => copyFunnelToAccount(tx, scope(), id, otherSubAccountId), outsider)).rejects.toThrow();
   });
 });

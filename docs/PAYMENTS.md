@@ -1,13 +1,14 @@
 # Payments
 
-Client accounts take payments into **their own** Razorpay or Stripe account. ASR never holds the
-money: the client's keys are checked, stored encrypted (`payment_accounts`) and used only by the
-server to create a hosted checkout and to confirm payments.
+Client accounts take payments into **their own** Razorpay, Stripe, PayU, Cashfree or Instamojo account. ASR never
+holds the money: the client's keys are checked, stored encrypted (`payment_accounts`) and used only by the
+server to create a hosted checkout and to confirm payments. PayU, Cashfree and Instamojo take one-time payments
+only (see "PayU, Cashfree and Instamojo"); subscriptions and instalments use Razorpay or Stripe.
 
 ## How a sale works
 
-1. **Product** (Payments → New product): a price in one currency, collected with Razorpay or
-   Stripe, charged once, as a subscription or in instalments (below). Optional: tags for buyers, a course or community it gives access to, a client plan it
+1. **Product** (Payments → New product): a price in one currency, collected with Razorpay,
+   Stripe, PayU, Cashfree or Instamojo (the last three: one-time only), charged once, as a subscription or in instalments (below). Optional: tags for buyers, a course or community it gives access to, a client plan it
    sells (agency's own account only), a thank-you message or redirect.
 2. **Checkout page** `/pay/<productId>` (public): buyer's name, email and phone, the order bump
    tick-box and the coupon box. The server (`withService`) reads the product through
@@ -24,6 +25,24 @@ server to create a hosted checkout and to confirm payments.
 
 The browser never sends a price. It only says "bump: yes or no" and a coupon code.
 
+## From a form to the checkout
+
+A funnel's form usually sends the lead on to `/pay/<product>` on the app's address, where none of the landing
+page's cookies reach (another domain). So the form's redirect carries a signed hand-off (`packages/core/src/checkout-handoff.ts`):
+
+- **The token**: `asr_h=<contact id>.<expiry>.<HMAC>` (keyed from `APP_ENCRYPTION_KEY`, valid 6 hours). The submit
+  routes (`/api/forms/<id>/submit`, `/headless`) add it only to a redirect that goes to `/pay/<uuid>`; any other link
+  is left as it is. The contact id is never sent to the browser otherwise.
+- **The checkout page** checks the signature and reads `app.checkout_handoff(contact, product)` (`withService`): the
+  contact (only in the product's client account) and the tracking of their latest form response there in the last
+  day. It prefills the buyer's name, email and phone. A forged, expired or other-account token is ignored.
+- **Start** (`POST /api/pay/<product>` with `handoff`): the order keeps the funnel's tracking (UTMs, click ids,
+  `fbc` / `fbp`, landing page, first referrer) with the checkout's own IP, browser, page and event id
+  (`handoffTracking`). If the buyer's email (or the last ten digits of the phone) still matches, the pending order
+  is linked to that contact (`app.checkout_link_contact`), and `app.mark_order_paid` keeps it instead of finding a
+  contact by email. Someone else paying through a forwarded link is not linked.
+- So the Purchase event (Conversions API) has the same `fbp` / `fbc` and UTMs as the Lead event from the form.
+
 ## Thank-you page and redirect
 
 Both providers send the buyer back, and the server verifies the payment before showing the
@@ -34,9 +53,94 @@ product's thank-you message or sending them to its redirect URL (`/pay/return`, 
 | Razorpay one-time (with or without bump or coupon) | The payment link's `callback_url` (GET) → `/pay/return?order=<id>&razorpay_payment_id=…&razorpay_payment_link_id=…&razorpay_payment_link_reference_id=…&razorpay_payment_link_status=…&razorpay_signature=…` | HMAC-SHA256 of `link_id\|reference_id\|status\|payment_id` with the client's key secret, for **this order's** link and status `paid`. If the parameters are missing or don't check out, the server asks Razorpay (`GET /v1/payment_links/<id>`) instead |
 | Razorpay subscription or instalments | Razorpay Checkout (`checkout.js`, opened by the checkout page with `subscription_id`, `callback_url` and `redirect: true`) posts to `/api/pay/razorpay/callback/<subscriptionId>`, which redirects (303) to `/pay/return?subscription=<id>` | HMAC-SHA256 of `payment_id\|subscription_id` with the client's key secret, the Razorpay subscription must be this one, and `GET /v1/payments/<id>` must say `captured`. Then the first charge is recorded (`subscription_charged`, idempotent with the `subscription.charged` webhook). If the script can't load, the buyer is sent to the hosted subscription page and the webhook records the charge |
 | Stripe (all) | `success_url` → `/pay/return?order=<id>` or `?subscription=<id>` | The server asks Stripe for the session |
+| Cashfree | The payment link's `return_url` → `/pay/return?order=<id>` | The server asks Cashfree (`GET /links/<id>`: `PAID`) |
+| Instamojo | The payment request's `redirect_url` → `/pay/return?order=<id>` | The server asks Instamojo (the request is `Completed` and its payment's status is true) |
+| PayU | PayU posts to `surl` / `furl` = `/api/pay/payu/return/<order>`, which redirects (303) to `/pay/return?order=<id>` | The reverse hash with the salt, for this order's txnid and `udf1`, then PayU's Verify Payment API (`verify_payment`: `success`) |
 
 The callback is a cross-site form post with no session, so it runs with `withService`; the signature
 is the proof. Failed or cancelled payments come back unsigned and see "Payment not confirmed yet".
+
+## PayU, Cashfree and Instamojo
+
+Three more bring-your-own gateways for India, next to Razorpay and Stripe. They take **one-time payments** everywhere
+Razorpay's one-time checkout works: product checkout pages (funnels, order forms, courses and the member portal's buy
+page, paid bookings), order bumps and coupons, upsells and downsells (a normal checkout, never one click), and
+proposals, estimates, contracts and invoices paid online. **Subscriptions and instalments stay Razorpay / Stripe
+only**: the product form only offers those two for recurring billing, `productInput` refuses another gateway with a
+clear message, and the database refuses it too (`products_recurring_provider_check`, migration 0441; the
+`subscriptions` provider check is unchanged).
+
+Connect (Payments → the gateway's card → Connect): pick **Test** (the gateway's sandbox, no real money) or **Live**,
+paste the keys, then **Check and save**. The keys are checked with the gateway on the matching host before they're
+saved encrypted; the mode is stored in `payment_accounts.test_mode` and decides the hosts for every later call. The
+card shows the webhook URL, `/api/payments/webhook/<payu|cashfree|instamojo>/<subAccountId>`.
+
+| | Keys (where to find them) | Webhook | Test hosts / live hosts |
+|---|---|---|---|
+| **Cashfree** | Dashboard → Developers → API keys (Payment Gateway): **App ID** and **Secret key**. Test keys start `TEST…` / `cfsk_ma_test_…`; a test key in Live mode (or the other way round) is refused | Sent with every payment link (`link_meta.notify_url`, https only), so nothing to set up for payments. For refunds made in Cashfree's dashboard, add the URL under Developers → Webhooks. Signed with the secret key: `x-webhook-signature` = base64 HMAC-SHA256 of `x-webhook-timestamp` + raw body, refused when older than 5 minutes | `sandbox.cashfree.com/pg` / `api.cashfree.com/pg`, `x-api-version: 2023-08-01` |
+| **Instamojo** | Dashboard → API & Plugins: **Client ID**, **Client secret** and **Private salt** (required) | Sent with every payment request (`webhook`, https only). A form post whose `mac` is the hex HMAC-SHA1 (private salt) of the other fields' values sorted by name, ignoring case, joined with `\|`. Refunds made in Instamojo's dashboard aren't seen: refund from Recent orders | `test.instamojo.com` / `api.instamojo.com` (OAuth client credentials; the token is kept for its lifetime less a minute) |
+| **PayU** | Dashboard → Developers (or Payment Gateway → Key & Salt): **Merchant key** and **Salt** | Optional: Dashboard → Webhooks, successful payments, this URL. PayU posts the same fields as its return (form or JSON); the reverse hash with the salt is checked | Browser form to `test.payu.in/_payment` / `secure.payu.in/_payment`; API `test.payu.in` / `info.payu.in` `/merchant/postservice.php?form=2` |
+
+How each one runs (`packages/core/src/payment-gateways.ts`, reached through `createCheckout`, `checkPaid`,
+`createRefund`, `verifyCredentials` and `parseWebhook` in `payment-providers.ts`):
+
+- **Cashfree**: a payment link (`POST /links`): `link_id` = our order id without dashes (the order's `provider_ref`),
+  the amount in rupees, `link_notify` off (we send our own emails), and the buyer's phone, which Cashfree requires: the
+  checkout asks for it and the server refuses an empty one ("Enter your phone number."). Paid = `link_status` `PAID`;
+  the payment id we keep is the Cashfree order behind the link (`GET /links/<id>/orders`, the `PAID` one), because
+  refunds go to it (`POST /orders/<order>/refunds`, amount in rupees, `refund_id` = our refund id without dashes).
+  Webhooks: `PAYMENT_LINK_EVENT` with `link_status` `PAID` → paid; `REFUND_STATUS_WEBHOOK` `SUCCESS` / `CANCELLED` /
+  `FAILED` → a refund (matched by the order id). The key check asks for a link that can't exist: "not found" means the
+  keys work, 401 / 403 means they don't.
+- **Instamojo**: a payment request (`POST /v2/payment_requests/`, INR only, `purpose` up to 30 characters,
+  `allow_repeated_payments`, `send_email` and `send_sms` off); the order's `provider_ref` is its id and the buyer goes
+  to its `longurl`. Paid = the request is `Completed` and one of its payments has status true (its id is the payment
+  id). Refunds: `POST /v2/payments/<id>/refund/` (`type` RFD, our refund id as `transaction_id`). The key check is the
+  token request.
+- **PayU** needs a browser form post, not an API call. The checkout's answer is our own page,
+  `/api/pay/payu/start/<order>` (public, found by the order's random id; `app.pending_order_payer` only answers for a
+  pending PayU order made in the last day), which posts the signed form straight on to PayU: `key`, `txnid` (our order
+  id as a base-36 number, at most 25 characters; the order's `provider_ref`), `amount` (rupees, `x.xx`),
+  `productinfo`, `firstname`, `email`, `phone` (required), `surl` = `furl` = `/api/pay/payu/return/<order>`,
+  `udf1` = our order id, and `hash` = sha512(`key|txnid|amount|productinfo|firstname|email|udf1|udf2|udf3|udf4|udf5||||||SALT`).
+  PayU posts the result to the return route, which checks the reverse hash
+  (sha512(`[additional_charges|]SALT|status||||||udf5|udf4|udf3|udf2|udf1|email|firstname|productinfo|amount|txnid|key`))
+  for this order, then confirms with Verify Payment (`command=verify_payment`, `var1=txnid`,
+  `hash=sha512(key|command|var1|SALT)`) before `mark_order_paid`; the buyer then lands on `/pay/return`, which asks
+  PayU again. Refunds: `cancel_refund_transaction` (`var1` = mihpayid, `var2` = a token from our refund id, `var3` =
+  rupees). The key check is a `verify_payment` for a made-up txnid: a "transactions fetched" answer means the keys
+  work; an invalid hash or key means they don't.
+- PayU and Instamojo take INR only (the product form refuses another currency). Cashfree sends the product's currency.
+- Proposals, estimates, contracts and invoices paid online use Razorpay, else Stripe, else PayU, Cashfree or
+  Instamojo (the first connected that takes the document's currency); recurring estimates and contracts need Razorpay
+  or Stripe (`app.document_checkout`, migration 0442).
+- The MCP connector: `connect_payment_gateway` takes `provider` payu / cashfree / instamojo with `mode` test or live
+  (`key_id`, `key_secret`, and Instamojo's private salt as `webhook_secret`); `get_payment_gateway_status` lists all
+  five. `create_product` / `update_product` accept the new providers (one-time only).
+- Tests: `packages/core/test/payment-gateways.test.ts` (request shapes, sandbox vs live hosts, paid / unpaid, refunds,
+  signatures and hashes), `packages/core/test/payments-gateways.test.ts` (connect, checkout, webhook, refund and the
+  PayU return against the database), `apps/e2e/tests/163-payment-gateways.spec.ts` (the mock gateways in
+  `apps/e2e/servers/mocks.ts`). All fetch is mocked; no test reaches a real gateway.
+
+### Adding a gateway
+
+1. Add its key to `ProviderKey` / `PROVIDER_KEYS` (`packages/core/src/payment-provider-base.ts`) and a label to
+   `PAYMENT_PROVIDERS`; if it can't do subscriptions, leave it out of `RECURRING_PROVIDERS`.
+2. Write its client next to the others (a section in `payment-gateways.ts`, or its own file for a big one): checkout,
+   paid check, refund, key check and webhook parsing, with every host in one constant per mode. Dispatch to it from the
+   five functions in `payment-providers.ts`; nothing else in the app talks to a gateway.
+3. Its input in `paymentAccountInput` (field checks, `mode` if its sandbox is on other hosts, which webhook secret it
+   uses), its card in the Payments page (`GATEWAY_SETUP`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
+4. A migration adding it to `payment_accounts_provider_check` and `products_provider_check` (and the Drizzle checks).
+5. Tests with mocked fetch, and a mock host in `apps/e2e/servers/mocks.ts` + `fetch-preload.mjs`.
+
+### Platform-collected payments (later)
+
+Today every gateway is the client's own account. A later "ASR collects for you" option (ASR's own merchant account,
+paid out to the client) plugs in at the same place: a collector is one more `ProviderKey` whose credentials come from
+the platform's environment instead of `payment_accounts`, resolved where `gatewayCredentials`
+(`packages/core/src/gateway-credentials.ts`) builds them; checkout, webhooks, `mark_order_paid` and refunds stay as
+they are. It also needs payouts and a ledger, which don't exist yet.
 
 ## Order bumps
 
@@ -161,8 +265,8 @@ a sensitive key, so custom roles get it only when it's ticked).
 - **Reason** (optional) goes in the contact note and the provider's notes.
 - **Remove access** (full refunds only): takes away the course and community access the order's
   product (and order bump) gave **through a payment**. Access added by hand or by an automation stays.
-- The money goes back with the client's own Razorpay or Stripe, to how the buyer paid; providers
-  say 5–7 working days. Razorpay refunds at normal speed (instant refunds cost extra there).
+- The money goes back with the client's own gateway (Razorpay, Stripe, PayU, Cashfree or Instamojo), to how the buyer
+  paid; providers say 5–7 working days. Razorpay refunds at normal speed (instant refunds cost extra there).
 
 How it runs:
 
@@ -295,6 +399,7 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
     My account says "Paused since …".
   - Paused subscriptions aren't in MRR, renewals or expected revenue. The Revenue report lists them under
     "Stopped, paused and failing" with the MRR on hold.
+  - MCP: `pause_subscription` (`paused: true` pauses, `false` resumes), the same request and gateway call.
   - A pause or resume done at the provider (Razorpay dashboard, Stripe "Pause payment collection")
     arrives by webhook (`subscription.paused` / `subscription.resumed`; Stripe's
     `customer.subscription.updated` with `pause_collection`), and both add a contact note.
@@ -391,6 +496,7 @@ viewer's own permissions, so RLS applies to every number).
   state; paused client accounts are in the agency's SaaS report.
 - **CSV**: paid orders in the range (paid time in IST, buyer, product, order bump, one-time or
   subscription payment number, amount, bump, GST, refunded, status).
+- **MCP**: `get_revenue_report` (`range` preset, or `from` + `to`) returns the same numbers (money in paise).
 
 ## Agency billing (ASR charging agencies)
 
@@ -606,6 +712,10 @@ phone. Often the team doesn't have these yet, so they can ask the client for the
 - `refunds` is a tenant table too. Payments users read it; people with `payments.refund` can only
   insert a `pending` request in their own name. Status, results and source are set by the server's
   `app_service` functions (`refund_claim`, `refund_finish`, `record_provider_refund`).
+- PayU, Cashfree and Instamojo need two more `app_service` functions (migration 0442):
+  `app.payment_account_test_mode` (whether the account's gateway is in Test mode, so the server calls the sandbox
+  hosts) and `app.pending_order_payer` (the buyer's name, email and phone for a pending PayU order under a day old,
+  for the start page's signed form). Neither is granted to `anon` or `authenticated`.
 
 ## Not built yet
 

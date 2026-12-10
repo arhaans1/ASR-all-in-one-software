@@ -32,6 +32,7 @@ import {
   UserFacingError,
 } from "@asr/core";
 import * as Sentry from "@sentry/nextjs";
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -117,19 +118,38 @@ export async function importDocAction(sub: string, _: ActionState, form: FormDat
       got = { data: Buffer.from(await file.arrayBuffer()), name: file.name || "Document.docx", source: form.get("source") === "google_doc" ? "google_doc" : "docx" };
     } else if (link) got = await downloadDocFile(link);
     else throw new UserFacingError("Choose a Word file (.docx), or paste a Google Docs link.");
-    const converted = await convertDocx(got.data);
+    // The doc's id is chosen first: its images go to its folder of the doc-images bucket (as the person) while the
+    // file is converted.
+    const docId = randomUUID();
+    const supabase = await createSupabaseServerClient();
+    const images = supabase.storage.from(DOC_IMAGES_BUCKET);
+    const imagePaths: string[] = [];
+    const storeImage = async (webp: Buffer) => {
+      const path = docImagePath(sub, docId);
+      const { error } = await images.upload(path, new Uint8Array(webp), { contentType: "image/webp", cacheControl: "31536000", upsert: false });
+      if (error) throw new Error(error.message);
+      imagePaths.push(path);
+      return images.getPublicUrl(path).data.publicUrl;
+    };
+    const removeImages = () => (imagePaths.length ? images.remove(imagePaths).catch(() => undefined) : undefined);
     const name = got.name.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || "Document.docx";
     const path = docOriginalPath(sub, name);
-    const storage = (await createSupabaseServerClient()).storage.from(DOCS_BUCKET);
-    const { error } = await storage.upload(path, new Uint8Array(got.data), { contentType: DOCX_MIME, upsert: false });
-    if (error) {
-      console.error("doc import upload failed", error.message);
-      throw new UserFacingError("The file couldn't be saved. Please try again.");
-    }
+    const storage = supabase.storage.from(DOCS_BUCKET);
     try {
-      id = (await asUser((tx) => createImportedDoc(tx, scope, converted, { fileName: name, source: got.source, original: { path, name } }))).id;
+      const converted = await convertDocx(got.data, { storeImage });
+      const { error } = await storage.upload(path, new Uint8Array(got.data), { contentType: DOCX_MIME, upsert: false });
+      if (error) {
+        console.error("doc import upload failed", error.message);
+        throw new UserFacingError("The file couldn't be saved. Please try again.");
+      }
+      try {
+        id = (await asUser((tx) => createImportedDoc(tx, scope, converted, { id: docId, fileName: name, source: got.source, original: { path, name } }))).id;
+      } catch (e) {
+        await storage.remove([path]).catch(() => undefined);
+        throw e;
+      }
     } catch (e) {
-      await storage.remove([path]).catch(() => undefined);
+      await removeImages();
       throw e;
     }
   }, "importDoc");

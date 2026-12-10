@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-// docs/CONTACTS.md "Deals list view": bulk Assign owner and Tag contacts.
+// docs/CONTACTS.md "Deals list view": bulk Assign owner, Tag contacts and Mark lost with a reason ("Lost reasons").
 test("Deals list view: bulk assign and clear the owner, tag and untag the deals' contacts", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "DealBulk2");
   const [pipeline] = await db<{ id: string }[]>`select id from pipelines where sub_account_id = ${subAccountId}`;
@@ -62,4 +62,18 @@ test("Deals list view: bulk assign and clear the owner, tag and untag the deals'
     { first_name: "Priya", tags: ["hot-lead"] },
     { first_name: "Rahul", tags: [] },
   ]);
+
+  // Mark lost with a reason; the next time, the reason is offered.
+  await page.getByLabel("Select Ads").check();
+  await page.getByLabel("Set status").selectOption({ label: "Mark lost" });
+  await page.getByRole("dialog").getByLabel("Why were they lost?").fill("Budget");
+  await page.getByRole("dialog").getByRole("button", { name: "Mark lost", exact: true }).click();
+  await expect(page.getByText("1 deal updated.")).toBeVisible();
+  const [ads] = await db<{ status: string; lost_reason: string }[]>`select status, lost_reason from opportunities where sub_account_id = ${subAccountId} and title = 'Ads'`;
+  expect(ads).toEqual({ status: "lost", lost_reason: "Budget" });
+  await page.reload();
+  await page.getByLabel("Select Website").check();
+  await page.getByLabel("Set status").selectOption({ label: "Mark lost" });
+  await page.getByRole("dialog").getByRole("button", { name: "Budget" }).click();
+  await expect(page.getByRole("dialog").getByLabel("Why were they lost?")).toHaveValue("Budget");
 });

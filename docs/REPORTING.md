@@ -5,6 +5,14 @@ numbers for the last 7, 30 or 90 days in the account's time zone: goals (docs/GO
 sales and where leads came from. Everything is read as the signed-in person (row-level security), so a module the
 person can't open counts as zero rather than failing.
 
+## Print or save as PDF
+
+Every report (the Reporting page, Attribution, Appointments, Pipeline, Conversations, Team, Emails, each custom
+report, a form's Analytics and the agency's Reports page) has **Print or save as PDF** at the top. It opens the browser's print dialog, where "Save as PDF" is one of the
+printers. The printed page shows the report alone: the app's menu and top bar, the button itself, the links to other
+reports and a custom report's Edit / Delete buttons are left off, and the chart colours are kept. The date range
+chosen at the top is printed with it.
+
 ## Dashboard
 
 Opening a client account (`/s/<account>`) lands on its **Dashboard** (`/s/<account>/dashboard`), GHL's home screen;
@@ -125,7 +133,8 @@ Stage history: each time a deal is added or its stage (or pipeline) changes, the
 pipeline only), the stage it went to, who moved it and when. Nobody writes or edits it by hand; it goes when the deal is
 deleted. Deals added before the history began count as entering their current stage when they were added. It reads as
 the signed-in person: the Opportunities module and their data scope (a person who sees only their own deals sees only
-those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`.
+those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`. MCP: `get_pipeline_report`
+(docs/MCP-TOOLS.md "Pipeline report").
 
 ## Conversations
 

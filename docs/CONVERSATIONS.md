@@ -89,6 +89,27 @@ Up to 50 of each, on the app's address like the "Copy link" buttons elsewhere. T
 only has links from modules they can open (Payments, Calendars, Pages & websites, Webinars, Automations); the menu is hidden when
 there are none, and with an approved WhatsApp template. Code: `listShareLinks` and `shareLinksForContact` in `packages/core/src/share-links.ts`.
 
+## Request a payment
+
+GoHighLevel's Text2Pay: **Request payment** in the composer (people with "Manage payments" in an account with
+Payments; not on internal notes or with an approved WhatsApp template) opens a short form: what it's for, the amount in
+rupees and GST (none, or 5 / 12 / 18 / 28% added on top, which needs the GSTIN in Business profile). **Add payment
+link** then:
+
+- makes a one-line invoice for the conversation's contact (Payments → Documents, numbered like any invoice; non-GST when
+  no GST is picked) and marks it sent;
+- with a payment gateway connected, turns on its payment link, so the contact pays online (Razorpay first) and the
+  invoice marks itself paid; without one, the invoice shows the bank details as usual;
+- puts a ready message with the invoice's link into the reply box ("Here is your payment link for Coaching call
+  (₹2,000.00): …"), and an email subject when it's empty. Nothing is sent until the person sends the reply, on any
+  channel. Invoice payment reminders apply as set in Document settings.
+
+Everything happens as the person (row-level security on documents applies), in one go: an error (no GSTIN for a GST
+amount, say) leaves no invoice behind. Code: `createPaymentRequest` and `canRequestPayment` in
+`packages/core/src/payment-request.ts`. MCP: `request_payment` (`contact_id`, `description`, `amount` in rupees,
+`gst_rate`, optional `channel` to also send the message to the contact) returns the invoice's number, total, link and
+the message.
+
 ## Email signature
 
 - Each person writes their own signature under **Your account → Email signature** (`/account/signature`): plain
@@ -97,7 +118,8 @@ there are none, and with an approved WhatsApp template. Code: `listShareLinks` a
   line when it's sent or scheduled, so the thread shows exactly what the contact got. Untick it for a quick reply.
   Without a signature the composer links to the page instead.
 - Only inbox emails: notes, WhatsApp, broadcasts, automations and the MCP tools don't add it (`signature` is false
-  unless the composer asks).
+  unless the composer asks). The AI connector can read and change the person's signature (`get_email_signature`,
+  `set_email_signature`).
 - Database: `profiles.email_signature` (0379, with a length check); `profiles_update` already limits people to their
   own row. Code: `packages/core/src/email-signature.ts` (`getEmailSignature`, `saveEmailSignature`, `withSignature`),
   used by `queueMessage`.

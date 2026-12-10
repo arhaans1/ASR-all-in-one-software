@@ -10,11 +10,15 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    connectPaymentAccount: async (_tx: unknown, scope: unknown, input: { provider: string; publicKey?: string; secret: string; webhookSecret?: string }) => {
+    connectPaymentAccount: async (_tx: unknown, scope: unknown, input: { provider: string; mode?: "test" | "live"; publicKey?: string; secret: string; webhookSecret?: string }) => {
       calls.push(["connect", scope, input]);
       if (fail) throw fail;
       real.paymentAccountInput.parse(input);
-      rows = [{ provider: input.provider, publicKey: input.publicKey ?? null, keyHint: input.secret.slice(-4), testMode: /_test_/.test(input.publicKey ?? input.secret) ? 1 : 0, hasWebhookSecret: !!input.webhookSecret }];
+      const testMode = input.mode ? input.mode === "test" : /_test_/.test(input.publicKey ?? input.secret);
+      rows = [
+        ...rows.filter((r) => r.provider !== input.provider),
+        { provider: input.provider, publicKey: input.publicKey ?? null, keyHint: input.secret.slice(-4), testMode: testMode ? 1 : 0, hasWebhookSecret: !!input.webhookSecret || input.provider === "payu" || input.provider === "cashfree" },
+      ];
     },
     listPaymentAccounts: async () => rows,
   };
@@ -62,7 +66,41 @@ describe("MCP payment gateway tools", () => {
     expect(await setup("admin")("get_payment_gateway_status")({})).toEqual([
       { provider: "razorpay", connected: false, mode: null, keyLast4: null },
       { provider: "stripe", connected: true, mode: "test", keyLast4: "EFGH" },
+      { provider: "payu", connected: false, mode: null, keyLast4: null },
+      { provider: "cashfree", connected: false, mode: null, keyLast4: null },
+      { provider: "instamojo", connected: false, mode: null, keyLast4: null },
     ]);
+  });
+
+  it("connects PayU, Cashfree and Instamojo with an explicit mode (one-time payments only), never echoing the keys", async () => {
+    const CF_SECRET = "cfsk_ma_test_9876abcdWXYZ";
+    const cf = await setup("admin")("connect_payment_gateway")({ provider: "cashfree", mode: "test", key_id: "TEST12345APP", key_secret: CF_SECRET });
+    expect(calls.at(-1)).toEqual(["connect", { agencyId: "a", subAccountId: SUB, userId: "u" }, { provider: "cashfree", mode: "test", publicKey: "TEST12345APP", secret: CF_SECRET }]);
+    expect(cf).toEqual({
+      provider: "cashfree",
+      connected: true,
+      mode: "test",
+      keyLast4: "WXYZ",
+      webhookUrl: `https://crm.example.test/api/payments/webhook/cashfree/${SUB}`,
+      note: expect.stringContaining("One-time payments only"),
+    });
+    expect(JSON.stringify(cf)).not.toContain(CF_SECRET);
+    const payu = await setup("admin")("connect_payment_gateway")({ provider: "payu", mode: "live", key_id: "gtKFFx", key_secret: "eCwWELxi1234" });
+    expect(payu).toMatchObject({ provider: "payu", mode: "live", keyLast4: "1234" });
+    await setup("admin")("connect_payment_gateway")({ provider: "instamojo", mode: "test", key_id: "clientid1234567890", key_secret: "clientsecret1234567890", webhook_secret: "privatesalt12345" });
+    expect(calls.at(-1)![2]).toEqual({ provider: "instamojo", mode: "test", publicKey: "clientid1234567890", secret: "clientsecret1234567890", webhookSecret: "privatesalt12345" });
+    expect((await setup("admin")("get_payment_gateway_status")({})) as { provider: string; connected: boolean }[]).toEqual(
+      expect.arrayContaining([expect.objectContaining({ provider: "payu", connected: true, mode: "live" }), expect.objectContaining({ provider: "instamojo", connected: true, mode: "test" })]),
+    );
+
+    // Missing pieces are named, and nothing is saved.
+    const before = calls.length;
+    await expect(setup("admin")("connect_payment_gateway")({ provider: "cashfree", key_id: "TEST12345APP", key_secret: CF_SECRET })).rejects.toThrow("mode");
+    await expect(setup("admin")("connect_payment_gateway")({ provider: "payu", mode: "test", key_secret: "eCwWELxi1234" })).rejects.toThrow("merchant key");
+    await expect(setup("admin")("connect_payment_gateway")({ provider: "instamojo", mode: "test", key_id: "clientid1234567890", key_secret: "clientsecret1234567890" })).rejects.toThrow("private salt");
+    expect(calls.length).toBe(before);
+    // Test keys in Live mode are refused by the input's own check.
+    await expect(setup("admin")("connect_payment_gateway")({ provider: "cashfree", mode: "live", key_id: "TEST12345APP", key_secret: CF_SECRET })).rejects.toThrow("pick Test");
   });
 
   it("a rejected key or bad input says why without echoing the value", async () => {

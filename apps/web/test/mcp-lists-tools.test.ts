@@ -18,6 +18,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     createSmartList: async (_tx: unknown, scope: { subAccountId: string }, name: string, filter: unknown) => (calls.push(["createList", scope.subAccountId, name, filter]), LIST),
     updateSmartList: async (_tx: unknown, sub: string, id: string, input: unknown) => void calls.push(["updateList", sub, id, input]),
     deleteSmartList: async (_tx: unknown, sub: string, id: string) => void calls.push(["deleteList", sub, id]),
+    moveSmartList: async (_tx: unknown, sub: string, id: string, dir: string) => void calls.push(["moveList", sub, id, dir]),
     listContacts: async (_tx: unknown, sub: string, opts: unknown) => (calls.push(["contacts", sub, opts]), { total: 0, rows: [] }),
     listTriggerLinks: async () => [{ id: LINK, name: "Webinar", slug: "webinar", destinationUrl: "https://example.com/w", clicks: 4, people: 2 }],
     createTriggerLink: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["createLink", input]), { id: LINK, slug: "offer" }),
@@ -25,6 +26,17 @@ vi.mock("@asr/core", async (importOriginal) => {
     getChatWidget: async () => widget,
     findDuplicateGroups: async () => [{ reason: "phone", key: "9810000001", contacts: [{ id: LIST }, { id: LINK }] }],
     getContact: async (_tx: unknown, _sub: string, id: string) => (id === LIST || id === LINK ? { id } : null),
+    contactActivity: async (_tx: unknown, _sub: string, _id: string, opts: unknown) => (
+      calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" }]
+    ),
+    listCustomFields: async () => [{ id: "f1", key: "budget", label: "Budget", type: "number", options: [] }],
+    listCustomFieldGroups: async () => [{ id: "g1", object: "contact", name: "Money", position: 0, kind: "custom", systemKey: null }],
+    createCustomField: async (_tx: unknown, _scope: unknown, input: { label: string }) => (calls.push(["createField", input.label]), "f1"),
+    createCustomFieldGroup: async (_tx: unknown, _scope: unknown, input: { name: string }) => (calls.push(["createGroup", input.name]), "g2"),
+    renameCustomFieldGroup: async (_tx: unknown, _sub: string, id: string, name: string) => void calls.push(["renameGroup", id, name]),
+    moveCustomFieldGroup: async (_tx: unknown, _sub: string, _o: string, id: string, dir: string) => void calls.push(["moveGroup", id, dir]),
+    deleteCustomFieldGroup: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteGroup", id]),
+    moveCustomFields: async (_tx: unknown, _sub: string, ids: string[], group: string | null) => void calls.push(["moveFields", ids, group]),
     mergeContacts: async (_tx: unknown, keep: string, ids: string[]) => (calls.push(["merge", keep, ids]), ids.length),
     tagUses: async () => [{ kind: "automation", id: "w", name: "Welcome" }],
     renameTag: async (_tx: unknown, sub: string, from: string, to: string) => (calls.push(["renameTag", sub, from, to]), { contacts: 3, uses: 1 }),
@@ -79,6 +91,13 @@ describe("MCP smart list tools", () => {
     await expect(run({ smart_list_id: "99999999-2222-4333-8444-555555555555", name: "x" })).rejects.toThrow(/No smart list/);
     await expect(run({ name: "x" })).rejects.toThrow(/needs a name and a filter/);
     await expect(run({ name: "x", filter: { owner: "someone" } })).rejects.toThrow(/Filter owner/);
+  });
+
+  it("moves a list up or down without touching its name or filter", async () => {
+    const run = setup()("save_smart_list");
+    await run({ smart_list_id: LIST, move: "up" });
+    expect(calls).toEqual([["moveList", SUB, LIST, "up"]]);
+    await expect(run({ name: "x", move: "down" })).rejects.toThrow(/move needs smart_list_id/);
   });
 
   it("needs Contacts", async () => {
@@ -160,5 +179,36 @@ describe("MCP duplicate contact tools", () => {
     expect(calls).toEqual([["merge", LIST, [LINK]]]);
     await expect(setup()("merge_contacts")({ keep_id: LIST, merge_ids: [CHAT] })).rejects.toThrow(/No contact with id/);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("MCP contact activity", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("returns the timeline with app links, only for contacts in the account", async () => {
+    const out = (await setup()("get_contact_activity")({ contact_id: LIST, kinds: ["message"], limit: 10 })) as { items: { url: string }[]; url: string };
+    expect(out.items[0]!.url).toBe(`https://crm.example.test/s/${SUB}/conversations?c=x`);
+    expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 10 }]);
+    await expect(setup()("get_contact_activity")({ contact_id: CHAT, limit: 10 })).rejects.toThrow(/No contact/);
+  });
+});
+
+describe("MCP custom field groups", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("adds, renames, moves and deletes groups, and moves fields by key", async () => {
+    expect(await setup()("save_custom_field_group")({ object: "contact", name: "Clinic" })).toEqual({ id: "g2" });
+    await setup()("save_custom_field_group")({ object: "contact", group_id: "g1", name: "Billing", move: "up" });
+    await expect(setup()("save_custom_field_group")({ object: "contact" })).rejects.toThrow(/Give a name/);
+    await setup()("delete_custom_field_group")({ group_id: "g1" });
+    await setup()("move_custom_fields")({ object: "contact", field_keys: ["budget"], group_id: null });
+    await expect(setup()("move_custom_fields")({ object: "contact", field_keys: ["nope"], group_id: "g1" })).rejects.toThrow(/No contact field with the key "nope"/);
+    expect(calls).toEqual([["createGroup", "Clinic"], ["renameGroup", "g1", "Billing"], ["moveGroup", "g1", "up"], ["deleteGroup", "g1"], ["moveFields", ["f1"], null]]);
+  });
+
+  it("create_custom_field puts a new field under a group by name, making it if needed", async () => {
+    await setup()("create_custom_field")({ object: "contact", label: "Chairs", type: "number", group: "money" }).catch(() => undefined);
+    await setup()("create_custom_field")({ object: "contact", label: "Rooms", type: "number", group: "Clinic" }).catch(() => undefined);
+    expect(calls.filter((c) => c[0] !== "createField")).toEqual([["moveFields", ["f1"], "g1"], ["createGroup", "Clinic"], ["moveFields", ["f1"], "g2"]]);
   });
 });

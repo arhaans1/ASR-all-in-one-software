@@ -1,5 +1,5 @@
 import "server-only";
-import { addStage, createPipeline, deletePipeline, deleteStage, listPipelineSummaries, listStages, renamePipeline, renameStage, reorderStages, UserFacingError } from "@asr/core";
+import { addStage, createPipeline, deletePipeline, deleteStage, listLostReasons, listPipelineSummaries, listStages, renamePipeline, renameStage, reorderStages, UserFacingError } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -34,6 +34,18 @@ export function pipelineTools(tool: ToolFn, ctx: McpCtx) {
     }
     throw new UserFacingError("That stage doesn't exist in this client account.");
   }
+
+  tool(
+    "list_lost_reasons",
+    "The reasons this account has given for lost deals, most used first (the same reason typed differently counts once). Pass one as lost_reason to update_opportunity to keep reasons consistent.",
+    { ...subArg, limit: z.number().int().min(1).max(50).default(20) },
+    async ({ sub_account_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "opportunities");
+      return { reasons: await ctx.as((tx) => listLostReasons(tx, a.scope.subAccountId, limit)) };
+    },
+    { readOnly: true },
+  );
 
   tool(
     "create_pipeline",

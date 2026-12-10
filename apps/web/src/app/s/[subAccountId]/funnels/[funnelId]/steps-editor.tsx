@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, FileText, Globe, Link2, Loader2, MonitorPlay, Pencil, Plus, ShoppingCart, Trash2, X } from "lucide-react";
+import { FUNNEL_PAGE_TYPE_KEYS, FUNNEL_PAGE_TYPES, type FunnelPageType } from "@asr/core/funnel-settings";
+import { ArrowDown, ArrowUp, Check, Copy, CopyPlus, ExternalLink, FileText, Globe, GripVertical, Link2, Loader2, MonitorPlay, Pencil, Plus, ShoppingCart, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import { Dialog } from "@/components/ui/overlay";
 import { QrButton } from "@/components/qr-code";
 import {
   addFunnelStepAction,
+  duplicateFunnelStepAction,
   funnelStepReferencesAction,
   moveFunnelStepAction,
   publishFunnelStepPageAction,
@@ -23,6 +25,8 @@ export type EditorStep = {
   id: string;
   name: string;
   kind: string;
+  /** Page steps: what the page is for (opt-in, sales, …). */
+  pageType?: FunnelPageType | null;
   url: string | null;
   slug: string | null;
   pageId: string | null;
@@ -32,7 +36,18 @@ export type EditorStep = {
   webinarHref?: string | null;
 };
 
-type Props = { subAccountId: string; funnelId: string; origin: string; steps: EditorStep[]; canEdit: boolean; live: boolean };
+type Props = {
+  subAccountId: string;
+  funnelId: string;
+  origin: string;
+  steps: EditorStep[];
+  canEdit: boolean;
+  live: boolean;
+  /** A funnel started from scratch: it can have no steps at all. */
+  scratch?: boolean;
+  /** The account's pages, for "Add step → copy of a page". */
+  pages?: { id: string; title: string }[];
+};
 
 const ICONS: Record<string, ReactNode> = {
   page: <FileText className="size-4 text-subtle" />,
@@ -54,30 +69,109 @@ function useRun() {
   return { busy, run };
 }
 
-export function StepsEditor({ subAccountId, funnelId, origin, steps, canEdit, live }: Props) {
+export function StepsEditor({ subAccountId, funnelId, origin, steps, canEdit, live, scratch = false, pages = [] }: Props) {
   const { busy, run } = useRun();
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+  const drop = (to: number) => {
+    const id = dragId;
+    setDragId(null);
+    setOverIndex(null);
+    const from = steps.findIndex((s) => s.id === id);
+    if (!id || from < 0 || from === to) return;
+    run(() => moveFunnelStepAction(subAccountId, funnelId, id, to));
+  };
   return (
     <div>
+      {steps.length === 0 ? (
+        <div className="px-5 py-8 text-center" data-testid="funnel-no-steps">
+          <p className="text-sm font-medium text-ink">No steps yet</p>
+          <p className="mt-1 text-sm text-muted">Add the pages of your funnel in the order visitors go through them: an opt-in or sales page first, then an order, upsell or thank-you page…</p>
+        </div>
+      ) : null}
       <ol className="divide-y divide-line">
         {steps.map((s, i) => (
-          <StepRow key={s.id} {...{ subAccountId, funnelId, origin, canEdit, live }} step={s} index={i} count={steps.length} busy={busy} onMove={(to) => run(() => moveFunnelStepAction(subAccountId, funnelId, s.id, to))} />
+          <StepRow
+            key={s.id}
+            {...{ subAccountId, funnelId, origin, canEdit, live, scratch }}
+            step={s}
+            index={i}
+            count={steps.length}
+            busy={busy}
+            onMove={(to) => run(() => moveFunnelStepAction(subAccountId, funnelId, s.id, to))}
+            drag={
+              canEdit
+                ? {
+                    dragging: dragId === s.id,
+                    over: overIndex === i && dragId !== null && dragId !== s.id,
+                    onStart: () => setDragId(s.id),
+                    onEnd: () => (setDragId(null), setOverIndex(null)),
+                    onOver: () => setOverIndex(i),
+                    onDrop: () => drop(i),
+                  }
+                : null
+            }
+          />
         ))}
       </ol>
       {canEdit ? (
         <div className="border-t border-line px-5 py-3">
-          <AddStep subAccountId={subAccountId} funnelId={funnelId} steps={steps} />
+          <AddStep subAccountId={subAccountId} funnelId={funnelId} steps={steps} pages={pages} />
         </div>
       ) : null}
     </div>
   );
 }
 
-function StepRow({ subAccountId, funnelId, origin, canEdit, live, step: s, index, count, busy, onMove }: Omit<Props, "steps"> & { step: EditorStep; index: number; count: number; busy: boolean; onMove: (to: number) => void }) {
+type Drag = { dragging: boolean; over: boolean; onStart: () => void; onEnd: () => void; onOver: () => void; onDrop: () => void };
+
+function StepRow({
+  subAccountId,
+  funnelId,
+  origin,
+  canEdit,
+  live,
+  scratch,
+  step: s,
+  index,
+  count,
+  busy,
+  onMove,
+  drag,
+}: Omit<Props, "steps" | "pages"> & { step: EditorStep; index: number; count: number; busy: boolean; onMove: (to: number) => void; drag: Drag | null }) {
   const base = `/s/${subAccountId}`;
   const [editing, setEditing] = useState<"name" | "path" | "url" | null>(null);
+  const { busy: copying, run } = useRun();
   const pageUrl = s.slug ? `${origin}/p/${subAccountId}/${s.slug}` : null;
+  const canCopy = s.kind === "page" || s.kind === "link" || s.kind === "checkout";
   return (
-    <li className="flex items-start gap-3 px-5 py-3">
+    <li
+      className={`flex items-start gap-3 px-5 py-3 ${drag?.dragging ? "opacity-50" : ""} ${drag?.over ? "bg-brand-soft" : ""}`}
+      data-step={s.name}
+      draggable={!!drag && !editing}
+      onDragStart={(e) => {
+        if (!drag) return;
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", s.id);
+        drag.onStart();
+      }}
+      onDragEnd={() => drag?.onEnd()}
+      onDragOver={(e) => {
+        if (!drag) return;
+        e.preventDefault();
+        drag.onOver();
+      }}
+      onDrop={(e) => {
+        if (!drag) return;
+        e.preventDefault();
+        drag.onDrop();
+      }}
+    >
+      {drag ? (
+        <span className="mt-1.5 cursor-grab text-subtle" title="Drag to reorder" aria-hidden>
+          <GripVertical className="size-4" />
+        </span>
+      ) : null}
       <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-muted text-xs font-semibold text-muted">{index + 1}</span>
       <span className="mt-1.5">{ICONS[s.kind] ?? <Link2 className="size-4 text-subtle" />}</span>
       <div className="min-w-0 flex-1">
@@ -98,6 +192,7 @@ function StepRow({ subAccountId, funnelId, origin, canEdit, live, step: s, index
                 <Pencil className="size-3.5" />
               </button>
             ) : null}
+            {s.kind === "page" && s.pageType && s.pageType !== "custom" ? <span className="text-xs text-muted">{FUNNEL_PAGE_TYPES[s.pageType].label}</span> : null}
             {s.kind === "page" ? s.publishedAt ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge> : null}
           </span>
         )}
@@ -172,7 +267,12 @@ function StepRow({ subAccountId, funnelId, origin, canEdit, live, step: s, index
             <button type="button" disabled={busy || index === count - 1} onClick={() => onMove(index + 1)} className="rounded p-1 text-subtle hover:bg-surface-muted hover:text-ink disabled:opacity-30" aria-label={`Move "${s.name}" down`}>
               <ArrowDown className="size-4" />
             </button>
-            <RemoveStep subAccountId={subAccountId} funnelId={funnelId} step={s} disabled={count <= 1} />
+            {canCopy ? (
+              <button type="button" disabled={copying} onClick={() => run(() => duplicateFunnelStepAction(subAccountId, funnelId, s.id), s.kind === "page" ? "Step duplicated: the copy is a draft page." : "Step duplicated.")} className="rounded p-1 text-subtle hover:bg-surface-muted hover:text-ink disabled:opacity-30" aria-label={`Duplicate "${s.name}"`}>
+                {copying ? <Loader2 className="size-4 animate-spin" /> : <CopyPlus className="size-4" />}
+              </button>
+            ) : null}
+            <RemoveStep subAccountId={subAccountId} funnelId={funnelId} step={s} disabled={count <= 1 && !scratch} />
           </>
         ) : null}
       </span>
@@ -316,16 +416,29 @@ function RemoveStep({ subAccountId, funnelId, step, disabled }: { subAccountId: 
   );
 }
 
-function AddStep({ subAccountId, funnelId, steps }: { subAccountId: string; funnelId: string; steps: EditorStep[] }) {
+function AddStep({ subAccountId, funnelId, steps, pages }: { subAccountId: string; funnelId: string; steps: EditorStep[]; pages: { id: string; title: string }[] }) {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<"page" | "link">("page");
+  const [pageType, setPageType] = useState<FunnelPageType>(steps.length ? "thank_you" : "optin");
+  const [start, setStart] = useState<"blank" | "layout" | "copy">("layout");
+  const [copyPageId, setCopyPageId] = useState(pages[0]?.id ?? "");
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [after, setAfter] = useState(steps.at(-1)?.id ?? "");
   const { busy, run } = useRun();
+  // Steps and pages change after the dialog was first shown (router.refresh): fall back to what's there now.
+  const afterStepId = steps.some((s) => s.id === after) ? after : (steps.at(-1)?.id ?? null);
+  const copyId = pages.some((p) => p.id === copyPageId) ? copyPageId : (pages[0]?.id ?? "");
+  const openDialog = () => {
+    const t: FunnelPageType = steps.length ? "thank_you" : "optin";
+    setPageType(t);
+    setName(FUNNEL_PAGE_TYPES[t].label);
+    setAfter(steps.at(-1)?.id ?? "");
+    setOpen(true);
+  };
   const submit = () =>
     run(
-      () => addFunnelStepAction(subAccountId, funnelId, kind === "page" ? { kind, name, afterStepId: after || null } : { kind, name, url, afterStepId: after || null }),
+      () => addFunnelStepAction(subAccountId, funnelId, kind === "page" ? { kind, name, pageType, start, copyPageId: start === "copy" ? copyId : null, afterStepId } : { kind, name, url, afterStepId }),
       kind === "page" ? "Page added as a draft. Edit it, then publish." : "Link step added.",
       () => {
         setOpen(false);
@@ -335,10 +448,10 @@ function AddStep({ subAccountId, funnelId, steps }: { subAccountId: string; funn
     );
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="secondary" size="sm" onClick={openDialog}>
         <Plus /> Add step
       </Button>
-      <Dialog open={open} onOpenChange={setOpen} title="Add a step" description="A blank page on this funnel's web address, or a link to somewhere else (a checkout, a group, an outside page).">
+      <Dialog open={open} onOpenChange={setOpen} title="Add a step" description="A new page on this funnel's web address, or a link to somewhere else (a checkout, a group, an outside page).">
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -350,38 +463,83 @@ function AddStep({ subAccountId, funnelId, steps }: { subAccountId: string; funn
             <legend className="sr-only">Step type</legend>
             {(["page", "link"] as const).map((k) => (
               <label key={k} className="flex items-center gap-2">
-                <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} /> {k === "page" ? "Blank page" : "Outside link"}
+                <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} /> {k === "page" ? "Page" : "Outside link"}
               </label>
             ))}
           </fieldset>
+          {kind === "page" ? (
+            <div>
+              <Label htmlFor="step-type">Page type</Label>
+              <Select
+                id="step-type"
+                value={pageType}
+                onChange={(e) => {
+                  const t = e.target.value as FunnelPageType;
+                  setPageType(t);
+                  if (!name.trim() || Object.values(FUNNEL_PAGE_TYPES).some((p) => p.label === name)) setName(FUNNEL_PAGE_TYPES[t].label);
+                }}
+              >
+                {FUNNEL_PAGE_TYPE_KEYS.map((k) => (
+                  <option key={k} value={k}>
+                    {FUNNEL_PAGE_TYPES[k].label}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-muted">{FUNNEL_PAGE_TYPES[pageType].hint}</p>
+            </div>
+          ) : null}
           <div>
             <Label htmlFor="step-name">Name</Label>
-            <Input id="step-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={kind === "page" ? "Upsell offer" : "WhatsApp group"} required />
+            <Input id="step-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={kind === "page" ? FUNNEL_PAGE_TYPES[pageType].label : "WhatsApp group"} required />
           </div>
-          {kind === "link" ? (
+          {kind === "page" ? (
+            <fieldset className="space-y-1.5 text-sm">
+              <legend className="mb-1 text-sm font-medium text-ink">Start from</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="start" checked={start === "layout"} onChange={() => setStart("layout")} /> Starter layout for this page type
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="start" checked={start === "blank"} onChange={() => setStart("blank")} /> Blank page
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="start" checked={start === "copy"} disabled={!pages.length} onChange={() => setStart("copy")} /> A copy of one of your pages
+              </label>
+              {start === "copy" ? (
+                <Select aria-label="Page to copy" value={copyId} onChange={(e) => setCopyPageId(e.target.value)}>
+                  {pages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
+            </fieldset>
+          ) : (
             <div>
               <Label htmlFor="step-url" hint="https:// or a funnel field such as {{funnel.offer_link}}">
                 Link
               </Label>
               <Input id="step-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" required />
             </div>
+          )}
+          {steps.length ? (
+            <div>
+              <Label htmlFor="step-after">Place it after</Label>
+              <Select id="step-after" value={afterStepId ?? ""} onChange={(e) => setAfter(e.target.value)}>
+                {steps.map((s, i) => (
+                  <option key={s.id} value={s.id}>
+                    {i + 1}. {s.name}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-muted">Forms on the page before it will send people to it once it&apos;s published. Drag steps to reorder them later.</p>
+            </div>
           ) : null}
-          <div>
-            <Label htmlFor="step-after">Place it after</Label>
-            <Select id="step-after" value={after} onChange={(e) => setAfter(e.target.value)}>
-              {steps.map((s, i) => (
-                <option key={s.id} value={s.id}>
-                  {i + 1}. {s.name}
-                </option>
-              ))}
-            </Select>
-            <p className="mt-1 text-xs text-muted">Forms on the page before it will send people to it once it&apos;s published.</p>
-          </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" type="button" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !name.trim() || (kind === "link" && !url.trim())}>
+            <Button type="submit" disabled={busy || !name.trim() || (kind === "link" && !url.trim()) || (kind === "page" && start === "copy" && !copyId)}>
               {busy ? <Loader2 className="animate-spin" /> : <Plus />} Add step
             </Button>
           </div>

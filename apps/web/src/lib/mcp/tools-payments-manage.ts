@@ -12,10 +12,13 @@ import {
   listPaymentFailures,
   listRefunds,
   listSubscriptions,
+  parseRevenueRange,
   PAYMENT_PROVIDERS,
   processPlanChange,
   processRefund,
   processSubscriptionCancel,
+  processSubscriptionPause,
+  RANGE_PRESETS,
   requestCreditNote,
   requestInvoice,
   requestPaymentRetryEmail,
@@ -23,6 +26,8 @@ import {
   requestRefund,
   retryLink,
   requestSubscriptionCancel,
+  requestSubscriptionPause,
+  subAccountRevenue,
   SUBSCRIPTION_STATUSES,
   UserFacingError,
   type ProviderKey,
@@ -33,7 +38,7 @@ import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
 /**
  * Payments, the rest of the Payments page (standing rule: every action a person can take works from MCP): orders'
- * refunds, subscriptions (cancel, change plan), GST invoices and credit notes issued by hand, duplicating a product,
+ * refunds, subscriptions (cancel, pause or resume, change plan), the Revenue report, GST invoices and credit notes issued by hand, duplicating a product,
  * disconnecting a gateway, and deleting a Meta dataset. Same core steps and checks as the app's actions: the Payments
  * module, RLS (payments.refund / payments.manage in the database), and the provider calls run as the trusted server
  * step after the person's request was recorded. Every record id is checked to be in the account first.
@@ -187,6 +192,41 @@ export function paymentManageTools(tool: ToolFn, ctx: McpCtx) {
       return { status: result.status, message: result.status === "period_end" ? "Cancelled. It ends at the end of the paid period." : "Subscription cancelled." };
     },
     { destructive: true },
+  );
+
+  tool(
+    "pause_subscription",
+    "Pause (paused: true) or resume (paused: false) a buyer's subscription at the gateway, like Pause / Resume on the Payments page (docs/PAYMENTS.md \"Pausing\"): no charges while it's paused. Needs permission to manage payments. Only when the user clearly asks.",
+    { ...subArg, subscription_id: z.uuid(), paused: z.boolean().default(true) },
+    async ({ sub_account_id, subscription_id, paused }) => {
+      const a = await account(sub_account_id);
+      await ctx.as(async (tx) => {
+        if (!(await getSubscriptionInAccount(tx, a.scope.subAccountId, subscription_id))) throw new UserFacingError("No subscription with that id in this account.");
+        await requestSubscriptionPause(tx, subscription_id, paused);
+      });
+      const result = await processSubscriptionPause(ctx.service, subscription_id);
+      if (result.status === "failed") throw new UserFacingError(result.error ?? (paused ? "The pause didn't go through." : "The resume didn't go through."));
+      return { status: result.status, message: paused ? "Subscription paused. No payments until it's resumed." : "Subscription resumed." };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "get_revenue_report",
+    `The Payments > Revenue report for a client account: gross, net (after refunds), GST, one-time vs recurring, orders, refunds, courses sold, average order, the change from the previous period of the same length, revenue by month, by product and by sales role, and subscriptions and instalment plans (active, MRR, expected charges). Range: a preset (${Object.keys(RANGE_PRESETS).join(", ")}; default 30d) or from + to (YYYY-MM-DD, India time, up to 3 years, not in the future). Money is in the main currency's smallest unit (paise for INR).`,
+    {
+      ...subArg,
+      range: z.enum(Object.keys(RANGE_PRESETS) as [keyof typeof RANGE_PRESETS]).optional(),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    },
+    async ({ sub_account_id, range, from, to }) => {
+      const a = await account(sub_account_id);
+      if ((from && !to) || (to && !from)) throw new UserFacingError("Give both from and to, or a range.");
+      const r = parseRevenueRange(range ? { range } : from && to ? { from, to } : {});
+      const report = await ctx.as((tx) => subAccountRevenue(tx, a.scope.subAccountId, r));
+      return { ...report, amountsIn: report.currency === "INR" ? "paise" : "smallest currency unit", url: `${base(a.scope.subAccountId)}/revenue` };
+    },
   );
 
   tool(

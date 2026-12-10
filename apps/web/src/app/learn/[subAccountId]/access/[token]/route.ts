@@ -1,7 +1,7 @@
 import { SESSION_TTL, signStudentToken, studentSignedIn, verifyStudentToken } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { NextResponse } from "next/server";
-import { LEARN_COOKIE } from "@/lib/learn";
+import { LEARN_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 
@@ -21,5 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
     path: `/learn/${subAccountId}`,
     maxAge: SESSION_TTL / 1000,
   });
+  // Signing in for real ends a team member's preview in this browser.
+  res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path: `/learn/${subAccountId}` });
   return res;
 }

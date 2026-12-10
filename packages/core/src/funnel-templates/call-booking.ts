@@ -146,7 +146,7 @@ function callFunnel(v: Variant): FunnelTemplate {
           trigger: { type: "appointment_booked", calendarId: ctx.settings.calendarId || null },
           steps: [
             tag("w2-tag", t.booked),
-            ...move(ctx, "w2-deal", "booked", false),
+            ...move(ctx, "w2-deal", "booked", false, { back: true }),
             untilCall(ctx, "w2-wait-24h", 1, "days"),
             email("w2-prep", "Before our call tomorrow", `${hi}\n\n[Prep content: what to think about, what to bring.]`),
           ],

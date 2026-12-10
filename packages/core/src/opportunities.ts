@@ -135,6 +135,25 @@ export async function getBoard(
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** One deal's editable details (null when the person can't see it), for changing some fields and keeping the rest. */
+export async function getOpportunity(tx: UserTx, subAccountId: string, dealId: string) {
+  if (!UUID.test(dealId)) return null;
+  const [row] = await tx
+    .select({
+      id: opportunities.id,
+      title: opportunities.title,
+      value: opportunities.value,
+      contactId: opportunities.contactId,
+      status: opportunities.status,
+      lostReason: opportunities.lostReason,
+      pipelineId: opportunities.pipelineId,
+      stageId: opportunities.stageId,
+    })
+    .from(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, dealId)));
+  return row ?? null;
+}
+
 /** Where a deal is (its pipeline and status), to open it from a link (`?deal=`); null when the person can't see it. */
 export async function dealLocation(tx: UserTx, subAccountId: string, dealId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(dealId)) return null;
@@ -295,4 +314,19 @@ export async function bulkDeleteOpportunities(tx: UserTx, subAccountId: string, 
     .returning({ id: opportunities.id });
   if (rows.length === 0) throw new UserFacingError("Those deals no longer exist, or you can't delete them.");
   return rows.length;
+}
+
+/**
+ * Reasons deals in the account were lost, most used first (the same reason typed in another case or with spaces counts
+ * once, shown as its most used spelling), for the suggestions when marking a deal lost. Only deals the person can see count (RLS).
+ */
+export async function listLostReasons(tx: UserTx, subAccountId: string, limit = 20): Promise<string[]> {
+  const rows = await tx.execute<{ reason: string }>(sql`
+    select mode() within group (order by btrim(lost_reason)) as reason
+      from opportunities
+     where sub_account_id = ${subAccountId} and status = 'lost' and nullif(btrim(lost_reason), '') is not null
+     group by lower(btrim(lost_reason))
+     order by count(*) desc, 1
+     limit ${Math.min(Math.max(limit, 1), 50)}`);
+  return rows.map((r) => r.reason);
 }

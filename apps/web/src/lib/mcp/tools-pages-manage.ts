@@ -1,10 +1,12 @@
 import "server-only";
+import { purgeAccountPages } from "@/lib/public-cache";
 import {
   AB_GOALS,
   abTestResults,
   abVerdict,
   canManage,
   deleteFunnel,
+  deleteFunnelWithParts,
   deleteForm,
   deletePage,
   duplicateForm,
@@ -68,7 +70,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
         await updatePageDetails(tx, sub, page_id, { title: title ?? page.title, slug: slug ?? page.slug });
         const s = slug ?? page.slug;
         return { id: page_id, title: title ?? page.title, slug: s, liveUrl: page.publishedAt ? live(sub, s) : null, editorUrl: editor(sub, page_id) };
-      });
+      }).then((r) => (purgeAccountPages(sub), r));
     },
   );
 
@@ -104,7 +106,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
           deleted: { id: page_id, title: page.title, slug: page.slug },
           ...(step ? { note: `The "${step.step}" step of the funnel "${step.funnel}" has no page now: attach one with add_funnel_step or remove the step.` } : {}),
         };
-      });
+      }).then((r) => (purgeAccountPages(sub), r));
     },
     { destructive: true },
   );
@@ -129,15 +131,21 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_funnel",
-    "Delete a funnel (admins). Its pages, forms, automations, pipeline and webinar stay, so delete or reuse those separately (get_funnel lists them first). Only when the user clearly asks.",
-    { ...subArg, funnel_id: z.uuid() },
-    async ({ sub_account_id, funnel_id }) => {
+    "Delete a funnel (admins). Its pages, forms, automations, pipeline and webinar stay, so delete or reuse those separately (get_funnel lists them first). " +
+      "With delete_parts true (the funnel must be unpublished first: publish_funnel with published false), its automations, forms and pages are deleted too and " +
+      "its own product (Paid VSL) is archived; the pipeline, webinar, orders and contacts stay. Only when the user clearly asks.",
+    { ...subArg, funnel_id: z.uuid(), delete_parts: z.boolean().default(false) },
+    async ({ sub_account_id, funnel_id, delete_parts }) => {
       const a = await account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can delete funnels.");
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const f = await getFunnel(tx, sub, funnel_id);
         if (!f) throw new UserFacingError("No funnel with that id in this account.");
+        if (delete_parts) {
+          const r = await deleteFunnelWithParts(tx, sub, funnel_id, { parts: true });
+          return { ok: true, deleted: { id: funnel_id, name: f.name }, removed: r.removed };
+        }
         await deleteFunnel(tx, sub, funnel_id);
         return {
           ok: true,
