@@ -31,6 +31,26 @@ What the client agreed to can't be changed once a document is accepted, signed, 
 number, client, lines, GST setting, place of supply, text, terms and currency (enforced by the database). Make the
 next document, or a new one, instead.
 
+## Write with AI
+
+Under a proposal's or contract's text: describe it in a line (for example "3-month Meta ads plan to get more patient
+enquiries") and click **Write with AI**, or with text already in the box, **Improve with AI** (the line then says how
+to change it, or leave it empty for a general tidy-up). The account's own AI key writes it (Pages → AI settings; one AI
+request from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRouter account).
+
+- It reads the document as the person: its title, the client (name and company), the **saved** lines (names,
+  quantities, descriptions) and total, and the brand kit's facts and tone of voice. Save first after changing lines.
+- A proposal gets an opening, the plan, what's included, timeline, why us and next steps; a contract gets the usual
+  agreement parts (scope, fees and payment, term, revisions, confidentiality, ownership, ending it, liability,
+  governing law). Plain text with headings in capitals, matching how the client's view shows text.
+- It never invents prices, dates, results or contact details: anything missing comes back as `[add …]` to fill in.
+  An AI contract is a starting draft, not legal advice.
+- Nothing is saved or sent: the text replaces what's in the box, and **Save** keeps it. Only people who can manage
+  payments see the editor; the AI key lives under Funnels & Websites, so a teammate without it is asked to go to an
+  admin.
+
+Code: `packages/core/src/document-ai.ts` (`writeDocumentText`), `[documentId]/document-text.tsx`.
+
 ## Prices per client
 
 Lines start at the product's price, and every line's description, quantity, unit price and GST rate can be changed on
@@ -264,6 +284,107 @@ An invoice template can be sent to a client on a schedule, like GoHighLevel's re
 - MCP connector: `list_recurring_invoices`, `create_recurring_invoice`, `update_recurring_invoice` (with `status`
   `active` / `paused`) and `delete_recurring_invoice`.
 
+## More signers and countersigning
+
+A document that asks for a signature can need more than the client's, like GoHighLevel's multiple signers and
+countersigning.
+
+- **Signers** card on the document (people with `payments.manage`): **Add signer** picks a contact (not the client, up
+  to 5). Each signer gets their own link (`/doc/s.<id>.<signature>`), shown with **Copy** and **Send** (email or
+  WhatsApp, through their conversation) once the document is out. The client keeps signing on the main link.
+- **We sign it too (countersign)** in the editor: someone with `payments.manage` signs for the business in the app
+  (**Countersign**: typed name and drawn signature), any time while the document is out. On proposals and estimates it
+  needs the client's signature to be on.
+- Everyone signs in any order. The document stays Sent / Viewed until the last signature, then turns Signed
+  (contracts) or Accepted, dated then, with a contact note "…: everyone has signed". Until then the client's page and
+  each signer's page say who still has to sign.
+- With items the client picks (optional lines or quantities), the client answers first; the others' pages say so and
+  the countersign waits too.
+- Once anyone has signed, nothing on the document can change (lines, client, text, terms, GST, number, signers,
+  countersign): the editor is replaced by the document and the database refuses changes. A signer declining declines
+  the document for everyone ("Priya declined: …"); the team can then change it and send it again, which clears every
+  signature so everyone signs afresh.
+- The document shows every signature with the signer's name (and role) and date. Turning signing off removes the
+  signers and the countersign.
+- Data: `billing_document_signers` (tenant table: composite foreign keys to `sub_accounts`, the document
+  `(document_id, sub_account_id)` and the contact `(contact_id, sub_account_id)`, cleared if the contact is deleted;
+  one row per contact per document; RLS: payments users read them, `payments.manage` adds and removes them while
+  `app.document_signers_editable` (draft, declined, or out with nobody's signature yet); no updates by anyone signed
+  in; audit and `updated_at` triggers; at most 5 by `billing_document_signer_limit`). `billing_documents.countersign`,
+  `countersigned_by`, `countersigner_name`, `countersignature`, `countersigned_at`.
+  `billing_document_signing_guard` (BEFORE UPDATE) locks a signed document and clears every signature when a declined
+  one goes out again. `app.document_complete_signing` finishes it once everyone has signed. `app.document_respond`
+  saves the client's signature and waits; `app.document_signer_public` and `app.document_signer_respond` (`app_service`,
+  after the server checks the signer's link) are the signer's page and answer; `app.document_countersign`
+  (`authenticated`, checks `payments.manage`) is the countersign. The public JSON has `signing` (who signs and who has).
+
+## Fields for the client
+
+A proposal, estimate or contract can ask the client for details when they accept or sign, like GoHighLevel's fillable
+document fields.
+
+- In the editor, **Fields for the client**: up to 20, each with a label, a type and **Required**. Types: short answer,
+  long answer, date, number, initials and a box to tick (for example "I agree to the refund policy").
+- On the client's page they show under **Your details**, above the name and signature. Required ones must be filled
+  (a required box must be ticked) before they can accept or sign; answers are checked by type (a real date, a plain
+  number, initials in letters). Declining doesn't need them.
+- The answers show on the document for everyone (the client's copy, the team's page, print / PDF) under **Filled in by
+  the client**. Other signers ("More signers and countersigning") don't fill them in.
+- Once the client has answered (or anyone has signed), the fields and answers can't change. Sending a declined
+  document again clears the answers, like the signatures.
+- Templates keep the fields (not the answers); converting a proposal to an estimate or contract keeps them; invoices
+  have none.
+- Data: `billing_documents.fields` (definitions: `id`, `label`, `type`, `required`) and `field_values` (answers by
+  field id), `billing_document_templates.fields`. `app.document_fields_valid` checks the definitions (a check on both
+  tables). `app.document_fill` (`app_service`) saves the client's answers before `app.document_respond`, in the same
+  transaction; the `billing_document_fields_guard` trigger locks them. `app.document_json` returns `fields` and
+  `fieldValues`.
+- MCP connector: `create_document`, `update_document` and the template tools take `fields`.
+
+## Reminders to sign
+
+The account can email clients who haven't answered a proposal, estimate or contract yet, like GoHighLevel's
+document reminders.
+
+- **Document settings → Reminders to sign**: turn them on, and pick how often (every 1 to 14 days, default 3) and how
+  many per person (1 to 5, default 3). They're off until the account turns them on.
+- Each proposal, estimate and contract has **Send reminders to sign** (or **to accept**, without a signature), on by
+  default, to turn them off for that one. It's the same `reminders` switch as an invoice's payment reminders.
+- Who's reminded: the client, on the main link, until they've answered; and each other signer
+  ("More signers and countersigning") with an email, on their own link, until they've signed. When the client picks
+  items or quantities, the other signers are reminded only once the client has signed. Our own countersignature isn't
+  reminded.
+- When: the first one goes `every` days after the document was sent, and each next one `every` days after the last,
+  from 9 am in the account's time zone, from the account's own email, up to the limit. A proposal or estimate past its
+  "valid until" date gets none (contracts have no date). Declined, accepted, signed or voided documents get none.
+  Sending the document again starts over (each round is tied to the time it was sent). Each reminder is sent once, and
+  Do not disturb (email) is respected (saved as not sent). Each one is saved in the person's conversation.
+- The wording: "Reminder: please sign contract CON-3 from ASR Media" (or "please accept"), with "It's open until …"
+  when the proposal or estimate has a date, and a "Review and sign" button.
+- The document page's **Client's link** card says whether reminders are on and lists the ones sent this round.
+- Data: `billing_settings.sign_reminders_enabled`, `sign_reminder_every`, `sign_reminder_max` (a check keeps them in
+  range), and `billing_document_sign_reminders` (tenant table: one row per document, person (`signer_id`, empty for
+  the client), round (`round` = the document's `sent_at`) and number, unique; RLS: payments users read them, nobody
+  writes them but the tick; audit). `app.document_sign_reminders_due` and `app.document_sign_reminder_claim` (claimed
+  before sending; refused once the person has signed or the document has moved on) are `app_service` only.
+- MCP connector: `update_document_settings` takes `sign_reminders_enabled`, `sign_reminder_every` and
+  `sign_reminder_max`.
+
+## In the client portal
+
+A contact who signs in to the account's portal (`/learn/<account>`, docs/COURSES.md) sees **Invoices and documents** on
+their **My account** page, like GoHighLevel's client portal billing tab:
+
+- Every proposal, estimate, contract and invoice the account sent them (never drafts or voided ones), newest first,
+  up to 100: its number and title, date, total and, for invoices, what's left to pay after part payments.
+- Where it stands in their words: "Due 10 Jan 2027" or "Overdue since …" (red) for unpaid invoices (the next unpaid
+  part's date with a payment schedule), "Waiting for your signature" / "Waiting for your answer", "Paid", "Accepted",
+  "Signed" or "Declined".
+- **View and pay** / **View and sign** / **View and answer** (or **View**) opens it on its usual signed link
+  (`/doc/<token>`), in a new tab, where they pay, accept or sign as from the email.
+- Data: `app.student_documents(account, contact)` (`app_service`, after the student session is checked), called by
+  `studentDocuments` in `packages/core/src/documents.ts`. Only active accounts; only the signed-in contact's own.
+
 ## Data and access
 
 - `billing_settings` (one row per account, created on first save or first number) and `billing_documents` are tenant
@@ -291,6 +412,6 @@ An invoice template can be sent to a client on a schedule, like GoHighLevel's re
 - Signatures are stored as on forms: `signature:v1:` plus an SVG path (`@asr/core/form-signature`). The signer's name,
   time and IP are kept.
 - MCP connector: `list_documents`, `get_document`, `create_document` and `update_document` (with `payment_link`), `send_document` (email,
-  WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `get_document_settings` and
+  WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `request_payment` (a one-line invoice for any amount, sent, with its link: docs/CONVERSATIONS.md "Request a payment"), `get_document_settings` and
   `update_document_settings`, and the template tools ("Templates" above). Amounts in results are in paise; prices passed in are in rupees.
 

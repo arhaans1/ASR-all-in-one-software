@@ -1,0 +1,891 @@
+"use client";
+
+import {
+  childFolders,
+  folderTrail,
+  LIBRARY_ACCEPT,
+  LIBRARY_DOC_MIMES,
+  libraryDocMime,
+  libraryHref,
+  libraryView,
+  libraryViewKey,
+  moveTargets,
+  type LibraryFile,
+  type LibraryFolder,
+  type LibraryView,
+} from "@asr/core/library-client";
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
+  FileVideo,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  LayoutGrid,
+  List,
+  Lock,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import {
+  archiveFileAction,
+  createFolderAction,
+  deleteFolderAction,
+  fileLinkAction,
+  finishDocUploadAction,
+  moveFilesAction,
+  renameFileAction,
+  startDocUploadAction,
+  updateFolderAction,
+} from "@/app/library-actions";
+import { Button, EmptyState, Input, Select } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
+import { thumbUrl } from "@/lib/thumb";
+
+export type { LibraryView };
+
+/** One loaded page of a folder's files (the server's first, then "Load more"). */
+type FilesPage = { files: LibraryFile[]; next: string | null };
+
+/** How the folder links switch views in the browser (no server round trip for the page) and load ahead on hover. */
+type Nav = { base: string; go: (v: LibraryView | null) => void; prefetch: (v: LibraryView | null) => void };
+
+/**
+ * A link to a Library view. A plain click switches in the browser: the address changes (back and forward work, the
+ * link opens in a new tab as usual) and the files come from the cache, or one small request. Hover or focus loads it
+ * ahead.
+ */
+function ViewLink({ nav, to, ...rest }: { nav: Nav; to: LibraryView | null } & Omit<ComponentProps<typeof Link>, "href" | "prefetch">) {
+  return (
+    <Link
+      {...rest}
+      href={libraryHref(nav.base, to)}
+      prefetch={false}
+      onMouseEnter={() => nav.prefetch(to)}
+      onFocus={() => nav.prefetch(to)}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        nav.go(to);
+      }}
+    />
+  );
+}
+
+type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
+const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const sizeLabel = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const kindLabel = (m: string) => (m.startsWith("image/") ? "Image" : m.startsWith("video/") ? "Video" : (LIBRARY_DOC_MIMES[m as keyof typeof LIBRARY_DOC_MIMES]?.label ?? "File"));
+const dateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/**
+ * The Library (docs/ONBOARDING-REVAMP.md §4), Google Drive style: top-level folders as tabs, the open tab's folders as
+ * a tree on the left, the current folder's folders and files on the right (grid or list), multi-file upload (button or
+ * drop), preview, download, rename, move and delete (archive). The agency's fixed folders show a lock: only agency
+ * people rename or hide them, nobody deletes or moves them. RLS and the database decide; menus hide what they'd refuse.
+ */
+export function LibraryBrowser({
+  subAccountId,
+  base,
+  folders: allFolders,
+  view: servedView,
+  page: servedPage,
+  unfiled,
+  agency,
+  responsesTabId = null,
+  children,
+}: {
+  subAccountId: string;
+  /** The page's address ("/s/<id>/media" or "/s/<id>/dashboard/library"). */
+  base: string;
+  folders: LibraryFolder[];
+  /** The view the server rendered, and the first page of its files. */
+  view: LibraryView;
+  page: FilesPage;
+  /** How many files sit in no folder (the Unfiled tab shows only while there are some). */
+  unfiled: number;
+  /** Agency people: rename and hide fixed folders, see hidden ones. */
+  agency: boolean;
+  /** The tab that shows the onboarding answers (the template's "responses" folder), if any. */
+  responsesTabId?: string | null;
+  /** The onboarding answers, when `view` is "responses". */
+  children?: ReactNode;
+}) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [progress, setProgress] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [preview, setPreview] = useState<LibraryFile | null>(null);
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("library-layout");
+    if (saved === "list" || saved === "grid") setLayout(saved);
+  }, []);
+  const changeLayout = (l: "grid" | "list") => {
+    setLayout(l);
+    window.localStorage.setItem("library-layout", l);
+  };
+
+  // People outside the agency don't see hidden folders (or what's inside them).
+  const folders = useMemo(() => {
+    if (agency) return allFolders;
+    const hidden = new Set(allFolders.filter((f) => f.hidden).map((f) => f.id));
+    return allFolders.filter((f) => !folderTrail(allFolders, f.id).some((x) => hidden.has(x.id)));
+  }, [agency, allFolders]);
+
+  // The view comes from the address, so the browser's back and forward buttons work after in-browser switches.
+  const params = useSearchParams();
+  const view = useMemo(
+    () => libraryView({ f: params.get("f"), archived: params.get("archived"), responses: params.get("responses") }, allFolders, { agency, responsesTabId }),
+    [params, allFolders, agency, responsesTabId],
+  );
+  const viewKey = libraryViewKey(view);
+
+  // Loaded files per view. The server's render (first load, or router.refresh() after a change) starts a new cache.
+  const [store, setStore] = useState(() => ({ gen: 0, pages: new Map([[libraryViewKey(servedView), servedPage]]) }));
+  const [served, setServed] = useState(servedPage);
+  if (served !== servedPage) {
+    setServed(servedPage);
+    setStore((s) => ({ gen: s.gen + 1, pages: new Map([[libraryViewKey(servedView), servedPage]]) }));
+  }
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const inflight = useRef(new Set<string>());
+  const storeRef = useRef(store);
+  useEffect(() => {
+    storeRef.current = store;
+  }, [store]);
+
+  const fetchPage = useCallback(
+    async (v: LibraryView, before?: string | null): Promise<FilesPage> => {
+      const q = new URLSearchParams(v.kind === "archived" ? { archived: "1" } : { f: v.kind === "folder" ? v.id : "unfiled" });
+      if (before) q.set("before", before);
+      const res = await fetch(`/api/library/${subAccountId}/files?${q}`, { headers: { accept: "application/json" } });
+      const body = (await res.json().catch(() => null)) as (FilesPage & { error?: string }) | null;
+      if (!res.ok || !body?.files) throw new Error(body?.error ?? "The files didn't load. Check your connection and try again.");
+      return body;
+    },
+    [subAccountId],
+  );
+  /** Loads a view's first page into the cache (once; does nothing if it's there or on its way). */
+  const load = useCallback(
+    async (v: LibraryView, quiet = false) => {
+      if (v.kind === "responses") return;
+      const { gen, pages } = storeRef.current;
+      const key = libraryViewKey(v);
+      if (pages.has(key) || inflight.current.has(`${gen}:${key}`)) return;
+      inflight.current.add(`${gen}:${key}`);
+      try {
+        const page = await fetchPage(v);
+        setStore((s) => (s.gen === gen ? { gen, pages: new Map(s.pages).set(key, page) } : s));
+      } catch (error) {
+        if (!quiet) setLoadError((error as Error).message);
+      } finally {
+        inflight.current.delete(`${gen}:${key}`);
+      }
+    },
+    [fetchPage],
+  );
+  const resolve = useCallback((v: LibraryView | null) => v ?? libraryView({}, allFolders, { agency, responsesTabId }), [allFolders, agency, responsesTabId]);
+  const nav: Nav = useMemo(
+    () => ({
+      base,
+      prefetch: (v) => void load(resolve(v), true),
+      go: (v) => {
+        setLoadError(null);
+        window.history.pushState(null, "", libraryHref(base, v));
+        void load(resolve(v));
+      },
+    }),
+    [base, load, resolve],
+  );
+  // The open view isn't loaded (back / forward to it, or a switch whose prefetch hadn't finished): load it.
+  useEffect(() => {
+    void load(view);
+  }, [view, store.gen, load]);
+  // Once the page is idle, load the top tabs ahead so switching between them is instant (once per page load: after a
+  // change, tabs load again on hover or click).
+  const tabsAhead = childFolders(allFolders, null)
+    .filter((f) => agency || !f.hidden)
+    .slice(0, 8)
+    .map((f) => f.id)
+    .join(",");
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      for (const id of tabsAhead ? tabsAhead.split(",") : []) {
+        if (cancelled) return;
+        await load({ kind: "folder", id }, true);
+      }
+    };
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 300));
+    const handle = idle(() => void run());
+    return () => {
+      cancelled = true;
+      (window.cancelIdleCallback ?? window.clearTimeout)(handle);
+    };
+  }, [tabsAhead, load]);
+
+  const current = store.pages.get(viewKey);
+  const files = current?.files ?? [];
+  const loading = view.kind !== "responses" && !current;
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMore = async () => {
+    if (!current?.next) return;
+    const { gen } = store;
+    setLoadingMore(true);
+    try {
+      const more = await fetchPage(view, current.next);
+      setStore((s) => {
+        const had = s.pages.get(viewKey);
+        return s.gen === gen && had ? { gen, pages: new Map(s.pages).set(viewKey, { files: [...had.files, ...more.files], next: more.next }) } : s;
+      });
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const currentId = view.kind === "folder" ? view.id : null;
+  const trail = folderTrail(folders, currentId);
+  const tab = view.kind === "responses" ? (folders.find((f) => f.id === responsesTabId) ?? null) : (trail[0] ?? null);
+  const tabs = childFolders(folders, null);
+  const subfolders = currentId ? childFolders(folders, currentId) : [];
+  const canUpload = view.kind === "folder" || view.kind === "unfiled";
+
+  const run = <T,>(fn: () => Promise<Result<T>>, done?: string) =>
+    start(async () => {
+      const res = await fn();
+      if (failed(res)) return void toast.error(res.error);
+      if (done) toast.success(done);
+      router.refresh();
+    });
+
+  const uploadOne = async (file: File): Promise<string | null> => {
+    if (IMAGE_TYPES.includes(file.type) || VIDEO_TYPES.includes(file.type)) {
+      const res = await uploadToLibrary(subAccountId, file, "", currentId);
+      return res.ok ? null : res.error;
+    }
+    const mime = libraryDocMime(file.name, file.type);
+    if (!mime) return "Use an image, an MP4 / MOV video, or a PDF, Word (DOCX), PowerPoint (PPTX, PPT) or Excel (XLSX) file.";
+    const s = await startDocUploadAction(subAccountId, { name: file.name, mime, size: file.size });
+    if (failed(s)) return s.error;
+    const put = await fetch(s.data.signedUrl, { method: "PUT", headers: { "content-type": s.data.mime, "x-upsert": "false" }, body: file }).catch(() => null);
+    if (!put?.ok) return "The file didn't upload. Check your connection and try again.";
+    const done = await finishDocUploadAction(subAccountId, { path: s.data.path, name: file.name, mime: s.data.mime, folderId: currentId });
+    return failed(done) ? done.error : null;
+  };
+  const upload = (list: File[]) => {
+    if (!list.length) return;
+    start(async () => {
+      let ok = 0;
+      for (const [i, file] of list.entries()) {
+        setProgress(list.length > 1 ? `Uploading ${i + 1} of ${list.length}…` : "Uploading…");
+        const error = await uploadOne(file);
+        if (error) toast.error(`${file.name}: ${error}`);
+        else ok++;
+      }
+      setProgress(null);
+      if (input.current) input.current.value = "";
+      if (ok) toast.success(ok === 1 ? "File uploaded" : `${ok} files uploaded`);
+      router.refresh();
+    });
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    if (canUpload) upload(Array.from(e.dataTransfer.files));
+  };
+
+  const title = view.kind === "archived" ? "Archived" : view.kind === "unfiled" ? (tabs.length ? "Unfiled" : "Files") : view.kind === "responses" ? "Onboarding responses" : (trail.at(-1)?.name ?? "");
+
+  return (
+    <div className="space-y-4">
+      {/* Top tabs: the top-level folders. */}
+      <nav className="-mx-1 flex items-center gap-1 overflow-x-auto border-b border-line px-1" aria-label="Library folders">
+        {tabs.map((f) => {
+          const active = tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
+          return (
+            <ViewLink
+              key={f.id}
+              nav={nav}
+              to={{ kind: "folder", id: f.id }}
+              aria-current={active ? "page" : undefined}
+              className={cn("-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", active ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink", f.hidden && "opacity-60")}
+            >
+              {f.hidden ? <EyeOff className="size-3.5" aria-label="Hidden from the client" /> : null}
+              {f.name}
+            </ViewLink>
+          );
+        })}
+        {unfiled > 0 || !tabs.length ? (
+          <ViewLink nav={nav} to={{ kind: "unfiled" }} aria-current={view.kind === "unfiled" ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", view.kind === "unfiled" ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+            {tabs.length ? `Unfiled (${unfiled})` : "Files"}
+          </ViewLink>
+        ) : null}
+        <NameDialog
+          title="New top-level folder"
+          label="Folder name"
+          submit="Create"
+          trigger={
+            <button type="button" className="ml-1 inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm text-muted hover:bg-surface-muted hover:text-ink" aria-label="New top-level folder">
+              <Plus className="size-4" /> Tab
+            </button>
+          }
+          onSave={(name) => createFolderAction(subAccountId, { parentId: null, name })}
+          onDone={() => router.refresh()}
+        />
+        <ViewLink nav={nav} to={view.kind === "archived" ? null : { kind: "archived" }} className="ml-auto inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted hover:bg-surface-muted hover:text-ink">
+          <Archive className="size-4" /> {view.kind === "archived" ? "Back to the Library" : "Archived"}
+        </ViewLink>
+      </nav>
+
+      <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
+        {/* Left: the open tab's folder tree. */}
+        <aside aria-label="Folders in this tab" className="hidden md:block">
+          {tab ? (
+            <ul className="space-y-0.5 text-sm">
+              <TreeNode key={tab.id} folder={tab} folders={folders} currentId={currentId} trail={trail.map((f) => f.id)} nav={nav} depth={0} />
+              {responsesTabId && tab.id === responsesTabId ? (
+                <li>
+                  <Link href={libraryHref(base, { kind: "responses" })} aria-current={view.kind === "responses" ? "page" : undefined} className={cn("flex items-center gap-1.5 rounded-md py-1 pr-2 pl-6", view.kind === "responses" ? "bg-brand-soft font-medium text-brand" : "text-muted hover:bg-surface-muted hover:text-ink")}>
+                    <ClipboardList className="size-4 shrink-0" aria-hidden /> Onboarding responses
+                  </Link>
+                </li>
+              ) : null}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">{view.kind === "archived" ? "Files you deleted. Bring them back any time." : "Files that aren't in a folder yet."}</p>
+          )}
+        </aside>
+
+        <section className="min-w-0 space-y-4" aria-label={title}>
+          <div className="flex flex-wrap items-center gap-2">
+            <nav aria-label="Folder path" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
+              {view.kind === "folder" ? (
+                trail.map((f, i) => (
+                  <span key={f.id} className="flex items-center gap-1">
+                    {i ? <ChevronRight className="size-3.5 text-subtle" aria-hidden /> : null}
+                    <ViewLink nav={nav} to={{ kind: "folder", id: f.id }} aria-current={i === trail.length - 1 ? "page" : undefined} className={cn("rounded-md px-1.5 py-0.5 hover:bg-surface-muted", i === trail.length - 1 ? "font-semibold text-ink" : "text-muted")}>
+                      {f.name}
+                    </ViewLink>
+                    {i === trail.length - 1 && f.systemKey ? <Lock className="size-3.5 text-subtle" aria-label="A fixed folder from the agency" /> : null}
+                  </span>
+                ))
+              ) : (
+                <span className="px-1.5 font-semibold text-ink">{title}</span>
+              )}
+            </nav>
+            {view.kind === "folder" ? (
+              <NameDialog
+                title="New folder"
+                label="Folder name"
+                submit="Create"
+                trigger={
+                  <Button type="button" variant="secondary" size="sm" disabled={busy}>
+                    <FolderPlus /> New folder
+                  </Button>
+                }
+                onSave={(name) => createFolderAction(subAccountId, { parentId: currentId, name })}
+                onDone={() => router.refresh()}
+              />
+            ) : null}
+            {canUpload ? (
+              <>
+                <input ref={input} type="file" multiple accept={LIBRARY_ACCEPT} className="hidden" aria-label="Files to upload" onChange={(e) => upload(Array.from(e.target.files ?? []))} />
+                <Button type="button" size="sm" disabled={busy} onClick={() => input.current?.click()}>
+                  <Upload /> {progress ?? "Upload"}
+                </Button>
+              </>
+            ) : null}
+            {view.kind !== "responses" ? (
+              <div className="flex rounded-lg border border-line p-0.5" role="group" aria-label="Layout">
+                <button type="button" onClick={() => changeLayout("grid")} aria-pressed={layout === "grid"} className={cn("rounded-md p-1", layout === "grid" ? "bg-surface-muted text-ink" : "text-muted")} aria-label="Grid">
+                  <LayoutGrid className="size-4" />
+                </button>
+                <button type="button" onClick={() => changeLayout("list")} aria-pressed={layout === "list"} className={cn("rounded-md p-1", layout === "list" ? "bg-surface-muted text-ink" : "text-muted")} aria-label="List">
+                  <List className="size-4" />
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {view.kind === "responses" ? (
+            children
+          ) : (
+            <div
+              data-testid="library-drop"
+              onDragOver={(e) => {
+                if (!canUpload) return;
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+              className={cn("min-h-64 rounded-xl border-2 border-dashed p-3 transition-colors", dragging ? "border-brand bg-brand-soft/40" : "border-transparent")}
+            >
+              {loadError && loading ? (
+                <EmptyState icon={FolderOpen} title="The files didn't load">
+                  {loadError}{" "}
+                  <button type="button" className="font-medium text-brand hover:underline" onClick={() => (setLoadError(null), void load(view))}>
+                    Try again
+                  </button>
+                </EmptyState>
+              ) : !loading && !subfolders.length && !files.length ? (
+                <EmptyState icon={view.kind === "archived" ? Archive : FolderOpen} title={view.kind === "archived" ? "Nothing archived" : "Nothing here yet"}>
+                  {canUpload ? "Drop files here or press Upload: images, MP4 / MOV videos, PDF, Word, PowerPoint and Excel files." : null}
+                </EmptyState>
+              ) : (
+                <>
+                  {subfolders.length ? (
+                    <section aria-label="Folders" className="mb-5">
+                      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Folders</h3>
+                      <ul className={cn(layout === "grid" ? "grid gap-2 sm:grid-cols-2 lg:grid-cols-4" : "divide-y divide-line rounded-xl border border-line")}>
+                        {subfolders.map((f) => (
+                          <li key={f.id} className={cn("group flex items-center gap-2 bg-surface px-3 py-2.5", layout === "grid" && "rounded-xl border border-line hover:border-line-strong", f.hidden && "opacity-60")}>
+                            <Folder className="size-5 shrink-0 fill-brand-soft text-brand" aria-hidden />
+                            <ViewLink nav={nav} to={{ kind: "folder", id: f.id }} className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                              {f.name}
+                            </ViewLink>
+                            {f.systemKey ? <Lock className="size-3.5 shrink-0 text-subtle" aria-label="A fixed folder from the agency" /> : null}
+                            <FolderMenu subAccountId={subAccountId} item={f} folders={folders} agency={agency} run={run} onDone={() => router.refresh()} />
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+                  {loading ? (
+                    <div data-testid="library-loading" aria-busy="true" aria-label="Loading files" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                      {Array.from({ length: 10 }, (_, i) => (
+                        <div key={i} className="aspect-square animate-pulse rounded-xl bg-surface-muted" />
+                      ))}
+                    </div>
+                  ) : null}
+                  {files.length ? (
+                    <section aria-label="Files">
+                      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Files</h3>
+                      {layout === "grid" ? (
+                        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                          {files.map((m) => (
+                            <FileItem key={m.id} layout="grid" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} run={run} onDone={() => router.refresh()} />
+                          ))}
+                        </ul>
+                      ) : (
+                        <ul className="divide-y divide-line rounded-xl border border-line">
+                          {files.map((m) => (
+                            <FileItem key={m.id} layout="list" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} run={run} onDone={() => router.refresh()} />
+                          ))}
+                        </ul>
+                      )}
+                      {current?.next ? (
+                        <div className="mt-4 flex justify-center">
+                          <Button type="button" variant="secondary" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
+                            {loadingMore ? "Loading…" : "Load more files"}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </section>
+                  ) : null}
+                </>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <PreviewDialog subAccountId={subAccountId} item={preview} onClose={() => setPreview(null)} />
+    </div>
+  );
+}
+
+function TreeNode({ folder, folders, currentId, trail, nav, depth }: { folder: LibraryFolder; folders: LibraryFolder[]; currentId: string | null; trail: string[]; nav: Nav; depth: number }) {
+  const kids = childFolders(folders, folder.id);
+  const [open, setOpen] = useState(depth === 0 || trail.includes(folder.id));
+  // Opening a folder deeper down (from the right side) opens its parents here.
+  const trailKey = trail.join("/");
+  const [seenTrail, setSeenTrail] = useState(trailKey);
+  if (seenTrail !== trailKey) {
+    setSeenTrail(trailKey);
+    if (trail.includes(folder.id) && !open) setOpen(true);
+  }
+  const active = currentId === folder.id;
+  return (
+    <li>
+      <div className="flex items-center" style={{ paddingLeft: `${depth * 0.75}rem` }}>
+        {kids.length ? (
+          <button type="button" onClick={() => setOpen(!open)} className="rounded p-0.5 text-subtle hover:text-ink" aria-label={open ? `Collapse ${folder.name}` : `Expand ${folder.name}`} aria-expanded={open}>
+            {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </button>
+        ) : (
+          <span className="w-[1.125rem]" />
+        )}
+        <ViewLink nav={nav} to={{ kind: "folder", id: folder.id }} aria-current={active ? "page" : undefined} className={cn("flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1", active ? "bg-brand-soft font-medium text-brand" : "text-ink hover:bg-surface-muted", folder.hidden && "opacity-60")}>
+          {active || open ? <FolderOpen className="size-4 shrink-0" aria-hidden /> : <Folder className="size-4 shrink-0" aria-hidden />}
+          <span className="truncate">{folder.name}</span>
+        </ViewLink>
+      </div>
+      {open && kids.length ? (
+        <ul className="space-y-0.5">
+          {kids.map((k) => (
+            <TreeNode key={k.id} folder={k} folders={folders} currentId={currentId} trail={trail} nav={nav} depth={depth + 1} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** Every folder as "Tab › Folder › Sub-folder", for "Move to". */
+function folderOptions(folders: LibraryFolder[]) {
+  return folders
+    .map((f) => ({ id: f.id, label: folderTrail(folders, f.id).map((x) => x.name).join(" › ") }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+}
+
+function FolderMenu({ subAccountId, item, folders, agency, run, onDone }: { subAccountId: string; item: LibraryFolder; folders: LibraryFolder[]; agency: boolean; run: <T>(fn: () => Promise<Result<T>>, done?: string) => void; onDone: () => void }) {
+  const [dialog, setDialog] = useState<"rename" | "move" | null>(null);
+  const [parent, setParent] = useState(item.parentId ?? "");
+  const fixed = !!item.systemKey;
+  const canRename = !fixed || agency;
+  if (!canRename && !agency) return null;
+  return (
+    <>
+      <DropdownMenu
+        trigger={
+          <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for folder ${item.name}`}>
+            <MoreVertical className="size-4" />
+          </button>
+        }
+      >
+        {canRename ? (
+          <DropdownItem onSelect={() => setDialog("rename")}>
+            <Pencil /> Rename
+          </DropdownItem>
+        ) : null}
+        {!fixed ? (
+          <DropdownItem
+            onSelect={() => {
+              setParent(item.parentId ?? "");
+              setDialog("move");
+            }}
+          >
+            <FolderInput /> Move
+          </DropdownItem>
+        ) : null}
+        {agency ? (
+          <DropdownItem onSelect={() => run(() => updateFolderAction(subAccountId, item.id, { hidden: !item.hidden }), item.hidden ? "Folder shown to the client again" : "Folder hidden from the client")}>
+            {item.hidden ? <Eye /> : <EyeOff />} {item.hidden ? "Show to the client" : "Hide from the client"}
+          </DropdownItem>
+        ) : null}
+        {!fixed ? (
+          <>
+            <DropdownSeparator />
+            <DropdownItem danger onSelect={() => run(() => deleteFolderAction(subAccountId, item.id), "Folder deleted")}>
+              <Trash2 /> Delete folder
+            </DropdownItem>
+          </>
+        ) : null}
+      </DropdownMenu>
+      <NameDialog open={dialog === "rename"} onOpenChange={(o) => setDialog(o ? "rename" : null)} title="Rename folder" label="Folder name" submit="Save" initial={item.name} onSave={(name) => updateFolderAction(subAccountId, item.id, { name })} onDone={onDone} />
+      <Dialog open={dialog === "move"} onOpenChange={(o) => setDialog(o ? "move" : null)} title={`Move “${item.name}”`}>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDialog(null);
+            run(() => updateFolderAction(subAccountId, item.id, { parentId: parent || null }), "Folder moved");
+          }}
+        >
+          <Select aria-label="Move into" value={parent} onChange={(e) => setParent(e.target.value)}>
+            <option value="">Top level (its own tab)</option>
+            {folderOptions(moveTargets(folders, item.id)).map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+          <div className="flex justify-end">
+            <Button type="submit" size="sm">
+              Move
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </>
+  );
+}
+
+function Thumb({ item, className }: { item: LibraryFile; className?: string }) {
+  if (item.mime.startsWith("image/") && item.url)
+    // eslint-disable-next-line @next/next/no-img-element -- public library files
+    return <img src={thumbUrl(item.url)} alt="" loading="lazy" decoding="async" width={item.width ?? undefined} height={item.height ?? undefined} className={cn("bg-surface-muted object-contain", className)} />;
+  const Icon = item.mime.startsWith("video/") ? FileVideo : FileText;
+  return (
+    <span className={cn("flex flex-col items-center justify-center gap-1 bg-surface-muted text-muted", className)}>
+      <Icon className="size-7" aria-hidden />
+      <span className="text-[10px] font-medium uppercase">{kindLabel(item.mime)}</span>
+    </span>
+  );
+}
+
+/** A file in the grid or the list: thumbnail (opens the preview), name and details, and its menu. */
+function FileItem({
+  layout,
+  subAccountId,
+  item,
+  folders,
+  hasTabs,
+  onPreview,
+  run,
+  onDone,
+}: {
+  layout: "grid" | "list";
+  subAccountId: string;
+  item: LibraryFile;
+  folders: LibraryFolder[];
+  hasTabs: boolean;
+  onPreview: () => void;
+  run: <T>(fn: () => Promise<Result<T>>, done?: string) => void;
+  onDone: () => void;
+}) {
+  const [dialog, setDialog] = useState<"rename" | "move" | null>(null);
+  const [target, setTarget] = useState(item.folderId ?? "");
+  const download = () =>
+    run(async () => {
+      const res = await fileLinkAction(subAccountId, item.id, true);
+      if (!failed(res)) window.location.assign(res.data.url);
+      return res;
+    });
+  const menu = (
+    <DropdownMenu
+      trigger={
+        <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for ${item.name}`}>
+          <MoreVertical className="size-4" />
+        </button>
+      }
+    >
+      <DropdownItem onSelect={onPreview}>
+        <Eye /> Preview
+      </DropdownItem>
+      <DropdownItem onSelect={download}>
+        <Download /> Download
+      </DropdownItem>
+      <DropdownSeparator />
+      {item.archived ? (
+        <DropdownItem onSelect={() => run(() => archiveFileAction(subAccountId, item.id, false), "File restored")}>
+          <ArchiveRestore /> Restore
+        </DropdownItem>
+      ) : (
+        <>
+          <DropdownItem onSelect={() => setDialog("rename")}>
+            <Pencil /> Rename
+          </DropdownItem>
+          <DropdownItem
+            onSelect={() => {
+              setTarget(item.folderId ?? "");
+              setDialog("move");
+            }}
+          >
+            <FolderInput /> Move
+          </DropdownItem>
+          <DropdownItem danger onSelect={() => run(() => archiveFileAction(subAccountId, item.id, true), "File deleted. Find it under Archived.")}>
+            <Trash2 /> Delete
+          </DropdownItem>
+        </>
+      )}
+    </DropdownMenu>
+  );
+  return (
+    <li className={cn(layout === "grid" ? "overflow-hidden rounded-xl border border-line bg-surface hover:border-line-strong" : "flex items-center gap-3 bg-surface px-3 py-2")}>
+      {layout === "grid" ? (
+        <>
+          <button type="button" onClick={onPreview} className="block w-full" aria-label={`Preview ${item.name}`}>
+            <Thumb item={item} className="aspect-[4/3] w-full" />
+          </button>
+          <div className="flex items-center gap-1 px-2.5 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm text-ink" title={item.name}>
+                {item.name}
+              </p>
+              <p className="text-xs text-muted">
+                {kindLabel(item.mime)} · {sizeLabel(item.sizeBytes)}
+              </p>
+            </div>
+            {menu}
+          </div>
+        </>
+      ) : (
+        <>
+          <button type="button" onClick={onPreview} aria-label={`Preview ${item.name}`} className="shrink-0 overflow-hidden rounded-md">
+            <Thumb item={item} className="size-10" />
+          </button>
+          <button type="button" onClick={onPreview} className="min-w-0 flex-1 truncate text-left text-sm text-ink" title={item.name}>
+            {item.name}
+          </button>
+          <span className="hidden w-24 text-xs text-muted sm:block">{kindLabel(item.mime)}</span>
+          <span className="hidden w-20 text-right text-xs text-muted tabular-nums sm:block">{sizeLabel(item.sizeBytes)}</span>
+          <span className="hidden w-28 text-right text-xs text-muted md:block">{dateLabel(item.createdAt)}</span>
+          {menu}
+        </>
+      )}
+      <NameDialog open={dialog === "rename"} onOpenChange={(o) => setDialog(o ? "rename" : null)} title="Rename file" label="File name" submit="Save" initial={item.name} onSave={(name) => renameFileAction(subAccountId, item.id, name)} onDone={onDone} />
+      <Dialog open={dialog === "move"} onOpenChange={(o) => setDialog(o ? "move" : null)} title={`Move “${item.name}”`}>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDialog(null);
+            run(() => moveFilesAction(subAccountId, [item.id], target || null), "File moved");
+          }}
+        >
+          <Select aria-label="Move to folder" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">{hasTabs ? "Unfiled (no folder)" : "No folder"}</option>
+            {folderOptions(folders).map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+          <div className="flex justify-end">
+            <Button type="submit" size="sm">
+              Move
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </li>
+  );
+}
+
+/** Images and videos inline; PDFs in a frame (signed link); Office files offer Download. */
+function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; item: LibraryFile | null; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(null);
+    setDownloadUrl(null);
+    if (!item) return;
+    let live = true;
+    void (async () => {
+      const open = item.url && !item.mime.startsWith("application/") ? { ok: true as const, data: { url: item.url } } : item.mime === "application/pdf" ? await fileLinkAction(subAccountId, item.id, false) : null;
+      const dl = await fileLinkAction(subAccountId, item.id, true);
+      if (!live) return;
+      if (open && !failed(open)) setUrl(open.data.url);
+      if (!failed(dl)) setDownloadUrl(dl.data.url);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [item, subAccountId]);
+  return (
+    <Dialog open={!!item} onOpenChange={(o) => !o && onClose()} title={item?.name ?? ""} description={item ? `${kindLabel(item.mime)} · ${sizeLabel(item.sizeBytes)}${item.width && item.height ? ` · ${item.width}×${item.height}` : ""}` : undefined} extraWide>
+      {item ? (
+        <div className="space-y-4">
+          <div className="flex max-h-[70vh] min-h-48 items-center justify-center overflow-hidden rounded-lg bg-surface-muted">
+            {item.mime.startsWith("video/") && url ? (
+              <video src={url} controls className="max-h-[70vh] w-full" aria-label={item.name} />
+            ) : item.mime.startsWith("image/") && url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- public library files
+              <img src={url} alt={item.name} className="max-h-[70vh] object-contain" />
+            ) : item.mime === "application/pdf" && url ? (
+              <iframe src={url} title={item.name} className="h-[70vh] w-full bg-white" />
+            ) : (
+              <p className="p-8 text-center text-sm text-muted">{item.mime.startsWith("application/") && item.mime !== "application/pdf" ? `${kindLabel(item.mime)} files open in their own app. Download it to view.` : "Loading…"}</p>
+            )}
+          </div>
+          <div className="flex justify-end">
+            {downloadUrl ? (
+              <a href={downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-medium text-white hover:opacity-90">
+                <Download className="size-4" /> Download
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}
+
+/** A small "name it" dialog: new folder, rename folder, rename file. */
+function NameDialog({
+  title,
+  label,
+  submit,
+  initial = "",
+  trigger,
+  open,
+  onOpenChange,
+  onSave,
+  onDone,
+}: {
+  title: string;
+  label: string;
+  submit: string;
+  initial?: string;
+  trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onSave: (name: string) => Promise<Result<unknown>>;
+  onDone: () => void;
+}) {
+  const [own, setOwn] = useState(false);
+  const isOpen = open ?? own;
+  const setOpen = onOpenChange ?? setOwn;
+  const [name, setName] = useState(initial);
+  const [pending, start] = useTransition();
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    start(async () => {
+      const res = await onSave(name.trim());
+      if (failed(res)) return void toast.error(res.error);
+      setOpen(false);
+      if (!initial) setName("");
+      onDone();
+    });
+  };
+  return (
+    <Dialog
+      trigger={trigger}
+      open={isOpen}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) setName(initial);
+      }}
+      title={title}
+    >
+      <form onSubmit={save} className="space-y-4">
+        <Input aria-label={label} value={name} onChange={(e) => setName(e.target.value)} maxLength={initial ? 200 : 80} autoFocus required />
+        <div className="flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" size="sm">
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button type="submit" size="sm" disabled={pending || !name.trim()}>
+            {submit}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

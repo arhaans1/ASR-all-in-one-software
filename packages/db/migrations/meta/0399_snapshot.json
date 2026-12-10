@@ -1,5 +1,5 @@
 {
-  "id": "c9e3ab6b-da5c-4efe-b54e-b449ed03b812",
+  "id": "a8205306-a796-44f0-9b01-cc7ad460c65d",
   "prevId": "d4331e19-8ca6-459f-a602-4966fe8a38d8",
   "version": "7",
   "dialect": "postgresql",
@@ -26857,6 +26857,37 @@
           "notNull": true,
           "default": false
         },
+        "countersign": {
+          "name": "countersign",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "countersigned_by": {
+          "name": "countersigned_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "countersigner_name": {
+          "name": "countersigner_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "countersignature": {
+          "name": "countersignature",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "countersigned_at": {
+          "name": "countersigned_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source_document_id": {
           "name": "source_document_id",
           "type": "uuid",
@@ -27006,15 +27037,15 @@
             },
             {
               "expression": "lower(\"number\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "billing_documents_sub_account_idx": {
           "name": "billing_documents_sub_account_idx",
@@ -27039,9 +27070,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "billing_documents_contact_idx": {
           "name": "billing_documents_contact_idx",
@@ -27054,9 +27085,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "billing_documents_source_idx": {
           "name": "billing_documents_source_idx",
@@ -27069,9 +27100,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "billing_documents_recurring_idx": {
           "name": "billing_documents_recurring_idx",
@@ -27084,50 +27115,63 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
-        "billing_documents_created_by_profiles_id_fk": {
-          "name": "billing_documents_created_by_profiles_id_fk",
+        "billing_documents_countersigned_by_profiles_id_fk": {
+          "name": "billing_documents_countersigned_by_profiles_id_fk",
           "tableFrom": "billing_documents",
-          "columnsFrom": [
-            "created_by"
-          ],
           "tableTo": "profiles",
+          "columnsFrom": [
+            "countersigned_by"
+          ],
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "billing_documents_created_by_profiles_id_fk": {
+          "name": "billing_documents_created_by_profiles_id_fk",
+          "tableFrom": "billing_documents",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "billing_documents_sub_account_fk": {
           "name": "billing_documents_sub_account_fk",
           "tableFrom": "billing_documents",
+          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
-          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "billing_documents_id_sub_account_key": {
           "name": "billing_documents_id_sub_account_key",
+          "nullsNotDistinct": false,
           "columns": [
             "id",
             "sub_account_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -27171,6 +27215,10 @@
         "billing_documents_lengths_check": {
           "name": "billing_documents_lengths_check",
           "value": "length(\"billing_documents\".\"title\") <= 200 and length(\"billing_documents\".\"body\") <= 50000 and length(\"billing_documents\".\"notes\") <= 5000 and length(\"billing_documents\".\"terms\") <= 20000 and length(\"billing_documents\".\"signer_name\") <= 120 and length(\"billing_documents\".\"signature\") <= 5000 and length(\"billing_documents\".\"decline_reason\") <= 1000 and length(\"billing_documents\".\"payment_reference\") <= 200"
+        },
+        "billing_documents_countersign_check": {
+          "name": "billing_documents_countersign_check",
+          "value": "length(\"billing_documents\".\"countersigner_name\") <= 120 and length(\"billing_documents\".\"countersignature\") <= 5000"
         }
       },
       "isRLSEnabled": false
@@ -29841,6 +29889,183 @@
         "community_scheduled_posts_poll_check": {
           "name": "community_scheduled_posts_poll_check",
           "value": "\"community_scheduled_posts\".\"poll_options\" is null or cardinality(\"community_scheduled_posts\".\"poll_options\") between 2 and 6"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.billing_document_signers": {
+      "name": "billing_document_signers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact_id": {
+          "name": "contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "signed_at": {
+          "name": "signed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signer_name": {
+          "name": "signer_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signature": {
+          "name": "signature",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signer_ip": {
+          "name": "signer_ip",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "billing_document_signers_document_idx": {
+          "name": "billing_document_signers_document_idx",
+          "columns": [
+            {
+              "expression": "document_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_document_signers_contact_idx": {
+          "name": "billing_document_signers_contact_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "billing_document_signers_sub_account_fk": {
+          "name": "billing_document_signers_sub_account_fk",
+          "tableFrom": "billing_document_signers",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "billing_document_signers_document_fk": {
+          "name": "billing_document_signers_document_fk",
+          "tableFrom": "billing_document_signers",
+          "tableTo": "billing_documents",
+          "columnsFrom": [
+            "document_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "billing_document_signers_contact_key": {
+          "name": "billing_document_signers_contact_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "document_id",
+            "contact_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "billing_document_signers_lengths_check": {
+          "name": "billing_document_signers_lengths_check",
+          "value": "length(btrim(\"billing_document_signers\".\"name\")) between 1 and 120 and length(\"billing_document_signers\".\"signer_name\") <= 120 and length(\"billing_document_signers\".\"signature\") <= 5000 and length(\"billing_document_signers\".\"signer_ip\") <= 64"
         }
       },
       "isRLSEnabled": false

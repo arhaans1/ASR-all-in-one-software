@@ -25,7 +25,7 @@ export const broadcasts = pgTable(
     /** Email only: the email template it started from, if any ("Email opened or link clicked" triggers can filter by it). */
     templateId: uuid("template_id"),
     /** { tags: string[] (any of; empty = everyone), excludeTags: string[] } */
-    audience: jsonb("audience").$type<{ tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null }>().notNull().default({ tags: [], excludeTags: [] }),
+    audience: jsonb("audience").$type<{ tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null; contactIds?: string[] | null }>().notNull().default({ tags: [], excludeTags: [] }),
     /**
      * Email only: GHL's A/B test. `subject` (and optionally `body`, plain-text emails only) is version B; `testPercent` of
      * the audience gets A or B (half each), then after `waitHours` the version with more opens (or clicks) goes to the rest.

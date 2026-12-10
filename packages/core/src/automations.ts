@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { parseCustomValues, type StoredCustomValue } from "./custom-fields";
+import { objectRecordValues } from "./custom-objects";
 import type { CustomFieldType } from "./field-types";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { sendPlatformEmail } from "./platform-email";
@@ -16,18 +17,20 @@ import { newInboundKey } from "./inbound-webhook";
 import { planOf, queueLimit } from "./plans";
 import { createAiClient, decryptSecret, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
-import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
+import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
 import { formatBookingTime } from "./calendar-notifications";
-import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { funnelMergeFields, parseFunnelSettings, PLACEHOLDER } from "./funnel-settings";
+import { workflowWatchLink } from "./paid-vsl";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
 import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewLinkPath, reviewMessage } from "./reputation";
 import { descNullsLast } from "./sql-order";
+import { workflowRecipe } from "./workflow-recipes";
 import { formatMoney } from "./payments";
 import { documentLink } from "./documents";
 import { formatValue } from "./formatter";
@@ -36,7 +39,7 @@ import { pushAppointment } from "./calendar-sync";
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
 export const workflowInput = z
-  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]) })
+  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]), allowReentry: z.boolean().optional(), sendWindow: sendWindowSchema.nullable().optional() })
   .superRefine((v, ctx) => {
     const ids = new Set<string>();
     allSteps(v.steps).forEach((s) => {
@@ -51,22 +54,33 @@ export const workflowInput = z
       if (s.type === "ai_prompt" && s.saveTo !== "none" && !/^[a-z0-9_]{1,60}$/.test(s.target)) ctx.addIssue({ code: "custom", message: s.saveTo === "field" ? "Choose the contact field for the “Ask AI” answer" : "Choose the custom value for the “Ask AI” answer", path: ["steps"] });
       if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
       if (s.type === "if_else") {
-        if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
-        if ((s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least" || s.condition === "field_contains") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
-        if (s.condition === "field_at_least" && !/^-?\d+(\.\d+)?$/.test(s.value)) ctx.addIssue({ code: "custom", message: "Enter a number for “is at least” in the “If / else” step", path: ["steps"] });
-        if (s.condition === "field_contains" && !s.value) ctx.addIssue({ code: "custom", message: "Enter the text to look for in the “If / else” step", path: ["steps"] });
-        if (s.condition === "dnd_on" && !["email", "whatsapp", "any"].includes(s.field)) ctx.addIssue({ code: "custom", message: "Choose email, WhatsApp or either for the “If / else” step", path: ["steps"] });
-        if (s.condition === "in_stage" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the stage for the “If / else” step", path: ["steps"] });
-        if (s.condition === "has_course" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the course for the “If / else” step", path: ["steps"] });
-        if (s.condition === "has_community" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the community for the “If / else” step", path: ["steps"] });
-        if (s.condition === "deal_status" && (!["open", "won", "lost", "abandoned"].includes(s.value) || (s.field !== "" && !UUID.test(s.field)))) ctx.addIssue({ code: "custom", message: "Choose the deal status for the “If / else” step", path: ["steps"] });
-        if (s.condition === "random" && !(/^\d{1,2}$/.test(s.value) && Number(s.value) >= 1)) ctx.addIssue({ code: "custom", message: "Enter the percent (1-99) that goes down “Yes” in the “If / else” step", path: ["steps"] });
+        const conditions = [s, ...(s.branches ?? [])];
+        for (const c of conditions) {
+          if ((c.condition === "has_tag" || c.condition === "missing_tag") && !c.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
+          if ((c.condition === "field_equals" || c.condition === "field_not_empty" || c.condition === "field_at_least" || c.condition === "field_contains") && !c.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
+          if (c.condition === "field_at_least" && !/^-?\d+(\.\d+)?$/.test(c.value)) ctx.addIssue({ code: "custom", message: "Enter a number for “is at least” in the “If / else” step", path: ["steps"] });
+          if (c.condition === "field_contains" && !c.value) ctx.addIssue({ code: "custom", message: "Enter the text to look for in the “If / else” step", path: ["steps"] });
+          if (c.condition === "dnd_on" && !["email", "whatsapp", "any"].includes(c.field)) ctx.addIssue({ code: "custom", message: "Choose email, WhatsApp or either for the “If / else” step", path: ["steps"] });
+          if (c.condition === "in_stage" && !UUID.test(c.field)) ctx.addIssue({ code: "custom", message: "Choose the stage for the “If / else” step", path: ["steps"] });
+          if (c.condition === "has_course" && !UUID.test(c.field)) ctx.addIssue({ code: "custom", message: "Choose the course for the “If / else” step", path: ["steps"] });
+          if (c.condition === "has_community" && !UUID.test(c.field)) ctx.addIssue({ code: "custom", message: "Choose the community for the “If / else” step", path: ["steps"] });
+          if (c.condition === "deal_status" && (!["open", "won", "lost", "abandoned"].includes(c.value) || (c.field !== "" && !UUID.test(c.field)))) ctx.addIssue({ code: "custom", message: "Choose the deal status for the “If / else” step", path: ["steps"] });
+          if (c.condition === "random" && !(/^\d{1,2}$/.test(c.value) && Number(c.value) >= 1)) ctx.addIssue({ code: "custom", message: "Enter the percent (1-99) that goes down “Yes” in the “If / else” step", path: ["steps"] });
+        }
+        for (const b of s.branches ?? []) {
+          if (ids.has(b.id) || b.id === s.id) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps"] });
+          ids.add(b.id);
+        }
       }
       ids.add(s.id);
     });
+    // Goal event steps are main steps: the jump lands on a top-level step.
+    if (v.steps.some((s) => s.type === "if_else" && [...s.yes, ...s.no, ...(s.branches ?? []).flatMap((b) => b.steps)].some((x) => x.type === "goal")))
+      ctx.addIssue({ code: "custom", message: "Put the “Goal event” step in the main steps, not inside an If / else", path: ["steps"] });
+    if (v.steps.some((s) => s.type === "goal" && s.goal === "tag_added" && !s.tag)) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Goal event” step", path: ["steps"] });
     // Nothing runs after "Delete contact": it must end its list (the workflow, or its If / else branch).
     const lastOnly = (list: WorkflowStep[]) => list.some((s, i) => s.type === "delete_contact" && i < list.length - 1);
-    if (lastOnly(v.steps) || v.steps.some((s) => s.type === "if_else" && (lastOnly(s.yes) || lastOnly(s.no))))
+    if (lastOnly(v.steps) || v.steps.some((s) => s.type === "if_else" && (lastOnly(s.yes) || lastOnly(s.no) || (s.branches ?? []).some((b) => lastOnly(b.steps)))))
       ctx.addIssue({ code: "custom", message: "“Delete contact” must be the last step (of the workflow or of its If / else branch): nothing runs after it", path: ["steps"] });
       if (v.trigger.type === "date_reminder" && !v.trigger.field) ctx.addIssue({ code: "custom", message: "Choose the date field for the reminder", path: ["trigger"] });
       if ((v.trigger.type === "opportunity_stage_changed" || v.trigger.type === "opportunity_stale") && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
@@ -106,7 +120,7 @@ export async function workflowEmailChoices(tx: UserTx, subAccountId: string): Pr
   }));
 }
 
-export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] };
+export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry: boolean; sendWindow: SendWindow | null };
 
 export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: string): Promise<WorkflowRecord | null> {
   const [row] = await tx.select().from(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
@@ -118,6 +132,8 @@ export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: 
     trigger: triggerSchema.catch({ type: "contact_created" }).parse(row.trigger),
     steps: z.array(stepSchema).catch([]).parse(row.steps),
     exitOn: z.array(exitGoalSchema).catch([]).parse(row.exitOn),
+    allowReentry: row.allowReentry,
+    sendWindow: sendWindowSchema.nullable().catch(null).parse(row.sendWindow ?? null),
   };
 }
 
@@ -142,6 +158,15 @@ export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subA
   }
 }
 
+/** Fills a new workflow from a recipe (docs/AUTOMATIONS-MCP.md "Recipes"): its trigger, steps and exit goals; it stays a draft. */
+export async function applyWorkflowRecipe(tx: UserTx, subAccountId: string, workflowId: string, key: string) {
+  const recipe = workflowRecipe(key);
+  if (!recipe) throw new UserFacingError("Choose one of the recipes");
+  const [w] = await tx.select({ name: workflows.name }).from(workflows).where(and(eq(workflows.id, workflowId), eq(workflows.subAccountId, subAccountId)));
+  if (!w) throw new UserFacingError("Workflow not found");
+  await saveWorkflow(tx, subAccountId, workflowId, { name: w.name, trigger: recipe.trigger, steps: recipe.steps, exitOn: recipe.exitOn });
+}
+
 /**
  * "Send Meta event" steps need a dataset: the step's own (one of this account's), or the dataset of
  * the funnel the workflow belongs to. `strict` (turning on) also requires the funnel's dataset.
@@ -164,7 +189,8 @@ async function metaStepProblem(tx: UserTx, subAccountId: string, workflowId: str
 /** Email steps with custom HTML cleaned (email-html.ts) and their text version refreshed, branches included. */
 export function cleanStepDesigns(steps: WorkflowStep[]): WorkflowStep[] {
   return steps.map((s): WorkflowStep => {
-    if (s.type === "if_else") return { ...s, yes: cleanStepDesigns(s.yes) as typeof s.yes, no: cleanStepDesigns(s.no) as typeof s.no };
+    if (s.type === "if_else")
+      return { ...s, yes: cleanStepDesigns(s.yes) as typeof s.yes, branches: (s.branches ?? []).map((b) => ({ ...b, steps: cleanStepDesigns(b.steps) as typeof b.steps })), no: cleanStepDesigns(s.no) as typeof s.no };
     if (s.type === "send_email" && isHtmlDesign(s.design)) {
       const design = cleanDesign(s.design);
       return { ...s, design, body: designBody(design) };
@@ -196,6 +222,10 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
       trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)),
       steps: cleanStepDesigns(d.steps),
       exitOn: d.exitOn,
+      // "Allow re-entry" (left as it is when not sent, e.g. by older callers).
+      ...(d.allowReentry === undefined ? {} : { allowReentry: d.allowReentry }),
+      // "Time window" (null: any time; left as it is when not sent).
+      ...(d.sendWindow === undefined ? {} : { sendWindow: d.sendWindow }),
       // "Inbound webhook": the workflow gets its own URL the first time the trigger is saved (kept if it changes back).
       ...(d.trigger.type === "inbound_webhook" ? { inboundKey: sql`coalesce(${workflows.inboundKey}, ${newInboundKey()})` } : {}),
     })
@@ -295,6 +325,16 @@ export async function workflowProgress(tx: UserTx, workflowId: string) {
     .orderBy(descNullsLast(workflowEvents.createdAt))
     .limit(50);
   return { perStep: Object.fromEntries(perStep.map((r) => [r.step, r.count])) as Record<number, number>, totals: Object.fromEntries(totals.map((r) => [r.status, r.count])) as Record<string, number>, recent };
+}
+
+/** One run of a workflow in this account (null when it isn't there or the person can't see it). */
+export async function getEnrollment(tx: UserTx, subAccountId: string, enrollmentId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(enrollmentId)) return null;
+  const [row] = await tx
+    .select({ id: workflowEnrollments.id, workflowId: workflowEnrollments.workflowId, contactId: workflowEnrollments.contactId, status: workflowEnrollments.status })
+    .from(workflowEnrollments)
+    .where(and(eq(workflowEnrollments.subAccountId, subAccountId), eq(workflowEnrollments.id, enrollmentId)));
+  return row ?? null;
 }
 
 export async function cancelEnrollment(tx: UserTx, enrollmentId: string) {
@@ -448,8 +488,21 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
 
 const MAX_STEPS_PER_RUN = 25;
 
-/** Runs one claimed enrollment until it waits, finishes or fails. */
-async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string): Promise<"waiting" | "completed" | "failed"> {
+/** The client account's time zone, or India time when it's missing or not a real zone. */
+function zoneOrIndia(timeZone?: string): string {
+  try {
+    if (timeZone) new Intl.DateTimeFormat("en-IN", { timeZone });
+    return timeZone || "Asia/Kolkata";
+  } catch {
+    return "Asia/Kolkata";
+  }
+}
+
+/** Steps that only wait: a test run goes straight past them (docs/AUTOMATIONS-MCP.md "Test run"). */
+const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait_window", "manual_action"]);
+
+/** Runs one claimed enrollment until it waits, finishes or fails. A test run skips the waits. */
+async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false): Promise<"waiting" | "completed" | "failed"> {
   const steps = z.array(stepSchema).catch([]).parse(e.steps);
   const program = compileWorkflow(steps);
   const ctx = mergeContext(e, timeZone);
@@ -470,6 +523,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   };
   const usesFunnel = JSON.stringify(e.steps).includes("funnel.");
   if (usesFunnel) await loadFunnel().catch((error) => console.error("funnel merge fields", error));
+  // {{funnel.watch_link}} (paid VSL): this contact's own signed link to the funnel's locked video.
+  if (usesFunnel && JSON.stringify(e.steps).includes("funnel.watch_link")) {
+    await workflowWatchLink(run, e.id, origin)
+      .then((link) => ((ctx as Record<string, unknown>).funnel = { ...((ctx as Record<string, unknown>).funnel as Record<string, string> | undefined), watch_link: link }))
+      .catch((error) => console.error("watch link", error));
+  }
   // {{appointment.*}}: the contact's next booked appointment (the one "Wait until event time" uses).
   if (JSON.stringify(e.steps).includes("appointment.")) {
     await run((tx) => tx.execute<{ a: AppointmentRow | null }>(sql`select app.workflow_appointment(${e.id}) as a`))
@@ -568,6 +627,13 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       })
       .catch((error) => console.error("quiz merge fields", error));
   }
+  // {{record.*}}: the contact's most recently linked or changed custom object record (of the trigger's object):
+  // {{record.name}}, {{record.object}} and {{record.<field key>}}.
+  if (/\{\{\s*record\./i.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ r: { name: string; object: string; values: Record<string, unknown>; fields: { key: string; type: string }[] } | null }>(sql`select app.workflow_record_context(${e.id}) as r`))
+      .then(([row]) => ((ctx as Record<string, unknown>).record = row?.r ? recordMergeFields(row.r) : {}))
+      .catch((error) => console.error("record merge fields", error));
+  }
   // {{webhook_response.*}}: the last "Custom webhook" response of this run (kept on the enrollment across waits).
   if (/\{\{\s*webhook_response\./i.test(JSON.stringify(e.steps))) {
     await run((tx) => tx.execute<{ v: Record<string, string> | null }>(sql`select app.workflow_webhook_response(${e.id}, null) as v`))
@@ -582,7 +648,36 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   // Set when a "Wait until event time" found its time already passed with "skip the messages too":
   // message steps are skipped until the next wait.
   let skipMessages = false;
+  let sendWindow: SendWindow | null | undefined;
   const now = () => deps.now?.() ?? new Date();
+  // Goal event steps: the contact reached a goal (the database marked the run and made it due). Jump to the nearest
+  // such step that's still ahead and go on after it; when they're past all of them, the run waits on as it was.
+  if (steps.some((s) => s.type === "goal")) {
+    const [row] = await run((tx) => tx.execute<{ g: { hit: string[] | null; resume: string | null } | null }>(sql`select app.workflow_goal_take(${e.id}) as g`)).catch((error) => {
+      console.error("goal check", error);
+      return [];
+    });
+    const hit = row?.g?.hit ?? [];
+    if (hit.length) {
+      const pos = programPositions(steps);
+      const ahead = hit
+        .filter((id) => steps.some((s) => s.id === id && s.type === "goal"))
+        .map((id) => ({ id, at: pos.get(id) }))
+        .filter((t): t is { id: string; at: number } => t.at !== undefined && t.at >= i)
+        .sort((a, b) => a.at - b.at)[0];
+      if (ahead) {
+        const goal = steps.find((s) => s.id === ahead.id) as WorkflowStep & { type: "goal" };
+        i = ahead.at + 1;
+        await run((tx) => tx.execute(sql`select app.workflow_goal_jump(${e.id}, ${i}, ${`Goal reached: ${GOAL_WORDS[goal.goal]}${goal.goal === "tag_added" ? ` “${goal.tag}”` : ""}, jumped to step ${steps.findIndex((s) => s.id === ahead.id) + 1}`})`));
+      } else {
+        const resume = row?.g?.resume ? new Date(row.g.resume) : null;
+        if (resume && resume.getTime() > now().getTime() + 30_000) {
+          await advance(i, "active", resume, null, "step", "Reached a goal they're already past: no change");
+          return "waiting";
+        }
+      }
+    }
+  }
   for (let n = 0; n < MAX_STEPS_PER_RUN; n++) {
     const op = program[i];
     if (!op) {
@@ -614,7 +709,24 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
     try {
       let kind = "step";
       let detail = describeStep(step);
-      switch (step.type) {
+      // The workflow's "Time window": a message reached outside it waits until it opens (a test run sends straight away).
+      if (!testRun && !skipMessages && WINDOWED_STEPS.has(step.type)) {
+        if (sendWindow === undefined) {
+          const [row] = await run((tx) => tx.execute<{ w: unknown }>(sql`select app.workflow_send_window(${e.id}) as w`));
+          sendWindow = sendWindowSchema.nullable().catch(null).parse(row?.w ?? null);
+        }
+        const opens = sendWindow ? nextTimeWindow(now(), zoneOrIndia(timeZone), sendWindow.days, sendWindow.from, sendWindow.to) : null;
+        // Opening within the minute: send now (the runner ticks once a minute).
+        if (sendWindow && opens && opens.getTime() - now().getTime() > 60_000) {
+          await advance(i, "active", new Date(opens.getTime() - 5_000), null, "waiting", `${describeStep(step)}: outside the time window (${windowDays(sendWindow.days)} ${sendWindow.from}–${sendWindow.to}), waits until ${opens.toISOString().slice(0, 16).replace("T", " ")} UTC`);
+          return "waiting";
+        }
+      }
+      if (testRun && WAITING_STEPS.has(step.type)) {
+        skipMessages = false;
+        kind = "skipped";
+        detail = `${describeStep(step)}: skipped in a test run`;
+      } else switch (step.type) {
         case "wait": {
           skipMessages = false;
           // The runner ticks once a minute, a few ms after :00. Being due 5 s early lets the wait end
@@ -688,13 +800,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
         }
         case "wait_window": {
           // In the client account's time zone (the one {{right_now.*}} uses).
-          let tz = timeZone || "Asia/Kolkata";
-          try {
-            new Intl.DateTimeFormat("en-IN", { timeZone: tz });
-          } catch {
-            tz = "Asia/Kolkata";
-          }
-          const opens = nextTimeWindow(now(), tz, step.days, step.from, step.to);
+          const opens = nextTimeWindow(now(), zoneOrIndia(timeZone), step.days, step.from, step.to);
           if (!opens) {
             detail = `${describeStep(step)}: inside the window`;
             break;
@@ -704,8 +810,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           return "waiting";
         }
         case "move_opportunity": {
-          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}) as r`));
-          detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : "no deal to move"}`;
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}, ${step.forwardOnly ?? true}, ${step.markWon ?? false}) as r`));
+          detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : row?.r === "kept" ? "kept in its later stage" : "no deal to move"}`;
           break;
         }
         case "remove_opportunity": {
@@ -826,6 +932,25 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const r = row?.r ?? "none";
           if (r === "none") kind = "skipped";
           detail = `${describeStep(step)}: ${r.startsWith("to:") ? `assigned to ${r.slice(3)}` : r === "kept" ? "they already have an owner" : "nobody on the team to assign"}`;
+          break;
+        }
+        case "manual_action": {
+          // Waits in Contacts → Manual actions until someone marks it done or skips it (that wakes the run at once).
+          skipMessages = false;
+          const userId = step.assignTo === "user" && UUID.test(step.userId) ? step.userId : null;
+          const title = render(step.title).trim() || MANUAL_ACTION_LABELS[step.kind];
+          const [row] = await run((tx) =>
+            tx.execute<{ r: { status: "created" | "pending" | "done" | "skipped"; by?: string | null; note?: string } | null }>(
+              sql`select app.workflow_manual_action(${e.id}, ${i}, ${step.kind}, ${title}, ${render(step.instructions).trim()}, ${userId}::uuid, ${step.assignTo === "owner"}, ${`${MANUAL_ACTION_LABELS[step.kind]}: ${title.slice(0, 60)} (waiting for the team)`}) as r`,
+            ),
+          );
+          const r = row?.r;
+          if (!r) return "waiting"; // the run was stopped meanwhile
+          if (r.status === "created" || r.status === "pending") return "waiting";
+          const by = r.by ? ` by ${r.by}` : "";
+          const note = r.note ? `: “${r.note.slice(0, 200)}”` : "";
+          detail = `${MANUAL_ACTION_LABELS[step.kind]} ${r.status === "done" ? "done" : "skipped"}${by}${note}`;
+          if (r.status === "skipped") kind = "skipped";
           break;
         }
         case "create_task": {
@@ -1045,6 +1170,71 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           ctx.custom_values = { ...ctx.custom_values, [step.key]: value }; // later steps of this run see the new value
           break;
         }
+        case "save_object_record": {
+          const [row] = await run((tx) =>
+            tx.execute<{ t: { fields: { key: string; label: string; type: string; options: string[] }[]; record: { id: string; name: string; values: Record<string, unknown> } | null } | null }>(
+              sql`select app.workflow_object_target(${e.id}, ${step.objectId}::uuid) as t`,
+            ),
+          );
+          const target = row?.t;
+          if (!target) {
+            kind = "skipped";
+            detail = `${detail}: the custom object was deleted`;
+            break;
+          }
+          const existing = step.mode === "update" ? target.record : null;
+          const name = render(step.name).trim().slice(0, 200);
+          if (!existing && !name) {
+            kind = "skipped";
+            detail = `${detail}: the record's name came out empty`;
+            break;
+          }
+          // Only fields that came out non-empty change; each must fit its field (checked like the record form).
+          const raw = Object.fromEntries(step.values.map((v) => [v.key, render(v.value).trim()] as const).filter(([, v]) => v !== ""));
+          let values: Record<string, unknown>;
+          try {
+            values = objectRecordValues(target.fields, existing?.values ?? {}, raw);
+          } catch (error) {
+            kind = "skipped";
+            detail = `${detail}: ${error instanceof Error ? error.message : "a value doesn't fit its field"}`;
+            break;
+          }
+          const [saved] = await run((tx) =>
+            tx.execute<{ id: string | null }>(sql`select app.workflow_save_object_record(${e.id}, ${step.objectId}::uuid, ${existing?.id ?? null}::uuid, ${name}, ${JSON.stringify(values)}::jsonb) as id`),
+          );
+          if (!saved?.id) {
+            kind = "skipped";
+            detail = `${detail}: the record couldn't be saved`;
+            break;
+          }
+          detail = `${existing ? "Updated" : "Added"} ${name || existing?.name || "a record"}`;
+          if (/\{\{\s*record\./i.test(JSON.stringify(steps))) {
+            const [r] = await run((tx) => tx.execute<{ r: Parameters<typeof recordMergeFields>[0] | null }>(sql`select app.workflow_record_context(${e.id}) as r`));
+            if (r?.r) (ctx as Record<string, unknown>).record = recordMergeFields(r.r); // later steps see the saved record
+          }
+          break;
+        }
+        case "goal": {
+          // Reached the normal way: they haven't reached the goal yet (or it would have jumped past this step).
+          const words = `${GOAL_WORDS[step.goal]}${step.goal === "tag_added" ? ` “${step.tag}”` : ""}`;
+          if (step.goal === "tag_added" && (e.contact.tags ?? []).some((t) => t.toLowerCase() === step.tag.toLowerCase())) {
+            detail = `Goal: ${words}: they already have it`;
+            break;
+          }
+          if (step.ifNotMet === "end") {
+            await advance(i + 1, "completed", null, null, "stopped", `Goal not reached (${words}): ended`);
+            return "completed";
+          }
+          if (step.ifNotMet === "wait" && !testRun) {
+            skipMessages = false;
+            // Parked here until the goal marks the run (that wakes it at once and it goes on after this step).
+            await advance(i, "active", new Date(now().getTime() + 3650 * 86_400_000), null, "waiting", `Goal: waiting until ${words}`);
+            return "waiting";
+          }
+          kind = step.ifNotMet === "wait" ? "skipped" : "step";
+          detail = step.ifNotMet === "wait" ? `Goal: ${words}: not waited for in a test run` : `Goal not reached yet (${words}): carrying on`;
+          break;
+        }
         case "go_to": {
           // Only main (top-level) steps can be gone to; the builder and the save check enforce it too.
           const at = steps.some((t) => t.id === step.stepId && t.id !== step.id) ? programPositions(steps).get(step.stepId) : undefined;
@@ -1185,6 +1375,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             detail = `${describeStep(step)}: skipped (event time passed)`;
             break;
           }
+          // Template copy that was never edited (funnel messages ship with [EDIT] markers): never send it to a real contact.
+          if (JSON.stringify(step).includes(PLACEHOLDER)) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: not sent, the message still has placeholder copy marked ${PLACEHOLDER}`;
+            break;
+          }
           // No WhatsApp connected: skip the message (the rest of the workflow still runs).
           if (channel !== "email") {
             const [ready] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.messaging_channel_ready(${e.sub_account_id}::uuid, ${channel}) as ok`));
@@ -1260,14 +1456,44 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
 /** Claims due enrollments and runs them. Each database step is its own short transaction. */
 export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 50) {
   const due = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_due_enrollments(${limit})`));
+  // Test runs of automations that aren't on (docs/AUTOMATIONS-MCP.md "Test run"); a few at a time.
+  const tests = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_test_enrollments(10)`)).catch((error) => {
+    console.error("claim test runs", error);
+    return [] as Claimed[];
+  });
+  due.push(...tests);
+  const testIds = new Set(
+    due.length
+      ? ((await run((tx) => tx.execute<{ ids: string[] | null }>(sql`select app.test_enrollment_ids(${textArray(due.map((e) => e.id))}::uuid[]) as ids`)).catch(() => []))[0]?.ids ?? [])
+      : [],
+  );
   const results = { claimed: due.length, completed: 0, waiting: 0, failed: 0 };
   const zones = await accountTimeZones(run, due.map((e) => e.sub_account_id)).catch(() => new Map<string, string>());
   for (const e of due) {
-    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id)).catch((error) => {
+    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id), testIds.has(e.id)).catch((error) => {
       console.error("workflow run crashed", error);
       return "failed" as const;
     });
     results[r] += 1;
   }
   return results;
+}
+
+/** {{record.*}} values as text: lists joined, numbers in Indian grouping, yes / no for checkboxes. */
+export function recordMergeFields(r: { name: string; object: string; values: Record<string, unknown>; fields: { key: string; type: string }[] }): Record<string, string> {
+  const out: Record<string, string> = { name: r.name, object: r.object };
+  for (const f of r.fields) {
+    const v = r.values[f.key];
+    out[f.key] =
+      v === null || v === undefined
+        ? ""
+        : Array.isArray(v)
+          ? v.map(String).join(", ")
+          : typeof v === "number"
+            ? v.toLocaleString("en-IN")
+            : typeof v === "boolean"
+              ? v ? "Yes" : "No"
+              : String(v);
+  }
+  return out;
 }

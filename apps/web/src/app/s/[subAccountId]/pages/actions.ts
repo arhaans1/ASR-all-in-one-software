@@ -2,20 +2,31 @@
 
 import {
   addPopupForm,
+  setFunnelBookDelay,
   AI_PROVIDERS,
   canManage,
+  copySectionToPage,
   openRouterAuthUrl,
   aiPromptInput,
   createApiToken,
+  createGlobalSection,
+  deleteGlobalSection,
+  listGlobalSections,
+  renameGlobalSection,
+  type GlobalSection,
+  type Section,
   revokeApiToken,
   createAiClient,
   createHtmlPage,
   createPage,
   deleteAiCredential,
   deletePage,
+  duplicatePage,
   emptyPage,
+  getAccountBrandKit,
   generatePage,
   getPage,
+  listPages,
   prepareAiRequest,
   publishPage,
   recordAiUsage,
@@ -38,12 +49,13 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule, requireSubAccount } from "@/lib/session";
+import { purgeAccountPages } from "@/lib/public-cache";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/pages`;
 
 async function scopeFor(subAccountId: string) {
   const ctx = await requireModule(subAccountId, "funnels");
-  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId, brandColor: ctx.agency.branding.primaryColor as string | undefined };
+  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
 }
 
 /**
@@ -73,9 +85,11 @@ export async function createPageAction(subAccountId: string, _: ActionState, for
     const scope = await scopeFor(subAccountId);
     const mode = formText(form, "mode");
     if (mode === "blank") {
-      const created = await asUser((tx) =>
-        createPage(tx, scope, { title: formText(form, "title") || "Untitled page", slug: formText(form, "slug") || undefined, content: emptyPage(scope.brandColor) }),
-      );
+      const created = await asUser(async (tx) => {
+        // Blank pages start in the brand kit's main colour and font (docs/BRAND-KIT.md).
+        const kit = await getAccountBrandKit(tx, subAccountId);
+        return createPage(tx, scope, { title: formText(form, "title") || "Untitled page", slug: formText(form, "slug") || undefined, content: emptyPage(kit.primaryColor ?? undefined, kit.font) });
+      });
       pageId = created.id;
       return;
     }
@@ -89,13 +103,62 @@ export async function createPageAction(subAccountId: string, _: ActionState, for
   redirect(`${base(subAccountId)}/${pageId}`);
 }
 
-export async function savePageAction(subAccountId: string, pageId: string, content: PageContent): Promise<DataResult<null>> {
+/**
+ * Saves the editor's draft. `editedGlobals`: the global sections changed in this editor (docs/FUNNELS.md "Global
+ * sections"); the others are brought up to date and returned in `sections` when they were stale.
+ */
+export async function savePageAction(subAccountId: string, pageId: string, content: PageContent, editedGlobals: string[] = []): Promise<DataResult<{ sections: StoredSection[] | null }>> {
   return runDataAction(async () => {
     await scopeFor(subAccountId);
     // The page's tracking code is saved from its own screen; the editor's copy may be stale.
     const { headCode: _h, bodyCode: _b, ...rest } = content;
-    await asUser((tx) => savePageContent(tx, subAccountId, pageId, rest));
+    return asUser((tx) => savePageContent(tx, subAccountId, pageId, rest, { editedGlobals: editedGlobals.slice(0, 40) }));
+  });
+}
+
+/** The watch page's "Book your call" delay: stored once, as its funnel's setting (docs/FUNNELS.md). Live straight away. */
+export async function setFunnelBookDelayAction(subAccountId: string, funnelId: string, minutes: number | string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const saved = await asUser((tx) => setFunnelBookDelay(tx, subAccountId, funnelId, minutes));
+    revalidatePath(`/s/${subAccountId}/funnels/${funnelId}`);
+    return saved;
+  });
+}
+
+export type GlobalSectionItem = { id: string; name: string; label: string; section: Section; pageCount: number };
+const globalItem = (g: GlobalSection): GlobalSectionItem => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount });
+
+export async function listGlobalSectionsAction(subAccountId: string): Promise<DataResult<GlobalSectionItem[]>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    return (await asUser((tx) => listGlobalSections(tx, subAccountId))).map(globalItem);
+  });
+}
+
+/** Makes one of the page's (saved) sections a global section. */
+export async function createGlobalSectionAction(subAccountId: string, pageId: string, sectionId: string, name: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    return asUser((tx) => createGlobalSection(tx, scope, pageId, sectionId, name));
+  });
+}
+
+export async function renameGlobalSectionAction(subAccountId: string, id: string, name: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => renameGlobalSection(tx, subAccountId, id, name));
     return null;
+  });
+}
+
+/** Deletes a global section; pages keep their copies as their own. */
+export async function deleteGlobalSectionAction(subAccountId: string, id: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const n = await asUser((tx) => deleteGlobalSection(tx, subAccountId, id));
+    revalidatePath(base(subAccountId));
+    return n;
   });
 }
 
@@ -165,6 +228,7 @@ export async function publishPageAction(subAccountId: string, pageId: string, pu
   return runDataAction(async () => {
     await scopeFor(subAccountId);
     await asUser((tx) => (publish ? publishPage(tx, subAccountId, pageId) : unpublishPage(tx, subAccountId, pageId)));
+    purgeAccountPages(subAccountId);
     revalidatePath(base(subAccountId));
     return null;
   });
@@ -174,7 +238,38 @@ export async function updatePageDetailsAction(subAccountId: string, pageId: stri
   return runAction(async () => {
     await scopeFor(subAccountId);
     await asUser((tx) => updatePageDetails(tx, subAccountId, pageId, { title: formText(form, "title"), slug: formText(form, "slug") }));
+    // A new address is live at once, and the old one's cached copy goes (docs/FUNNELS.md "Speed").
+    purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${pageId}`);
+  });
+}
+
+/** "Duplicate" (docs/DUPLICATE.md): a draft copy of the saved page; the editor opens it. */
+export async function duplicatePageAction(subAccountId: string, pageId: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const copy = await asUser((tx) => duplicatePage(tx, scope, pageId));
+    revalidatePath(base(subAccountId));
+    return copy.id;
+  });
+}
+
+/** The account's other section pages, for "Copy to another page" in the editor. */
+export async function copyTargetsAction(subAccountId: string, pageId: string): Promise<DataResult<{ id: string; title: string; slug: string }[]>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const all = await asUser((tx) => listPages(tx, subAccountId));
+    return all.filter((p) => p.id !== pageId && !p.isHtml).map((p) => ({ id: p.id, title: p.title, slug: p.slug }));
+  });
+}
+
+/** Copies a section of the (just saved) page to another page's draft, at the top or the end. */
+export async function copySectionAction(subAccountId: string, pageId: string, sectionId: string, toPageId: string, where: "top" | "end"): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => copySectionToPage(tx, subAccountId, { fromPageId: pageId, sectionId, toPageId, position: where === "top" ? 0 : undefined }));
+    revalidatePath(`${base(subAccountId)}/${toPageId}`);
+    return null;
   });
 }
 
@@ -184,6 +279,7 @@ export async function deletePageAction(subAccountId: string, pageId: string, _: 
     await asUser((tx) => deletePage(tx, subAccountId, pageId));
   });
   if (state?.error) return state;
+  purgeAccountPages(subAccountId);
   revalidatePath(base(subAccountId));
   redirect(base(subAccountId));
 }

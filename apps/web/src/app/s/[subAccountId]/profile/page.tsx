@@ -1,20 +1,20 @@
-import { getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
+import { canManage, getAccountBrandKit, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
 import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Badge, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Textarea } from "@/components/ui";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
-import { removeBusinessLogoAction, saveTaxProfileAction, uploadBusinessLogoAction } from "./actions";
+import { removeBusinessLogoAction, saveBrandKitAction, saveTaxProfileAction, uploadBusinessLogoAction } from "./actions";
 
 export const metadata = { title: "Settings" };
 
 export default async function BusinessProfilePage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
-  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId))));
+  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getAccountBrandKit(tx, subAccountId))));
   const ctx = await requireSubAccount(subAccountId);
-  const [[profile, perms], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
+  const [[profile, perms, kit], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
   const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin";
   if (!canEdit && !perms.includes("settings.view") && !perms.includes("payments.view")) notFound();
   const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");
@@ -38,6 +38,15 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           </ActionForm>
         </CardBody>
       </Card>
+      {canManage(ctx.level) ? (
+        <Card>
+          <CardHeader
+            title="Email sending"
+            description="The address emails to your contacts come from (automations, funnels, booking messages, broadcasts), your own sending domain with its DNS records, sender name and reply-to."
+            actions={<ButtonLink href={`/s/${subAccountId}/settings/email`} variant="secondary">Open</ButtonLink>}
+          />
+        </Card>
+      ) : null}
       <Card>
         <CardHeader title="Logo" description="Shown on emails this account sends. PNG, JPG or WebP, up to 1 MB. If you don't add one, emails use the business name." />
         <CardBody>
@@ -61,6 +70,65 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
               <p className="text-sm text-muted">Only people who can change settings can edit this.</p>
             )}
           </div>
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHeader
+          title="Brand kit"
+          description="New pages, forms and emails start in these colours and font, the page editor offers them, and the AI writers use the tagline and tone of voice."
+        />
+        <CardBody>
+          <ActionForm action={saveBrandKitAction.bind(null, subAccountId)} className="space-y-4">
+            <fieldset disabled={!canEdit} className="space-y-4">
+              <div>
+                <Field
+                  label="Colours"
+                  name="colors"
+                  defaultValue={kit.colors.join(", ")}
+                  maxLength={200}
+                  placeholder="#1f6feb, #f97316, #111827"
+                  hint="Up to 8, the main colour first. Hex codes, separated by commas."
+                  autoComplete="off"
+                />
+                {kit.colors.length ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {kit.colors.map((c, i) => (
+                      <span key={c} className="flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs text-muted">
+                        <span className="size-3.5 rounded-full border border-line" style={{ background: c }} />
+                        {c}
+                        {i === 0 ? " (main)" : ""}
+                      </span>
+                    ))}
+                  </div>
+                ) : kit.primaryColor ? (
+                  <p className="mt-1 text-xs text-muted">Until you add colours, {kit.primaryColor} (the agency&apos;s colour) is used.</p>
+                ) : null}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="brand-font">Page font</Label>
+                  <Select id="brand-font" name="font" defaultValue={kit.font}>
+                    <option value="sans">Modern</option>
+                    <option value="serif">Classic</option>
+                  </Select>
+                </div>
+                <Field label="Tagline" name="tagline" defaultValue={kit.tagline ?? ""} maxLength={200} placeholder="Healthy smiles for the whole family" />
+              </div>
+              <div>
+                <Label htmlFor="brand-voice">Tone of voice</Label>
+                <Textarea
+                  id="brand-voice"
+                  name="voice"
+                  defaultValue={kit.voice ?? ""}
+                  rows={3}
+                  maxLength={1000}
+                  placeholder="Warm and simple. Short sentences, no jargon. We say 'you' and 'we'."
+                />
+                <p className="mt-1 text-xs text-muted">The AI page and email writers and connected AI apps (MCP) write like this.</p>
+              </div>
+            </fieldset>
+            {canEdit ? <SubmitButton>Save brand kit</SubmitButton> : <p className="text-sm text-muted">Only people who can change settings can edit this.</p>}
+          </ActionForm>
         </CardBody>
       </Card>
       <Card>
@@ -118,13 +186,13 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
         <Card className="border-danger/30">
           <CardHeader
             title="Delete this account"
-            description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it from the agency's client accounts for 30 days; after that it's deleted for good with all its data."
+            description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it from the agency's client accounts for 7 days; after that it's deleted for good with all its data."
             actions={
               <ConfirmDialog
                 trigger="Delete account"
                 triggerVariant="danger"
                 title={`Delete ${ctx.subAccount.name}?`}
-                description="You can restore it for 30 days from the agency's client accounts."
+                description="You can restore it for 7 days from the agency's client accounts."
                 action={archiveSubAccountAction.bind(null, ctx.agency.id, subAccountId, "agency")}
                 confirmLabel="Delete account"
                 typeToConfirm={ctx.subAccount.name}

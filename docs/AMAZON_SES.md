@@ -9,8 +9,14 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
 
 - **Sender.** Without their own domain, an account sends as `<account-slug>@mail.asrmediapro.com`
   (`EMAIL_SHARED_DOMAIN`), with replies going to the reply-to address set under
-  **Conversations → Channels → Email services**. With a verified domain it sends as, for example,
-  `hello@theirclinic.in`.
+  **Settings → Email sending** (`/s/<id>/settings/email`; the old Conversations → Channels → Email
+  services link redirects there). With a verified domain it sends as, for example, `hello@theirclinic.in`.
+- **First verification switches sending.** When a client account's domain is verified for the first
+  time and the account isn't already sending from a verified domain of its own, it becomes the from
+  domain (`app.set_sending_domain_status`), with the from address chosen earlier (it can be saved
+  before the domain exists) or `hello@`. Later checks never switch it again, so an account that picks
+  the shared address afterwards keeps it. Removing the domain, or SES failing it, falls back to the
+  shared address. Automations, funnels, booking messages and broadcasts all use this sender.
 - **Domains.** Adding a domain creates an SES identity with Easy DKIM, plus a custom MAIL FROM
   (`bounce.<domain>`). The page shows the 3 DKIM CNAMEs, the MAIL FROM MX and SPF records, and a
   DMARC record, each with a copy button. **Verify now** checks SES at once. The jobs tick checks
@@ -107,7 +113,7 @@ permission.
 
 ## Receiving replies (SES inbound, like GHL's LC Email)
 
-Replies to built-in emails come back into the contact's conversation with no client mailbox. This is the default reply path for built-in email once it is set up. A client can turn it off under **Email services → Replies**; replies then go to their reply-to address (for example a mailbox read over IMAP, see `docs/CONVERSATIONS.md`).
+Replies to built-in emails come back into the contact's conversation with no client mailbox. This is the default reply path for built-in email once it is set up. A client can turn it off under **Email sending → Replies**; replies then go to their reply-to address (for example a mailbox read over IMAP, see `docs/CONVERSATIONS.md`).
 
 ### How it works
 

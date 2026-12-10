@@ -28,6 +28,7 @@ import {
   runSendingDomainChecks,
   setAgencyDefaultSendingDomain,
   marketingCompliance,
+  oneLine,
   normalizeDomain,
   openConversation,
   parseCopies,
@@ -544,6 +545,11 @@ describe("built-in email", () => {
 
 describe("Cc and Bcc on inbox emails", () => {
   const scope = () => ({ agencyId, subAccountId, userId: owner });
+
+  it("shows names on one line: a stored double space or line break in the business name reads as one space", () => {
+    expect(oneLine("Yash  Get Paid Clients")).toBe("Yash Get Paid Clients");
+    expect(oneLine(" Smile\n\tDental ")).toBe("Smile Dental");
+  });
 
   it("reads typed addresses: commas, semicolons or spaces, any case, repeats dropped; bad ones are named", () => {
     expect(parseCopies(" A@x.com, b@y.in;c@z.co  <D@w.org>,a@x.com ", "Cc")).toEqual(["a@x.com", "b@y.in", "c@z.co", "d@w.org"]);

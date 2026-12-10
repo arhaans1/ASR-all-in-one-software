@@ -5,12 +5,13 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
+import { DuplicateButton } from "@/components/duplicate-button";
 import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setEnrollmentAction, studentLinkAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
@@ -57,7 +58,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   return (
     <>
       <Link href={`/s/${subAccountId}/courses`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Courses</Link>
-      <PageHeader title={course.title} description={course.bundleCourseIds.length ? `Bundle · ${plural(course.bundleCourseIds.length, "course")}${totalLessons ? ` · plus ${plural(totalLessons, "lesson")} of its own` : ""}` : `${plural(course.modules.length, "module")} · ${plural(totalLessons, "lesson")}`} actions={course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>} />
+      <PageHeader title={course.title} description={course.bundleCourseIds.length ? `Bundle · ${plural(course.bundleCourseIds.length, "course")}${totalLessons ? ` · plus ${plural(totalLessons, "lesson")} of its own` : ""}` : `${plural(course.modules.length, "module")} · ${plural(totalLessons, "lesson")}`} actions={<div className="flex items-center gap-2">{course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>}<DuplicateButton action={duplicateCourseAction.bind(null, subAccountId, course.id)} /></div>} />
       <nav className="mb-6 flex gap-1 border-b border-line">
         {tabs.map(([key, label]) => (
           <Link key={key} href={`${base}?tab=${key}`} className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
@@ -263,9 +264,16 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     <td className={`${table.td} text-muted`}>{zoneTime(s.enrolledAt, ctx.subAccount.timezone, DATE)}</td>
                     <td className={`${table.td} text-muted`}>{s.lastSeenAt ? zoneTime(s.lastSeenAt, ctx.subAccount.timezone, DATE) : "—"}</td>
                     <td className={`${table.td} text-right`}>
-                      <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
-                        <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
-                      </ActionForm>
+                      <div className="flex flex-wrap items-start justify-end gap-1">
+                        {s.status === "active" && s.email ? (
+                          <ActionForm action={studentLinkAction.bind(null, subAccountId, courseId, s.email)}>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${s.name}`}>Send sign-in link</SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                        <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
+                          <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
+                        </ActionForm>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -276,15 +284,20 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             <Card>
               <CardHeader title="Add a student" description="Creates the contact if they're new." />
               <CardBody>
+                {course.status === "published" ? null : <p className="mb-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-ink">This course is a draft, so students can't open it and no invite is sent. Publish it in Settings first.</p>}
                 <ActionForm action={enrollAction.bind(null, subAccountId, courseId)} resetOnSuccess className="space-y-3">
                   <Field label="Email" name="email" type="email" required />
                   <Field label="Name" name="name" hint="optional" />
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="invite" defaultChecked className="mt-0.5 size-4" />
+                    <span>Send them a sign-in link<span className="block text-xs text-muted">Sent from this account, with a link that works for 7 days.</span></span>
+                  </label>
                   <SubmitButton size="sm">Give access</SubmitButton>
                 </ActionForm>
               </CardBody>
             </Card>
             <Card>
-              <CardHeader title="Student portal" description="Students enter their email here to get a sign-in link." />
+              <CardHeader title="Student portal" description="Where students sign in: they enter their email and get a sign-in link." />
               <CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} qrName="Course portal" /></CardBody>
             </Card>
           </div>
@@ -315,6 +328,15 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                   <input type="checkbox" name="lessonsInOrder" defaultChecked={course.lessonsInOrder} className="mt-0.5 size-4" />
                   <span>Lessons in order<span className="block text-xs text-muted">Each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).</span></span>
                 </label>
+                <div>
+                  <Label htmlFor="videoCompletion">Lessons with a video</Label>
+                  <Select id="videoCompletion" name="videoCompletion" defaultValue={course.videoCompletion}>
+                    <option value="manual">Students mark them complete</option>
+                    <option value="auto">Complete when the video ends</option>
+                    <option value="required">Watch to the end, then mark complete</option>
+                  </Select>
+                  <p className="mt-1 text-xs text-muted">For YouTube videos and video files played in the lesson. A required quiz or assignment still decides.</p>
+                </div>
                 <div>
                   <Label htmlFor="unlockLevel">Unlock at a community level</Label>
                   <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""}>

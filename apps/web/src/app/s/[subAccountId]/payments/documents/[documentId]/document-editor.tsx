@@ -1,13 +1,14 @@
 "use client";
 
-import type { DocumentClient, DocumentLine } from "@asr/db";
-import { CHOICE_KINDS, computeLines, DEFAULT_MAX_QTY, GST_RATES, scheduleParts, type DocumentKind, type LineInput, type ScheduleItem } from "@asr/core/document-math";
+import type { DocumentClient, DocumentField, DocumentLine } from "@asr/db";
+import { CHOICE_KINDS, computeLines, DOCUMENT_FIELD_LABELS, DOCUMENT_FIELD_TYPES, DEFAULT_MAX_QTY, GST_RATES, scheduleParts, type DocumentKind, type LineInput, type ScheduleItem } from "@asr/core/document-math";
 import { GST_STATES } from "@asr/core/gst-states";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Button, Card, CardBody, CardHeader, Checkbox, Field, Input, Label, Select, SelectField, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
+import { DocumentText } from "./document-text";
 
 type Product = { id: string; name: string; description: string | null; hsnSac: string | null; rate: number; unitPrice: number; billing: string };
 
@@ -26,6 +27,8 @@ export type EditableDocument = {
   terms: string | null;
   showBankDetails: boolean;
   requiresSignature: boolean;
+  countersign?: boolean;
+  fields?: DocumentField[];
   paymentLink: boolean;
   paymentSchedule?: ScheduleItem[] | null;
   reminders?: boolean;
@@ -58,6 +61,9 @@ const toPaise = (v: string) => {
 };
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
+/** A field for the client as typed (a new one has no id yet: the server gives it one). */
+type FieldRow = { key: number; id?: string; label: string; type: DocumentField["type"]; required: boolean };
+
 /** A schedule part as typed. */
 type Part = { key: number; percent: string; dueDate: string; label: string };
 
@@ -84,7 +90,7 @@ const states = Object.entries(GST_STATES);
  * The document editor: client details, lines (any product's price can be changed for this client without touching the
  * product), GST or non-GST, and the text. Totals update as you type; the database works them out again on save.
  */
-export function DocumentEditor({ doc, products, action }: { doc: EditableDocument; products: Product[]; action: (s: ActionState, f: FormData) => Promise<ActionState> }) {
+export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDocument; products: Product[]; action: (s: ActionState, f: FormData) => Promise<ActionState>; ai?: { subAccountId: string; documentId: string } }) {
   const [rows, setRows] = useState<Row[]>(() => doc.lines.map((l) => row(l)));
   const [gstMode, setGstMode] = useState(doc.gstMode);
   const [clientState, setClientState] = useState(doc.client.stateCode ?? "");
@@ -96,6 +102,8 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
   });
   const gst = gstMode === "gst";
   const [parts, setParts] = useState<Part[]>(() => (doc.paymentSchedule?.length ? doc.paymentSchedule.map((p) => part(p)) : []));
+  const [fieldRows, setFieldRows] = useState<FieldRow[]>(() => (doc.fields ?? []).map((f) => ({ key: nextKey++, ...f })));
+  const updateField = (key: number, patch: Partial<FieldRow>) => setFieldRows((fs) => fs.map((f) => (f.key === key ? { ...f, ...patch } : f)));
 
   const choices = CHOICE_KINDS.includes(doc.kind);
   const lines: LineInput[] = rows
@@ -183,7 +191,11 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
         <Card>
           <CardHeader title={doc.kind === "contract" ? "Agreement" : "Proposal"} description="Plain text; line breaks are kept." />
           <CardBody>
-            <Textarea name="body" aria-label={doc.kind === "contract" ? "Agreement text" : "Proposal text"} rows={12} maxLength={50000} defaultValue={doc.body ?? ""} />
+            {ai ? (
+              <DocumentText subAccountId={ai.subAccountId} documentId={ai.documentId} kind={doc.kind === "contract" ? "contract" : "proposal"} initial={doc.body ?? ""} />
+            ) : (
+              <Textarea name="body" aria-label={doc.kind === "contract" ? "Agreement text" : "Proposal text"} rows={12} maxLength={50000} defaultValue={doc.body ?? ""} />
+            )}
           </CardBody>
         </Card>
       ) : null}
@@ -341,6 +353,37 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
         </Card>
       ) : null}
 
+      {doc.kind !== "invoice" ? (
+        <Card data-document-fields="">
+          <CardHeader title="Fields for the client" />
+          <CardBody className="space-y-3">
+            <input type="hidden" name="fields" value={JSON.stringify(fieldRows.map(({ id, label, type, required }) => ({ ...(id ? { id } : {}), label: label.trim(), type, required })))} />
+            <p className="text-sm text-muted">
+              Ask the client for details when they {doc.kind === "contract" ? "sign" : "accept"}: a company name, a start date, their initials on a clause, a box to tick. Their answers show on the {doc.kind}.
+            </p>
+            {fieldRows.map((f, i) => (
+              <div key={f.key} className="grid items-end gap-2 sm:grid-cols-[1fr_12rem_auto_auto]" data-document-field="">
+                <Field label={`Field ${i + 1} label`} name={`docFieldLabel${f.key}`} value={f.label} maxLength={80} placeholder="e.g. Company name" onChange={(e) => updateField(f.key, { label: e.target.value })} />
+                <SelectField label={`Field ${i + 1} type`} name={`docFieldType${f.key}`} value={f.type} onChange={(e) => updateField(f.key, { type: e.target.value as DocumentField["type"] })}>
+                  {DOCUMENT_FIELD_TYPES.map((t) => (
+                    <option key={t} value={t}>{DOCUMENT_FIELD_LABELS[t]}</option>
+                  ))}
+                </SelectField>
+                <Checkbox label="Required" aria-label={`Field ${i + 1} required`} checked={f.required} onChange={(e) => updateField(f.key, { required: e.target.checked })} />
+                <Button type="button" variant="ghost" size="sm" aria-label={`Remove field ${i + 1}`} onClick={() => setFieldRows((fs) => fs.filter((x) => x.key !== f.key))}>
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
+            {fieldRows.length < 20 ? (
+              <Button type="button" variant="secondary" size="sm" onClick={() => setFieldRows((fs) => [...fs, { key: nextKey++, label: "", type: "text", required: true }])}>
+                <Plus /> Add a field
+              </Button>
+            ) : null}
+          </CardBody>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader title="Notes, terms and payment" />
         <CardBody className="space-y-4">
@@ -364,16 +407,26 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
                 />
               </>
             ) : null}
+            <input type="hidden" name="remindersShown" value="1" />
             {doc.kind === "invoice" ? (
-              <>
-                <input type="hidden" name="remindersShown" value="1" />
-                <Checkbox name="reminders" label="Send payment reminders (on the days set in Document settings, while it's unpaid)" defaultChecked={doc.reminders ?? true} />
-              </>
-            ) : null}
+              <Checkbox name="reminders" label="Send payment reminders (on the days set in Document settings, while it's unpaid)" defaultChecked={doc.reminders ?? true} />
+            ) : (
+              <Checkbox name="reminders" label={`Send reminders to ${doc.kind === "contract" ? "sign" : "accept"} (as set in Document settings, until everyone has answered)`} defaultChecked={doc.reminders ?? true} />
+            )}
             {doc.kind !== "invoice" && doc.kind !== "contract" ? (
               <>
                 <input type="hidden" name="requiresSignatureShown" value="1" />
                 <Checkbox name="requiresSignature" label="Ask the client to sign when they accept" defaultChecked={doc.requiresSignature} />
+              </>
+            ) : null}
+            {doc.kind !== "invoice" ? (
+              <>
+                <input type="hidden" name="countersignShown" value="1" />
+                <Checkbox
+                  name="countersign"
+                  label={`We sign it too (countersign in the app once it's out${doc.kind === "contract" ? "" : "; needs the client's signature"})`}
+                  defaultChecked={doc.countersign ?? false}
+                />
               </>
             ) : null}
           </div>

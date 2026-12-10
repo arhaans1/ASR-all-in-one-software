@@ -13,10 +13,12 @@ import { cn } from "@/components/ui/cn";
  * - Before playing and when paused, our cover shows (hiding YouTube's "More videos" pause screen).
  * - Playback stops just before the end and shows our end screen (no end-screen suggestions).
  * mode "free": play/pause, seek, speed (course lessons). mode "live": no pause or seeking; the video
- * stays at `liveOffset()` seconds (evergreen webinars that should feel live).
+ * stays at `liveOffset()` seconds (evergreen webinars that should feel live). mode "locked" (paid VSL): play/pause only,
+ * starting at `startAt`; no seek bar, no speed, jumps ahead are undone, and it pauses when the tab is hidden or the
+ * window loses focus.
  * Other links (Vimeo, Loom, Bunny, Drive, mp4) fall back to their own players.
  */
-export type PlayerMode = "free" | "live";
+export type PlayerMode = "free" | "live" | "locked";
 
 type YTPlayer = {
   playVideo(): void;
@@ -78,6 +80,7 @@ export function WrappedPlayer({
   title,
   poster,
   startLabel,
+  startAt,
   onProgress,
   onEnded,
   onStart,
@@ -94,8 +97,10 @@ export function WrappedPlayer({
   title?: string;
   poster?: string | null;
   startLabel?: string;
-  /** Called about every 5 s while playing, with the current position (seconds). */
-  onProgress?: (seconds: number) => void;
+  /** Where playback starts, in seconds: "free", where the viewer left off; "locked", the furthest they reached. */
+  startAt?: number;
+  /** Called about every 5 s while playing, with the current position and the video's length (seconds). */
+  onProgress?: (seconds: number, duration?: number) => void;
   onEnded?: () => void;
   /** Called when the viewer presses play the first time (joins). */
   onStart?: () => void;
@@ -104,8 +109,8 @@ export function WrappedPlayer({
   className?: string;
 }) {
   const id = youtubeId(url);
-  if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
-  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} onStart={onStart} onPlayingChange={onPlayingChange} isStream={isStream} className={className} />;
+  if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} startAt={startAt} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
+  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} startAt={startAt} onProgress={onProgress} onEnded={onEnded} onStart={onStart} onPlayingChange={onPlayingChange} isStream={isStream} className={className} />;
 }
 
 function YouTubeWrapped({
@@ -115,6 +120,7 @@ function YouTubeWrapped({
   title,
   poster,
   startLabel,
+  startAt = 0,
   onProgress,
   onEnded,
   onStart,
@@ -129,7 +135,8 @@ function YouTubeWrapped({
   title?: string;
   poster?: string | null;
   startLabel?: string;
-  onProgress?: (s: number) => void;
+  startAt?: number;
+  onProgress?: (s: number, duration?: number) => void;
   onEnded?: () => void;
   onStart?: () => void;
   onPlayingChange?: (playing: boolean) => void;
@@ -152,7 +159,11 @@ function YouTubeWrapped({
   const [full, setFull] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const live = mode === "live";
+  const locked = mode === "locked";
+  const canSeek = !live && !locked;
   const lastProgress = useRef(0);
+  /** "locked": the furthest point reached; anything further is a skip and is undone. */
+  const furthest = useRef(Math.max(0, startAt));
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -206,6 +217,13 @@ function YouTubeWrapped({
       if (!p) return;
       const t = p.getCurrentTime();
       const d = p.getDuration();
+      if (locked && started) {
+        if (t > furthest.current + 3) {
+          p.seekTo(furthest.current, true);
+          return;
+        }
+        furthest.current = Math.max(furthest.current, t);
+      }
       setTime(t);
       if (!isStream && d > 0 && t >= d - END_GUARD && !ended && started) {
         p.pauseVideo();
@@ -215,7 +233,7 @@ function YouTubeWrapped({
       }
       if (playing && onProgress && Date.now() - lastProgress.current > 5000) {
         lastProgress.current = Date.now();
-        onProgress(t);
+        onProgress(t, d > 0 ? d : undefined);
       }
       if (live && started && liveOffset) {
         const want = liveOffset();
@@ -230,7 +248,20 @@ function YouTubeWrapped({
       }
     }, 250);
     return () => clearInterval(tick);
-  }, [ready, playing, started, ended, live, liveOffset, onEnded, onProgress, isStream]);
+  }, [ready, playing, started, ended, live, locked, liveOffset, onEnded, onProgress, isStream]);
+
+  // "locked": pause when the viewer switches tab, minimises or leaves the window.
+  useEffect(() => {
+    if (!locked) return;
+    const pause = () => player.current?.pauseVideo();
+    const onVis = () => document.visibilityState === "hidden" && pause();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("blur", pause);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("blur", pause);
+    };
+  }, [locked]);
 
   useEffect(() => {
     const onFs = () => setFull(document.fullscreenElement === box.current);
@@ -241,13 +272,15 @@ function YouTubeWrapped({
   const start = useCallback(() => {
     const p = player.current;
     if (!p) return;
-    setEnded(false);
     if (live && liveOffset) p.seekTo(Math.max(0, liveOffset()), true);
+    else if (locked && !started && furthest.current > 1) p.seekTo(furthest.current, true);
+    else if (!started && startAt && startAt > 0) p.seekTo(startAt, true);
+    setEnded(false);
     p.unMute();
     p.playVideo();
     setStarted(true);
     onStart?.();
-  }, [live, liveOffset, onStart]);
+  }, [live, locked, liveOffset, onStart, started, startAt]);
 
   const toggle = () => {
     const p = player.current;
@@ -259,7 +292,7 @@ function YouTubeWrapped({
   };
 
   const seek = (s: number) => {
-    if (live || !player.current) return;
+    if (!canSeek || !player.current) return;
     player.current.seekTo(s, true);
     setTime(s);
     setEnded(false);
@@ -267,6 +300,7 @@ function YouTubeWrapped({
 
   const replay = () => {
     if (live) return;
+    furthest.current = 0;
     player.current?.seekTo(0, true);
     setEnded(false);
     player.current?.playVideo();
@@ -323,7 +357,7 @@ function YouTubeWrapped({
       {/* Our controls */}
       {started && !ended ? (
         <div className={cn("absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/80 to-transparent px-3 pt-8 pb-2 text-white transition-opacity", showControls || !playing ? "opacity-100" : "opacity-0")}>
-          {!live ? (
+          {canSeek ? (
             <input
               type="range"
               min={0}
@@ -376,7 +410,7 @@ function YouTubeWrapped({
             />
             {!live ? <span className="tabular-nums text-white/85">{fmt(time)} / {fmt(Math.max(0, duration - END_GUARD))}</span> : <span className="tabular-nums text-white/85">{fmt(time)}</span>}
             <span className="flex-1" />
-            {!live ? (
+            {canSeek ? (
               <select
                 value={rate}
                 aria-label="Speed"
@@ -416,6 +450,7 @@ function FallbackPlayer({
   mode,
   liveOffset,
   title,
+  startAt,
   onStart,
   onProgress,
   onEnded,
@@ -426,8 +461,9 @@ function FallbackPlayer({
   mode: PlayerMode;
   liveOffset?: () => number;
   title?: string;
+  startAt?: number;
   onStart?: () => void;
-  onProgress?: (s: number) => void;
+  onProgress?: (s: number, duration?: number) => void;
   onEnded?: () => void;
   onPlayingChange?: (playing: boolean) => void;
   className?: string;
@@ -468,6 +504,9 @@ function FallbackPlayer({
           onPlayingChange?.(true);
         }}
         onPause={() => onPlayingChange?.(false)}
+        onLoadedMetadata={(e) => {
+          if (mode !== "live" && startAt && startAt > 0 && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = startAt;
+        }}
         onEnded={() => {
           onPlayingChange?.(false);
           onEnded?.();
@@ -475,7 +514,8 @@ function FallbackPlayer({
         onTimeUpdate={(e) => {
           if (!onProgress || Date.now() - lastProgress.current < 5000) return;
           lastProgress.current = Date.now();
-          onProgress(e.currentTarget.currentTime);
+          const d = e.currentTarget.duration;
+          onProgress(e.currentTarget.currentTime, Number.isFinite(d) && d > 0 ? d : undefined);
         }}
         controls={mode !== "live"}
         controlsList="nodownload"

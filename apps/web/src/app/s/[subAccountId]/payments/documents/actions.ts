@@ -27,13 +27,18 @@ import {
   updateDocument,
   UserFacingError,
   voidDocument,
+  addDocumentSigner,
+  removeDocumentSigner,
+  sendToSigner,
+  countersignDocument,
   type DocumentKind,
   type SendChannel,
+  writeDocumentText,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const base = (sub: string) => `/s/${sub}/payments/documents`;
@@ -80,8 +85,10 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
     await manager(sub);
     let lines: unknown;
     let schedule: unknown;
+    let fields: unknown;
     try {
       lines = JSON.parse(formText(form, "lines") || "[]");
+      fields = form.has("fields") ? JSON.parse(formText(form, "fields") || "[]") : undefined;
       schedule = form.has("paymentSchedule") ? JSON.parse(formText(form, "paymentSchedule") || "null") : undefined;
     } catch {
       throw new UserFacingError("The lines couldn't be read. Reload the page and try again.");
@@ -110,8 +117,10 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
         terms: formText(form, "terms"),
         showBankDetails: bool(form, "showBankDetails"),
         requiresSignature: form.has("requiresSignatureShown") ? bool(form, "requiresSignature") : undefined,
+        countersign: form.has("countersignShown") ? bool(form, "countersign") : undefined,
         paymentLink: form.has("paymentLinkShown") ? bool(form, "paymentLink") : undefined,
         paymentSchedule: schedule as never,
+        fields: fields as never,
         reminders: form.has("remindersShown") ? bool(form, "reminders") : undefined,
       }),
     );
@@ -150,6 +159,51 @@ export async function sendDocumentAction(sub: string, id: string, _: ActionState
     const sent = await withService(getDatabase(), (tx) => deliverMessage(tx, queued));
     if (sent === "failed") throw new UserFacingError("It's marked sent, but the message didn't go out. Check the conversation for the error, or copy the link.");
     return { message: "Sent." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function addSignerAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const { scope } = await manager(sub);
+    const contactId = formText(form, "contactId");
+    if (!contactId) throw new UserFacingError("Pick a contact.");
+    await asUser((tx) => addDocumentSigner(tx, scope, id, contactId));
+    return { message: "Signer added." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function removeSignerAction(sub: string, id: string, signerId: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => removeDocumentSigner(tx, sub, id, signerId));
+    return { message: "Signer removed." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function sendToSignerAction(sub: string, id: string, signerId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const { scope } = await manager(sub);
+    const origin = await requestOrigin();
+    const { queued } = await asUser((tx) => sendToSigner(tx, scope, id, signerId, { channel: formText(form, "channel") as SendChannel, origin }));
+    const sent = await withService(getDatabase(), (tx) => deliverMessage(tx, queued));
+    if (sent === "failed") throw new UserFacingError("The message didn't go out. Check the conversation for the error, or copy the link.");
+    return { message: "Sent." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function countersignAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    const status = await asUser((tx) => countersignDocument(tx, sub, id, { name: formText(form, "name"), signature: formText(form, "signature") }));
+    return { message: status === "waiting" ? "Countersigned. It's waiting for the others to sign." : "Countersigned. Everyone has signed." };
   });
   if (result?.ok) refresh(sub);
   return result;
@@ -253,6 +307,9 @@ export async function saveBillingSettingsAction(sub: string, _: ActionState, for
         numberPadding: t("numberPadding") || 0,
         remindersEnabled: bool(form, "remindersEnabled"),
         reminderDays: form.getAll("reminderDays").map((v) => Number(v)),
+        signRemindersEnabled: bool(form, "signRemindersEnabled"),
+        signReminderEvery: t("signReminderEvery") || 3,
+        signReminderMax: t("signReminderMax") || 3,
       }),
     );
     return { message: "Settings saved." };
@@ -365,4 +422,12 @@ export async function deleteRecurringAction(sub: string, id: string): Promise<Ac
   });
   if (result?.ok) refresh(sub);
   return result;
+}
+
+/** "Write with AI" on a proposal or contract (docs/DOCUMENTS.md "Write with AI"): returns the text; nothing is saved. */
+export async function writeDocumentTextAction(sub: string, id: string, input: { instruction: string; draft: string }): Promise<DataResult<{ text: string }>> {
+  return runDataAction(async () => {
+    const { scope } = await manager(sub);
+    return writeDocumentText(asUser, { agencyId: scope.agencyId, subAccountId: sub }, id, input);
+  });
 }

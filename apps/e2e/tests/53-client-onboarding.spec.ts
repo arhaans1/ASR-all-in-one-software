@@ -5,13 +5,13 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   const { subAccountId } = await newWorkspace(page, "Kickoff");
 
   // A project with a team task and two client tasks.
-  await page.goto(`/s/${subAccountId}/projects`);
+  await page.goto(`/s/${subAccountId}/dashboard/project`);
   await page.getByRole("button", { name: "New project" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Project name").fill("Funnel build");
   await dialog.getByLabel("Start from").selectOption("");
   await dialog.getByRole("button", { name: "Create project" }).click();
-  await page.waitForURL(/projects\/[0-9a-f-]{36}/);
+  await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
   const projectUrl = page.url();
   await page.getByRole("button", { name: "Add phase" }).click();
   const add = async (name: string, who: "team" | "client") => {
@@ -24,10 +24,9 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await add("Send us your logo", "client");
   await add("Share your testimonials", "client");
 
-  // The team's preview of the client's page doesn't count as the client reading it.
-  await page.goto(`/s/${subAccountId}/onboarding`);
-  await expect(page.getByText("You're seeing what the client sees.")).toBeVisible();
-  await expect(page.getByText("2 waiting on you")).toBeVisible();
+  // The team's Dashboard shows what's with the client.
+  await page.goto(`/s/${subAccountId}/dashboard`);
+  await expect(page.getByTestId("project-pulse").getByText("2 waiting on the client")).toBeVisible();
 
   // The client joins with only "Client onboarding".
   const email = `${unique("client")}@e2e.test`;
@@ -46,13 +45,17 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await client.getByRole("button", { name: "Accept invitation" }).click();
   await client.waitForURL(new RegExp(`/s/${subAccountId}`));
 
-  await client.goto(`/s/${subAccountId}/onboarding`);
-  await expect(client.getByRole("heading", { name: "Funnel build" })).toBeVisible();
-  await expect(client.getByText("You're seeing what the client sees.")).toHaveCount(0);
+  // The client's Dashboard: the project at a glance, then the Project overview tab (a blank board has no onboarding
+  // steps, so it isn't locked).
+  await client.goto(`/s/${subAccountId}/dashboard`);
+  await expect(client.getByTestId("project-pulse").getByText("2 waiting on you")).toBeVisible();
+  await client.getByRole("link", { name: /Project overview/ }).first().click();
+  await client.waitForURL(/dashboard\/project/);
+  await expect(client.getByRole("heading", { name: /^Funnel build/ })).toBeVisible();
   await expect(client.getByText("2 waiting on you")).toBeVisible();
-  await expect(client.getByText("Our team is working on it.", { exact: false })).toBeVisible(); // not "Thank you for working with us." at 0%
   const steps = client.locator("#steps");
-  await expect(client.getByText("Write the sales page")).toHaveCount(0); // the team's tasks show only as phase progress
+  await expect(steps.getByText("Write the sales page")).toHaveCount(0); // the team's tasks aren't the client's steps
+  await expect(client.getByLabel("Done: Write the sales page")).toBeDisabled(); // the board is read-only for the client
 
   // The first step is open: tick it off.
   await expect(steps.getByRole("button", { name: /Send us your logo/ })).toHaveAttribute("aria-expanded", "true");
@@ -87,9 +90,12 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await expect(client.getByText("Nothing waiting on you")).toBeVisible();
   await expect(steps.getByText("Nothing is waiting on you right now.")).toBeVisible();
 
-  // The client can't open the team's project board.
-  await client.goto(projectUrl);
-  await expect(client.getByRole("heading", { name: "Page not found" })).toBeVisible();
-  await expect(client.getByText("Write the sales page")).toHaveCount(0);
+  // The old pages lead to the Dashboard tabs; the sidebar has neither "Projects" nor "Client onboarding".
+  await client.goto(`/s/${subAccountId}/onboarding`);
+  await client.waitForURL(/dashboard\/onboarding/);
+  await expect(client.getByRole("navigation").getByRole("link", { name: "Client onboarding", exact: true })).toHaveCount(0);
+  await page.goto(`/s/${subAccountId}/projects`);
+  await page.waitForURL(/dashboard\/project/);
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Projects", exact: true })).toHaveCount(0);
   await ctx.close();
 });

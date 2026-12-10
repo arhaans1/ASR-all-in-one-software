@@ -121,7 +121,7 @@ export type AiClient = {
 };
 
 /** Claude models with server-side refusal fallback ("default" routing). */
-const CLAUDE_WITH_FALLBACK = new Set(["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"]);
+export const CLAUDE_WITH_FALLBACK = new Set(["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"]);
 
 function providerName(p: AiProvider) {
   return AI_PROVIDERS[p].label;

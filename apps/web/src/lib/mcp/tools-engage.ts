@@ -7,10 +7,13 @@ import {
   saveConversationAi,
   setConversationAi,
   cancelScheduledMessage,
+  markConversationRead,
   markConversationUnread,
   setConversationStarred,
   APPOINTMENT_STATUSES,
   bookAppointment,
+  pushAppointment,
+  rescheduleAppointment,
   createSnippet,
   deleteSnippet,
   fillSnippet,
@@ -41,6 +44,11 @@ import {
   listSubmissions,
   listWorkflows,
   moveWorkflowsToFolder,
+  listWorkflowVersions,
+  restoreWorkflowVersion,
+  testWorkflow,
+  formStats,
+  formConversion,
   openConversation,
   queueMessage,
   listWhatsAppQrNumbers,
@@ -54,12 +62,22 @@ import {
   UserFacingError,
   workflowProgress,
 } from "@asr/core";
+import { formSteps } from "@asr/core/form-steps";
 import { getDatabase, withAnon } from "@asr/db";
 import { z } from "zod";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
 /** Calendars and bookings, conversations, automations, forms and broadcasts. */
 export function engageTools(tool: ToolFn, ctx: McpCtx) {
+  /** Pushes an appointment's change to the connected Google / Outlook calendar (trusted step, as the app's actions do). Never fails the tool. */
+  const syncAppointment = async (appointmentId: string, moved = false): Promise<string> => {
+    try {
+      return await ctx.service((tx) => pushAppointment(tx, appointmentId, fetch, moved ? { moved: true } : {}));
+    } catch {
+      return "failed";
+    }
+  };
+
   // ── Calendars ──
   tool("list_calendars", "Booking calendars (also usable on pages as a booking section).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
@@ -146,7 +164,19 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, appointment_id, status }) => {
       const a = await ctx.account(sub_account_id);
       await ctx.as((tx) => setAppointmentStatus(tx, a.scope.subAccountId, appointment_id, status));
-      return { ok: true };
+      // Keep the connected Google / Outlook calendar in step, as the app does (adds or removes the event).
+      return { ok: true, calendar_sync: await syncAppointment(appointment_id) };
+    },
+  );
+
+  tool(
+    "reschedule_appointment",
+    "Move a booked appointment to another time (same length). Like the team's Move in the app: not held to the booking hours or notice period, but a time that clashes with another booking on the calendar is refused. Reminders go out again for the new time, a note is added to the contact, and the connected Google / Outlook event (and Zoom meeting) moves too. Get the id from list_appointments.",
+    { ...subArg, appointment_id: z.uuid(), starts_at: z.iso.datetime({ offset: true }).describe("New start, e.g. 2026-12-10T15:30:00+05:30") },
+    async ({ sub_account_id, appointment_id, starts_at }) => {
+      const a = await ctx.account(sub_account_id);
+      const { moved } = await ctx.as((tx) => rescheduleAppointment(tx, { subAccountId: a.scope.subAccountId, userId: a.scope.userId }, appointment_id, new Date(starts_at)));
+      return { moved, calendar_sync: moved ? await syncAppointment(appointment_id, true) : "unchanged" };
     },
   );
 
@@ -164,14 +194,16 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_conversation",
-    "Star or unstar a thread (shared with the team), or mark it unread so it shows bold with a count until someone opens it.",
-    { ...subArg, conversation_id: z.uuid(), starred: z.boolean().optional(), mark_unread: z.boolean().optional() },
-    async ({ sub_account_id, conversation_id, starred, mark_unread }) => {
+    "Star or unstar a thread (shared with the team), mark it unread so it shows bold with a count until someone opens it, or mark it read (its count goes to 0, as opening it does).",
+    { ...subArg, conversation_id: z.uuid(), starred: z.boolean().optional(), mark_unread: z.boolean().optional(), mark_read: z.boolean().optional() },
+    async ({ sub_account_id, conversation_id, starred, mark_unread, mark_read }) => {
       const a = await ctx.account(sub_account_id);
-      if (starred === undefined && !mark_unread) throw new UserFacingError("Pass starred and/or mark_unread.");
+      if (starred === undefined && !mark_unread && !mark_read) throw new UserFacingError("Pass starred, mark_unread or mark_read.");
+      if (mark_unread && mark_read) throw new UserFacingError("Pass mark_unread or mark_read, not both.");
       await ctx.as(async (tx) => {
         if (starred !== undefined) await setConversationStarred(tx, a.scope.subAccountId, conversation_id, starred);
         if (mark_unread) await markConversationUnread(tx, a.scope.subAccountId, conversation_id);
+        if (mark_read) await markConversationRead(tx, a.scope.subAccountId, conversation_id);
       });
       return { ok: true };
     },
@@ -383,6 +415,44 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
+  tool(
+    "list_workflow_versions",
+    "An automation's version history: the versions earlier saves replaced (newest first, up to 50), each with its name, when it was saved and replaced, who replaced it, its trigger and a line per step. Restore one with restore_workflow_version.",
+    { ...subArg, workflow_id: z.uuid(), limit: z.number().int().min(1).max(50).default(20) },
+    async ({ sub_account_id, workflow_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const list = await ctx.as((tx) => listWorkflowVersions(tx, a.scope.subAccountId, workflow_id, limit));
+      return {
+        versions: list.map((v) => ({ id: v.id, name: v.name, saved_at: iso(v.savedAt), replaced_at: iso(v.replacedAt), replaced_by: v.replacedBy, trigger: v.trigger, step_count: v.stepCount, steps: v.steps })),
+        url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}`,
+      };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "restore_workflow_version",
+    "Put an earlier version of an automation back (from list_workflow_versions). It's a save: the current version is kept in the history, so this can be undone. Contacts already in it carry on from the same step number. Admins only.",
+    { ...subArg, workflow_id: z.uuid(), version_id: z.uuid() },
+    async ({ sub_account_id, workflow_id, version_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const { name, warning } = await ctx.as((tx) => restoreWorkflowVersion(tx, a.scope.subAccountId, workflow_id, version_id));
+      return { ok: true, name, warning, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
+    },
+  );
+  tool(
+    "test_workflow",
+    "Test an automation on one contact: runs it as saved within a minute, even while it's a draft or paused, skipping waits (Wait, Drip, Wait for event / until / time window). The steps really happen (messages are sent, the contact is changed), so test on a team member's own contact. Fails if the contact is already going through it. Its steps show in the automation's recent activity (get_workflow).",
+    { ...subArg, workflow_id: z.uuid(), contact_id: z.uuid() },
+    async ({ sub_account_id, workflow_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as(async (tx) => {
+        if (!(await getWorkflow(tx, a.scope.subAccountId, workflow_id))) throw new UserFacingError("Workflow not found.");
+      });
+      const run_id = await ctx.as((tx) => testWorkflow(tx, workflow_id, contact_id));
+      return { ok: true, run_id, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
+    },
+  );
+
   // ── Meta datasets ──
   tool(
     "list_meta_datasets",
@@ -494,6 +564,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       save_answers: z.boolean().optional().describe("Save each question's answer in its own contact custom field (on for new forms)"),
       save_first_step: z.boolean().optional().describe("Multi-step: save the lead as soon as the first step is done"),
       validate_leads: z.boolean().optional().describe("Reject fake emails and junk phone numbers (default on)"),
+      phone_country: z.string().length(2).nullable().optional().describe("Country phone fields start on, two letters (e.g. IN for +91). null: the client account's country (from its time zone), else the visitor's"),
       primary_color: z.string().max(20).optional().describe("Button colour, e.g. #4f46e5"),
       theme: themeArg,
       popup_header: popupHeaderArg,
@@ -546,6 +617,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       saveAnswers: s.save_answers,
       saveFirstStep: s.save_first_step,
       validateLeads: s.validate_leads,
+      phoneCountry: s.phone_country === undefined ? undefined : s.phone_country ? s.phone_country.toUpperCase() : null,
       primaryColor: s.primary_color,
       theme: toTheme(s.theme),
       popup: toPopupHeader(s.popup_header),
@@ -609,6 +681,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       save_answers: f.settings.saveAnswers,
       save_first_step: f.settings.saveFirstStep,
       validate_leads: f.settings.validateLeads,
+      phone_country: f.settings.phoneCountry,
       primary_color: f.settings.primaryColor,
       theme: (({ matchPage, inputBg, inputBorder, inputText, buttonBg, buttonText, buttonBorder, buttonShadow, ...rest }) => ({
         ...rest,
@@ -698,4 +771,33 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     const rows = await ctx.as((tx) => listSubmissions(tx, a.scope.subAccountId, form_id, limit));
     return (rows as { createdAt?: Date }[]).map((r) => ({ ...r, createdAt: iso(r.createdAt) }));
   }, { readOnly: true });
+
+  tool(
+    "get_form_stats",
+    "A form's analytics for the last 7, 30 or 90 days: views, people who saw it, started it and sent it, submissions, conversion (submissions out of people who saw it), per day, and for forms with steps how many people reached each step. Views and steps are counted by the form on hosted links, embeds and pages (not previews).",
+    { ...subArg, form_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, form_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const f = await getForm(tx, a.scope.subAccountId, form_id);
+        if (!f) throw new UserFacingError("No form with that id.");
+        const steps = formSteps(f.fields, {}, f.settings.layout);
+        const s = await formStats(tx, a.scope.subAccountId, form_id, days, steps.length);
+        const conversion = formConversion(s);
+        return {
+          days: s.days,
+          views: s.views,
+          visitors: s.visitors,
+          starts: s.starts,
+          submissions: s.submissions,
+          conversion_pct: conversion == null ? null : Math.round(conversion * 1000) / 10,
+          by_day: s.byDay,
+          steps: s.steps.map((x, i) => ({ step: x.step, title: steps[i]?.title ?? null, reached: x.reached })),
+          sent_by_counted_visitors: s.submittedVisitors,
+          url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${form_id}/analytics?days=${days}`,
+        };
+      });
+    },
+    { readOnly: true },
+  );
 }

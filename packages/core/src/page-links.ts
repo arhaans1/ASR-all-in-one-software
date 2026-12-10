@@ -58,6 +58,12 @@ export function safeHref(value: string | null | undefined): string | null {
   }
 }
 
+/** Where a countdown's "Go to another page" sends the visitor: a path on this site or an http(s) link (not #anchors, the pop-up, mail or phone). */
+export function countdownRedirect(href: string | null | undefined): string | null {
+  const safe = safeHref(href);
+  return safe && !safe.startsWith("#") && !/^(mailto:|tel:)/i.test(safe) ? safe : null;
+}
+
 export function safeImageUrl(value: string | null | undefined): string | null {
   const v = (value ?? "").trim();
   if (!v) return null;
@@ -69,10 +75,36 @@ export function safeImageUrl(value: string | null | undefined): string | null {
   }
 }
 
+/** Longest evergreen timer: 30 days. */
+export const EVERGREEN_MAX_MINUTES = 43_200;
+
+/**
+ * An evergreen countdown's length in minutes: a countdown's `endsAt` of "evergreen:90" runs for 90 minutes from each
+ * visitor's first visit (kept in their browser). Null for a date-time (or anything else).
+ */
+export function evergreenMinutes(endsAt: string): number | null {
+  const m = /^evergreen:(\d{1,5})$/.exec(endsAt.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n >= 1 && n <= EVERGREEN_MAX_MINUTES ? n : null;
+}
+
 /** Days, hours, minutes and seconds left until a date-time (all 0 once passed; null if unreadable). */
 export function timeLeft(endsAt: string, now = Date.now()): { days: number; hours: number; minutes: number; seconds: number; done: boolean } | null {
-  const t = Date.parse(endsAt.trim());
+  // Evergreen timers aren't dates (the browser's lenient date parser would read "evergreen:90" as one).
+  const t = /^evergreen:/i.test(endsAt.trim()) ? NaN : Date.parse(endsAt.trim());
   if (!endsAt.trim() || Number.isNaN(t)) return null;
   const left = Math.max(0, Math.floor((t - now) / 1000));
   return { days: Math.floor(left / 86_400), hours: Math.floor((left % 86_400) / 3600), minutes: Math.floor((left % 3600) / 60), seconds: left % 60, done: left === 0 };
+}
+
+/** Google's public map embed and a directions link for an address (no key needed). Null without an address. */
+export function mapLinks(address: string, zoom: number): { embed: string; directions: string } | null {
+  const q = address.trim();
+  if (!q) return null;
+  const z = Math.min(20, Math.max(3, Math.round(zoom) || 15));
+  return {
+    embed: `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`,
+    directions: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`,
+  };
 }

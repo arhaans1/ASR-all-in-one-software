@@ -1,4 +1,4 @@
-import { captureRequestTracking, encodeFields, shouldTrack, TRACKING_HEADER, visitTracking, type CookieSpec } from "@asr/core/tracking";
+import { captureRequestTracking, cleanPageUrl, encodeFields, shouldTrack, TRACKING_HEADER, visitTracking, type CookieSpec } from "@asr/core/tracking";
 import { NextResponse, type NextRequest } from "next/server";
 import { NOT_FOUND_PAGE_HEADER } from "@asr/core/site-redirects";
 
@@ -18,7 +18,11 @@ export function pageVisit(request: NextRequest, host: string, nowMs = Date.now()
   headers.delete(NOT_FOUND_PAGE_HEADER);
   if (request.method !== "GET" || !shouldTrack(request.headers)) return { headers, cookies: [] };
   const url = new URL(request.nextUrl.pathname + request.nextUrl.search, `https://${host || request.nextUrl.host}`);
-  const visit = visitTracking({ url: url.toString(), cookie: (n) => request.cookies.get(n)?.value, referrer: request.headers.get("referer"), host, nowMs });
+  // A form in a forms.js pop-up or embed isn't a page of its own: the visit is the page around it (the frame's referrer),
+  // so the frame's address never becomes the landing page.
+  const framed = request.nextUrl.searchParams.get("asr_parent") === "1";
+  const parentPage = framed ? cleanPageUrl(request.headers.get("referer")) : undefined;
+  const visit = visitTracking({ url: framed ? (parentPage ?? url.toString()) : url.toString(), cookie: (n) => request.cookies.get(n)?.value, referrer: framed ? null : request.headers.get("referer"), host, nowMs });
   headers.set(TRACKING_HEADER, encodeFields(visit.fields));
   return { headers, cookies: visit.set };
 }

@@ -107,7 +107,8 @@ An AI app can build the whole flow (landing page, its own form design, funnel, l
    `custom_field_key`, questions `text`, `textarea`, `select`, `radio`, `checkboxes` (with `options`),
    `date`, `number`, `consent`, `signature`, `hidden` with `param`, `heading`, `page_break` for steps),
    `required`, `show_if`, and settings (`tags`, `redirect_url`, `meta_event`, `layout`, `submit_label`,
-   `success_message`, `save_answers`, `save_first_step`, `validate_leads`, assessment `scoring` and
+   `success_message`, `save_answers`, `save_first_step`, `validate_leads`, `phone_country` (docs/FORMS.md
+   "Phone country"), assessment `scoring` and
    `disqualify`, docs/FORMS.md "Scored surveys"), and `funnel_id` to add it to a template funnel: the funnel's
    form automations (e.g. W1, which creates the deal) then also start on this form (`add_form_to_funnel`
    does the same for an existing form; `wire_automations: false` only lists it). The reply has the form id,
@@ -137,6 +138,12 @@ An address ending in `#popup:FORM_ID` opens it when the page loads.
   line yourself. Empty attributes fall back to the form's own Pop-up header (docs/FORMS.md). The image shrinks so the
   whole pop-up fits the screen without scrolling (375px phones and 1366×768 laptops included).
 - `data-asr-popup-width="640px"` changes the width (520px by default).
+- The box takes the form's look: background, text colour, font, heading font and corners. On a funnel step, set the
+  funnel's look (`set_funnel_look` with theme tokens) and the funnel's forms get colours, fonts, gradient button and
+  corners that match the page (docs/FUNNELS.md "Funnel theme").
+- On the app's own addresses HTML pages run sandboxed, so the form frames inside them post their messages with origin
+  `"null"`. forms.js accepts those only from a frame it made itself; that's what lets the box fit its height, take the
+  form's look and move on to the next step there (before, those messages were dropped).
 - Multi-step forms, lead validation, the one-question-per-screen layout and the form's own CSS all work in the pop-up.
 - The pop-up carries the page's tracking into the form: the latest and first ad visit (utm_source, utm_medium,
   utm_campaign, utm_term, utm_content, fbclid, gclid…), `fbc` / `fbp`, the landing page and the first referrer.
@@ -146,7 +153,7 @@ An address ending in `#popup:FORM_ID` opens it when the page loads.
   hidden on the page) and puts it back when closed.
 - Escape, the × button or a click outside closes it. From your own code: `asrForms.open("FORM_ID")`, `asrForms.close()`.
 
-The section page's own popup form (any button linking to plain `#popup`) still works as before, and has the same header: the page editor's Popup form dialog (heading = program title, image, line above the offer, price, offer line), or MCP `set_page_popup`; empty fields fall back to the form's Pop-up header.
+The section page's own popup form (any button linking to plain `#popup`) still works as before, and has the same header: the page editor's Popup form dialog (heading = program title, image, line above the offer, price, offer line), or MCP `set_page_popup` (`new_form: true` creates the usual opt-in form for it); empty fields fall back to the form's Pop-up header.
 
 The pop-up's box takes the form's background and text colour and fits the form's height. A form whose theme has
 **Match page** on takes this page's look (background, heading colour, font, and the main button's colours, border,

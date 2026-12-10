@@ -157,7 +157,7 @@ export const freeWebinar: FunnelTemplate = {
         exitOn: STOP,
         steps: [
           { id: "w2-tag", type: "add_tag", tag: TAG.attended },
-          ...move(ctx, "w2-deal", "attended"),
+          ...move(ctx, "w2-deal", "attended", true, { back: true }),
           { id: "w2-wait-2h", type: "wait", amount: 2, unit: "hours" },
           email("w2-replay", "Thanks for joining! The replay and the offer", `${hi}\n\nThank you for coming to {{funnel.event_title}}. Here's the replay: {{funnel.replay_link}}\n\nAnd here's the offer we talked about: {{funnel.offer_link}}`),
           ...whatsapp(ctx.settings, "w2-replay-wa", `${hi} thanks for joining! Replay: {{funnel.replay_link}} and the offer: {{funnel.offer_link}}`, {

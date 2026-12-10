@@ -108,10 +108,13 @@ export async function funnelStats(tx: UserTx, subAccountId: string, funnelId: st
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Counts a view of a published page by a visitor (withService; the page comes from its signed token). */
+/**
+ * Counts a view of a published page by a visitor (withService; the page comes from its signed token). On the visitor's
+ * first view of the page that day, a contact with this visitor id starts the "Visited a page" automations.
+ */
 export async function recordPageView(run: Runner, pageId: string, visitorId: string): Promise<void> {
   if (!UUID.test(pageId) || !UUID.test(visitorId)) return;
-  await run((tx) => tx.execute(sql`select app.record_page_view(${pageId}::uuid, ${visitorId}::uuid)`));
+  await run((tx) => tx.execute(sql`select app.page_visited(${pageId}::uuid, ${visitorId.toLowerCase()}::uuid)`));
 }
 
 /** Removes page views older than 100 days, a batch at a time (the jobs tick, withService). */

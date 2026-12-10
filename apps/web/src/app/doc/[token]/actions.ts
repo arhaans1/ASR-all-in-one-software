@@ -1,6 +1,6 @@
 "use server";
 
-import { respondToDocument, startDocumentPayment, UserFacingError } from "@asr/core";
+import { respondAsSigner, respondToDocument, startDocumentPayment, UserFacingError } from "@asr/core";
 import type { LineChoice } from "@asr/core/document-math";
 import { getDatabase, withService } from "@asr/db";
 import { headers } from "next/headers";
@@ -33,12 +33,30 @@ export async function respondAction(token: string, _: RespondState, form: FormDa
   }
   try {
     const status = await withService(getDatabase(), (tx) =>
-      respondToDocument(tx, token, { accept, name: String(form.get("name") ?? ""), signature: String(form.get("signature") ?? "") || null, reason: String(form.get("reason") ?? ""), ip, choices }),
+      respondToDocument(tx, token, { accept, name: String(form.get("name") ?? ""), signature: String(form.get("signature") ?? "") || null, reason: String(form.get("reason") ?? ""), ip, choices, values: fieldValues(form) }),
     );
     return { status };
   } catch (error) {
     if (error instanceof UserFacingError) return { error: error.message };
     console.error("document response not saved", error);
+    return { error: "That didn't go through. Please try again." };
+  }
+}
+
+/** Another signer signs or declines on their own link (its signature is checked again before anything changes). */
+export async function signerRespondAction(token: string, _: RespondState, form: FormData): Promise<RespondState> {
+  const accept = form.get("answer") !== "decline";
+  if (accept && form.get("agree") !== "on") return { error: "Tick the box to agree first." };
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for") ?? "").split(",")[0]!.trim() || h.get("x-real-ip") || null;
+  try {
+    const status = await withService(getDatabase(), (tx) =>
+      respondAsSigner(tx, token, { accept, name: String(form.get("name") ?? ""), signature: String(form.get("signature") ?? "") || null, reason: String(form.get("reason") ?? ""), ip }),
+    );
+    return { status };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    console.error("signer response not saved", error);
     return { error: "That didn't go through. Please try again." };
   }
 }
@@ -55,4 +73,15 @@ export async function payAction(token: string, _: RespondState): Promise<Respond
     return { error: "Payment couldn't start. Please try again." };
   }
   redirect(url);
+}
+
+/** The client's answers to the document's fields (`field.<id>`; a ticked box sends "true"). */
+function fieldValues(form: FormData): Record<string, string | boolean> {
+  const values: Record<string, string | boolean> = {};
+  for (const [key, value] of form.entries()) {
+    if (!key.startsWith("field.") || typeof value !== "string") continue;
+    const id = key.slice(6);
+    if (/^[a-z0-9]{1,12}$/.test(id)) values[id] = value;
+  }
+  return values;
 }

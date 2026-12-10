@@ -1,12 +1,15 @@
-import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
+import { pageSlugRedirect, publishedPageKind, publishedPageLight, resolveDomain } from "@asr/core/domains";
+import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parseSiteRoute, type SiteRoute } from "@asr/core/public-cache";
+import { PAGE_VISIT_COOKIE, PAGE_VISIT_MAX_AGE, TRACKING_HEADER } from "@asr/core/tracking";
 import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
-import { mfaRequired } from "@asr/core/two-factor";
-import { getDatabase, withAnon, withUser, type UserClaims } from "@asr/db";
+import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAppHost } from "@/lib/hosts";
+import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
+import { AB_COOKIE } from "@/lib/edge-routes";
+import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
-import { pageVisit, TRACKED_PAGE, withVisitCookies } from "@/lib/tracker";
+import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 
@@ -17,6 +20,7 @@ const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 const OPEN_PATHS = new Set([
   // Jobs (CRON_SECRET / the worker's secret).
   "/api/jobs/tick",
+  "/api/jobs/warm",
   "/api/ai/jobs/run",
   "/api/jobs/test-email",
   // Amazon SES (SNS-signed) and Supabase's send-email hook (signed).
@@ -25,6 +29,8 @@ const OPEN_PATHS = new Set([
   // The email countdown timer's picture: public, made only from its link (no account data).
   "/api/email/countdown",
   "/api/auth/send-email",
+  // Replies to support emails, received by Resend (Standard Webhooks signature).
+  "/api/support/inbound",
   // Meta: the social planner's webhook (verify token + X-Hub-Signature-256), and the data deletion and
   // deauthorize callbacks (Meta's signed_request). /api/social/meta/start and /callback need the session.
   "/api/social/meta/webhook",
@@ -38,7 +44,39 @@ const OPEN_PATHS = new Set([
   "/terms",
   "/data-deletion",
   "/app.webmanifest",
+  "/sw.js",
+  "/offline.html",
 ]);
+
+// The proxy runs at the edge near each visitor, far from the database (Singapore): a database lookup here costs a round
+// trip across the region per query, and a fresh connection on every cold start. Clients' domains are routed from an
+// edge-cached answer instead (docs/FUNNELS.md "Speed"); the database lookups below are the fallback for addresses with
+// nothing live on them (404 pages, old addresses, redirects) or when that answer can't be had.
+const routeCache = new Map<string, { value: SiteRoute; expires: number }>();
+async function siteRoute(host: string, slugKey: string): Promise<SiteRoute | null> {
+  const key = `${host}/${slugKey}`;
+  const hit = routeCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const origin = (process.env.APP_URL ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\//.test(origin)) return null;
+  const value = await fetch(`${origin}/api/site-route/${encodeURIComponent(host)}/${slugKey}`, { signal: AbortSignal.timeout(2500), headers: { accept: "application/json" } })
+    .then(async (res) => (res.ok || res.status === 404 ? parseSiteRoute(await res.json()) : null))
+    .catch(() => null);
+  if (!value) return null; // not remembered: the next visit asks again
+  if (routeCache.size > 5000) routeCache.clear();
+  routeCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
+/** A rewrite to a page from the edge cache: the visit's tracking goes in a short-lived cookie the page's tracker reads. */
+function cachedRewrite(request: NextRequest, pathname: string, visit: PageVisit) {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  url.search = ""; // utm_*, fbclid…: read by the page itself, so every visitor shares one cached copy
+  const res = withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+  const fields = visit.cookies.length || visit.headers.has(TRACKING_HEADER) ? visit.headers.get(TRACKING_HEADER) : null;
+  if (fields && fields.length < 3800) res.cookies.set(PAGE_VISIT_COOKIE, fields, { path: "/", secure: true, sameSite: "lax", maxAge: PAGE_VISIT_MAX_AGE, httpOnly: false });
+  return res;
+}
 
 // Small per-instance cache so busy pages don't hit the database on every request.
 const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();
@@ -61,6 +99,17 @@ async function pageKind(subAccountId: string, slug: string) {
   const value = await withAnon(getDatabase(), (tx) => publishedPageKind(tx, subAccountId, slug)).catch(() => null);
   if (kindCache.size > 5000) kindCache.clear();
   kindCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
+// Whether a page built from sections renders light (lib/page-lite-document.ts), for its /p/<account>/<slug> address.
+const lightCache = new Map<string, { value: boolean; expires: number }>();
+async function pageLight(subAccountId: string, slug: string) {
+  const key = `${subAccountId}/${slug}`;
+  const hit = lightCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => publishedPageLight(tx, subAccountId, slug)).catch(() => false);
+  if (lightCache.size > 5000) lightCache.clear();
+  lightCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
 // Old web addresses of pages (renamed in the funnel editor or the page settings) answer with a 308
@@ -102,38 +151,44 @@ function moved(request: NextRequest, pathname: string) {
   url.pathname = pathname;
   return NextResponse.redirect(url, 308);
 }
-// Two-step sign-in: people without a second factor are remembered briefly, so most requests don't ask
-// the database. People with one are asked every time until their session is at aal2. Remembered per
-// session, not per person: a new sign-in right after adding an authenticator must still ask for the code.
-const noFactorCache = new Map<string, number>();
-async function needsSecondStep(claims: UserClaims) {
-  if (claims.aal === "aal2") return false;
-  const key = `${claims.sub}:${claims.session_id ?? ""}`;
-  const until = noFactorCache.get(key);
-  if (until && until > Date.now()) return false;
-  const required = await withUser(getDatabase(), claims, (tx) => mfaRequired(tx)).catch((error) => {
-    // A database hiccup shouldn't lock everyone out; pages still need the database to show anything.
-    console.error("two-step check failed", (error as Error).message);
-    return false;
-  });
-  if (!required) {
-    if (noFactorCache.size > 10_000) noFactorCache.clear();
-    noFactorCache.set(key, Date.now() + 30_000);
-  }
-  return required;
-}
 
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
+  // Edge-cached copies are only reached through the rewrites below (for a host the page was found on), never directly.
+  // (/cdn/site reads a built page's copy from /cdn/page with the server's own key.)
+  if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/site-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
-    const site = await lookupDomain(host);
+    const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
+    const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);
+    let notClientDomain = false;
+    if (slugKey === HOME_ROUTE_SLUG || /^[a-z0-9-]{1,64}$/.test(slugKey)) {
+      const route = await siteRoute(host, slugKey);
+      // Not a client's domain (an agency's own app address, say): the app answers, as below.
+      if (route && !route.subAccountId) notClientDomain = true;
+      if (route?.subAccountId && route.kind && route.slug) {
+        const visit = pageVisit(request, host);
+        const read = request.method === "GET" || request.method === "HEAD";
+        if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams)) {
+          // A light section page is rendered by the cached site route itself (lib/page-lite-document.ts).
+          const res = cachedRewrite(request, route.kind === "html" ? `/cdn/html/${host}/${route.slug}` : route.light ? `/cdn/site/${host}/${route.slug}` : `/cdn/page/${host}/${route.slug}`, visit);
+          // The page's split test ended: its visitors go back to the edge-cached copy without the proxy.
+          if (request.cookies.has(AB_COOKIE)) res.cookies.set(AB_COOKIE, "", { path, maxAge: 0 });
+          return res;
+        }
+        // Rendered for this visitor: a split test, a thank-you page after paying, a paid video's watch link.
+        const url = request.nextUrl.clone();
+        url.pathname = route.kind === "html" || route.light ? `/site/${route.subAccountId}/${route.slug}` : `/p/${route.subAccountId}/${route.slug}`;
+        markClientDomain(visit.headers, route.subAccountId);
+        return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+      }
+    }
+    const site = notClientDomain ? null : await lookupDomain(host);
     if (site) {
-      const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       // Search engines' files for the domain (docs/FUNNELS.md "Sitemap, robots.txt and redirects").
       if (path === "/robots.txt" || path === "/sitemap.xml" || path === "/site-icon") {
@@ -156,6 +211,7 @@ export async function proxy(request: NextRequest) {
         if (redirect) return NextResponse.redirect(redirectLocation(redirect.target, request.nextUrl.origin, request.nextUrl.search), redirect.permanent ? 301 : 302);
       }
       const visit = pageVisit(request, host);
+      markClientDomain(visit.headers, site.subAccountId);
       // Nothing here: the domain's own 404 page, if it has one (the page still answers 404).
       if (kind === null) {
         const notFound = (await domainSettingsFor(host))?.notFound;
@@ -182,18 +238,46 @@ export async function proxy(request: NextRequest) {
       const visit = pageVisit(request, host);
       return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
     }
+    // A light section page (plain page loads only: the app's own navigations and server actions stay with /p).
+    const plainLoad = (request.method === "GET" || request.method === "HEAD") && !request.headers.has("rsc") && !request.headers.has("next-action");
+    const light = kind === "sections" && plainLoad && process.env.PAGE_LITE !== "off" && (await pageLight(pagePath[1]!, pagePath[2]!));
+    // The edge-cached copy for a plain visit (docs/FUNNELS.md "Speed"), as on clients' domains: accounts without their own
+    // domain share these addresses. Per visit: split-test visitors, thank-you pages and watch links (and website pages,
+    // whose sandbox can't read the visit's cookie).
+    if (kind === "sections" && plainLoad && !request.cookies.has(AB_COOKIE) && !hasPersonalParams(request.nextUrl.searchParams)) {
+      return cachedRewrite(request, `${light ? "/cdn/p" : "/cdn/p-page"}/${pagePath[1]}/${pagePath[2]}`, pageVisit(request, host));
+    }
+    if (light) {
+      const url = request.nextUrl.clone();
+      url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
+      const visit = pageVisit(request, host);
+      return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
+    }
     if (kind === null) {
       const to = await movedTo(pagePath[1]!, pagePath[2]!);
       if (to) return moved(request, `/p/${pagePath[1]}/${to}`);
     }
   }
+  // Pop-ups and embeds from forms.js (the visitor's tracking after #): the form comes from the edge cache.
+  const formPath = /^\/f\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(p);
+  const formMode = formPath && (request.method === "GET" || request.method === "HEAD") ? cachedFormMode(request.nextUrl.searchParams) : null;
+  if (formPath && formMode) return cachedRewrite(request, `/cdn/form/${formPath[1]}/${formMode}/${request.nextUrl.searchParams.get("asr_style") || "-"}`, pageVisit(request, host));
   // Visitor pages: the native tracker's first-party cookies (docs/FORMS.md "Tracking").
   if (TRACKED_PAGE.test(p)) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/hooks|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
-  let response = NextResponse.next({ request });
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p === "/api/font" || p === "/api/font/css" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  // Signed preview links (docs/FUNNELS.md "Preview links"): no sign-in; the page checks the link itself.
+  if (/^\/preview\/[0-9a-f-]{36}\/[0-9a-f-]{36}(\/html)?$/i.test(p) && request.nextUrl.searchParams.has("pt")) return NextResponse.next();
+  // Where the visit was going, for pages that send people on (the sign-in code page keeps it as `next`). Always set here,
+  // so a value sent by the browser never gets through.
+  const onward = () => {
+    const headers = new Headers(request.headers);
+    headers.set(REQUEST_PATH_HEADER, (request.nextUrl.pathname + request.nextUrl.search).slice(0, 2000));
+    return NextResponse.next({ request: { headers } });
+  };
+  let response = onward();
   const { url, key } = supabaseEnv();
 
   const supabase = createServerClient(url, key, {
@@ -203,7 +287,7 @@ export async function proxy(request: NextRequest) {
       },
       setAll(cookiesToSet) {
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
+        response = onward();
         for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
       },
     },
@@ -222,22 +306,28 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // Two-step sign-in: a password-level session of someone with an authenticator app confirms a code
-  // first (docs/ARCHITECTURE.md "Two-step sign-in"). /auth pages (the code page, sign-out) stay open.
-  if (signedIn && !path.startsWith("/auth/") && path !== "/login" && (await needsSecondStep(data!.claims as UserClaims))) {
-    if (path.startsWith("/api/")) return NextResponse.json({ error: "Confirm your sign-in code first." }, { status: 401 });
-    const mfaUrl = request.nextUrl.clone();
-    mfaUrl.pathname = "/auth/mfa";
-    mfaUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
-    const redirect = NextResponse.redirect(mfaUrl);
-    // Keep a session the check above just refreshed.
-    for (const c of response.cookies.getAll()) redirect.cookies.set(c);
-    return redirect;
-  }
-
+  // Two-step sign-in (a code from an authenticator app) is checked by the pages and actions themselves, next to the
+  // database (requireRealUser in lib/session.ts): checked here, at the edge, it cost a database round trip from the
+  // visitor's region on most clicks.
   return response;
 }
 
+// The proxy skips a client domain's page visits (/ and /<page address>): the CDN rewrites those to the edge-cached
+// /cdn/site/<host>/<slug> itself (next.config.ts), so a cached page runs no function at all. It still runs for every
+// other path, for the app's own top-level paths (next.config.ts RESERVED_PATHS) and for page visits that need it: a
+// running split test, a thank-you page after paying, a watch link, React navigations and server actions, signed-in
+// people. Literal values only (Next reads them at build time); test/edge-routes.test.ts keeps them in step with the
+// rewrites, so every visit is handled by exactly one of the two.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|_asr/|api/track/|api/thumb$|api/font$)(?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)[^/]+/.*)",
+    "/((?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)(?:account|admin|agency|api|auth|billing-details|book|cdn|certificate|chat|credit-note|data-deletion|doc|f|fe|invite|invoice|l|learn|login|oauth|p|pay|preview|privacy|prospect|rate|review|reviews|s|site|site-files|site-icon|support|templates|terms|u|w|workspaces|[^/]*[^a-z0-9/-][^/]*|[a-z0-9-]{65,}))",
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "_asr_ab" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "asr_ty" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "v" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "rsc" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "next-router-prefetch" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "next-action" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "cookie", value: ".*sb-[^=;]*-auth-token.*" }] },
+  ],
 };

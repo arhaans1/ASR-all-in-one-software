@@ -6,9 +6,10 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Card, CardBody, EmptyState, Field, PageHeader } from "@/components/ui";
 import { agencySignupAllowed, asUser, getShellData } from "@/lib/session";
 import { createAgencyAction } from "./actions";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 /**
  * Where everyone lands after signing in, by level (docs/HIERARCHY.md "Where people land"), like GoHighLevel: the
@@ -31,7 +32,7 @@ export default async function HomePage() {
       {closed ? (
         <EmptyState icon={Inbox} title="This account was closed">
           The agency or client account you used to sign in to was deleted, so there&apos;s nothing to open right now. If that&apos;s a mistake, ask your agency (or
-          platform support) to restore it within 30 days.
+          platform support) to restore it within 7 days.
         </EmptyState>
       ) : agencySignupAllowed() ? (
         <Card className="max-w-md">

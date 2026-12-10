@@ -32,6 +32,11 @@ export interface StepGuide {
 export interface GuideContext {
   agencyName: string;
   metaBusinessId: string | null;
+  /** The agency's own Meta access instructions and video (Agency settings › Client onboarding). */
+  metaInstructions?: string | null;
+  metaVideoUrl?: string | null;
+  /** The account's onboarding steps, for the agency's link and custom steps (docs/ONBOARDING-REVAMP.md §9). */
+  steps?: readonly { key: string; help?: string; url?: string }[];
 }
 
 const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
@@ -109,8 +114,11 @@ const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
       "Click Invite.",
     ],
     copyValue: ctx.metaBusinessId ? { label: `${ctx.agencyName} Business ID`, value: ctx.metaBusinessId } : undefined,
-    actions: [{ label: "Open Meta partner settings", url: "https://business.facebook.com/settings/partners", primary: true }],
-    note: "Access to both your Facebook Page and your Instagram account is needed.",
+    actions: [
+      { label: "Open Meta partner settings", url: "https://business.facebook.com/settings/partners", primary: true },
+      ...(ctx.metaVideoUrl ? [{ label: "Watch how to do it", url: ctx.metaVideoUrl }] : []),
+    ],
+    note: ctx.metaInstructions || "Access to both your Facebook Page and your Instagram account is needed.",
     doneLabel: "I've given Meta access",
   },
   domain_access: {
@@ -193,7 +201,19 @@ const FALLBACK: StepGuide = {
   doneLabel: "Mark as done",
 };
 
+/** The agency's own link or custom onboarding step: its help line and link. */
+function agencyStepGuide(step: { help?: string; url?: string }): StepGuide {
+  return {
+    eyebrow: "Onboarding",
+    summary: step.help || "Complete this step and tick it off when you are done. If anything is unclear, message your project manager.",
+    actions: step.url ? [{ label: "Open the link", url: step.url, primary: true }] : [],
+    doneLabel: "Mark as done",
+  };
+}
+
 export function guideFor(taskKey: string | null | undefined, ctx: GuideContext): StepGuide {
+  const own = taskKey?.startsWith("step_") ? ctx.steps?.find((s) => s.key === taskKey) : undefined;
+  if (own) return agencyStepGuide(own);
   return (taskKey && guides(ctx)[taskKey]) || FALLBACK;
 }
 

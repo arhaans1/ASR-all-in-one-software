@@ -1,0 +1,161 @@
+---
+title: Community
+summary: Give your members a Skool-style space in the member portal, with a main community and groups, channels, posts, polls, events, post approval, member chat, points, levels and notifications.
+area: community
+position: 210
+---
+
+Community is your members' space in the member portal (the same portal as your courses). It has one **main community** that everyone with access can open, plus any number of **groups**. Each course automatically gets its own group, so students who buy a course also get a place to talk.
+
+Open it from **Community** in the account's menu. The page lists the main community and every group (with **Live** or **Draft**, members and posts), and **Recent activity**: the latest 15 posts and comments across every space, each linking to its post.
+
+## Who can use it
+
+- The account's plan must include the **Community** module.
+- **Open the community** (community.view) lets someone read every space, post as the team and comment.
+- **Moderate the community** (community.moderate) lets someone delete any post or comment, remove images, approve or decline waiting posts and join requests, close polls, and add, edit and delete events.
+- Creating groups and changing settings (details, channels, access, joining, post approval, member chat) and emailing members is for admins (account owners and admins, and your agency's team).
+
+## How the spaces work
+
+- **Main community**: one per account, created automatically. It starts with the channels **Announcements** (team only), **General** and **Wins**. Everyone with access to a published course or group can open it, and products can also give it directly. It can't be deleted or tied to a course; set it to **Draft** to hide it.
+- **Groups**: as many as you like. A group can belong to one course.
+- **Course groups**: every new course gets a group with the same name and cover and one "Discussion" channel. Course access drives group access: buying the course gives both, and removing access, refunds with access removal or a subscription ending take both away. Members you add to a group by hand stay. While a course is a draft, its group doesn't show in the portal.
+
+## Create a group
+
+1. Click **New group**.
+2. Enter a **Name** and click **Create**. It starts with Announcements (team only), General and Wins channels.
+3. Open the group's **Settings** to set details, visibility, channels and who gets access.
+
+Each space has the tabs **Feed**, **Events**, **Members** and (for admins) **Settings**.
+
+## Post to members (Feed)
+
+1. Open a space and go to **Feed**.
+2. Pick a **Channel**, add an optional **Title** and write your post ("Share an update with members...").
+3. Optionally add an image: pick one from the **Library** or paste an `https://` link.
+4. Optionally **Add a poll** (see below), or tick **Also email it to members**.
+5. Click **Post as team**.
+
+To post later, open **Post later**, pick the date and time (on the account's clock, at least a minute ahead and within a year), then **Post as team** saves it under **Scheduled**. Scheduled posts can be moved (**Move**), posted at once (**Post now**) or deleted. Authors manage their own; admins and moderators manage anyone's. Scheduling doesn't email anyone; use **Email members** once it's live.
+
+On each post you can **Pin** or **Unpin** it (admins), **Delete** it (moderators), and, on the team's own posts, **Email members**. Posts that went out by email show "Emailed".
+
+### Email members
+
+**Email members** (admins, once per post, team posts only, the space must be live) sends the post as an email broadcast to members with access who have an email and haven't turned off announcement emails. It shows under Broadcasts with its delivery counts, includes an unsubscribe link and counts toward your plan's email limits. See [Broadcasts](/help/broadcasts).
+
+### Polls
+
+Open **Add a poll** under the post box and type 2 to 6 **Poll answers**, one per line (up to 80 characters each, all different). Answers can't be changed after posting. Members pick an answer and see the results, and can change their vote or **Take back my vote** while it's open. Admins and moderators can **Close poll** (results stay) or **Reopen poll**.
+
+### Channels
+
+Under **Settings**, **Channels** lets you **Add channel**, rename one, or tick **Team only** (only your team starts posts; members can still comment and like). Deleting a channel moves its posts to the general feed.
+
+## Post approval
+
+To check members' posts before anyone sees them, open the space's **Settings** and turn on **Check members' posts before they go up** (each space has its own switch).
+
+- Members' new posts wait under **Waiting for approval (N)** on the Feed, oldest first. Members see their own waiting posts and can delete them.
+- Admins and moderators **Approve** (it goes up as the member's post, at the top of the feed) or **Decline** (deleted; the member isn't told).
+- Comments and your team's posts aren't checked. A member can have up to 20 posts waiting per space.
+- Turning it off lets new posts straight through; posts already waiting stay until someone approves or declines them.
+
+## Joining groups
+
+A group without a course can let portal members join by themselves. In the group's **Settings**, **Joining**, pick **Who can join**:
+
+- **Only people you add, or who buy it** (the default).
+- **Any member: they join with one click**: the portal shows **Join group**.
+- **Any member can ask; you approve**: add up to 3 **Questions when they ask** (one per line, each under 200 characters). Members answer them and click **Ask to join**. The group's **Members** tab lists **Asking to join (N)** with the answers, and admins and moderators **Approve** or **Decline** (they can ask again).
+
+Someone your team removed from the group can't rejoin this way. A course's group comes with its course, so it can't be opened to joining.
+
+## Members and access
+
+- **Members** tab: who is in the space and when they joined. **Add member** adds someone by email.
+- **Who gets access** (Settings): the products that give the group directly (pick one under **Product** to add it, or remove one) and the products that give it through its course. A product gives one community or group directly. You can also set this from a product's **Access** in [Payments](/help/payments).
+- **Course** (Settings, groups only): link the group to a course (its current students join) or choose **No course (a standalone group)** (members stay).
+- **Delete group** removes all its posts, comments, members and events. This can't be undone.
+
+## Events
+
+Live calls, Q&As and meet-ups, in the main community or a group.
+
+1. Open the space's **Events** tab and click **Add an event**.
+2. Enter the **Name**, when it **Starts** (on the account's clock), the **Length** (5 minutes to 24 hours), an optional **Meeting link or place** (a Zoom, Meet or webinar link, or an address) and a **Description**.
+3. Optionally tick **Email members a reminder**: **A day before** and/or **An hour before**.
+4. Click **Add event**.
+
+Members see events from every live space they can open on the portal's **Calendar** tab (up to 90 days ahead), with **Join**, **Add to Google Calendar** and a calendar file download. Reminders go from the account's own email to the space's members who haven't turned off announcement emails, once each. Moving an event to a new time sends reminders again for the new time.
+
+## Member chat
+
+Members can message each other one to one. It's off until an admin turns on **Let members message each other** in the main community's **Settings**.
+
+- Members get a **Chats** tab (with an unread count) and a **Message** button on the **Members** page.
+- Chats are private between the two members: **your team can't read them**.
+- Either member can block the other, and unblock later.
+- Limits: messages up to 2,000 characters, 30 messages in 10 minutes and 20 new conversations a day per member.
+- When a message arrives, the other member gets an email ("X sent you a message") with a link, never the message text.
+
+## What members see in the portal
+
+Members sign in to your portal at `/learn/<account>` (the **Where members sign in** card has the link). The tabs are:
+
+- **Community**: the main community's feed, plus "Continue learning" and "Your groups".
+- **Groups**: every group. Open ones show their feed; locked ones show a lock message with Pay buttons or a join panel.
+- **Learning**: your courses (see [Courses](/help/courses)).
+- **Calendar**: upcoming events.
+- **Members**: everyone in the main community, most active first, with name, level, points, bio and link, and a search.
+- **Chats** (when member chat is on).
+- **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
+- **Profile / My account**: bio, link and email settings, subscriptions and documents.
+
+Members can post (with one image up to 5 MB), comment, like and mention others with `@Name`. Other members see their first name and last initial, level and what they write, never their email.
+
+### Points and levels
+
+| Activity | Points |
+| --- | --- |
+| A post | 2 |
+| A comment | 1 |
+| A like on your post (not your own) | 1 |
+| A finished lesson | 1 |
+
+Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time points. Your team's posts and comments don't score. Deleting a post or unliking takes its points away. Courses can unlock for free at a level (see [Courses](/help/courses)).
+
+### Notifications and emails
+
+A bell in the portal shows new notifications from the last 30 days: comments on their post, replies under their lesson questions, team posts in their spaces, new events, assignment reviews and mentions. When someone comments on a member's post, the author also gets an email (at most one every 30 minutes, unless they turned reply emails off).
+
+## Moderation
+
+Moderators (and admins) can delete any post or comment in the Feed, on a post's page or in **Recent activity**, and **Remove image** from a post (the text stays). Members can delete their own posts and comments.
+
+## How it connects
+
+- **Payments**: products give the main community or a group; refunds and ended subscriptions can take access away. See [Payments](/help/payments).
+- **Courses**: each course has a group; finished lessons earn points. See [Courses](/help/courses).
+- **Automations** triggers "Community access granted" and "Community access removed"; steps **Give community access** and **Remove community access**; and a condition for "they're in a community". See [Automations](/help/automations).
+- **Library**: pick images for team posts. See [Library](/help/library).
+
+## Use it from AI apps (MCP)
+
+- `list_communities`: communities and course groups with member and post counts and their portal links.
+- `create_community`: create a group with its channels, optionally as a course's group, and publish it.
+- `update_community`: change a community's name, description, status, channels and course link.
+
+## Troubleshooting
+
+- **Members can't see a group**: set it to **Live** (not Draft). A course's group only shows once the course is published.
+- **"The main community can't be deleted. Set it to Draft to hide it from members."**
+- **"That course already has a group. Unlink it there first."** A course can have only one group.
+- **"The member can't post there any more (they left, or the channel is team only now). Decline it instead."**
+- **"No members to email yet (they need an email address and announcement emails switched on)."**
+- **"Pick a time in the future."** / **"Pick a time within the next year."** for scheduled posts.
+- **Members don't get event reminders**: they need an email address and announcement emails on in their profile, and the space must be live.
+- **A member says "You can't rejoin this group here."** Your team removed them; add them back by hand from the **Members** tab.
+- **Can my team read member chats?** No. Member chats are private between the two members.
