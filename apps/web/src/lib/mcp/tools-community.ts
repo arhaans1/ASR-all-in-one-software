@@ -36,6 +36,7 @@ import {
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
+import { emailPortalLink } from "@/lib/portal-link";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -290,16 +291,29 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "add_community_member",
-    "Add someone to a community by email (a contact is made if there's none; a removed member comes back). No email is sent: they sign in at the student portal. Admins and moderators.",
-    { ...subArg, community_id: z.uuid(), email: z.string().max(254), name: z.string().max(120).optional() },
-    async ({ sub_account_id, community_id, email, name }) => {
+    "Add someone to a community by email (a contact is made if there's none; a removed member comes back). By default they get an email from the account with a sign-in link to the student portal that works for 7 days (send_invite false to skip it). invite.status: sent, blocked (the community, or its course, is a draft: invite.reason says what to publish), no_access, invalid or failed. Admins and moderators.",
+    { ...subArg, community_id: z.uuid(), email: z.string().max(254), name: z.string().max(120).optional(), send_invite: z.boolean().default(true) },
+    async ({ sub_account_id, community_id, email, name, send_invite }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       const contactId = await ctx.as(async (tx) => {
         await community(tx, sub, community_id);
         return addMemberByEmail(tx, a.scope, community_id, { email, name });
       });
-      return { contactId, url: `${adminUrl(sub, community_id)}?tab=members` };
+      const invite = send_invite ? await emailPortalLink(ctx.as, sub, email, { communityId: community_id }, { invite: true, origin: ctx.origin }) : null;
+      return { contactId, invite, portalUrl: `${ctx.origin}/learn/${sub}`, url: `${adminUrl(sub, community_id)}?tab=members` };
+    },
+  );
+
+  tool(
+    "send_portal_link",
+    "Email a student or community member a fresh sign-in link to the student portal (works 24 hours), the same email the portal's sign-in form sends. Pass the course_id or community_id they belong to. status: sent, blocked (a draft: reason says what to publish), no_access (no active access in this account), invalid or failed. Ask the user before sending.",
+    { ...subArg, email: z.string().max(254), course_id: z.uuid().optional(), community_id: z.uuid().optional() },
+    async ({ sub_account_id, email, course_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (!course_id === !community_id) throw new UserFacingError("Pass either course_id or community_id.");
+      return emailPortalLink(ctx.as, sub, email, course_id ? { courseId: course_id } : { communityId: community_id! }, { invite: false, origin: ctx.origin });
     },
   );
 

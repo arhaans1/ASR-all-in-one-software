@@ -28,6 +28,13 @@ community and the courses, Skool-style. This page describes how it fits together
 - **Drafts**: a course's group opens with the course. While the course is a draft, its group doesn't
   show in the portal and doesn't count for signing in or for the main community.
 
+## Adding members
+
+Adding a member by email (Members tab, or MCP `add_community_member`) emails them a 7-day sign-in link to the portal
+unless "Send them a sign-in link" is unticked; **Send sign-in link** in the list (MCP `send_portal_link`) sends a
+fresh one. Nothing is sent while the community, or a group's course, is a draft. See docs/COURSES.md "Inviting
+students".
+
 ## Locked items
 
 `app.student_space(sub, contact)` returns the main community, every group and every course with

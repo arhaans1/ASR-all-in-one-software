@@ -9,6 +9,25 @@ Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
   access" step, or the team adding a student by email. Revoking it closes the course.
 - **Progress**: students mark lessons complete; the team sees each student's progress on the course's Students tab.
 
+## Inviting students
+
+Adding a student on the course's Students tab (or a member on a community's Members tab, or with the MCP tools
+`enroll_student` / `add_community_member`) emails them by default ("Send them a sign-in link"): "You now have access
+to <course>" from the account's own email (Settings → Email: built-in, mailbox or SMTP), with a link that signs them
+in to the portal and works for **7 days**, and the portal address to sign in again later. Each active student and member
+has **Send sign-in link** in the list (MCP `send_portal_link`), which sends the same 24-hour link as the portal's own
+sign-in form.
+
+- Nothing is sent while the course, the community, or a course's group's course is a **draft**: students can't sign in
+  to a draft (`app.student_has_access`), so the team sees why ("… is a draft. Publish it, then send them a sign-in
+  link") instead of a link that wouldn't work. The Add form shows the same warning.
+- The team side reads the course or community as the person (RLS, `portalTarget`), then sends the link the same way the
+  sign-in form does (`sendStudentLink` with `withService`: `app.student_lookup`, `app.queue_system_email`), so the
+  email shows in the contact's conversation. The result (sent, no access, invalid email, failed) is shown to the team;
+  the public sign-in form still shows one message whatever happened.
+- Code: `sendStudentLink` / `portalTarget` / `portalLinkMessage` in `packages/core/src/courses.ts`,
+  `apps/web/src/lib/portal-link.ts` (`emailPortalLink`).
+
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.
 

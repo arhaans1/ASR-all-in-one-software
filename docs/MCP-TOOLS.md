@@ -83,7 +83,8 @@ Admin-only, with the Courses or Community module (the same as the course builder
 | `create_course` | `title` and any of the course settings below, in one call. A course with the same title (any case) is updated instead (`created: false`). |
 | `update_course` | `course_id` and only what changes. |
 | `duplicate_course` | `course_id`: a draft copy with every module and lesson (docs/DUPLICATE.md), returned like `create_course`. |
-| `list_courses`, `get_course`, `enroll_student` | Unchanged. |
+| `list_courses`, `get_course` | Unchanged. |
+| `enroll_student` | Also emails the student a 7-day sign-in link to the portal unless `send_invite` is false; returns `invite` (status and reason, as for `add_community_member`). |
 | `create_community` | `name`, `description`, `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
 | `update_community` | `community_id` and only what changes. |
 | `list_communities` | Communities and course groups with counts and portal links. |
@@ -153,7 +154,8 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
 | `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
 | `list_community_members` | Members (newest first, up to 1,000): name, email, status, how they joined, posts; optional `status` and `query`. |
-| `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back). No email is sent. |
+| `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back) and, unless `send_invite` is false, emails a 7-day sign-in link to the portal. `invite.status`: sent, blocked (a draft; `invite.reason`), no_access, invalid or failed. |
+| `send_portal_link` | `email` and `course_id` or `community_id`: emails a fresh 24-hour sign-in link to the student portal (the portal sign-in form's email). |
 | `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |
 | `get_community_post` | A post with its comments. |
 | `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |

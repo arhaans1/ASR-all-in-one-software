@@ -63,6 +63,7 @@ import {
   removeSubAccountMember,
 } from "@asr/core";
 import { z } from "zod";
+import { emailPortalLink } from "@/lib/portal-link";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import { adAccountArg } from "./tools-meta-ads";
@@ -84,10 +85,11 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     });
   }, { readOnly: true });
 
-  tool("enroll_student", "Give someone access to a course by email (creates the contact if needed).", { ...subArg, course_id: z.uuid(), email: z.email(), name: z.string().max(120).optional() }, async ({ sub_account_id, course_id, email, name }) => {
+  tool("enroll_student", "Give someone access to a course by email (creates the contact if needed). By default they get an email from the account with a sign-in link to the student portal that works for 7 days (send_invite false to skip it). invite.status: sent, blocked (the course is a draft: invite.reason says to publish it), no_access, invalid or failed. send_portal_link sends a fresh link later.", { ...subArg, course_id: z.uuid(), email: z.email(), name: z.string().max(120).optional(), send_invite: z.boolean().default(true) }, async ({ sub_account_id, course_id, email, name, send_invite }) => {
     const a = await ctx.account(sub_account_id);
     await ctx.as((tx) => enrollByEmail(tx, a.scope, course_id, { email, name }));
-    return { ok: true, portalUrl: `${ctx.origin}/learn/${a.scope.subAccountId}` };
+    const invite = send_invite ? await emailPortalLink(ctx.as, a.scope.subAccountId, email, { courseId: course_id }, { invite: true, origin: ctx.origin }) : null;
+    return { ok: true, invite, portalUrl: `${ctx.origin}/learn/${a.scope.subAccountId}` };
   });
 
   // ── Webinars ──
