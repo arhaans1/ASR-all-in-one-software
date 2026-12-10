@@ -3520,28 +3520,14 @@
       "idx": 502,
       "version": "7",
       "when": 1796742097151,
-      "tag": "0862_paypal_gateway",
+      "tag": "0862_failed_payment_pause",
       "breakpoints": true
     },
     {
       "idx": 503,
       "version": "7",
       "when": 1796742157151,
-      "tag": "0863_paypal_gateway_fns",
-      "breakpoints": true
-    },
-    {
-      "idx": 504,
-      "version": "7",
-      "when": 1796742217151,
-      "tag": "0864_failed_payment_pause",
-      "breakpoints": true
-    },
-    {
-      "idx": 505,
-      "version": "7",
-      "when": 1796742277151,
-      "tag": "0865_failed_payment_pause_fns",
+      "tag": "0863_failed_payment_pause_fns",
       "breakpoints": true
     }
   ]
