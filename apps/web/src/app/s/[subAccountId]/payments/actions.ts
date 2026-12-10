@@ -22,6 +22,8 @@ import {
   setProductOffers,
   setProductGst,
   setProductSalesRole,
+  setPaymentOptions,
+  setProductQuantity,
   setProductStock,
   setProductPlanGroup,
   setProductStatus,
@@ -267,9 +269,25 @@ export async function setProductSalesRoleAction(subAccountId: string, productId:
 export async function setProductStockAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
-    await asUser((tx) => setProductStock(tx, subAccountId, productId, { stockLimit: formText(form, "stockLimit"), showStockLeft: form.get("showStockLeft") === "on" }));
+    await asUser(async (tx) => {
+      await setProductStock(tx, subAccountId, productId, { stockLimit: formText(form, "stockLimit"), showStockLeft: form.get("showStockLeft") === "on" });
+      if (form.has("quantityMax")) await setProductQuantity(tx, subAccountId, productId, formText(form, "quantityMax"));
+    });
     revalidatePath(path(subAccountId));
     return { message: "Saved." };
+  });
+}
+
+export async function setPaymentOptionsAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    const options = [1, 2, 3]
+      .map((n) => ({ productId: formText(form, `option${n}`), label: formText(form, `label${n}`) }))
+      .filter((o) => o.productId);
+    const raw = options.length ? { label: formText(form, "label"), options } : null;
+    await asUser((tx) => setPaymentOptions(tx, subAccountId, productId, raw));
+    revalidatePath(path(subAccountId));
+    return { message: options.length ? "Payment options saved." : "Payment options removed." };
   });
 }
 

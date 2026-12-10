@@ -182,7 +182,9 @@ connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e
 client account on it; only in the agency's own account, by people who manage client plans; null makes it a normal
 product), `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `stock_limit` (how many can
 be sold in all, e.g. seats; null is unlimited; then the checkout shows Sold out), `show_stock_left` ("Only N left" on the
-checkout), `status` (archived stops new sales).
+checkout),
+`quantity_max` (one-time products: buyers pick 1 to N, 2-100, on the checkout; `list_orders` rows carry `quantity`),
+`status` (archived stops new sales).
 
 To sell on a funnel page itself, add an **Order form** section (`{"type": "checkout", "heading": …, "subheading": …,
 "productId": "<id from list_products>"}`) with `update_page` or `update_section`; `list_section_types` describes it.
@@ -203,6 +205,16 @@ removes it. The database checks each offered product is one of the account's, in
 - `downsell`: `{ product_id, headline, description }`, shown when the buyer says no to the upsell; needs an upsell.
 
 Replies carry `orderBump`, `upsell` and `downsell` (`productId`, `headline`, `description`, or null).
+
+### Payment options
+
+Let buyers choose how to pay on one checkout ("Pay in full" or "3 monthly payments"): each choice is another product of
+the account in the same currency (make the instalment or subscription product first). See PAYMENTS.md "Payment options".
+
+| Tool | What it does |
+|---|---|
+| `set_payment_options` | Admins. `product_id`, `label` (this product's own choice, optional), `options`: up to 3 `{ product_id, label? }` in order. An empty list removes them. Returns what's saved and the choices as buyers see them. |
+| `get_payment_options` | `product_id`: what's saved and the choices with their prices and checkout links (`/pay/<choice>?from=<main>` keeps the list). |
 
 ### Coupons
 

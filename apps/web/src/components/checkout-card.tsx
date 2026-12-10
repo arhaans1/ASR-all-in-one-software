@@ -15,7 +15,10 @@ const UNAVAILABLE: Record<NonNullable<PublicProduct["unavailable"]>, string> = {
  * The checkout card: product, price (GST, trial, instalments) and the buyer form. Used by the public
  * /pay page and by the member portal's buy page (signed-in member, comes back to the portal).
  */
-export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCountry, handoff }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; look?: CheckoutLook | null; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill }) {
+/** A payment option on the checkout (docs/PAYMENTS.md "Payment options"): each opens that product's own checkout. */
+export type CheckoutChoiceLink = { productId: string; label: string; price: string; current: boolean; href: string };
+
+export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCountry, handoff, choices = [] }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; look?: CheckoutLook | null; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[] }) {
   return (
     <main className="min-h-screen bg-[var(--ck-bg,#f6f6f8)] px-4 py-10 text-[var(--ck-text,#0b0b10)] sm:py-16" style={look?.style}>
       {look?.fontHrefs.map((href) => <link key={href} rel="stylesheet" href={href} precedence="default" />)}
@@ -24,7 +27,7 @@ export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCo
           ← Back
         </a>
       ) : null}
-      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} color={look?.color} phoneCountry={phoneCountry} handoff={handoff} />
+      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} color={look?.color} phoneCountry={phoneCountry} handoff={handoff} choices={choices} />
     </main>
   );
 }
@@ -33,7 +36,7 @@ export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCo
  * The white checkout card on its own: the /pay page's, and the "Order form" page section's (`embedded`: a smaller
  * product heading, as the page around it has its own).
  */
-export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false, color: themeColor, phoneCountry, handoff }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean; color?: string; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill }) {
+export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false, color: themeColor, phoneCountry, handoff, choices = [] }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean; color?: string; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[] }) {
   // A funnel's checkout takes the funnel page's brand colour (lib/checkout-look.ts); otherwise the account's.
   const color = themeColor ?? (p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5");
   const price = priceLabel(p.amount, p.currency, p.billing);
@@ -65,6 +68,27 @@ export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = f
         {embedded ? null : <p className="text-sm text-[var(--ck-muted,rgb(0_0_0/0.5))]">{p.businessName}</p>}
         <Title className={embedded ? "text-xl font-bold tracking-tight" : "mt-1 text-2xl font-bold tracking-tight text-[var(--ck-heading,inherit)] [font-family:var(--ck-heading-font,inherit)]"}>{p.name}</Title>
         {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-[var(--ck-muted,rgb(0_0_0/0.7))]">{p.description}</p> : null}
+        {choices.length > 1 ? (
+          <nav data-payment-options aria-label="How to pay" className="mt-5 grid gap-2">
+            {choices.map((c) => (
+              <a
+                key={c.productId}
+                href={c.href}
+                aria-current={c.current ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-left ring-1 transition ${c.current ? "bg-black/[0.03] ring-2" : "ring-black/10 hover:ring-black/30"}`}
+                style={c.current ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}
+              >
+                <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-full ring-1 ring-black/30">
+                  {c.current ? <span className="size-2 rounded-full" style={{ background: color }} /> : null}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold">{c.label}</span>
+                  <span className="block text-sm text-[var(--ck-muted,rgb(0_0_0/0.6))]">{c.price}</span>
+                </span>
+              </a>
+            ))}
+          </nav>
+        ) : null}
         {p.billing.billing === "subscription" && p.trialDays > 0 ? (
           <p className="mt-4 inline-block rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{p.trialDays}-day free trial</p>
         ) : null}
@@ -94,6 +118,7 @@ export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = f
               recurringNote={recurring?.note}
               back={back}
               prefill={prefill}
+              quantityMax={p.stock ? Math.min(p.quantityMax ?? 1, Math.max(p.stock.left, 1)) : p.quantityMax}
               phoneRequired={p.phoneRequired}
               phoneCountry={phoneCountry}
               handoff={handoff}

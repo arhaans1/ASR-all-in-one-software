@@ -36,6 +36,7 @@ import { paidVslTools } from "./tools-paid-vsl";
 import { goalTools } from "./tools-goals";
 import { reputationTools } from "./tools-reputation";
 import { pipelineTools } from "./tools-pipelines";
+import { paymentOptionTools } from "./tools-payment-options";
 import { productTools } from "./tools-products";
 import { paymentManageTools } from "./tools-payments-manage";
 import { trackingTools } from "./tools-tracking";
@@ -107,6 +108,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   webinarManageTools(tool, ctx);
   lmsTools(tool, ctx);
   productTools(tool, ctx);
+  paymentOptionTools(tool, ctx);
   paymentManageTools(tool, ctx);
   trackingTools(tool, ctx);
   paymentGatewayTools(tool, ctx);

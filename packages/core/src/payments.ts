@@ -6,7 +6,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 import { storedPhone } from "./phone";
 import { productHasOffers } from "./offers";
 import { safeHref } from "./page-schema";
@@ -224,6 +224,9 @@ export async function alignFunnelProductGateways(tx: UserTx, subAccountId: strin
 const emptyNull = (v: unknown) => (v === "" || v === null || v === undefined ? null : v);
 const planGroupField = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(60, "At most 60 characters").nullable());
 
+/** Quantity at checkout (docs/PAYMENTS.md "Quantity"): the most a buyer can choose, 2 to 100 (null: always 1). */
+export const quantityMaxField = z.preprocess(emptyNull, z.coerce.number().int("Use a whole number").min(2, "At least 2").max(100, "At most 100").nullable());
+
 export const productInput = z
   .object({
   name: z.string().trim().min(1, "Name the product").max(200),
@@ -263,9 +266,12 @@ export const productInput = z
   stockLimit: z.preprocess(emptyNull, z.coerce.number().int("Use a whole number").min(1, "At least 1").max(1_000_000, "At most 1,000,000").nullable()).optional(),
   /** Show "Only N left" on the checkout page (undefined = leave as is). */
   showStockLeft: z.boolean().optional(),
+  /** Buyers choose how many, up to this (one-time products; null: always 1; undefined = leave as is). */
+  quantityMax: quantityMaxField.optional(),
 })
   .superRefine((d, ctx) => {
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
+    if (d.quantityMax && d.billing && d.billing !== "one_time") ctx.addIssue({ code: "custom", path: ["quantityMax"], message: "Buyers choose a quantity on one-time products only" });
     if (INR_ONLY_GATEWAYS.includes(d.provider) && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["currency"], message: `${PAYMENT_PROVIDERS[d.provider]} takes INR prices only` });
     if (!d.billing || d.billing === "one_time") return;
     if (!isRecurringProvider(d.provider)) {
@@ -287,6 +293,7 @@ function billingRow(d: z.infer<typeof productInput>) {
     instalmentCount: d.billing === "instalments" ? (d.instalmentCount ?? null) : null,
     ...(d.endRevokesAccess !== undefined ? { endRevokesAccess: d.endRevokesAccess } : {}),
     trialDays: d.billing === "subscription" ? (d.trialDays ?? null) : null,
+    ...(recurring ? { quantityMax: null } : {}),
     ...(d.planGroup !== undefined || d.billing !== "subscription" ? { planGroup: d.billing === "subscription" ? (d.planGroup ?? null) : null } : {}),
   };
 }
@@ -310,6 +317,7 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   ...(d.salesRole !== undefined ? { salesRole: d.salesRole } : {}),
   ...(d.stockLimit !== undefined ? { stockLimit: d.stockLimit } : {}),
   ...(d.showStockLeft !== undefined ? { showStockLeft: d.showStockLeft } : {}),
+  ...(d.quantityMax !== undefined && d.billing !== "subscription" && d.billing !== "instalments" ? { quantityMax: d.quantityMax } : {}),
 });
 
 /** Most products offered in the email designer's Product block. */
@@ -360,7 +368,9 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       salesRole: products.salesRole,
       stockLimit: products.stockLimit,
       showStockLeft: products.showStockLeft,
+      quantityMax: products.quantityMax,
       stockSold: sql<number | null>`stock.sold`,
+      paymentOptions: products.paymentOptions,
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
@@ -496,6 +506,24 @@ export async function setProductStock(tx: UserTx, subAccountId: string, productI
       .returning({ id: products.id });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
+  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+}
+
+/** Quantity at checkout (docs/PAYMENTS.md "Quantity"): the most a buyer can choose (null: always 1). One-time products; admins only. */
+export async function setProductQuantity(tx: UserTx, subAccountId: string, productId: string, raw: unknown) {
+  const quantityMax = quantityMaxField.parse(raw);
+  let rows: { id: string }[];
+  try {
+    rows = await tx
+      .update(products)
+      .set({ quantityMax })
+      .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
+      .returning({ id: products.id });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (hasPgCode(error, "23514")) throw new UserFacingError("Buyers choose a quantity on one-time products only.");
     throw error;
   }
   if (!rows.length) throw new UserFacingError("Only admins can change products.");
@@ -726,6 +754,8 @@ export type PublicProduct = {
   trialDays: number;
   /** Limited stock (null: no limit). */
   stock: { limit: number; left: number; soldOut: boolean; showLeft: boolean } | null;
+  /** Buyers choose how many, up to this (docs/PAYMENTS.md "Quantity"; null: always 1). */
+  quantityMax: number | null;
   /** The gateway needs the buyer's phone (PayU, Cashfree). */
   phoneRequired: boolean;
 };
@@ -802,6 +832,7 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
     r.status !== "active" ? "inactive" : !r.encrypted_secret ? "no_gateway" : recurring && !(b.has_webhook_secret && isRecurringProvider(r.provider)) ? "no_webhook" : null;
   return {
     stock,
+    quantityMax: recurring ? null : await productQuantityMax(tx, productId),
     // Recurring products are one product per charge, at its own price.
     bump: !recurring && x?.bump_product_id ? { productId: x.bump_product_id, name: x.bump_name!, amount: x.bump_amount!, headline: x.bump_headline, description: x.bump_description } : null,
     hasCoupons: !recurring && !!x?.has_coupons,
@@ -850,8 +881,16 @@ export const checkoutInput = z.object({
   phone: z.string().trim().max(40).refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a valid phone number").transform(storedPhone),
 });
 
+/** The most a buyer can choose on this product's checkout (null: always 1; withService). */
+export async function productQuantityMax(tx: UserTx, productId: string): Promise<number | null> {
+  const [r] = await tx.execute<{ n: number | null }>(sql`select app.product_quantity_max(${productId}) as n`);
+  return r?.n ?? null;
+}
+
 export const quoteInput = z.object({
   bump: z.boolean().default(false),
+  /** How many of the main product (docs/PAYMENTS.md "Quantity"); the database checks it against the product. */
+  quantity: z.coerce.number().int().min(1).max(100).catch(1).default(1),
   coupon: z.string().trim().max(30).default(""),
 });
 
@@ -865,6 +904,8 @@ export type CheckoutQuote = {
   couponError: string | null;
   /** GST added on top of exclusive prices (already inside `amount`). */
   tax: number;
+  /** How many of the main product the price is for. */
+  quantity: number;
 };
 
 type QuoteRow = { subtotal: number; bump_product_id: string | null; bump_amount: number; discount: number; amount: number; currency: string; coupon_id: string | null; coupon_code: string | null; coupon_error: string | null };
@@ -876,7 +917,9 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
   // price_checkout raises for a product that isn't on sale, which would end the transaction.
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active") return null;
-  const [q] = await tx.execute<QuoteRow>(sql`select * from app.price_checkout(${productId}, ${d.bump}, ${d.coupon || null})`);
+  // A quantity above what the product allows would make price_checkout raise: priced at the most allowed instead.
+  const quantity = d.quantity > 1 ? Math.min(d.quantity, (await productQuantityMax(tx, productId)) ?? 1) : 1;
+  const [q] = await tx.execute<QuoteRow>(sql`select * from app.price_checkout(${productId}, ${d.bump}, ${d.coupon || null}, ${quantity})`);
   if (!q) return null;
   return {
     subtotal: q.subtotal,
@@ -887,6 +930,7 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
     couponCode: q.coupon_code,
     couponError: q.coupon_error,
     tax: q.amount - (q.subtotal - q.discount),
+    quantity,
   };
 }
 
@@ -894,7 +938,7 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
 export async function startCheckout(
   tx: UserTx,
   productId: string,
-  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues; cancelUrl?: string; handoff?: CheckoutHandoff | null },
+  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; quantity?: unknown; back?: string; tracking?: TrackingValues; cancelUrl?: string; handoff?: CheckoutHandoff | null },
   origin: string,
   f: typeof fetch = fetch,
 ) {
@@ -905,10 +949,14 @@ export async function startCheckout(
   const link = async (orderId: string) => {
     if (linkTo) await tx.execute(sql`select app.checkout_link_contact(${orderId}::uuid, ${linkTo}::uuid)`);
   };
-  const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "" });
+  const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "", quantity: input.quantity ?? 1 });
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
-  if ((await productStock(tx, productId))?.soldOut) throw new UserFacingError("Sorry, this is sold out.");
+  const stock = await productStock(tx, productId);
+  if (stock?.soldOut) throw new UserFacingError("Sorry, this is sold out.");
+  // Quantity (docs/PAYMENTS.md "Quantity"): within what the product allows and what's left.
+  if (extras.quantity > ((await productQuantityMax(tx, productId)) ?? 1)) throw new UserFacingError("That quantity isn't available.");
+  if (stock && extras.quantity > stock.left) throw new UserFacingError(`Sorry, only ${stock.left} left.`);
   // Bought from the member portal: come back there (access is granted when the payment is confirmed).
   const back = portalReturnPath(input.back, r.sub_account_id);
   const backQuery = back ? `&back=${encodeURIComponent(back)}` : "";
@@ -925,7 +973,8 @@ export async function startCheckout(
     const [x] = await tx.execute<{ bump_name: string | null }>(sql`select bump_name from app.get_checkout_extras(${productId})`);
     bumpName = x?.bump_name ?? null;
   }
-  const productName = bumpName ? `${r.name} + ${bumpName}`.slice(0, 250) : r.name;
+  const mainName = extras.quantity > 1 ? `${extras.quantity} × ${r.name}` : r.name;
+  const productName = bumpName ? `${mainName} + ${bumpName}`.slice(0, 250) : mainName.slice(0, 250);
   const description = [r.description, quote.couponCode ? `Coupon ${quote.couponCode}: ${formatMoney(quote.discount, quote.currency)} off` : null].filter(Boolean).join(" · ") || null;
   const orderId = randomUUID();
   const ret = `${origin}/pay/return?order=${orderId}${backQuery}`;
@@ -933,7 +982,7 @@ export async function startCheckout(
   if (quote.amount === 0) {
     await guardedOrder(() =>
       tx.execute(
-        sql`select app.create_checkout_order(${orderId}, ${productId}, ${`free_${orderId}`}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${0})`,
+        sql`select app.create_checkout_order(${orderId}, ${productId}, ${`free_${orderId}`}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${0}, ${extras.quantity})`,
       ),
     );
     await link(orderId);
@@ -970,7 +1019,7 @@ export async function startCheckout(
   }
   await guardedOrder(() =>
     tx.execute(
-      sql`select app.create_checkout_order(${orderId}, ${productId}, ${result.providerRef}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${quote.amount})`,
+      sql`select app.create_checkout_order(${orderId}, ${productId}, ${result.providerRef}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${quote.amount}, ${extras.quantity})`,
     ),
   );
   await link(orderId);

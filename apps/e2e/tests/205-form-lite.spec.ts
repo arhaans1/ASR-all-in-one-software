@@ -26,11 +26,11 @@ test("pop-up forms load the light form: small, fast, and they still submit", asy
   try {
     // Nothing loads while the page itself loads; a click opens the form even before it was preloaded.
     const visitor = await browser.newPage({ viewport: { width: 390, height: 800 } });
-    const fromFrame: { url: string; bytes: number }[] = [];
-    visitor.on("requestfinished", async (r) => {
+    // Recorded as each request finishes (sizes come later), so a check right after the form shows can't miss one.
+    const pending: Promise<{ url: string; bytes: number }>[] = [];
+    visitor.on("requestfinished", (r) => {
       if (r.frame() === visitor.mainFrame() || !r.url().startsWith(baseURL!)) return;
-      const sizes = await r.sizes().catch(() => null);
-      fromFrame.push({ url: r.url(), bytes: sizes ? sizes.responseBodySize + sizes.responseHeadersSize : 0 });
+      pending.push(r.sizes().then((s) => ({ url: r.url(), bytes: s.responseBodySize + s.responseHeadersSize }), () => ({ url: r.url(), bytes: 0 })));
     });
     await visitor.goto(`http://127.0.0.1:${port}/`);
     await expect(visitor.locator("iframe")).toHaveCount(0);
@@ -42,9 +42,11 @@ test("pop-up forms load the light form: small, fast, and they still submit", asy
     expect(cold).toBeLessThan(3000);
 
     // No Next.js chunks in the frame: the HTML and the light script. The phone data waits for the phone field.
+    let fromFrame: { url: string; bytes: number }[] = [];
+    const seen = async () => (fromFrame = await Promise.all(pending));
+    await expect.poll(async () => (await seen()).filter((r) => /\/_asr\/form-lite\.[0-9a-f]{12}\.js$/.test(r.url)).length).toBe(1);
     expect(fromFrame.some((r) => r.url.includes("/_next/"))).toBe(false);
     expect(fromFrame.some((r) => r.url.includes("/_asr/phone-meta."))).toBe(false);
-    expect(fromFrame.filter((r) => /\/_asr\/form-lite\.[0-9a-f]{12}\.js$/.test(r.url))).toHaveLength(1);
     const scripts = fromFrame.filter((r) => r.url.endsWith(".js")).reduce((n, r) => n + r.bytes, 0);
     expect(scripts).toBeLessThan(60 * 1024);
 
@@ -53,7 +55,7 @@ test("pop-up forms load the light form: small, fast, and they still submit", asy
     await expect(frame.getByText("+91").first()).toBeVisible();
     await frame.getByRole("textbox", { name: "Name*" }).fill("Asha Rao");
     await frame.getByRole("textbox", { name: "WhatsApp number*" }).fill("98450 12345");
-    await expect.poll(() => fromFrame.some((r) => r.url.includes("/_asr/phone-meta."))).toBe(true);
+    await expect.poll(async () => (await seen()).some((r) => r.url.includes("/_asr/phone-meta."))).toBe(true);
     await frame.getByRole("textbox", { name: "Email*" }).fill(email);
     await frame.getByRole("checkbox").check();
     await frame.getByRole("button", { name: "Send it to me" }).click();
