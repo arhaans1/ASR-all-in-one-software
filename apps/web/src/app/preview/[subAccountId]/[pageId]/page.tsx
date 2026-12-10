@@ -1,4 +1,4 @@
-import { getPage, previewPage, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
+import { getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -46,7 +46,7 @@ export default async function PagePreview({ params, searchParams }: { params: Pa
           Back to editor
         </Link>
       </div>
-      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} />
+      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={SAMPLE_ORDER} />
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>
   );

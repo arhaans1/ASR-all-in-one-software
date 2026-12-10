@@ -163,6 +163,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Page fonts | Typography: Google fonts for headings and text | **Google fonts** in the page editor: any Google font for headings and for text, buttons and matching forms; Modern / Classic when empty; MCP `set_page_fonts` (docs/FUNNELS.md "Page fonts") |
 | Funnel look | Funnel-wide colours and fonts | **Funnel look** on the funnel Overview: brand colour, light/dark and Google fonts applied to every section page at once; MCP `set_funnel_look` (docs/FUNNELS.md "Funnel look") |
 | Tabs, image slider and divider | Tabs, image carousel/slider and divider elements | Tabs section (up to 6, keyboard friendly; the AI builder can write it), Image slider section (arrows, dots, optional autoplay that pauses on hover) and Divider / space section (line, dots or space; three sizes) (docs/FUNNELS.md "Tabs, image slider and dividers") |
+| Order confirmation | Order confirmation element on thank-you pages (products, bump, upsells, total) | Same: "Order confirmation" page section with the product, order bump, upsells and downsells, coupon, GST and total of the order just paid (subscriptions: how it renews); greets by first name; a sample in the editor, nothing for visitors who didn't pay (docs/FUNNELS.md "Order confirmation") |
 
 ## Everyday tools
 

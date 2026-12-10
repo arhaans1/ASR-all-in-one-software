@@ -14,9 +14,10 @@ const GEIST = "https://fonts.googleapis.com/css2?family=Geist:wght@100..900";
 
 /**
  * Pages built from sections can be light (docs/FUNNELS.md "Speed"): all of them except those with an "Order form"
- * section, whose checkout is rendered by the Next.js app on the server.
+ * section, whose checkout is rendered by the Next.js app on the server, or an "Order confirmation" section, which
+ * reads the buyer's order on the server.
  */
-export const isLightPage = (content: { html?: string; sections: { type: string }[] }) => !pageLiteOff() && !content.html && !content.sections.some((s) => s.type === "checkout");
+export const isLightPage = (content: { html?: string; sections: { type: string }[] }) => !pageLiteOff() && !content.html && !content.sections.some((s) => s.type === "checkout" || s.type === "orderConfirmation");
 
 /** PAGE_LITE=off: every built page is rendered by the Next.js app again (a switch if a light page misbehaves). */
 export const pageLiteOff = () => process.env.PAGE_LITE === "off";
