@@ -1,4 +1,5 @@
 import { withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -20,6 +21,7 @@ import {
   libraryResponsesFolder,
   libraryTemplateInput,
   listLibraryFiles,
+  listLibraryFilesPage,
   listLibraryFolders,
   moveLibraryFiles,
   moveTargets,
@@ -246,5 +248,29 @@ describe("Library: folders and files", () => {
     await as((tx) => renameLibraryFile(tx, sub, id, " Guide v2 "));
     expect(await as((tx) => listLibraryFiles(tx, sub, { folderId: strategy.id }))).toEqual([expect.objectContaining({ id, name: "Guide v2" })]);
     await expect(as((tx) => moveLibraryFiles(tx, sub, [crypto.randomUUID()], null))).rejects.toThrow("couldn't be moved");
+  });
+
+  it("pages a folder's files newest first, with no file skipped or repeated when several share the same moment", async () => {
+    const folder = await as((tx) => createLibraryFolder(tx, scope(), { parentId: null, name: "Paged" }));
+    // Seven files: three at the same microsecond, the rest a microsecond apart (JavaScript dates only keep milliseconds).
+    await t.admin.execute(sql`
+      insert into media_assets (agency_id, sub_account_id, folder, folder_id, bucket, name, path, mime, size_bytes, created_by, created_at)
+      select ${agencyId}, ${sub}, 'other', ${folder.id}, 'library', 'File ' || g, ${sub} || '/docs/' || gen_random_uuid() || '.pdf', 'application/pdf', 100, ${owner},
+        '2026-12-01 10:00:00.000001+00'::timestamptz + (greatest(g - 3, 0) || ' microseconds')::interval
+      from generate_series(1, 7) g`);
+    const seen: string[] = [];
+    let before: string | null = null;
+    let pages = 0;
+    do {
+      const page: Awaited<ReturnType<typeof listLibraryFilesPage>> = await as((tx) => listLibraryFilesPage(tx, sub, { folderId: folder.id, before, limit: 2 }));
+      seen.push(...page.files.map((f) => f.name));
+      before = page.next;
+      pages++;
+    } while (before && pages < 10);
+    expect(pages).toBe(4);
+    expect(new Set(seen).size).toBe(7);
+    expect(seen.slice(0, 4)).toEqual(["File 7", "File 6", "File 5", "File 4"]);
+    expect(await as((tx) => listLibraryFiles(tx, sub, { folderId: folder.id }))).toHaveLength(7);
+    await expect(as((tx) => listLibraryFilesPage(tx, sub, { folderId: folder.id, before: "nonsense" }))).rejects.toThrow("That page of files doesn't exist.");
   });
 });

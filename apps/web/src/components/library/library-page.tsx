@@ -1,14 +1,16 @@
 import "server-only";
-import { childFolders, countUnfiled, getIntakeOverview, libraryResponsesFolder, listLibraryFiles, listLibraryFolders } from "@asr/core";
+import { countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, type LibrarySearch, type LibraryView } from "@asr/core";
+import type { UserTx } from "@asr/db";
 import Link from "next/link";
 import { IntakeAnswerSections } from "@/components/projects/intake-overview";
 import { Card, CardBody } from "@/components/ui";
 import { dashboardTabs } from "@/lib/dashboard-tabs";
 import { asUser, type SubAccountContext } from "@/lib/session";
-import { LibraryBrowser, type LibraryView } from "./library-browser";
+import { LibraryBrowser } from "./library-browser";
 
-export type LibrarySearch = { f?: string; archived?: string; responses?: string };
+export type { LibrarySearch };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 
 /**
@@ -19,22 +21,28 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
   const sub = ctx.subAccount.id;
   const agency = AGENCY_LEVELS.includes(ctx.level);
   const answers = dashboardTabs(ctx).includes("onboarding");
-  // One transaction for the folders and the files shown (the files depend on which folder is open).
-  const { folders, unfiled, responsesTabId, view, files } = await asUser(async (tx) => {
-    const [folders, unfiled, responsesTabId] = await Promise.all([listLibraryFolders(tx, sub), countUnfiled(tx, sub), answers ? libraryResponsesFolder(tx, sub) : null]);
-    const visibleTabs = childFolders(folders, null).filter((f) => agency || !f.hidden);
-    let view: LibraryView;
-    if (search.archived === "1") view = { kind: "archived" };
-    else if (search.responses === "1" && responsesTabId) view = { kind: "responses" };
-    else if (search.f === "unfiled") view = { kind: "unfiled" };
-    else if (search.f && folders.some((f) => f.id === search.f)) view = { kind: "folder", id: search.f };
-    else view = visibleTabs[0] ? { kind: "folder", id: visibleTabs[0].id } : { kind: "unfiled" };
-    const files = view.kind === "responses" ? [] : await listLibraryFiles(tx, sub, { folderId: view.kind === "folder" ? view.id : null, archived: view.kind === "archived" });
-    return { folders, unfiled, responsesTabId, view, files };
+  // One transaction (each costs round trips to the database). The files of the folder the address names load with the
+  // folders; only an address without one (the first tab) or naming a folder that's gone needs another read.
+  const guess: LibraryView | null = search.archived === "1" ? { kind: "archived" } : search.f === "unfiled" ? { kind: "unfiled" } : search.f && UUID.test(search.f) ? { kind: "folder", id: search.f } : null;
+  const filesOf = (tx: UserTx, v: LibraryView) =>
+    v.kind === "responses" ? null : listLibraryFilesPage(tx, sub, { folderId: v.kind === "folder" ? v.id : null, archived: v.kind === "archived" });
+  const { folders, unfiled, responsesTabId, view, page, intake } = await asUser(async (tx) => {
+    // One by one: statements of one transaction share a connection, and sent together they're slower behind the
+    // pooler (packages/core/src/one-by-one.ts).
+    const [folders, unfiled, responsesTabId, guessed] = await oneByOne(
+      () => listLibraryFolders(tx, sub),
+      () => countUnfiled(tx, sub),
+      () => (answers ? libraryResponsesFolder(tx, sub) : null),
+      () => (guess && search.responses !== "1" ? filesOf(tx, guess) : null),
+    );
+    const view = libraryView(search, folders, { agency, responsesTabId });
+    const page = guess && guessed && libraryViewKey(guess) === libraryViewKey(view) ? guessed : await filesOf(tx, view);
+    const intake = view.kind === "responses" ? await getIntakeOverview(tx, sub) : null;
+    return { folders, unfiled, responsesTabId, view, page, intake };
   });
+
   let responses = null;
-  if (view.kind === "responses") {
-    const intake = await asUser((tx) => getIntakeOverview(tx, sub));
+  if (intake) {
     responses = (
       <div className="max-w-4xl space-y-6">
         <p className="text-sm text-muted">
@@ -55,7 +63,7 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
     );
   }
   return (
-    <LibraryBrowser key={JSON.stringify(view)} subAccountId={sub} base={base} folders={folders} view={view} files={files} unfiled={unfiled} agency={agency} responsesTabId={responsesTabId}>
+    <LibraryBrowser subAccountId={sub} base={base} folders={folders} view={view} page={page ?? { files: [], next: null }} unfiled={unfiled} agency={agency} responsesTabId={responsesTabId}>
       {responses}
     </LibraryBrowser>
   );
