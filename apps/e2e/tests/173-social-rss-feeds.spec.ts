@@ -49,8 +49,8 @@ test("social planner: RSS feeds list their items and posts; private addresses ar
   await expect(page.getByText("It will be read within a minute.")).toBeVisible();
   await card.getByRole("button", { name: "Turn off" }).click();
   await expect(card.getByText("Off", { exact: true })).toBeVisible();
-  page.once("dialog", (d) => d.accept());
   await card.getByRole("button", { name: "Remove feed" }).click();
+  await page.getByRole("dialog", { name: "Remove this feed?" }).getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText("No feeds yet")).toBeVisible();
   const [post] = await db`select count(*)::int as n from social_posts where sub_account_id = ${subAccountId}`;
   expect(post!.n).toBe(1);

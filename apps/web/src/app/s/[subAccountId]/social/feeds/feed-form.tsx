@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
+import { ConfirmButton } from "@/components/confirm-button";
 import { saveSocialFeedAction, socialFeedAction } from "../actions";
 
 type Account = { id: string; name: string; platform: string };
@@ -125,7 +126,6 @@ export function FeedButtons({ subAccountId, feedId, active }: { subAccountId: st
   const [busy, start] = useTransition();
   const run = (what: "check" | "on" | "off" | "delete", ok: string) =>
     start(async () => {
-      if (what === "delete" && !window.confirm("Remove this feed? Posts it already made stay in the planner.")) return;
       const r = await socialFeedAction(subAccountId, feedId, what);
       if (!r.ok) return void toast.error(r.error);
       toast.success(ok);
@@ -141,9 +141,9 @@ export function FeedButtons({ subAccountId, feedId, active }: { subAccountId: st
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(active ? "off" : "on", active ? "Feed turned off." : "Feed turned on.")}>
         <Power /> {active ? "Turn off" : "Turn on"}
       </Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => run("delete", "Feed removed.")} aria-label="Remove feed">
+      <ConfirmButton disabled={busy} aria-label="Remove feed" title="Remove this feed?" description="New items won't be read any more. Posts it already made stay in the planner." confirmLabel="Remove" onConfirm={() => run("delete", "Feed removed.")}>
         <Trash2 /> Remove
-      </Button>
+      </ConfirmButton>
     </div>
   );
 }

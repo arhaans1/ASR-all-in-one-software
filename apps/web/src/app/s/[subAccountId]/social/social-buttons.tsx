@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Textarea } from "@/components/ui";
+import { ConfirmButton } from "@/components/confirm-button";
 import { decideSocialPostAction, deleteSocialPostAction, refreshSocialInsightsAction, removeSocialAccountAction, retrySocialPostAction, turnOnSocialWebhooksAction } from "./actions";
 
 type Result = { ok: true } | { error: string };
@@ -62,34 +63,30 @@ export function RetryButton({ subAccountId, postId }: { subAccountId: string; po
 export function DeletePostButton({ subAccountId, postId }: { subAccountId: string; postId: string }) {
   const { busy, run, router } = useRun();
   return (
-    <Button
-      size="sm"
-      variant="ghost"
+    <ConfirmButton
       disabled={busy}
-      onClick={() => {
-        if (!confirm("Delete this post from the planner? Anything already published stays on Facebook and Instagram.")) return;
-        run(() => deleteSocialPostAction(subAccountId, postId), "Deleted.", () => router.push(`/s/${subAccountId}/social`));
-      }}
+      title="Delete this post?"
+      description="It's removed from the planner. Anything already published stays on Facebook and Instagram."
+      confirmLabel="Delete"
+      onConfirm={() => run(() => deleteSocialPostAction(subAccountId, postId), "Deleted.", () => router.push(`/s/${subAccountId}/social`))}
     >
       <Trash2 /> Delete
-    </Button>
+    </ConfirmButton>
   );
 }
 
 export function RemoveAccountButton({ subAccountId, accountId, name }: { subAccountId: string; accountId: string; name: string }) {
   const { busy, run } = useRun();
   return (
-    <Button
-      size="sm"
-      variant="ghost"
+    <ConfirmButton
       disabled={busy}
-      onClick={() => {
-        if (!confirm(`Disconnect ${name}? Posts waiting to go out to it are removed from those posts.`)) return;
-        run(() => removeSocialAccountAction(subAccountId, accountId), "Disconnected.");
-      }}
+      title={`Disconnect ${name}?`}
+      description="Posts waiting to go out to it are removed from those posts. You can connect it again later."
+      confirmLabel="Disconnect"
+      onConfirm={() => run(() => removeSocialAccountAction(subAccountId, accountId), "Disconnected.")}
     >
       <Unplug /> Disconnect
-    </Button>
+    </ConfirmButton>
   );
 }
 

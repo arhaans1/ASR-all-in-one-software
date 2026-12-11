@@ -10,6 +10,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyText } from "@/components/copy-text";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { ConfirmButton } from "@/components/confirm-button";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import type { ActionState } from "@/lib/actions";
 import { zoneTime } from "@/lib/zone-time";
@@ -109,9 +110,9 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
             <Users className="size-4 text-muted" /> {data.viewers}
           </span>
           {live ? (
-            <Button variant="danger" disabled={pending} onClick={() => confirm("End the webinar for everyone?") && run({ op: "end" })}>
+            <ConfirmButton variant="danger" size="md" disabled={pending} title="End the webinar for everyone?" description="The room switches to the replay for everyone watching." confirmLabel="End webinar" onConfirm={() => run({ op: "end" })}>
               <Square /> End webinar
-            </Button>
+            </ConfirmButton>
           ) : s.status === "idle" ? (
             <Button disabled={pending} onClick={() => run({ op: "start" })}>
               <Radio /> Go live
