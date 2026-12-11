@@ -13,9 +13,10 @@ jobs:
     timeout-minutes: 10
     env:
       BASE: https://crm.asrmediapro.com/p/6c93daff-4719-445c-b79d-302346e707eb
-      PHASES: first,burst,sustain,uncached
+      PHASES: uncached
       MAX_CONC: "300"
-      RUN_LABEL: "after #557 (page-route), same phases as the first run"
+      MAX_REQUESTS: "1500"
+      RUN_LABEL: "paced: pages rendered per visit, 10 / 25 / 50 visitors at a page a second"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
