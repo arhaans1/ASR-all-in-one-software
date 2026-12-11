@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { Avatar } from "./avatar";
 import { fillSnippetAction } from "./snippets/actions";
 import { assignConversationAction, requestPaymentAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, summarizeConversationAction, uploadAttachmentAction } from "./actions";
 
@@ -286,9 +287,12 @@ export function Thread({
         <Link href={backHref} className="text-muted hover:text-ink lg:hidden" aria-label="Back to conversations">
           <ArrowLeft className="size-5" />
         </Link>
-        <div className="min-w-0 flex-1 basis-40">
-          <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="block truncate font-semibold text-ink hover:underline">{c.name}</Link>
-          <p className="truncate text-xs text-muted">{[c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
+        <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
+          <Avatar name={c.name} channel={lastChannel ?? null} className="hidden sm:block" />
+          <div className="min-w-0">
+            <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="block truncate font-semibold text-ink hover:underline">{c.name}</Link>
+            <p className="truncate text-xs text-muted">{[c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
+          </div>
         </div>
         <button
           type="button"
