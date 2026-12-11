@@ -18,7 +18,9 @@ export type NativeAccess = { view: boolean; edit: boolean; delete: boolean };
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+/** "11 Dec 2026", in India time like the rest of the app. */
+const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+const dateLabel = (iso: string) => DATE.format(new Date(iso));
 export const nativeLabel = (n: Pick<LibraryNative, "kind">) => (n.kind === "doc" ? "Doc" : "Sheet");
 
 /** "New file" next to "New folder": a blank Document or Sheet in the open folder, opened in its editor, or an imported one. */
@@ -91,7 +93,7 @@ export function NativeItem({
 }) {
   const router = useRouter();
   const [, start] = useTransition();
-  const [dialog, setDialog] = useState<"rename" | "move" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "move" | "bin" | "delete" | null>(null);
   const [target, setTarget] = useState(item.folderId ?? "");
   const [name, setName] = useState(item.title);
   const href = libraryNativeHref(subAccountId, item);
@@ -172,7 +174,7 @@ export function NativeItem({
             </>
           ) : null}
           {can.delete ? (
-            <DropdownItem danger onSelect={() => run(() => binNativeAction(subAccountId, item.kind, item.id, true), `${nativeLabel(item)} deleted. Find it under Archived.`)}>
+            <DropdownItem danger onSelect={() => setDialog("bin")}>
               <Trash2 /> Delete
             </DropdownItem>
           ) : null}
@@ -257,6 +259,26 @@ export function NativeItem({
             </Button>
           </div>
         </form>
+      </Dialog>
+      <Dialog open={dialog === "bin"} onOpenChange={(o) => setDialog(o ? "bin" : null)} title={`Delete “${item.title}”?`} description="It moves to Archived, where you can restore it.">
+        <div className="flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" size="sm">
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              setDialog(null);
+              run(() => binNativeAction(subAccountId, item.kind, item.id, true), `${nativeLabel(item)} deleted. Find it under Archived.`);
+            }}
+          >
+            Delete
+          </Button>
+        </div>
       </Dialog>
       <Dialog open={dialog === "delete"} onOpenChange={(o) => setDialog(o ? "delete" : null)} title={`Delete “${item.title}” forever?`} description="It can't be brought back, and neither can its versions and comments.">
         <div className="flex justify-end gap-2">

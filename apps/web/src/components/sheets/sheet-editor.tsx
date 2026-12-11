@@ -19,9 +19,37 @@ import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { cn } from "@/components/ui/cn";
 import { gunzipBase64Json, gzipJson } from "@/lib/sheet-transfer";
 import type { CommentBridge, UniverHandle } from "./univer-host";
+import { useTabTitle } from "@/lib/tab-title";
 
 type Status = "saved" | "dirty" | "saving" | "error";
 
+
+
+/** Fired by the top bar's Download menu; the editor saves what's on screen first, then downloads. */
+export const SHEET_DOWNLOAD_EVENT = "asr:sheet-download";
+
+/** The sheet's Download menu, for the page's top bar (next to Version history, as on a doc). */
+export function SheetDownloadMenu() {
+  const fire = (format: "xlsx" | "csv") => window.dispatchEvent(new CustomEvent(SHEET_DOWNLOAD_EVENT, { detail: { format } }));
+  return (
+    <DropdownMenu
+      trigger={
+        <button type="button" className={buttonClass("ghost", "sm")}>
+          <Download /> Download
+        </button>
+      }
+    >
+      <DropdownItem onSelect={() => fire("xlsx")}>
+        <FileSpreadsheet /> Excel (.xlsx)
+      </DropdownItem>
+      <DropdownItem onSelect={() => fire("csv")}>
+        <FileText /> CSV (this tab)
+      </DropdownItem>
+    </DropdownMenu>
+  );
+}
+/** New sheets are "Untitled sheet" (older ones "Untitled spreadsheet"): shown as an empty title box. */
+const isUntitled = (t: string) => t === "Untitled sheet" || t === "Untitled spreadsheet";
 export type SheetEditorSheet = { id: string; title: string; data: Workbook; revision: number; editedAt: string; updatedByName: string | null };
 export type SheetEditorComments = {
   threads: SheetCommentThreadView[];
@@ -56,7 +84,8 @@ export function SheetEditor({ subAccountId, sheet, canEdit, comments }: { subAcc
   const handle = useRef<UniverHandle | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [title, setTitle] = useState(sheet.title === "Untitled spreadsheet" ? "" : sheet.title);
+  const [title, setTitle] = useState(isUntitled(sheet.title) ? "" : sheet.title);
+  useTabTitle(title.trim() || "Untitled sheet");
   const [status, setStatus] = useState<Status>("saved");
   const [notice, setNotice] = useState<string | null>(null);
   const [lastEdit, setLastEdit] = useState({ at: sheet.editedAt, by: sheet.updatedByName });
@@ -262,7 +291,7 @@ export function SheetEditor({ subAccountId, sheet, canEdit, comments }: { subAcc
     base.current = theirs.data;
     baseJson.current = stableJson(theirs.data);
     revision.current = theirs.revision;
-    setTitle(theirs.title === "Untitled spreadsheet" ? "" : theirs.title);
+    setTitle(isUntitled(theirs.title) ? "" : theirs.title);
     setLastEdit({ at: theirs.editedAt, by: theirs.updatedByName });
   }, [subAccountId, sheet.id, load]);
 
@@ -298,6 +327,16 @@ export function SheetEditor({ subAccountId, sheet, canEdit, comments }: { subAcc
     [flush, subAccountId, sheet.id],
   );
 
+  // The page's top bar has the Download menu (SheetDownloadMenu, in the same place as a doc's); it asks the editor.
+  useEffect(() => {
+    const onDownload = (e: Event) => {
+      const format = (e as CustomEvent<{ format: "xlsx" | "csv" }>).detail?.format;
+      if (format === "xlsx" || format === "csv") void download(format);
+    };
+    window.addEventListener(SHEET_DOWNLOAD_EVENT, onDownload);
+    return () => window.removeEventListener(SHEET_DOWNLOAD_EVENT, onDownload);
+  }, [download]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -306,11 +345,11 @@ export function SheetEditor({ subAccountId, sheet, canEdit, comments }: { subAcc
             value={title}
             maxLength={200}
             aria-label="Title"
-            placeholder="Untitled spreadsheet"
+            placeholder="Untitled sheet"
             className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-ink outline-none hover:border-line focus:border-brand"
             onChange={(e) => {
               setTitle(e.target.value);
-              pendingTitle.current = e.target.value.trim() || "Untitled spreadsheet";
+              pendingTitle.current = e.target.value.trim() || "Untitled sheet";
               queue();
             }}
             onKeyDown={(e) => {
@@ -318,7 +357,7 @@ export function SheetEditor({ subAccountId, sheet, canEdit, comments }: { subAcc
             }}
           />
         ) : (
-          <h1 className="min-w-0 flex-1 truncate px-2 py-1 text-lg font-semibold text-ink">{title || "Untitled spreadsheet"}</h1>
+          <h1 className="min-w-0 flex-1 truncate px-2 py-1 text-lg font-semibold text-ink">{title || "Untitled sheet"}</h1>
         )}
         <div className="flex items-center gap-2 px-1 text-xs text-muted" aria-live="polite">
           {!canEdit ? (
@@ -344,20 +383,6 @@ export function SheetEditor({ subAccountId, sheet, canEdit, comments }: { subAcc
           <span>
             {lastEdit.by ? `Edited by ${lastEdit.by}` : "Edited"} {ago(lastEdit.at, now)}
           </span>
-          <DropdownMenu
-            trigger={
-              <button type="button" className={buttonClass("ghost", "sm")} disabled={!ready}>
-                <Download /> Download
-              </button>
-            }
-          >
-            <DropdownItem onSelect={() => void download("xlsx")}>
-              <FileSpreadsheet /> Excel (.xlsx)
-            </DropdownItem>
-            <DropdownItem onSelect={() => void download("csv")}>
-              <FileText /> CSV (this tab)
-            </DropdownItem>
-          </DropdownMenu>
         </div>
       </div>
       {notice ? (

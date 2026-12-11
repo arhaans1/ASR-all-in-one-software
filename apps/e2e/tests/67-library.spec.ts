@@ -174,7 +174,7 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await page.getByRole("button", { name: "Actions for folder 2025 shoot" }).click();
   await page.getByRole("menuitem", { name: "Delete folder" }).click();
   await expect(page.getByText("Folder deleted")).toBeVisible();
-  await tabs.getByRole("link", { name: "Archived" }).click();
+  await page.getByRole("link", { name: "Archived", exact: true }).click();
   await page.getByRole("button", { name: "Actions for Plan.docx" }).click();
   await page.getByRole("menuitem", { name: "Restore" }).click();
   await expect(page.getByText("File restored")).toBeVisible();
@@ -192,10 +192,12 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await expect(page.getByRole("menuitem", { name: "Move" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  // The Dashboard's Library tab is the same Library; the old Space address goes there.
+  // One Library: the old Dashboard tab and Space addresses open /media (keeping the folder).
   await page.goto(`/s/${subAccountId}/dashboard/space`);
-  await page.waitForURL(new RegExp(`/s/${subAccountId}/dashboard/library`));
-  await expect(page.getByRole("navigation", { name: "Dashboard sections" }).getByRole("link", { name: "Library" })).toBeVisible();
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/media$`));
+  await page.goto(`/s/${subAccountId}/dashboard/library?f=unfiled`);
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/media\\?f=unfiled$`));
+  await page.goto(`/s/${subAccountId}/media`);
   await expect(tabs.getByRole("link", { name: "10 Reports" })).toBeVisible();
 });
 

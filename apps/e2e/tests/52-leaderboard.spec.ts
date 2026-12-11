@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { newWorkspace, studentSignIn, unique } from "./helpers";
+import { newWorkspace, studentSignIn, unique, openComposer } from "./helpers";
 
 test("leaderboard: points for posts, comments and likes from others (not your own); ranks; deleting a post takes its points back", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Ranks");
@@ -42,6 +42,7 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
 
   // Neha posts (2) and likes her own post (nothing). Arjun likes it (Neha +1) and comments (Arjun +1).
   await neha.goto(`/learn/${subAccountId}/community/${communityId}`);
+  await openComposer(neha);
   await neha.getByRole("textbox", { name: "Write a post" }).fill("My first week: three clients signed!");
   await neha.getByRole("button", { name: "Post", exact: true }).click();
   const post = (p: Page) => p.locator("article").filter({ hasText: "My first week: three clients signed!" });

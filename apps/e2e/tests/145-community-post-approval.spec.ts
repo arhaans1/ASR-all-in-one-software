@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace, studentSignIn, unique } from "./helpers";
+import { newWorkspace, studentSignIn, unique, openComposer } from "./helpers";
 
 test("post approval: a member's post waits until the team approves it; declined and deleted ones go away", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Approve");
@@ -31,6 +31,7 @@ test("post approval: a member's post waits until the team approves it; declined 
   await studentSignIn(m, subAccountId, email);
   await m.goto(`/learn/${subAccountId}/groups/${groupId}`);
   await expect(m.getByText("The team checks new posts here before everyone sees them.")).toBeVisible();
+  await openComposer(m);
   await m.getByRole("textbox", { name: "Write a post" }).fill("My first week went really well!");
   await m.getByRole("button", { name: "Post", exact: true }).click();
   await expect(m.getByText(/Sent\. The team checks posts here first/)).toBeVisible();
@@ -51,6 +52,7 @@ test("post approval: a member's post waits until the team approves it; declined 
   await expect(m.locator("article").filter({ hasText: "My first week went really well!" })).toBeVisible();
 
   // A second post is declined: it's gone for both.
+  await openComposer(m);
   await m.getByRole("textbox", { name: "Write a post" }).fill("Buy my course at a discount");
   await m.getByRole("button", { name: "Post", exact: true }).click();
   await expect(waiting.filter({ hasText: "Buy my course at a discount" })).toBeVisible();
@@ -63,6 +65,7 @@ test("post approval: a member's post waits until the team approves it; declined 
   await expect(m.getByText("Buy my course at a discount")).toHaveCount(0);
 
   // The member deletes their own waiting post.
+  await openComposer(m);
   await m.getByRole("textbox", { name: "Write a post" }).fill("Oops, wrong group");
   await m.getByRole("button", { name: "Post", exact: true }).click();
   await expect(waiting.filter({ hasText: "Oops, wrong group" })).toBeVisible();

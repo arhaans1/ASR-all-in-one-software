@@ -16,7 +16,7 @@ const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 
 /**
  * The Library for one client account (docs/ONBOARDING-REVAMP.md §4), loaded as the signed-in person (RLS applies). The
- * full page (/media) and the Dashboard's Library tab both render this. No folder asked for: the first tab.
+ * Library page (/media) renders this. No folder asked for: the first tab.
  */
 export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContext; base: string; search: LibrarySearch }) {
   const sub = ctx.subAccount.id;

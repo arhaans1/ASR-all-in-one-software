@@ -29,6 +29,7 @@ import { DocComments, type CommentDraft } from "./doc-comments";
 import { docImageUploader, insertImageFiles } from "./doc-images";
 import { DocToolbar } from "./doc-toolbar";
 import type { MentionPerson } from "./mention-textarea";
+import { useTabTitle } from "@/lib/tab-title";
 
 /** Images pasted or dropped straight into a doc are kept inline up to this size; bigger ones go through the library. */
 /** Autosave: this long after the last keystroke, and at least this often while typing. */
@@ -131,6 +132,7 @@ export function DocEditor({
   onSaved?: (saved: { revision: number; updatedAt: string; title: string }) => void;
 }) {
   const [title, setTitle] = useState(doc.title === "Untitled document" && !doc.html ? "" : doc.title);
+  useTabTitle(title.trim() || "Untitled document");
   const [status, setStatus] = useState<Status>("saved");
   const [stale, setStale] = useState(false);
   const [lastEdit, setLastEdit] = useState({ at: doc.updatedAt, by: doc.updatedByName });

@@ -28,10 +28,8 @@ account with the same permissions.
 
 ## Create a doc
 
-In the [Library](/help/library), open a folder, click **New file** and choose **Document**: the doc is made in that
-folder and opens. Or:
-
-1. Go to **Docs** and click **New doc**.
+1. In the [Library](/help/library), open a folder, click **New file** and choose **Document**: the doc is made in that
+   folder and opens.
 2. Type a **Title** (it starts as "Untitled document").
 3. Start writing, or paste from Google Docs or Word. Headings, bold, italic, underline, lists, links and tables are
    kept when you paste.
@@ -118,13 +116,13 @@ the best PDF.
 
 Markdown export is available to AI apps through the MCP connector (`export_doc`).
 
-## Bin and deleting
+## Deleting and Archived
 
-- On a doc, **Move to bin** (needs "Delete docs"). "You can restore it from the bin."
-- Binned docs show under **Archived** in the Library (top right). A binned doc is read-only ("This doc is in the bin. Restore it to
-  edit it again.").
-- From its menu there, **Restore** brings it back. **Delete forever** removes the doc, its version history, its images and any kept Word file. This
-  can't be undone, and the doc must be in the bin first.
+- On a doc, click **Delete** (needs "Delete docs"). It moves to **Archived** in the Library (top right), and you're taken
+  back to its folder. In the Library, a doc's menu has **Delete** too; it asks first.
+- An archived doc is read-only ("This doc is archived (deleted). Restore it to edit it again.").
+- From its menu under **Archived**, **Restore** brings it back. **Delete forever** removes the doc, its version
+  history, its images and any kept Word file. This can't be undone, and only archived docs can be deleted forever.
 
 ## How it connects
 

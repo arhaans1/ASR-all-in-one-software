@@ -124,7 +124,7 @@ export function IntakeOverviewView({
         </Card>
 
         <Card>
-          <CardHeader title="Files" description="In the Library: Logos, Coach Images and Testimonials." actions={<Link href={`/s/${subAccountId}/dashboard/library`} className="text-sm font-medium text-brand hover:underline">Open the Library</Link>} />
+          <CardHeader title="Files" description="In the Library: Logos, Coach Images and Testimonials." actions={<Link href={`/s/${subAccountId}/media`} className="text-sm font-medium text-brand hover:underline">Open the Library</Link>} />
           <CardBody className="space-y-3 text-sm">
             {INTAKE_UPLOAD_KINDS.map((k) => {
               const files = intake.uploads.filter((u) => u.kind === k);

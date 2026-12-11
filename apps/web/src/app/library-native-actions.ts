@@ -31,7 +31,6 @@ async function access(sub: string, need: "edit" | "delete") {
 
 function refresh(sub: string) {
   revalidatePath(`/s/${sub}/media`);
-  revalidatePath(`/s/${sub}/dashboard/library`);
   revalidatePath(`/s/${sub}/docs`, "layout");
   revalidatePath(`/s/${sub}/sheets`, "layout");
 }

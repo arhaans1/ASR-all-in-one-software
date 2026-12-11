@@ -61,9 +61,10 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
   await tabs.getByRole("link", { name: "Copy" }).click();
   await page.getByRole("button", { name: "Actions for Sales page" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("Doc deleted. Find it under Archived.")).toBeVisible();
   await expect(files.getByRole("link", { name: "Sales page", exact: true })).toHaveCount(0);
-  await tabs.getByRole("link", { name: "Archived" }).click();
+  await page.getByRole("link", { name: "Archived", exact: true }).click();
   await page.getByRole("button", { name: "Actions for Sales page" }).click();
   await page.getByRole("menuitem", { name: "Restore" }).click();
   await expect(page.getByText("Doc restored")).toBeVisible();
@@ -73,8 +74,9 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
   await expect(files.getByRole("link", { name: "Sales page", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Actions for Sales page" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("Doc deleted. Find it under Archived.")).toBeVisible();
-  await tabs.getByRole("link", { name: "Archived" }).click();
+  await page.getByRole("link", { name: "Archived", exact: true }).click();
   await page.getByRole("button", { name: "Actions for Sales page" }).click();
   await page.getByRole("menuitem", { name: "Delete forever" }).click();
   await page.getByRole("button", { name: "Delete forever" }).click();

@@ -13,6 +13,7 @@ import {
 } from "@asr/core";
 import { ExternalLink, LayoutList, Megaphone, Plus, Settings2, Target } from "lucide-react";
 import Link from "next/link";
+import { SetupSteps } from "@/components/setup-steps";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, ButtonLink, buttonClass, Card, CardBody, CardHeader, cn, EmptyState, Field, PageHeader, table } from "@/components/ui";
@@ -118,7 +119,14 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
             <ActionForm action={saveAgencyMetaAction.bind(null, agencyId)} className="space-y-3">
               <Field label={status ? "Replace token" : "System user access token"} name="token" type="password" required autoComplete="off" hint="ads_read" />
               <Field label="App secret" name="appSecret" type="password" autoComplete="off" hint="only if your Meta app requires it" />
-              <p className="text-xs text-muted">Meta Business Settings → System users → Add → Assign assets: the clients' ad accounts (View performance) → Generate new token with ads_read.</p>
+              <SetupSteps
+                title="How to get a system user token"
+                steps={[
+                  <>In Meta <strong className="text-ink">Business Settings</strong>, open <strong className="text-ink">System users</strong> and click <strong className="text-ink">Add</strong>.</>,
+                  <>Click <strong className="text-ink">Assign assets</strong>: your clients&apos; ad accounts, with View performance.</>,
+                  <>Click <strong className="text-ink">Generate new token</strong> with ads_read, paste it above and click <strong className="text-ink">Check and save</strong>.</>,
+                ]}
+              />
               <SubmitButton size="sm">Check and save</SubmitButton>
             </ActionForm>
           ) : (

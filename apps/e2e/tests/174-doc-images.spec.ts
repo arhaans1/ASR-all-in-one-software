@@ -69,8 +69,8 @@ test("Doc images: upload and paste go to Storage as WebP; deleting the doc for g
   await expect(body.locator("img")).toHaveCount(2);
 
   // Deleted for good: its images go too.
-  await page.getByRole("button", { name: "Move to bin" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await db<{ archived_at: Date | null }[]>`select archived_at from docs where id = ${docId}`)[0]!.archived_at).not.toBeNull();
   await deleteForeverFromArchived(page, sub);
   for (const link of links) expect((await page.request.get(link)).status()).toBe(404);

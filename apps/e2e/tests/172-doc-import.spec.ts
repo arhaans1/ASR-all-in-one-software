@@ -54,15 +54,17 @@ test("Doc import: a Word file becomes an editable doc with its comments; the ori
   await expect.poll(async () => (await db<{ text: string }[]>`select text from docs where id = ${docId}`)[0]!.text).toContain("Seats are limited. Book now.");
 
   // The original Word file downloads from the doc.
-  await expect(page.getByRole("link", { name: /Original Word file/ })).toBeVisible();
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect(page.getByRole("menuitem", { name: /Original Word file/ })).toBeVisible();
+  await page.keyboard.press("Escape");
   const signed = (await page.request.get(`/s/${sub}/docs/${docId}/original`, { maxRedirects: 0 })).headers()["location"]!;
   const original = await page.request.get(signed);
   expect(original.status()).toBe(200);
   expect(Buffer.from(await original.body()).equals(file)).toBe(true);
 
   // Deleted for good: the doc and its file are gone.
-  await page.getByRole("button", { name: "Move to bin" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await db<{ archived_at: Date | null }[]>`select archived_at from docs where id = ${docId}`)[0]!.archived_at).not.toBeNull();
   await deleteForeverFromArchived(page, sub);
   expect((await page.request.get(`/s/${sub}/docs/${docId}/original`)).status()).toBe(404);

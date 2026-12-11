@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/ui";
 import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs";
 import { requireSubAccount } from "@/lib/session";
 
-/** The client account's home: Dashboard | Onboarding | Project overview | Library | Docs (docs/ONBOARDING-REVAMP.md §2). */
+/** The client account's home: Dashboard | Onboarding | Project overview (docs/ONBOARDING-REVAMP.md §2). */
 export default async function DashboardLayout({ children, params }: { children: ReactNode; params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
