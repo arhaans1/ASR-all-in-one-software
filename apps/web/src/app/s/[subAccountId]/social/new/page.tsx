@@ -1,7 +1,7 @@
 import { getSocialSettings, listSocialAccounts } from "@asr/core";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
-import { BackToPlanner } from "../social-header";
+import { backToPlanner } from "../social-header";
 import { asUser, requireModule } from "@/lib/session";
 import { SocialComposer } from "../composer";
 import { canScheduleSocial } from "../permissions";
@@ -17,10 +17,7 @@ export default async function NewSocialPostPage({ params, searchParams }: { para
   const { accounts, settings } = await asUser(async (tx) => ({ accounts: await listSocialAccounts(tx, subAccountId), settings: await getSocialSettings(tx, subAccountId) }));
   return (
     <div className="space-y-4">
-      <div>
-        <BackToPlanner subAccountId={subAccountId} />
-        <PageHeader title="New post" />
-      </div>
+      <PageHeader back={backToPlanner(subAccountId)} title="New post" />
       <SocialComposer
         subAccountId={subAccountId}
         accounts={accounts}

@@ -1,8 +1,6 @@
-import { ArrowLeft, Plus, Upload } from "lucide-react";
-import Link from "next/link";
+import { Plus, Upload } from "lucide-react";
 import type { ReactNode } from "react";
-import { ButtonLink, PageHeader } from "@/components/ui";
-import { cn } from "@/components/ui/cn";
+import { ButtonLink, LinkTabs, PageHeader } from "@/components/ui";
 
 export type SocialSection = "calendar" | "insights" | "accounts" | "feeds";
 
@@ -15,7 +13,7 @@ const SECTIONS: { key: SocialSection; label: string; path: string }[] = [
 
 /**
  * The social planner's header, the same on its four sections: the title, Bulk upload and New post, and the
- * sections as tabs underneath (the webinar editor's tab style). `children` is a line about the section.
+ * sections as tabs underneath. `children` is a line about the section.
  */
 export function SocialHeader({ subAccountId, active, canCreate, accountCount, children }: { subAccountId: string; active: SocialSection; canCreate: boolean; accountCount?: number; children?: ReactNode }) {
   const base = `/s/${subAccountId}/social`;
@@ -37,29 +35,15 @@ export function SocialHeader({ subAccountId, active, canCreate, accountCount, ch
           ) : null
         }
       />
-      <nav aria-label="Social planner sections" className="flex gap-1 overflow-x-auto border-b border-line">
-        {SECTIONS.map((s) => (
-          <Link
-            key={s.key}
-            href={`${base}${s.path}`}
-            aria-current={active === s.key ? "page" : undefined}
-            className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", active === s.key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}
-          >
-            {s.label}
-            {s.key === "accounts" && accountCount ? <span className="ml-1.5 text-xs text-muted tabular-nums">{accountCount}</span> : null}
-          </Link>
-        ))}
-      </nav>
-      {children ? <p className="mt-4 max-w-3xl text-sm text-muted">{children}</p> : null}
+      <LinkTabs
+        label="Social planner sections"
+        className={children ? "mb-4" : undefined}
+        tabs={SECTIONS.map((s) => ({ key: s.key, href: `${base}${s.path}`, label: s.label, on: active === s.key, count: s.key === "accounts" && accountCount ? accountCount : null }))}
+      />
+      {children ? <p className="max-w-3xl text-sm text-muted">{children}</p> : null}
     </div>
   );
 }
 
 /** The way back to the planner, above the title of a post, a new post or the bulk upload. */
-export function BackToPlanner({ subAccountId }: { subAccountId: string }) {
-  return (
-    <Link href={`/s/${subAccountId}/social`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-      <ArrowLeft className="size-4" /> Social planner
-    </Link>
-  );
-}
+export const backToPlanner = (subAccountId: string) => ({ href: `/s/${subAccountId}/social`, label: "Social planner" });
