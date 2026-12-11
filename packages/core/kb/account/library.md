@@ -111,6 +111,23 @@ Each file has a menu with:
 - **Delete**: archives the file ("File deleted. Find it under Archived."). Open **Archived** and click **Restore** to
   bring it back. Nothing is permanently deleted from here.
 
+## Docs and sheets
+
+Documents and spreadsheets made in the app ([Docs](/help/docs) and [Sheets](/help/sheets)) are files of the Library
+too, in the folder they belong to.
+
+1. Open a folder and click **New file**, next to **New folder**.
+2. Choose **Document** or **Sheet**. A blank one is made in this folder and opens in its editor. The editor's
+   **Library** link at the top brings you back to the folder.
+
+Each doc or sheet has a menu with **Open**, **Copy link**, **Download (Word)** or **Download (Excel)**, **Rename**,
+**Move** and **Delete**. Deleted ones show under **Archived**, where **Restore** brings them back and **Delete forever**
+removes them for good (with their version history and comments).
+
+You need the **Docs** module to see and make them (the same permissions as Docs: open, write and edit, delete).
+Docs and sheets that weren't in a folder before were moved into a top-level folder called **Docs and sheets**. A
+folder that still holds docs or sheets can't be deleted until you move or delete them.
+
 The page header's **Generate images** button (if you have Project Studio) opens [Project Studio](/help/project-studio).
 
 ## Google Drive
@@ -135,8 +152,10 @@ Google Docs can be imported into [Docs](/help/docs), and Google Docs, Sheets and
 
 Folders are addressed by path from the top tab, for example `05 Strategy and Copy/Landing page copy`.
 
-- `list_library`: every folder (fixed ones marked) and the Unfiled count, or one folder's folders and files, or the
-  archived files.
+- `list_library`: every folder (fixed ones marked) and the Unfiled count, or one folder's folders, docs and sheets
+  (`docsAndSheets`) and files, or the archived files, docs and sheets.
+- `create_doc` and `create_sheet` with `folder_id` make a doc or sheet in a folder; `update_doc` and `update_sheet` with
+  `folder_id` move one.
 - `create_library_folder`: make a folder by path (missing parents too).
 - `update_library_folder`: rename, move or hide a folder (fixed folders: only agency people, and they can't move).
 - `delete_library_folder`: delete an empty custom folder.

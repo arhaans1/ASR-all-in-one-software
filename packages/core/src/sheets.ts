@@ -2,7 +2,7 @@ import type { UserTx } from "@asr/db";
 import { profiles, sheets, sheetVersions } from "@asr/db/schema";
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { isMissingFolder, isPermissionDenied, UserFacingError } from "./errors";
 import { cleanSheetTitle, cleanWorkbook, newWorkbook, stableJson, workbookText, type Workbook } from "./sheet-format";
 
 /**
@@ -139,6 +139,7 @@ export async function requireSheet(tx: UserTx, subAccountId: string, sheetId: st
 
 function denied(error: unknown, message: string): never {
   if (isPermissionDenied(error)) throw new UserFacingError(message);
+  if (isMissingFolder(error, "sheets_folder_fk")) throw new UserFacingError("That Library folder doesn't exist in this client account.");
   throw error;
 }
 

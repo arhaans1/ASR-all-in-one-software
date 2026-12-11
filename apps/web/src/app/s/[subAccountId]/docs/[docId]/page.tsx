@@ -6,8 +6,8 @@ import { DocEditor } from "@/components/docs/doc-editor";
 import { buttonClass, ButtonLink } from "@/components/ui";
 import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { canOpenMedia } from "@/lib/dashboard-tabs";
-import { docAccess } from "@/lib/docs";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { docAccess, editorBackLink } from "@/lib/docs";
+import { asUser, canUseLibrary, requireModule, startLoading } from "@/lib/session";
 import { binDocAction, restoreDocAction } from "../actions";
 import { commentsView } from "../comments-view";
 
@@ -38,12 +38,13 @@ export default async function DocPage({ params, searchParams }: { params: Promis
   const can = docAccess(ctx);
   const base = `/s/${subAccountId}/docs`;
   const binned = !!doc.archivedAt;
+  const back = editorBackLink(subAccountId, { kind: "doc", folderId: doc.folderId, archivedAt: doc.archivedAt }, canUseLibrary(ctx));
 
   return (
     <div className="pb-10">
       <div data-doc-no-print className="mx-auto mb-4 flex max-w-[52rem] flex-wrap items-center justify-between gap-2">
-        <ButtonLink href={binned ? `${base}?bin=1` : base} variant="ghost" size="sm">
-          <ArrowLeft /> {binned ? "Bin" : "Docs"}
+        <ButtonLink href={back.href} variant="ghost" size="sm">
+          <ArrowLeft /> {back.label}
         </ButtonLink>
         <div className="flex items-center gap-1">
           {doc.originalName ? (

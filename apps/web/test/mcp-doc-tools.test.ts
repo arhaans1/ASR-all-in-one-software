@@ -1,5 +1,5 @@
 import { createAgency, createSubAccount } from "@asr/core";
-import { subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { mediaFolders, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { comment, docx, image, para, run as wordRun } from "../../../packages/core/test/docx-fixture";
@@ -86,6 +86,13 @@ describe("MCP doc tools", () => {
     const restored = (await run("restore_doc_version")({ doc_id: made.id, version_id: named.id })) as Record<string, unknown>;
     expect(restored.title).toBe("FAQ");
     expect(((await run("get_doc")({ doc_id: made.id, format: "text" })) as { content: string }).content).toBe("Q1\nMore\nQ2");
+    // Moving to a Library folder: only a folder of this account; null takes it out of folders.
+    const [box] = await t.admin.insert(mediaFolders).values({ agencyId, subAccountId, name: "Copy" }).returning();
+    await run("update_doc")({ doc_id: made.id, folder_id: box!.id });
+    expect(((await run("list_docs")({ folder_id: box!.id })) as { docs: { id: string }[] }).docs.map((d) => d.id)).toEqual([made.id]);
+    await expect(run("update_doc")({ doc_id: made.id, folder_id: "00000000-0000-4000-8000-000000000000" })).rejects.toThrow("That Library folder doesn't exist");
+    await run("update_doc")({ doc_id: made.id, folder_id: null });
+    expect(((await run("list_docs")({ folder_id: box!.id })) as { docs: unknown[] }).docs).toEqual([]);
     expect(await run("delete_doc")({ doc_id: made.id })).toEqual({ inBin: true, id: made.id });
     expect(((await run("list_docs")({ in_bin: true })) as { docs: { id: string }[] }).docs.map((d) => d.id)).toContain(made.id);
     expect(await run("restore_doc")({ doc_id: made.id })).toMatchObject({ inBin: false });

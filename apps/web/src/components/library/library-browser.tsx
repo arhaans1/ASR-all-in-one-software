@@ -12,6 +12,7 @@ import {
   moveTargets,
   type LibraryFile,
   type LibraryFolder,
+  type LibraryNative,
   type LibraryView,
 } from "@asr/core/library-client";
 import {
@@ -58,11 +59,15 @@ import { cn } from "@/components/ui/cn";
 import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
 import { thumbUrl } from "@/lib/thumb";
+import { NativeItem, NewFileMenu, type NativeAccess } from "./library-natives";
 
 export type { LibraryView };
 
-/** One loaded page of a folder's files (the server's first, then "Load more"). */
-type FilesPage = { files: LibraryFile[]; next: string | null };
+/**
+ * One loaded page of a folder's files (the server's first, then "Load more"). The first page also has the folder's
+ * docs and sheets (docs/SHEETS.md "In the Library").
+ */
+type FilesPage = { files: LibraryFile[]; next: string | null; natives?: LibraryNative[] };
 
 /** How the folder links switch views in the browser (no server round trip for the page) and load ahead on hover. */
 type Nav = { base: string; go: (v: LibraryView | null) => void; prefetch: (v: LibraryView | null) => void };
@@ -110,6 +115,7 @@ export function LibraryBrowser({
   page: servedPage,
   unfiled,
   agency,
+  docs = null,
   responsesTabId = null,
   children,
 }: {
@@ -124,6 +130,8 @@ export function LibraryBrowser({
   unfiled: number;
   /** Agency people: rename and hide fixed folders, see hidden ones. */
   agency: boolean;
+  /** Docs and sheets: what the person may do (null: no Docs here). */
+  docs?: NativeAccess | null;
   /** The tab that shows the onboarding answers (the template's "responses" folder), if any. */
   responsesTabId?: string | null;
   /** The onboarding answers, when `view` is "responses". */
@@ -247,6 +255,7 @@ export function LibraryBrowser({
 
   const current = store.pages.get(viewKey);
   const files = current?.files ?? [];
+  const natives = docs?.view ? (current?.natives ?? []) : [];
   const loading = view.kind !== "responses" && !current;
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMore = async () => {
@@ -257,7 +266,7 @@ export function LibraryBrowser({
       const more = await fetchPage(view, current.next);
       setStore((s) => {
         const had = s.pages.get(viewKey);
-        return s.gen === gen && had ? { gen, pages: new Map(s.pages).set(viewKey, { files: [...had.files, ...more.files], next: more.next }) } : s;
+        return s.gen === gen && had ? { gen, pages: new Map(s.pages).set(viewKey, { ...had, files: [...had.files, ...more.files], next: more.next }) } : s;
       });
     } catch (error) {
       toast.error((error as Error).message);
@@ -272,6 +281,7 @@ export function LibraryBrowser({
   const tabs = childFolders(folders, null);
   const subfolders = currentId ? childFolders(folders, currentId) : [];
   const canUpload = view.kind === "folder" || view.kind === "unfiled";
+  const moveOptions = useMemo(() => folderOptions(folders), [folders]);
 
   const run = <T,>(fn: () => Promise<Result<T>>, done?: string) =>
     start(async () => {
@@ -410,6 +420,7 @@ export function LibraryBrowser({
                 onDone={() => router.refresh()}
               />
             ) : null}
+            {view.kind === "folder" && docs?.edit ? <NewFileMenu subAccountId={subAccountId} folderId={currentId} disabled={busy} /> : null}
             {canUpload ? (
               <>
                 <input ref={input} type="file" multiple accept={LIBRARY_ACCEPT} className="hidden" aria-label="Files to upload" onChange={(e) => upload(Array.from(e.target.files ?? []))} />
@@ -451,9 +462,9 @@ export function LibraryBrowser({
                     Try again
                   </button>
                 </EmptyState>
-              ) : !loading && !subfolders.length && !files.length ? (
+              ) : !loading && !subfolders.length && !files.length && !natives.length ? (
                 <EmptyState icon={view.kind === "archived" ? Archive : FolderOpen} title={view.kind === "archived" ? "Nothing archived" : "Nothing here yet"}>
-                  {canUpload ? "Drop files here or press Upload: images, MP4 / MOV videos, PDF, Word, PowerPoint and Excel files." : null}
+                  {canUpload ? `Drop files here or press Upload: images, MP4 / MOV videos, PDF, Word, PowerPoint and Excel files.${view.kind === "folder" && docs?.edit ? " Or make a document or sheet with New file." : ""}` : null}
                 </EmptyState>
               ) : (
                 <>
@@ -481,17 +492,23 @@ export function LibraryBrowser({
                       ))}
                     </div>
                   ) : null}
-                  {files.length ? (
+                  {files.length || natives.length ? (
                     <section aria-label="Files">
                       <h3 className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Files</h3>
                       {layout === "grid" ? (
                         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                          {natives.map((n) => (
+                            <NativeItem key={n.id} layout="grid" subAccountId={subAccountId} item={n} can={docs!} folderOptions={moveOptions} hasTabs={tabs.length > 0} />
+                          ))}
                           {files.map((m) => (
                             <FileItem key={m.id} layout="grid" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} run={run} onDone={() => router.refresh()} />
                           ))}
                         </ul>
                       ) : (
                         <ul className="divide-y divide-line rounded-xl border border-line">
+                          {natives.map((n) => (
+                            <NativeItem key={n.id} layout="list" subAccountId={subAccountId} item={n} can={docs!} folderOptions={moveOptions} hasTabs={tabs.length > 0} />
+                          ))}
                           {files.map((m) => (
                             <FileItem key={m.id} layout="list" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} run={run} onDone={() => router.refresh()} />
                           ))}

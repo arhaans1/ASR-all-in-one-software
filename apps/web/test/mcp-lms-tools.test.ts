@@ -69,13 +69,16 @@ const { lmsTools } = await import("../src/lib/mcp/tools-lms");
 const SUB = "33333333-2222-4333-8444-555555555555";
 const COURSE = "44444444-4444-4444-8444-444444444444";
 
-function setup(level: string, modules = ["courses", "community"]) {
+function setup(level: string, modules = ["courses", "community"], domain?: string) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  // With `domain`, the account's live domain (portalOrigin reads it in a savepoint); without, reading it fails and the
+  // links stay on the app's address.
+  const tx = domain ? { transaction: async <T,>(fn: (sp: unknown) => Promise<T>) => fn({ execute: async () => [{ hostname: domain }] }) } : {};
   const ctx = {
     userId: "u",
     origin: "https://crm.example.test",
-    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn(tx),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     account: async () => ({ level, modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
@@ -161,6 +164,14 @@ describe("MCP course and community tools", () => {
     community!.courseId = COURSE;
     expect(await create({ name: "inner circle", channels: [{ name: "General", team_only: true }], course_id: COURSE })).toMatchObject({ created: false });
     expect(calls).toEqual([["saveChannel", { id: "ch2", name: "General", teamOnly: true }]]);
+  });
+
+  it("portal links are on the account's own domain once one is live, like the emails", async () => {
+    const out = await setup("admin", undefined, "lp.example.test")("create_community")({ name: "Inner Circle", status: "published" });
+    expect(out).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/community/k1`, portalUrl: `https://lp.example.test/learn/${SUB}/community/k1` });
+    expect(await setup("admin", undefined, "lp.example.test")("list_communities")({})).toEqual([{ id: "k1", name: "Inner Circle", portalUrl: `https://lp.example.test/learn/${SUB}/community/k1` }]);
+    const built = await setup("admin", undefined, "lp.example.test")("create_course")(BUILD);
+    expect(built).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/courses/c1`, portalUrl: `https://lp.example.test/learn/${SUB}/c/c1`, group: { portalUrl: `https://lp.example.test/learn/${SUB}/community/g1` } });
   });
 
   it("is admin-only and needs the module, like the app", async () => {

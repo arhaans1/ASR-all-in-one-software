@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mediaAssets, mediaFolders, type UserTx } from "@asr/db";
+import { docs, sheets } from "@asr/db/schema";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { mediaPublicUrl } from "./ai-gen/images";
@@ -113,13 +114,16 @@ export async function listLibraryFiles(tx: UserTx, subAccountId: string, opts: {
   return (await listLibraryFilesPage(tx, subAccountId, { ...opts, limit: 1000 })).files;
 }
 
-/** How many live files sit in no folder (the Unfiled tab shows only while there are some). */
+/**
+ * How many live files, docs and sheets sit in no folder (the Unfiled tab shows only while there are some). One query;
+ * row-level security leaves out docs and sheets for people without Docs.
+ */
 export async function countUnfiled(tx: UserTx, subAccountId: string): Promise<number> {
-  const [row] = await tx
-    .select({ n: sql<number>`count(*)::int` })
-    .from(mediaAssets)
-    .where(and(eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.folderId), isNull(mediaAssets.deletedAt)));
-  return row?.n ?? 0;
+  const [row] = await tx.execute<{ n: number }>(sql`select
+    (select count(*) from ${mediaAssets} where ${mediaAssets.subAccountId} = ${subAccountId} and ${mediaAssets.folderId} is null and ${mediaAssets.deletedAt} is null)
+    + (select count(*) from ${docs} where ${docs.subAccountId} = ${subAccountId} and ${docs.folderId} is null and ${docs.archivedAt} is null)
+    + (select count(*) from ${sheets} where ${sheets.subAccountId} = ${subAccountId} and ${sheets.folderId} is null and ${sheets.archivedAt} is null) as n`);
+  return Number(row?.n ?? 0);
 }
 
 export async function getLibraryFile(tx: UserTx, subAccountId: string, id: string): Promise<LibraryFile | null> {

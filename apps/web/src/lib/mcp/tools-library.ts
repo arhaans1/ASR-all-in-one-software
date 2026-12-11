@@ -21,6 +21,8 @@ import {
   libraryPaths,
   listLibraryFilesPage,
   listLibraryFolders,
+  listLibraryNatives,
+  libraryNativeHref,
   MEDIA_IMPORT_MAX_FILES,
   mediaImportPath,
   mediaImportStore,
@@ -37,6 +39,7 @@ import {
   folderCategory,
   type LibraryFile,
   type LibraryFolder,
+  type LibraryNative,
   type MediaImportStore,
 } from "@asr/core";
 import { z } from "zod";
@@ -58,6 +61,19 @@ const fileOut = (f: LibraryFile, paths: Map<string, string>) => ({
   createdAt: f.createdAt,
   // Published pages show images from their stored WebP copies (made within a minute of upload; docs/FUNNELS.md "Speed").
   ...(f.bucket === "media" && /^image\/(?:png|jpeg|webp)$/.test(f.mime) ? { pageCopies: f.copies == null ? "pending" : f.copies.length ? f.copies.map((w) => `${w}px`) : "none" } : {}),
+});
+
+/** A doc or sheet in a folder (docs/SHEETS.md "In the Library"): read and change it with the docs and sheets tools. */
+const nativeOut = (n: LibraryNative, paths: Map<string, string>, origin: string, sub: string) => ({
+  type: n.kind,
+  id: n.id,
+  title: n.title,
+  folder: n.folderId ? (paths.get(n.folderId) ?? null) : null,
+  folderId: n.folderId,
+  updatedAt: n.updatedAt,
+  updatedBy: n.updatedByName,
+  archived: !!n.archivedAt,
+  url: `${origin}${libraryNativeHref(sub, n)}`,
 });
 
 const folderOut = (f: LibraryFolder, paths: Map<string, string>) => ({ id: f.id, path: paths.get(f.id), name: f.name, fixed: !!f.systemKey, hidden: f.hidden, funnelId: f.funnelId });
@@ -88,7 +104,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "list_library",
-    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) and how many files are Unfiled. With path: that folder's sub-folders and files, newest first, 200 at a time (nextCursor: pass it as cursor for the next ones). archived: true lists deleted (archived) files instead. Images show pageCopies: the widths of the WebP copies published pages load (made automatically within a minute of upload), pending until then, or none.",
+    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) with its id, and how many files, docs and sheets are Unfiled. With path: that folder's sub-folders, its docs and sheets (docsAndSheets: open them with get_doc / get_sheet; make one here with create_doc / create_sheet and folder_id; move with update_doc / update_sheet folder_id), and its files, newest first, 200 at a time (nextCursor: pass it as cursor for the next files). archived: true lists deleted (archived) files, docs and sheets instead. Images show pageCopies: the widths of the WebP copies published pages load (made automatically within a minute of upload), pending until then, or none.",
     { ...subArg, path: pathArg.optional(), archived: z.boolean().optional(), cursor: z.string().max(200).optional().describe("nextCursor from the previous call, for the next files.") },
     async ({ sub_account_id, path, archived, cursor }) => {
       const a = await ctx.account(sub_account_id);
@@ -97,7 +113,8 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       const paths = libraryPaths(folders);
       if (archived) {
         const page = await ctx.as((tx) => listLibraryFilesPage(tx, sub, { folderId: null, archived: true, before: cursor, limit: MCP_PAGE }));
-        return { archived: page.files.map((f) => fileOut(f, paths)), nextCursor: page.next };
+        const natives = cursor ? [] : await ctx.as((tx) => listLibraryNatives(tx, sub, { folderId: null, archived: true }));
+        return { archived: page.files.map((f) => fileOut(f, paths)), docsAndSheets: natives.map((n) => nativeOut(n, paths, ctx.origin, sub)), nextCursor: page.next };
       }
       if (!path?.trim()) {
         const unfiled = await ctx.as((tx) => countUnfiled(tx, sub));
@@ -107,9 +124,11 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       if (!folder && path.trim().toLowerCase() !== "unfiled") throw new UserFacingError(`There's no folder "${path}". Call list_library without path to see the folders.`);
       const page = await ctx.as((tx) => listLibraryFilesPage(tx, sub, { folderId: folder?.id ?? null, before: cursor, limit: MCP_PAGE }));
       const files = page.files;
+      const natives = cursor ? [] : await ctx.as((tx) => listLibraryNatives(tx, sub, { folderId: folder?.id ?? null }));
       return {
         folder: folder ? folderOut(folder, paths) : { path: "Unfiled" },
         folders: folders.filter((f) => f.parentId === (folder?.id ?? "-")).map((f) => folderOut(f, paths)),
+        docsAndSheets: natives.map((n) => nativeOut(n, paths, ctx.origin, sub)),
         files: files.map((f) => fileOut(f, paths)),
         nextCursor: page.next,
         url: `${ctx.origin}/s/${sub}/media${folder ? `?f=${folder.id}` : "?f=unfiled"}`,

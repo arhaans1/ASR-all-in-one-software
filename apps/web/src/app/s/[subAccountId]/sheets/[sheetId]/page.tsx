@@ -5,8 +5,8 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SheetEditor } from "@/components/sheets/sheet-editor";
 import { ButtonLink } from "@/components/ui";
-import { docAccess } from "@/lib/docs";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { docAccess, editorBackLink } from "@/lib/docs";
+import { asUser, canUseLibrary, requireModule, startLoading } from "@/lib/session";
 import { binSheetAction, duplicateSheetAction, restoreSheetAction } from "../actions";
 
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; sheetId: string }> }) {
@@ -36,12 +36,13 @@ export default async function SheetPage({ params, searchParams }: { params: Prom
   const can = docAccess(ctx);
   const base = `/s/${subAccountId}/sheets`;
   const binned = !!sheet.archivedAt;
+  const back = editorBackLink(subAccountId, { kind: "sheet", folderId: sheet.folderId, archivedAt: sheet.archivedAt }, canUseLibrary(ctx));
 
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col pb-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <ButtonLink href={binned ? `${base}?bin=1` : base} variant="ghost" size="sm">
-          <ArrowLeft /> {binned ? "Bin" : "Sheets"}
+        <ButtonLink href={back.href} variant="ghost" size="sm">
+          <ArrowLeft /> {back.label}
         </ButtonLink>
         <div className="flex items-center gap-1">
           {can.edit && !binned ? (

@@ -1,12 +1,19 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { previewStudent } from "@/lib/learn";
+import { portalViewer, previewStudent } from "@/lib/learn";
+import { portalFor } from "./_ui/load";
 import { exitPreviewAction } from "./actions";
 
-/** The student portal installs as its own app that opens on this client's course page. */
+/**
+ * The student portal installs as its own app that opens on this client's course page. Its tab shows the business's
+ * name, never the platform's (the portal is often on the client's own domain); signed out, just the page's own title.
+ */
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }): Promise<Metadata> {
   const { subAccountId } = await params;
+  const viewer = /^[0-9a-f-]{36}$/i.test(subAccountId) ? await portalViewer(subAccountId) : null;
+  const name = viewer ? ((await portalFor(subAccountId, viewer.contactId, viewer.preview).catch(() => null))?.home.business_name ?? null) : null;
   return {
+    title: name ? { default: name, template: `%s · ${name}` } : { default: "Courses", template: "%s" },
     manifest: `/learn/${subAccountId}/app.webmanifest`,
     icons: { icon: "/learn-192.png", apple: "/learn-apple-touch-icon.png" },
     appleWebApp: { capable: true, title: "Courses", statusBarStyle: "default" },

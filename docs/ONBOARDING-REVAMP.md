@@ -106,9 +106,10 @@ other Space address redirect to it. `/s/<id>/media` stays the page's address (pi
 
 Google Drive style. **Top tabs** are the top-level folders. Clicking a tab shows its inner folders as a **tree in a
 left sidebar** (any depth). On the right: the current folder's sub-folders, files and docs, with a **grid / list
-toggle**, breadcrumbs, multi-file drag-and-drop upload, "New folder", "New doc", and per item: preview, download,
-rename, move, delete (archive; an Archived view brings things back). The Dashboard frame and the full page render the
-same `LibraryBrowser` component.
+toggle**, breadcrumbs, multi-file drag-and-drop upload, "New folder", "New file" (Document or Sheet: the native doc
+or sheet, made in the folder; docs/SHEETS.md "In the Library"), and per item: preview (docs and sheets open in their
+editor), download, rename, move, delete (archive; an Archived view brings things back, binned docs and sheets
+included). The Dashboard frame and the full page render the same `LibraryBrowser` component.
 
 ### Fixed structure (managed accounts)
 

@@ -1,10 +1,11 @@
 import "server-only";
-import { countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, type LibrarySearch, type LibraryView } from "@asr/core";
+import { countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, type LibraryView } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import Link from "next/link";
 import { IntakeAnswerSections } from "@/components/projects/intake-overview";
 import { Card, CardBody } from "@/components/ui";
 import { dashboardTabs } from "@/lib/dashboard-tabs";
+import { libraryDocAccess } from "@/lib/docs";
 import { asUser, type SubAccountContext } from "@/lib/session";
 import { LibraryBrowser } from "./library-browser";
 
@@ -21,11 +22,17 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
   const sub = ctx.subAccount.id;
   const agency = AGENCY_LEVELS.includes(ctx.level);
   const answers = dashboardTabs(ctx).includes("onboarding");
+  const docs = libraryDocAccess(ctx);
   // One transaction (each costs round trips to the database). The files of the folder the address names load with the
   // folders; only an address without one (the first tab) or naming a folder that's gone needs another read.
   const guess: LibraryView | null = search.archived === "1" ? { kind: "archived" } : search.f === "unfiled" ? { kind: "unfiled" } : search.f && UUID.test(search.f) ? { kind: "folder", id: search.f } : null;
-  const filesOf = (tx: UserTx, v: LibraryView) =>
-    v.kind === "responses" ? null : listLibraryFilesPage(tx, sub, { folderId: v.kind === "folder" ? v.id : null, archived: v.kind === "archived" });
+  // The folder's docs and sheets come with its first page of files (docs/SHEETS.md "In the Library").
+  const filesOf = async (tx: UserTx, v: LibraryView) => {
+    if (v.kind === "responses") return null;
+    const where = { folderId: v.kind === "folder" ? v.id : null, archived: v.kind === "archived" };
+    const page = await listLibraryFilesPage(tx, sub, where);
+    return docs ? { ...page, natives: await listLibraryNatives(tx, sub, where) } : page;
+  };
   const { folders, unfiled, responsesTabId, view, page, intake } = await asUser(async (tx) => {
     // One by one: statements of one transaction share a connection, and sent together they're slower behind the
     // pooler (packages/core/src/one-by-one.ts).
@@ -63,7 +70,7 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
     );
   }
   return (
-    <LibraryBrowser subAccountId={sub} base={base} folders={folders} view={view} page={page ?? { files: [], next: null }} unfiled={unfiled} agency={agency} responsesTabId={responsesTabId}>
+    <LibraryBrowser subAccountId={sub} base={base} folders={folders} view={view} page={page ?? { files: [], next: null }} unfiled={unfiled} agency={agency} docs={docs} responsesTabId={responsesTabId}>
       {responses}
     </LibraryBrowser>
   );
