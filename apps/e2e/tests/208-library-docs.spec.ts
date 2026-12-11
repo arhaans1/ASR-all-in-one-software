@@ -20,7 +20,7 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
 
   // New file → Document: made in this folder, opened in the editor; its back link returns to the folder.
   await page.getByRole("button", { name: "New file" }).click();
-  await page.getByRole("menuitem", { name: "Document" }).click();
+  await page.getByRole("menuitem", { name: "Document", exact: true }).click();
   await page.waitForURL(new RegExp(`/s/${sub}/docs/[0-9a-f-]{36}$`));
   const docId = page.url().split("/").pop()!;
   expect((await db`select folder_id, title from docs where id = ${docId}`)[0]).toMatchObject({ folder_id: folder!.id, title: "Untitled document" });
@@ -31,7 +31,7 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
 
   // New file → Sheet.
   await page.getByRole("button", { name: "New file" }).click();
-  await page.getByRole("menuitem", { name: "Sheet" }).click();
+  await page.getByRole("menuitem", { name: "Sheet", exact: true }).click();
   await page.waitForURL(new RegExp(`/s/${sub}/sheets/[0-9a-f-]{36}$`));
   const sheetId = page.url().split("/").pop()!;
   expect((await db`select folder_id from sheets where id = ${sheetId}`)[0]!.folder_id).toBe(folder!.id);
