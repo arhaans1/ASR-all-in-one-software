@@ -10,6 +10,7 @@ import { AB_COOKIE } from "@/lib/edge-routes";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
+import { authErrorKind } from "./lib/auth-error";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 
@@ -313,7 +314,9 @@ export async function proxy(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     // Keep the query string (e.g. an AI app's /oauth/authorize request) so sign-in returns to it.
-    loginUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
+    // A failed sign-in that came back here (e.g. "OAuth state has expired") gets a clear message on /login.
+    const failed = authErrorKind(request.nextUrl.searchParams);
+    loginUrl.search = failed ? `?error=${failed}` : path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
     return NextResponse.redirect(loginUrl);
   }
 

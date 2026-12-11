@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { BUILT_IN_KB_FILES } from "../src/kb-articles.generated";
 import {
+  BUILT_IN_KB_ID_PREFIX,
   builtInKbArticles,
   createKbArticle,
   deleteKbArticle,
@@ -37,6 +38,27 @@ afterAll(async () => {
 const article = (slug: string, body: string, extra: Partial<KbArticleInput> = {}): KbArticleInput => ({ slug, title: slug, summary: "", audience: "account", area: "general", position: 10, bodyMd: body, ...extra });
 
 describe("help articles", () => {
+  // Runs first, while the table is empty: Help shows the built-in guides until staff bring them in.
+  it("serves the built-in guides while no article has been added", async () => {
+    const built = builtInKbArticles();
+    const all = await as(customer, (tx) => searchKbArticles(tx, "", { limit: 200 }));
+    expect(all.length).toBe(built.filter((a) => a.audience !== "admin").length);
+    expect(all.every((h) => h.id.startsWith(BUILT_IN_KB_ID_PREFIX) && h.published)).toBe(true);
+    const account = built.find((a) => a.audience === "account")!;
+    const found = await as(customer, (tx) => searchKbArticles(tx, account.title));
+    expect(found.map((h) => h.slug)).toContain(account.slug);
+    const got = await as(customer, (tx) => getKbArticle(tx, account.slug));
+    expect(got?.title).toBe(account.title);
+    expect(got?.bodyHtml.length).toBeGreaterThan(0);
+    // Super admin guides stay staff-only, as in the table's row-level security.
+    const admin = built.find((a) => a.audience === "admin");
+    if (admin) {
+      expect(await as(customer, (tx) => getKbArticle(tx, admin.slug))).toBeNull();
+      expect((await as(staff, (tx) => getKbArticle(tx, admin.slug)))?.slug).toBe(admin.slug);
+    }
+    expect(await as(customer, (tx) => searchKbArticles(tx, "zebra unicorn"))).toEqual([]);
+  });
+
   it("staff write, customers read published ones, and search ranks title over body with prefix matching", async () => {
     await as(staff, (tx) => createKbArticle(tx, { ...article("automations", "Build workflows with triggers and actions."), title: "Automations", published: true }));
     await as(staff, (tx) => createKbArticle(tx, { ...article("contacts", "Contacts can enter automations from a tag."), title: "Contacts", published: true }));
