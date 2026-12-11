@@ -1,11 +1,13 @@
 "use client";
 
 import { libraryNativeHref, type LibraryNative } from "@asr/core/library-client";
-import { ArchiveRestore, ChevronDown, Download, ExternalLink, FilePlus, FileSpreadsheet, FileText, FolderInput, Link2, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { ArchiveRestore, ChevronDown, Download, ExternalLink, FilePlus, FileSpreadsheet, FileText, FileUp, FolderInput, Link2, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
+import { DocImport } from "@/components/docs/doc-import";
+import { SheetImport } from "@/components/sheets/sheet-import";
 import { binNativeAction, createNativeAction, deleteNativeForeverAction, moveNativeAction, renameNativeAction } from "@/app/library-native-actions";
 import { Button, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -19,10 +21,11 @@ const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
 const dateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 export const nativeLabel = (n: Pick<LibraryNative, "kind">) => (n.kind === "doc" ? "Doc" : "Sheet");
 
-/** "New file" next to "New folder": a blank Document or Sheet in the open folder, opened in its editor. */
+/** "New file" next to "New folder": a blank Document or Sheet in the open folder, opened in its editor, or an imported one. */
 export function NewFileMenu({ subAccountId, folderId, disabled }: { subAccountId: string; folderId: string | null; disabled?: boolean }) {
   const router = useRouter();
   const [busy, start] = useTransition();
+  const [importing, setImporting] = useState<"doc" | "sheet" | null>(null);
   const create = (kind: "doc" | "sheet") =>
     start(async () => {
       const res = await createNativeAction(subAccountId, kind, folderId);
@@ -30,6 +33,7 @@ export function NewFileMenu({ subAccountId, folderId, disabled }: { subAccountId
       router.push(res.data.url);
     });
   return (
+    <>
     <DropdownMenu
       align="start"
       trigger={
@@ -44,7 +48,17 @@ export function NewFileMenu({ subAccountId, folderId, disabled }: { subAccountId
       <DropdownItem onSelect={() => create("sheet")}>
         <FileSpreadsheet /> Sheet
       </DropdownItem>
+      <DropdownSeparator />
+      <DropdownItem onSelect={() => setImporting("doc")}>
+        <FileUp /> Import a document…
+      </DropdownItem>
+      <DropdownItem onSelect={() => setImporting("sheet")}>
+        <FileUp /> Import a spreadsheet…
+      </DropdownItem>
     </DropdownMenu>
+    {importing === "doc" ? <DocImport subAccountId={subAccountId} folderId={folderId} open onOpenChange={(o) => !o && setImporting(null)} /> : null}
+    {importing === "sheet" ? <SheetImport subAccountId={subAccountId} folderId={folderId} open onOpenChange={(o) => !o && setImporting(null)} /> : null}
+    </>
   );
 }
 

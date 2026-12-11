@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newLibraryFile, newWorkspace, signUp, unique } from "./helpers";
 
 // Sheet comments (docs/SHEETS.md "Comments"): a comment on a cell with a mention, a view-only teammate reads it and
 // replies (the grid stays read-only for them), the owner sees the reply without reloading, the comment moves with its
@@ -34,10 +34,7 @@ test("Sheet comments: mention, a view-only teammate replies, live update, moves 
   await db`insert into membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'docs.edit', 'deny') on conflict (membership_id, permission_key) do update set effect = 'deny'`;
 
   // The owner makes a sheet and comments on B2, mentioning Meera.
-  await page.goto(`/s/${sub}/sheets`);
-  await page.getByRole("button", { name: "New sheet" }).first().click();
-  await page.waitForURL(new RegExp(`/s/${sub}/sheets/[0-9a-f-]{36}$`));
-  const sheetId = page.url().split("/").pop()!;
+  const sheetId = await newLibraryFile(page, sub, "Sheet");
   await expect(grid(page)).toBeVisible({ timeout: 30_000 });
   await grid(page).click({ position: at(0, 0) });
   for (const row of [["Plan", "Price"], ["Basic", "699"]]) {

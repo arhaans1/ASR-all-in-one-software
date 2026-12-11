@@ -19,6 +19,19 @@ export function libraryDocAccess(ctx: Pick<SubAccountAccess, "level" | "permissi
 }
 
 /**
+ * Where the old Docs and Sheets lists went: the Library, which lists docs and sheets in their folders (docs/SHEETS.md
+ * "In the Library"). The search and the bin carry over (`?q=`, `?bin=1` → Archived).
+ */
+export function libraryListRedirect(subAccountId: string, sp: { q?: string; bin?: string }) {
+  const params = new URLSearchParams();
+  const q = (sp.q ?? "").trim().slice(0, 100);
+  if (sp.bin === "1") params.set("archived", "1");
+  else if (q) params.set("q", q);
+  const qs = params.toString();
+  return `/s/${subAccountId}/media${qs ? `?${qs}` : ""}`;
+}
+
+/**
  * The editor's back link: the doc's or sheet's Library folder (Archived when binned) for people who use the Library,
  * else the Docs list.
  */

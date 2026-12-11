@@ -45,6 +45,12 @@ import { asUser, requireModule } from "@/lib/session";
 
 const base = (sub: string) => `/s/${sub}/docs`;
 
+/** The Library folder a form names (import from a folder's "New file" menu); the database checks it's this account's. */
+const formFolder = (form: FormData) => {
+  const id = formText(form, "folderId");
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
+};
+
 /** Docs open to the person, with what they may do (the database checks every write again). */
 async function access(sub: string, need: "view" | "edit" | "delete") {
   const ctx = await requireModule(sub, "docs");
@@ -143,7 +149,7 @@ export async function importDocAction(sub: string, _: ActionState, form: FormDat
         throw new UserFacingError("The file couldn't be saved. Please try again.");
       }
       try {
-        id = (await asUser((tx) => createImportedDoc(tx, scope, converted, { id: docId, fileName: name, source: got.source, original: { path, name } }))).id;
+        id = (await asUser((tx) => createImportedDoc(tx, scope, converted, { id: docId, fileName: name, source: got.source, original: { path, name }, folderId: formFolder(form) }))).id;
       } catch (e) {
         await storage.remove([path]).catch(() => undefined);
         throw e;

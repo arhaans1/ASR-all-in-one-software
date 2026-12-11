@@ -36,8 +36,10 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  Search,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -168,6 +170,14 @@ export function LibraryBrowser({
     [params, allFolders, agency, responsesTabId],
   );
   const viewKey = libraryViewKey(view);
+  // Search (`?q=`): file names, and the titles and text of docs and sheets, in every folder.
+  const query = (params.get("q") ?? "").trim().slice(0, 100);
+  const [typed, setTyped] = useState(query);
+  const [typedFor, setTypedFor] = useState(query);
+  if (typedFor !== query) {
+    setTypedFor(query);
+    setTyped(query);
+  }
 
   // Loaded files per view. The server's render (first load, or router.refresh() after a change) starts a new cache.
   const [store, setStore] = useState(() => ({ gen: 0, pages: new Map([[libraryViewKey(servedView), servedPage]]) }));
@@ -253,6 +263,35 @@ export function LibraryBrowser({
     };
   }, [tabsAhead, load]);
 
+  // Typing searches after a pause; the address keeps the search (back returns to the folder).
+  useEffect(() => {
+    const next = typed.trim().slice(0, 100);
+    if (next === query) return;
+    const t = window.setTimeout(() => {
+      const href = next ? `${base}?q=${encodeURIComponent(next)}` : libraryHref(base, view.kind === "responses" ? null : view);
+      if (query && next) window.history.replaceState(null, "", href);
+      else window.history.pushState(null, "", href);
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [typed, query, base, view]);
+  const [found, setFound] = useState<{ key: string; files: LibraryFile[]; natives: LibraryNative[]; error?: string } | null>(null);
+  const searchKey = query ? `${store.gen}:${query}` : "";
+  useEffect(() => {
+    if (!searchKey) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch(`/api/library/${subAccountId}/search?q=${encodeURIComponent(query)}`, { headers: { accept: "application/json" }, signal: controller.signal });
+        const body = (await res.json().catch(() => null)) as { files?: LibraryFile[]; natives?: LibraryNative[]; error?: string } | null;
+        if (!res.ok || !body?.files) throw new Error(body?.error ?? "The search didn't load. Check your connection and try again.");
+        setFound({ key: searchKey, files: body.files, natives: body.natives ?? [] });
+      } catch (error) {
+        if (!controller.signal.aborted) setFound({ key: searchKey, files: [], natives: [], error: (error as Error).message });
+      }
+    })();
+    return () => controller.abort();
+  }, [searchKey, query, subAccountId]);
+
   const current = store.pages.get(viewKey);
   const files = current?.files ?? [];
   const natives = docs?.view ? (current?.natives ?? []) : [];
@@ -334,7 +373,7 @@ export function LibraryBrowser({
       {/* Top tabs: the top-level folders. */}
       <nav className="-mx-1 flex items-center gap-1 overflow-x-auto border-b border-line px-1" aria-label="Library folders">
         {tabs.map((f) => {
-          const active = tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
+          const active = !query && tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
           return (
             <ViewLink
               key={f.id}
@@ -349,7 +388,7 @@ export function LibraryBrowser({
           );
         })}
         {unfiled > 0 || !tabs.length ? (
-          <ViewLink nav={nav} to={{ kind: "unfiled" }} aria-current={view.kind === "unfiled" ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", view.kind === "unfiled" ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+          <ViewLink nav={nav} to={{ kind: "unfiled" }} aria-current={!query && view.kind === "unfiled" ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", !query && view.kind === "unfiled" ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
             {tabs.length ? `Unfiled (${unfiled})` : "Files"}
           </ViewLink>
         ) : null}
@@ -365,7 +404,27 @@ export function LibraryBrowser({
           onSave={(name) => createFolderAction(subAccountId, { parentId: null, name })}
           onDone={() => router.refresh()}
         />
-        <ViewLink nav={nav} to={view.kind === "archived" ? null : { kind: "archived" }} className="ml-auto inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted hover:bg-surface-muted hover:text-ink">
+        <form
+          role="search"
+          className="relative ml-auto"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const next = typed.trim().slice(0, 100);
+            if (next && next !== query) window.history.pushState(null, "", `${base}?q=${encodeURIComponent(next)}`);
+          }}
+        >
+          <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+          <input
+            type="search"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder="Search the Library"
+            aria-label="Search the Library"
+            maxLength={100}
+            className="h-8 w-44 rounded-md border border-line bg-surface pr-2 pl-7 text-sm focus:w-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 sm:w-52"
+          />
+        </form>
+        <ViewLink nav={nav} to={view.kind === "archived" ? null : { kind: "archived" }} className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted hover:bg-surface-muted hover:text-ink">
           <Archive className="size-4" /> {view.kind === "archived" ? "Back to the Library" : "Archived"}
         </ViewLink>
       </nav>
@@ -392,7 +451,9 @@ export function LibraryBrowser({
         <section className="min-w-0 space-y-4" aria-label={title}>
           <div className="flex flex-wrap items-center gap-2">
             <nav aria-label="Folder path" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
-              {view.kind === "folder" ? (
+              {query ? (
+                <span className="px-1.5 font-semibold text-ink">Search</span>
+              ) : view.kind === "folder" ? (
                 trail.map((f, i) => (
                   <span key={f.id} className="flex items-center gap-1">
                     {i ? <ChevronRight className="size-3.5 text-subtle" aria-hidden /> : null}
@@ -406,7 +467,7 @@ export function LibraryBrowser({
                 <span className="px-1.5 font-semibold text-ink">{title}</span>
               )}
             </nav>
-            {view.kind === "folder" ? (
+            {view.kind === "folder" && !query ? (
               <NameDialog
                 title="New folder"
                 label="Folder name"
@@ -420,8 +481,8 @@ export function LibraryBrowser({
                 onDone={() => router.refresh()}
               />
             ) : null}
-            {view.kind === "folder" && docs?.edit ? <NewFileMenu subAccountId={subAccountId} folderId={currentId} disabled={busy} /> : null}
-            {canUpload ? (
+            {canUpload && !query && docs?.edit ? <NewFileMenu subAccountId={subAccountId} folderId={currentId} disabled={busy} /> : null}
+            {canUpload && !query ? (
               <>
                 <input ref={input} type="file" multiple accept={LIBRARY_ACCEPT} className="hidden" aria-label="Files to upload" onChange={(e) => upload(Array.from(e.target.files ?? []))} />
                 <Button type="button" size="sm" disabled={busy} onClick={() => input.current?.click()}>
@@ -441,7 +502,23 @@ export function LibraryBrowser({
             ) : null}
           </div>
 
-          {view.kind === "responses" ? (
+          {query ? (
+            <SearchResults
+              query={query}
+              found={found?.key === searchKey ? found : null}
+              subAccountId={subAccountId}
+              layout={layout}
+              folders={folders}
+              agency={agency}
+              docs={docs}
+              moveOptions={moveOptions}
+              hasTabs={tabs.length > 0}
+              run={run}
+              onPreview={setPreview}
+              onDone={() => router.refresh()}
+              onClear={() => (setTyped(""), window.history.pushState(null, "", libraryHref(base, view.kind === "responses" ? null : view)))}
+            />
+          ) : view.kind === "responses" ? (
             children
           ) : (
             <div
@@ -464,7 +541,7 @@ export function LibraryBrowser({
                 </EmptyState>
               ) : !loading && !subfolders.length && !files.length && !natives.length ? (
                 <EmptyState icon={view.kind === "archived" ? Archive : FolderOpen} title={view.kind === "archived" ? "Nothing archived" : "Nothing here yet"}>
-                  {canUpload ? `Drop files here or press Upload: images, MP4 / MOV videos, PDF, Word, PowerPoint and Excel files.${view.kind === "folder" && docs?.edit ? " Or make a document or sheet with New file." : ""}` : null}
+                  {canUpload ? `Drop files here or press Upload: images, MP4 / MOV videos, PDF, Word, PowerPoint and Excel files.${docs?.edit ? " Or make a document or sheet with New file." : ""}` : null}
                 </EmptyState>
               ) : (
                 <>
@@ -532,6 +609,82 @@ export function LibraryBrowser({
 
       <PreviewDialog subAccountId={subAccountId} item={preview} onClose={() => setPreview(null)} />
     </div>
+  );
+}
+
+/** Search results: what matched, in any folder (items in folders hidden from this person are left out, as in the tree). */
+function SearchResults({
+  query,
+  found,
+  subAccountId,
+  layout,
+  folders,
+  agency,
+  docs,
+  moveOptions,
+  hasTabs,
+  run,
+  onPreview,
+  onDone,
+  onClear,
+}: {
+  query: string;
+  found: { files: LibraryFile[]; natives: LibraryNative[]; error?: string } | null;
+  subAccountId: string;
+  layout: "grid" | "list";
+  folders: LibraryFolder[];
+  agency: boolean;
+  docs: NativeAccess | null;
+  moveOptions: { id: string; label: string }[];
+  hasTabs: boolean;
+  run: <T>(fn: () => Promise<Result<T>>, done?: string) => void;
+  onPreview: (f: LibraryFile) => void;
+  onDone: () => void;
+  onClear: () => void;
+}) {
+  const visible = useMemo(() => new Set(folders.map((f) => f.id)), [folders]);
+  const shown = (folderId: string | null) => agency || !folderId || visible.has(folderId);
+  const natives = docs?.view ? (found?.natives ?? []).filter((n) => shown(n.folderId)) : [];
+  const files = (found?.files ?? []).filter((m) => shown(m.folderId));
+  const clear = (
+    <button type="button" className="inline-flex items-center gap-1 font-medium text-brand hover:underline" onClick={onClear}>
+      <X className="size-3.5" aria-hidden /> Clear search
+    </button>
+  );
+  if (!found) {
+    return (
+      <div data-testid="library-loading" aria-busy="true" aria-label="Searching" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => (
+          <div key={i} className="aspect-square animate-pulse rounded-xl bg-surface-muted" />
+        ))}
+      </div>
+    );
+  }
+  if (found.error || (!files.length && !natives.length)) {
+    return (
+      <EmptyState icon={Search} title={found.error ? "The search didn't load" : `Nothing matches "${query}"`}>
+        {found.error ?? "Search looks at file names and at the titles and text of docs and sheets, in every folder."} {clear}
+      </EmptyState>
+    );
+  }
+  const count = files.length + natives.length;
+  return (
+    <section aria-label="Search results" className="space-y-3">
+      <p className="flex flex-wrap items-center gap-3 text-sm text-muted">
+        <span>
+          {count === 1 ? "1 result" : `${count} results`} for "{query}"
+        </span>
+        {clear}
+      </p>
+      <ul className={layout === "grid" ? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" : "divide-y divide-line rounded-xl border border-line"}>
+        {natives.map((n) => (
+          <NativeItem key={n.id} layout={layout} subAccountId={subAccountId} item={n} can={docs!} folderOptions={moveOptions} hasTabs={hasTabs} />
+        ))}
+        {files.map((m) => (
+          <FileItem key={m.id} layout={layout} subAccountId={subAccountId} item={m} folders={folders} hasTabs={hasTabs} onPreview={() => onPreview(m)} run={run} onDone={onDone} />
+        ))}
+      </ul>
+    </section>
   );
 }
 

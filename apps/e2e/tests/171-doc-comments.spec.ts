@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, inviteTeammate, newWorkspace } from "./helpers";
+import { db, inviteTeammate, newLibraryFile, newWorkspace } from "./helpers";
 
 // Doc comments, Google Docs style (docs/DOCS.md "Comments"): select text and comment (the text is highlighted and the
 // highlight follows edits), @mention a teammate (alerted), reply, resolve and reopen, comment on the whole doc, edit,
@@ -31,10 +31,7 @@ test("Doc comments: on selected text with a mention, reply, resolve, reopen, who
   const mateEmail = await inviteTeammate(page, browser, sub, "Meera Shah");
   await db`update sub_account_members set modules = array_append(modules, 'docs') where sub_account_id = ${sub} and user_id = (select id from profiles where email = ${mateEmail})`;
 
-  await page.goto(`/s/${sub}/docs`);
-  await page.getByRole("button", { name: "New doc" }).first().click();
-  await page.waitForURL(new RegExp(`/s/${sub}/docs/[0-9a-f-]{36}$`));
-  const docId = page.url().split("/").pop()!;
+  const docId = await newLibraryFile(page, sub, "Document");
   await page.getByLabel("Title").fill("Sales page");
   const body = page.locator(".ProseMirror");
   await body.click();

@@ -15,13 +15,29 @@ const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
  * "Anyone with the link"), or, when Google Drive is set up, a Google Sheet or CSV picked from Drive. Each becomes a new
  * sheet with its tabs, formulas and formatting.
  */
-export function SheetImport({ subAccountId }: { subAccountId: string }) {
+export function SheetImport({
+  subAccountId,
+  folderId = null,
+  open,
+  onOpenChange,
+}: {
+  subAccountId: string;
+  /** The Library folder it goes into (null: none). */
+  folderId?: string | null;
+  /** Opened from the Library's "New file" menu instead of its own button. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   return (
     <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
       trigger={
-        <>
-          <Upload /> Import
-        </>
+        open !== undefined ? null : (
+          <>
+            <Upload /> Import
+          </>
+        )
       }
       triggerVariant="secondary"
       plusIcon={false}
@@ -37,13 +53,14 @@ export function SheetImport({ subAccountId }: { subAccountId: string }) {
         <Input id="sheet-import-file" name="file" type="file" accept={`.xlsx,.csv,.tsv,${XLSX_MIME},text/csv,text/tab-separated-values`} />
       </div>
       <Field label="Or a Google Sheets link" name="link" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" hint='Shared as "Anyone with the link"' />
-      <DrivePick subAccountId={subAccountId} />
+      {folderId ? <input type="hidden" name="folderId" value={folderId} /> : null}
+      <DrivePick subAccountId={subAccountId} folderId={folderId} />
     </FormDialog>
   );
 }
 
 /** A Google Sheet (as its Excel export) or a CSV file from the person's Drive (their own Google sign-in). Hidden until set up. */
-function DrivePick({ subAccountId }: { subAccountId: string }) {
+function DrivePick({ subAccountId, folderId }: { subAccountId: string; folderId: string | null }) {
   const [busy, start] = useTransition();
   if (!drivePickerConfig()) return null;
   return (
@@ -68,6 +85,7 @@ function DrivePick({ subAccountId }: { subAccountId: string }) {
             const form = new FormData();
             const name = google ? `${file.name}.xlsx` : /\.csv$/i.test(file.name) ? file.name : `${file.name}.csv`;
             form.set("file", new File([await res.blob()], name, { type: google ? XLSX_MIME : "text/csv" }));
+            if (folderId) form.set("folderId", folderId);
             // Opens the new sheet when it worked.
             const result = await importSheetAction(subAccountId, {}, form);
             if (result?.error) toast.error(result.error);

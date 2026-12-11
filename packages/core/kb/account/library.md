@@ -119,6 +119,8 @@ too, in the folder they belong to.
 1. Open a folder and click **New file**, next to **New folder**.
 2. Choose **Document** or **Sheet**. A blank one is made in this folder and opens in its editor. The editor's
    **Library** link at the top brings you back to the folder.
+3. Or choose **Import a document…** (a Word file or a Google Doc) or **Import a spreadsheet…** (an Excel or CSV file,
+   or a Google Sheet). The imported doc or sheet goes into the folder you're in.
 
 Each doc or sheet has a menu with **Open**, **Copy link**, **Download (Word)** or **Download (Excel)**, **Rename**,
 **Move** and **Delete**. Deleted ones show under **Archived**, where **Restore** brings them back and **Delete forever**
@@ -127,6 +129,14 @@ removes them for good (with their version history and comments).
 You need the **Docs** module to see and make them (the same permissions as Docs: open, write and edit, delete).
 Docs and sheets that weren't in a folder before were moved into a top-level folder called **Docs and sheets**. A
 folder that still holds docs or sheets can't be deleted until you move or delete them.
+
+There's no separate Docs item in the left menu any more: everything is here. Old links to the Docs or Sheets list open
+the Library, and links to a single doc or sheet still open it.
+
+## Search
+
+Type in **Search the Library** at the top right. It looks in every folder: file names, and the titles and text of
+docs and sheets. Click **Clear search** to go back to the folder you were in.
 
 The page header's **Generate images** button (if you have Project Studio) opens [Project Studio](/help/project-studio).
 

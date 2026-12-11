@@ -36,6 +36,12 @@ import { asUser, requireModule } from "@/lib/session";
 
 const base = (sub: string) => `/s/${sub}/sheets`;
 
+/** The Library folder a form names (import from a folder's "New file" menu); the database checks it's this account's. */
+const formFolder = (form: FormData) => {
+  const id = formText(form, "folderId");
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
+};
+
 /** Sheets use the docs keys (docs/SHEETS.md "Access"); the database checks every write again. */
 async function access(sub: string, need: "view" | "edit" | "delete") {
   const ctx = await requireModule(sub, "docs");
@@ -91,7 +97,7 @@ export async function importSheetAction(sub: string, _: ActionState, form: FormD
     else throw new UserFacingError("Choose an Excel or CSV file, or paste a Google Sheets link.");
     const imported = await importSheetFile(got.data, got.name);
     warnings = imported.warnings;
-    id = (await asUser((tx) => createSheet(tx, scope, { title: imported.title, data: imported.data, source: imported.source }))).id;
+    id = (await asUser((tx) => createSheet(tx, scope, { title: imported.title, data: imported.data, source: imported.source, folderId: formFolder(form) }))).id;
   }, "importSheet");
   if (result?.error || !id) return result;
   revalidatePath(base(sub));

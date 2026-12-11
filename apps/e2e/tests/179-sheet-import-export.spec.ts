@@ -6,9 +6,10 @@ import { db, newWorkspace } from "./helpers";
 test("Sheet import and export: CSV in, Excel and CSV out", async ({ page }) => {
   test.setTimeout(120_000);
   const { subAccountId: sub } = await newWorkspace(page, "Sheetio");
-  await page.goto(`/s/${sub}/sheets`);
+  await page.goto(`/s/${sub}/media`);
 
-  await page.getByRole("button", { name: "Import" }).click();
+  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("menuitem", { name: "Import a spreadsheet…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Excel or CSV file (.xlsx, .csv)").setInputFiles({ name: "old.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2, 3, 4]) });
   await dialog.getByRole("button", { name: "Import" }).click();

@@ -7,8 +7,9 @@ import { DocsSheetsNav } from "@/components/docs/docs-sheets-nav";
 import { SheetImport } from "@/components/sheets/sheet-import";
 import { EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { docAccess } from "@/lib/docs";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { docAccess, libraryListRedirect } from "@/lib/docs";
+import { redirect } from "next/navigation";
+import { asUser, canUseLibrary, requireModule, startLoading } from "@/lib/session";
 import { createSheetAction, deleteSheetForeverAction, restoreSheetAction } from "./actions";
 
 export const metadata = { title: "Sheets" };
@@ -23,6 +24,8 @@ export default async function SheetsPage({ params, searchParams }: { params: Pro
   const bin = sp.bin === "1";
   const load = startLoading(asUser((tx) => listSheets(tx, subAccountId, { query: q, bin })));
   const ctx = await requireModule(subAccountId, "docs");
+  // Docs and sheets live in the Library now; this list stays only for people without it.
+  if (canUseLibrary(ctx)) redirect(libraryListRedirect(subAccountId, sp));
   const can = docAccess(ctx);
   const rows = await load();
   const base = `/s/${subAccountId}/sheets`;

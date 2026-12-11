@@ -9,9 +9,10 @@ Sheets is a spreadsheet editor inside the client account, like Google Sheets. Ke
 calendars, price lists or reports, import or paste data from Excel or Google Sheets, download sheets as Excel or CSV,
 and let AI apps connected to the account read and update cells.
 
-Open it from **Docs** in the left menu of a client account, then switch to **Sheets** at the top. The list shows
-**All sheets** with their **Title**, number of **Tabs** and **Last edited** time, a **Search sheets** box (it searches
-titles and the text in cells), and the **Bin**.
+Sheets live in the account's [Library](/help/library), in folders next to your other files. Open **Library** in the left
+menu, go to a folder and click **New file** → **Sheet** to start one. **Search the Library** finds sheets by their
+title or the text in cells, in any folder. (Old links to the Sheets list open the Library; links to a sheet still open
+the sheet.)
 
 ## Who can use it
 
@@ -39,7 +40,7 @@ To start from an existing sheet, open it and click **Make a copy**.
 
 ## Import Excel, CSV or Google Sheets
 
-1. Go to **Docs**, switch to **Sheets** and click **Import**.
+1. In a Library folder, click **New file** → **Import a spreadsheet…**. The sheet goes into that folder.
 2. Choose an **Excel or CSV file (.xlsx, .csv)** (up to 10 MB), or paste a **Google Sheets link**. The Google sheet
    must be shared as "Anyone with the link". If Google Drive is set up for your agency, you can also click **Pick a
    Google Sheet from Drive** (any sharing; you sign in to Google).
@@ -118,9 +119,9 @@ You don't see other people's cursors as they type.
 ## Bin and deleting
 
 - On a sheet, **Move to bin** (needs "Delete docs and sheets"). "You can restore it from the bin."
-- Open **Bin** on the Sheets list to see binned sheets. A binned sheet is read-only ("This sheet is in the bin. Restore
+- Binned sheets show under **Archived** in the Library (top right). A binned sheet is read-only ("This sheet is in the bin. Restore
   it to edit it again.").
-- **Restore** brings it back. **Delete forever** removes the sheet and its version history. This can't be undone, and
+- From its menu there, **Restore** brings it back. **Delete forever** removes the sheet and its version history. This can't be undone, and
   the sheet must be in the bin first.
 
 ## Limits

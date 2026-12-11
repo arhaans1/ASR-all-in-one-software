@@ -15,13 +15,29 @@ const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingm
  * the link"), or, when Google Drive is set up, a Google Doc picked from Drive (any sharing). Each becomes an editable
  * doc with its comments; the Word file is kept for download.
  */
-export function DocImport({ subAccountId }: { subAccountId: string }) {
+export function DocImport({
+  subAccountId,
+  folderId = null,
+  open,
+  onOpenChange,
+}: {
+  subAccountId: string;
+  /** The Library folder it goes into (null: none). */
+  folderId?: string | null;
+  /** Opened from the Library's "New file" menu instead of its own button. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   return (
     <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
       trigger={
-        <>
-          <Upload /> Import
-        </>
+        open !== undefined ? null : (
+          <>
+            <Upload /> Import
+          </>
+        )
       }
       triggerVariant="secondary"
       plusIcon={false}
@@ -37,13 +53,14 @@ export function DocImport({ subAccountId }: { subAccountId: string }) {
         <Input id="doc-import-file" name="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
       </div>
       <Field label="Or a Google Docs link" name="link" type="url" placeholder="https://docs.google.com/document/d/…" hint='Shared as "Anyone with the link"' />
-      <DrivePick subAccountId={subAccountId} />
+      {folderId ? <input type="hidden" name="folderId" value={folderId} /> : null}
+      <DrivePick subAccountId={subAccountId} folderId={folderId} />
     </FormDialog>
   );
 }
 
 /** A Google Doc from the person's Drive (their own Google sign-in), sent as its Word export. Hidden until set up. */
-function DrivePick({ subAccountId }: { subAccountId: string }) {
+function DrivePick({ subAccountId, folderId }: { subAccountId: string; folderId: string | null }) {
   const [busy, start] = useTransition();
   if (!drivePickerConfig()) return null;
   return (
@@ -66,6 +83,7 @@ function DrivePick({ subAccountId }: { subAccountId: string }) {
             const form = new FormData();
             form.set("file", new File([await res.blob()], `${file.name}.docx`, { type: DOCX_MIME }));
             form.set("source", "google_doc");
+            if (folderId) form.set("folderId", folderId);
             // Opens the new doc when it worked.
             const result = await importDocAction(subAccountId, {}, form);
             if (result?.error) toast.error(result.error);

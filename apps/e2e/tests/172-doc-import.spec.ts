@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { comment, docx, para, run } from "../../../packages/core/test/docx-fixture";
-import { db, newWorkspace } from "./helpers";
+import { db, deleteForeverFromArchived, newWorkspace } from "./helpers";
 
 // Importing a Word file (docs/DOCS.md "Import and export"): it becomes an editable doc with its formatting and its
 // comments (on the same text, with replies, resolved ones resolved); the original downloads from the doc; files that
@@ -17,9 +17,10 @@ test("Doc import: a Word file becomes an editable doc with its comments; the ori
     commentsExtended: '<w15:commentEx w15:paraId="P1"/><w15:commentEx w15:paraId="P2" w15:paraIdParent="P1"/><w15:commentEx w15:paraId="P3" w15:done="1"/>',
   });
 
-  await page.goto(`/s/${sub}/docs`);
+  await page.goto(`/s/${sub}/media`);
   // Not a Word file: refused, nothing created.
-  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("menuitem", { name: "Import a document…" }).click();
   const dialog = page.getByRole("dialog", { name: "Import a document" });
   await dialog.getByLabel("Word file (.docx)").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("just text") });
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
@@ -63,10 +64,7 @@ test("Doc import: a Word file becomes an editable doc with its comments; the ori
   await page.getByRole("button", { name: "Move to bin" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
   await expect.poll(async () => (await db<{ archived_at: Date | null }[]>`select archived_at from docs where id = ${docId}`)[0]!.archived_at).not.toBeNull();
-  await page.goto(`/s/${sub}/docs?bin=1`);
-  await page.getByRole("button", { name: "Delete forever" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();
-  await expect(page.getByText("The bin is empty")).toBeVisible();
+  await deleteForeverFromArchived(page, sub);
   expect((await page.request.get(`/s/${sub}/docs/${docId}/original`)).status()).toBe(404);
   expect((await page.request.get(signed)).status()).toBe(404);
 });

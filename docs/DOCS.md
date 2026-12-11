@@ -169,4 +169,5 @@ highlighted text. Underline has no Markdown form and reads back as plain text.
 
 ## Coming next
 
-- The Library takes over the Docs list (docs/SHEETS.md "In the Library": the Docs tab goes, old list links redirect).
+- Done: the Library took over the Docs list (docs/SHEETS.md "In the Library": no Docs tab, old list links redirect,
+  import and search in the Library).
