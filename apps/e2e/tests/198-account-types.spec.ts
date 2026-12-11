@@ -30,8 +30,9 @@ test("account types: a self-managed account has no Onboarding or Project tabs an
   expect((await db`select management from sub_accounts where id = ${self}`)[0]!.management).toBe("self");
   expect(await db`select id from media_folders where sub_account_id = ${self}`).toHaveLength(0);
 
-  // No Onboarding or Project overview tabs (and their pages 404); the Library is one "Files" list.
-  await expect(dashTabs.getByRole("link")).toHaveText(["Dashboard", "Library"]);
+  // No Onboarding or Project overview tabs, so no tab bar at all (and their pages 404); the Library is one "Files" list.
+  await expect(page.getByRole("heading", { name: "Solo Shop" })).toBeVisible();
+  await expect(dashTabs).toHaveCount(0);
   await page.goto(`/s/${self}/dashboard/project`);
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await page.goto(`/s/${self}/media`);
@@ -59,7 +60,8 @@ test("account types: a self-managed account has no Onboarding or Project tabs an
   const [after] = await db`select count(*)::int as n, count(system_key)::int as fixed from media_folders where sub_account_id = ${managed}`;
   expect(after).toMatchObject({ n: folders, fixed: 0 });
   await page.goto(`/s/${managed}/dashboard`);
-  await expect(dashTabs.getByRole("link")).toHaveText(["Dashboard", "Library"]);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(dashTabs).toHaveCount(0);
 
   // And back: the tabs return and the same folders are fixed again (adopted by name, none added).
   await page.goto(`/s/${managed}/profile`);

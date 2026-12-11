@@ -301,14 +301,16 @@ export function LibraryBrowser({
   const loading = view.kind !== "responses" && !current;
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMore = async () => {
-    if (!current?.next) return;
-    const { gen } = store;
+    const cursor = current?.next;
+    if (!cursor) return;
     setLoadingMore(true);
     try {
-      const more = await fetchPage(view, current.next);
+      const more = await fetchPage(view, cursor);
+      // Added to the view's list if it still ends where this page starts, even when the server's render came in
+      // meanwhile and started a new cache with the same first page.
       setStore((s) => {
         const had = s.pages.get(viewKey);
-        return s.gen === gen && had ? { gen, pages: new Map(s.pages).set(viewKey, { ...had, files: [...had.files, ...more.files], next: more.next }) } : s;
+        return had?.next === cursor ? { gen: s.gen, pages: new Map(s.pages).set(viewKey, { ...had, files: [...had.files, ...more.files], next: more.next }) } : s;
       });
     } catch (error) {
       toast.error((error as Error).message);
