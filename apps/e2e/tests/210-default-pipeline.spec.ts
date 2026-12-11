@@ -5,7 +5,7 @@ import { db, newWorkspace } from "./helpers";
 // the switcher, else the first pipeline that has open deals (not an empty default one). Opening the page pins nothing.
 test("Opportunities opens the pipeline with deals, then the one last picked", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "PipeDefault");
-  const switcher = page.getByRole("button", { name: /pipeline|Coaching/i }).filter({ hasText: /Sales pipeline|Coaching/ });
+  const switcher = page.getByRole("button", { name: /^(Sales pipeline|Coaching)$/ });
 
   // Only the empty default pipeline: it opens, and that visit doesn't pin it.
   await page.goto(`/s/${subAccountId}/opportunities`);
