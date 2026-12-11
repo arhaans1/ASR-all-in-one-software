@@ -15,7 +15,7 @@ export function PillTabs({ tabs, label }: { tabs: PillTab[]; label: string }) {
   const current = tabs.find((t) => t.on)?.href ?? null;
   useEffect(() => setClicked(null), [current]);
   return (
-    <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label={label}>
+    <nav className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label={label}>
       {tabs.map((t) => {
         const on = clicked ? clicked === t.href : t.on;
         return (
@@ -24,7 +24,7 @@ export function PillTabs({ tabs, label }: { tabs: PillTab[]; label: string }) {
             href={t.href}
             onClick={() => setClicked(t.href)}
             aria-current={t.on ? "page" : undefined}
-            className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1", on ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}
+            className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1 whitespace-nowrap transition-colors", on ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}
           >
             {t.label}
             <Pending />

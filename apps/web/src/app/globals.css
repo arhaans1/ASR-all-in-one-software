@@ -5,15 +5,16 @@
  * --brand is overridden per agency (white-label) on the app shell.
  */
 :root {
-  --brand: #4f46e5;
-  --canvas: #f7f7f8;
+  /* The platform's own colour; an agency's saved colour replaces it (DEFAULT_BRAND_COLOR in @asr/core matches). */
+  --brand: #2563eb;
+  --canvas: #f8f9fb;
   --surface: #ffffff;
-  --surface-muted: #f4f4f5;
-  --ink: #18181b;
-  --muted: #71717a;
-  --subtle: #a1a1aa;
-  --line: #e4e4e7;
-  --line-strong: #d4d4d8;
+  --surface-muted: #f3f4f6;
+  --ink: #111318;
+  --muted: #6b7280;
+  --subtle: #9ca3af;
+  --line: #e5e7eb;
+  --line-strong: #d1d5db;
   --danger: #dc2626;
   --success: #16a34a;
   --warning: #d97706;
@@ -27,14 +28,14 @@
  * their own colours, so an embedded form doesn't turn its labels white on a dark-mode phone.
  */
 :root[data-theme="dark"]:not(:has([data-light-page])) {
-  --canvas: #09090b;
-  --surface: #111113;
-  --surface-muted: #1a1a1d;
-  --ink: #f4f4f5;
-  --muted: #a1a1aa;
-  --subtle: #71717a;
-  --line: #27272a;
-  --line-strong: #3f3f46;
+  --canvas: #0b0c0f;
+  --surface: #121318;
+  --surface-muted: #1b1d23;
+  --ink: #f3f4f6;
+  --muted: #a0a4ad;
+  --subtle: #6f737c;
+  --line: #262830;
+  --line-strong: #393c46;
   --danger: #f87171;
   --success: #4ade80;
   --warning: #fbbf24;
@@ -43,14 +44,14 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not(:has([data-light-page])) {
-    --canvas: #09090b;
-    --surface: #111113;
-    --surface-muted: #1a1a1d;
-    --ink: #f4f4f5;
-    --muted: #a1a1aa;
-    --subtle: #71717a;
-    --line: #27272a;
-    --line-strong: #3f3f46;
+    --canvas: #0b0c0f;
+    --surface: #121318;
+    --surface-muted: #1b1d23;
+    --ink: #f3f4f6;
+    --muted: #a0a4ad;
+    --subtle: #6f737c;
+    --line: #262830;
+    --line-strong: #393c46;
     --danger: #f87171;
     --success: #4ade80;
     --warning: #fbbf24;
@@ -78,7 +79,7 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
 
-  --shadow-xs: 0 1px 2px rgb(var(--shadow-color) / 0.05);
+  --shadow-xs: 0 1px 2px rgb(var(--shadow-color) / 0.04);
   --shadow-sm: 0 1px 3px rgb(var(--shadow-color) / 0.08), 0 1px 2px rgb(var(--shadow-color) / 0.04);
   --shadow-lg: 0 12px 32px -8px rgb(var(--shadow-color) / 0.18), 0 4px 8px -4px rgb(var(--shadow-color) / 0.08);
 
@@ -172,6 +173,32 @@ body {
   select {
     max-width: 100%;
   }
+  /* A row that scrolls sideways (tab strips, wide tables) never scrolls up and down too: on Windows a one-pixel
+     overflow (a focus ring, a badge) drew stray up/down arrows beside it. Its scrollbar is thin. */
+  .overflow-x-auto:not(.overflow-y-auto, .overflow-auto, .overflow-y-scroll) {
+    overflow-y: hidden;
+  }
+  .overflow-x-auto {
+    scrollbar-width: thin;
+  }
+  /* Sideways strips that scroll by swipe or wheel with no scrollbar at all (tab rows). */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Selects in the app (not visitors' pages, which keep their own look): one chevron everywhere instead of each
+   system's own arrow. Unlayered so the room for the chevron wins over px-* utilities. data-native opts out. */
+:root:not(:has([data-light-page])) select:not([multiple], [size], [data-native]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%239ca3af' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.55rem center;
+  background-size: 1rem;
+  padding-right: 2rem;
 }
 
 /* iPhones zoom the page when a field under 16px is focused; use 16px text in fields on small screens. */
