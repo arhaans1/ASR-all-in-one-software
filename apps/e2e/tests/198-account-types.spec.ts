@@ -31,7 +31,7 @@ test("account types: a self-managed account has no Onboarding or Project tabs an
   expect(await db`select id from media_folders where sub_account_id = ${self}`).toHaveLength(0);
 
   // No Onboarding or Project overview tabs, so no tab bar at all (and their pages 404); the Library is one "Files" list.
-  await expect(page.getByRole("heading", { name: "Solo Shop" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Solo Shop" })).toBeVisible();
   await expect(dashTabs).toHaveCount(0);
   await page.goto(`/s/${self}/dashboard/project`);
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
