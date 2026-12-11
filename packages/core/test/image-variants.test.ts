@@ -106,9 +106,12 @@ describe("website pages use the stored copies", () => {
     expect(out).toContain('srcset="/_img/media/acc-1/brand/hero.w320.webp 320w, /_img/media/acc-1/brand/hero.w640.webp 640w" sizes="(max-width: 300px) 100vw, 300px"');
   });
 
-  it("a logo gets 1x and 2x copies", () => {
+  it("a logo lists its copies up to twice its width, so each screen takes the smallest sharp enough", () => {
     const out = speedUpHtml(`<body><img class="logo" width="150" src="${storage}media/${PATH}"></body>`, { storage, images });
-    expect(out).toContain('srcset="/_img/media/acc-1/brand/hero.w320.webp 1x"');
+    expect(out).toContain('<img srcset="/_img/media/acc-1/brand/hero.w320.webp 320w" sizes="150px" fetchpriority="high" class="logo"');
+    // lp.getpaidclients.in's logo (168 px, copies at 320 and 480): a 1.75x phone needs 294 px and takes the 320 copy.
+    const logo = speedUpHtml(`<body><img class="site-logo" src="${storage}media/acc-1/other/logo.webp" width="168" height="44"></body>`, { storage, images: { "acc-1/other/logo.webp": { width: 500, height: 131, variants: [320, 480] } } });
+    expect(logo).toContain('<img srcset="/_img/media/acc-1/other/logo.w320.webp 320w, /_img/media/acc-1/other/logo.w480.webp 480w" sizes="168px" fetchpriority="high" class="site-logo"');
   });
 
   it("background images use copies, and warming asks for them", () => {

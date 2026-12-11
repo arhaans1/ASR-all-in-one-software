@@ -6,7 +6,6 @@ import { trackerCode } from "@asr/core/tracking";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { VslWatchClient } from "@/components/page/vsl-watch";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
-import { withEmbeddedHero } from "@/lib/hero-embed";
 import { loadPageImages } from "@/lib/site-page-html";
 import type { LitePageData } from "@/page-lite/app";
 import { PAGE_LITE_CSS, PAGE_LITE_PRELOAD, PAGE_LITE_SCRIPT, renderLitePage } from "@/page-lite/generated";
@@ -62,9 +61,6 @@ export async function litePageDocument(input: {
   ]);
   const data: LitePageData = { content, businessName: page.businessName, forms, calendars, checkouts: {}, reviews, vsl: input.vsl ?? null, images };
   const rendered = await renderLitePage(data);
-  // The main image's phone-sized copy inside the page when it's small (lib/hero-embed). Hydrating leaves attributes as
-  // the server wrote them, so the image keeps the embedded copy.
-  const pageHtml = await withEmbeddedHero(rendered.html);
 
   // Fonts: the page's own (docs/FUNNELS.md "Page fonts"), else the app's Geist (a serif page uses the device's serif).
   const theme = pageFonts(content.theme);
@@ -107,7 +103,7 @@ export async function litePageDocument(input: {
   ].join("");
   const body = [
     tracking.head ? `<div hidden>${tracking.head}</div>` : "",
-    `<div id="asr-page">${pageHtml}</div>`,
+    `<div id="asr-page">${rendered.html}</div>`,
     `<script id="asr-page-data" type="application/json">${scriptJson({ data, dynamic: rendered.dynamic })}</script>`,
     // "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md).
     formsScript ? '<script src="/forms.js" defer></script>' : "",

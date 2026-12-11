@@ -1030,7 +1030,9 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   (`media`, `branding`) get a `srcset` of resized WebP copies from `/api/thumb` (320–1920 px, up to twice the width
   the page shows them at when it says, cached for a year: file names change when an image does), on website and
   sections pages. The hero gets one too, with `fetchpriority="high"`; so does a logo among the first three images
-  (`1x` / `2x` copies when its width is known). Warming asks for these first-screen copies right after the page, so
+  when its width is known: its stored copies up to twice that width, by width with `sizes` set to it, so each screen
+  takes the smallest copy that's sharp enough (a 168 px logo on a 1.75x phone takes the 320 px copy, not the 480);
+  `1x` / `2x` `/api/thumb` copies for images without stored copies. Warming asks for these first-screen copies right after the page, so
   no visitor waits for one to be made.
 - **Stored image copies** (`image-variants.ts`, migrations 0872–0873): every Library image (PNG, JPEG, WebP in the
   `media` bucket, uploaded anywhere: Library, page builder, funnels, courses, MCP, the AI generator) gets WebP copies
@@ -1048,18 +1050,6 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   preloaded from `<head>` (`imagesrcset`, `fetchpriority="high"`). On sections pages the images of the first section
   below the menu load at once with `fetchpriority="high"` (above it: at once; the rest lazily); sections give their
   images a fixed aspect ratio, so nothing shifts as they load. MCP `list_library` shows each image's `pageCopies`.
-- **The main image inside the page** (`hero-embed.ts`, `apps/web/src/lib/hero-embed.ts`): when a published page is
-  rendered (website pages and light sections pages, every account), its main image (the first one after `<body>` with
-  `fetchpriority="high"` and a width-based `srcset` of stored copies) is checked: the copy a phone would load (412 px
-  wide at a 2x screen, by the image's `sizes`) is read from public storage, and when it's a WebP of at most 20 KB it
-  goes into the `srcset` as a `data:` address. A phone then paints the image with the page instead of asking for it
-  after the HTML has arrived (one round trip less for the largest paint on mobile). Smaller copies leave the `srcset`
-  (the embedded one costs nothing more); bigger ones stay for screens that need them, and the website page's preload
-  then asks only for those, with a `media` query for the screens wide enough to need one (no preload when no screen
-  does). Hydrating a sections page leaves attributes as the server wrote them. Copies read are kept in memory for six
-  hours per name (they never change under the same name); if storage can't be reached the page renders as before and
-  renders a minute later try again. Images without stored copies, bigger copies and pages with an Order form or Order
-  confirmation section (rendered by the Next.js app) are unchanged.
 - **Website pages' fonts come from the page's own address** (`html-fonts.ts`): Google Fonts stylesheets and `@import`s
   are replaced by the `@font-face` rules inline, with every file cut to the characters the page shows (Google's own
   `text=` subsetting: its text, form placeholders and values, CSS `content:` strings, digits and common punctuation),
@@ -1100,7 +1090,12 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
 - **Pop-up forms:** `forms.js` loads up to three of the page's pop-up forms out of sight on the visitor's first scroll,
   tap, key or mouse move (or when they point at a pop-up button), else three seconds after the page loaded and then when
   the browser is idle, so the form never competes with the page's own loading. It shows the loaded one when a button
-  is clicked (one that isn't loaded yet loads at once).
+  is clicked (one that isn't loaded yet loads at once). On a website page whose only forms are pop-up buttons (no
+  `data-asr-form` or `data-asr-embed`), `forms.js` itself is asked for once the page has loaded, or at the visitor's
+  first move (`FORMS_SCRIPT_LATER`, a few hundred bytes inline): on a slow phone every byte asked for before the first
+  paint delays it. A move counts for the preload above; a pop-up button clicked before the script arrived opens once
+  it has. Pages with custom or embedded forms load it at once (deferred), so those work and show their first step
+  from the start.
 - **The light form:** pop-ups and embeds (`/cdn/form/<form>/<popup|embed>/<look>`) aren't a Next.js page: the route
   answers a small HTML document with the form already rendered (Preact, `renderToString`), the form's stylesheet inline
   (Tailwind built from the form's own files only) and one script, `/_asr/form-lite.<hash>.js` (about 41 KB gzipped,

@@ -367,6 +367,8 @@ function later(){var done=0,ev=['scroll','pointerdown','touchstart','keydown','m
     var t=w.asrTracking;if(!(t&&t.pending)){run();return}
     var ok=0,fin=function(){if(ok)return;ok=1;w.removeEventListener('asr:tracking',fin);run()};w.addEventListener('asr:tracking',fin);setTimeout(fin,2500)};
   ev.forEach(function(n){w.addEventListener(n,go,{capture:true,passive:true,once:true})});
+  // Loaded late (FORMS_SCRIPT_LATER) because the visitor already moved: that move counts.
+  if(w.asrFormsMoved)go();
   d.addEventListener('pointerover',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
   d.addEventListener('focusin',function(e){var a=e.target&&e.target.closest&&e.target.closest('[data-asr-popup],a[href^="#popup:"]');if(a)go()},true);
   var idle=function(){setTimeout(function(){try{if(w.requestIdleCallback)w.requestIdleCallback(go,{timeout:2000});else go()}catch(e){go()}},3000)};
@@ -418,6 +420,29 @@ later();
 
 /** The tag that loads the forms script on our own pages. */
 export const FORMS_SCRIPT_TAG = '<script src="/forms.js" defer data-asr-forms></script>';
+
+/**
+ * The forms script for a page that uses it only for pop-up buttons (docs/FUNNELS.md "Speed"): asked for once the page
+ * has loaded, or at the visitor's first move (mouse, tap, key or scroll), so it isn't downloaded while the page's first
+ * screen is (on a slow phone every byte before the first paint delays it). A move before the script has run counts: it
+ * then preloads the pop-ups at once, as it would have on that move. A pop-up button clicked before the script has arrived opens its pop-up as soon as it
+ * has; a `#popup:<form id>` address opens it then too. Plain ES5; never throws.
+ */
+export const FORMS_SCRIPT_LATER = `<script data-asr-forms-later>(function(w,d){var s=0,held=null,ev=['pointerdown','touchstart','keydown','scroll','mousemove'];
+function moved(){w.asrFormsMoved=1;go()}
+function go(){if(s)return;s=1;try{var e=d.createElement('script');e.src='/forms.js';e.setAttribute('data-asr-forms','');
+e.onload=e.onerror=function(){ev.forEach(function(n){w.removeEventListener(n,moved,true)});d.removeEventListener('click',hold,true);var a=held;held=null;if(a&&w.asrForms)try{a.click()}catch(x){}};(d.head||d.documentElement).appendChild(e)}catch(x){}}
+function hold(e){if(e.defaultPrevented||e.button>0||e.metaKey||e.ctrlKey)return;var a=e.target&&e.target.closest?e.target.closest('[data-asr-popup],a[href^="#popup:"]'):null;if(!a)return;e.preventDefault();held=a;go()}
+d.addEventListener('click',hold,true);ev.forEach(function(n){w.addEventListener(n,moved,{capture:true,passive:true})});
+if(d.readyState==='complete')setTimeout(go,0);else w.addEventListener('load',function(){setTimeout(go,0)})})(window,document)</script>`;
+
+/**
+ * The forms script's tag for a page: later (FORMS_SCRIPT_LATER) when the page only has pop-up buttons, at once (deferred)
+ * when it has custom forms or embedded forms, which must work and show their first step as soon as the page does.
+ */
+export function formsScriptTag(html: string): string {
+  return /data-asr-(form|embed)\b/i.test(html) ? FORMS_SCRIPT_TAG : FORMS_SCRIPT_LATER;
+}
 
 /** True when a page uses the forms script: custom forms, pop-up buttons, embeds or "#popup:<form id>" links. */
 export function usesFormsScript(text: string): boolean {

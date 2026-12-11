@@ -20,7 +20,9 @@ vi.mock("@asr/core", async (importOriginal) => {
         ? { id: PAGE, title: "Offer", content: { html: "<html><head><title>Offer</title></head><body><h1>Hi</h1></body></html>", headCode: "<!--page head-->", bodyCode: "<!--page body-->" }, abVariant: null }
         : sub === SUB && slug === "popup"
           ? { id: PAGE, title: "Popup", content: { html: '<html><head></head><body><button data-asr-popup="6f1d2b8e-5a4c-4d3e-9f2a-1b2c3d4e5f60">Go</button></body></html>' }, abVariant: null }
-          : null,
+          : sub === SUB && slug === "apply"
+            ? { id: PAGE, title: "Apply", content: { html: '<html><head></head><body><form data-asr-form><input name="email"></form></body></html>' }, abVariant: null }
+            : null,
     publishedPageTracking: async () => ({ pixelId: "123456789012", siteHead: "<!--site head-->", siteBody: "<!--site body-->", funnelHead: "", funnelBody: "" }),
   };
 });
@@ -98,9 +100,16 @@ describe("website pages: sandbox and tracking by host", () => {
 
   it("adds the forms script only to pages with custom forms or pop-up buttons (8b)", async () => {
     expect(await (await get("client.example.com")).text()).not.toContain("/forms.js");
-    const html = await (await get("client.example.com", "popup")).text();
-    expect(html.match(/src="\/forms\.js"/g)).toHaveLength(1);
-    expect(html.indexOf("data-asr-tracker")).toBeLessThan(html.indexOf("/forms.js"));
+    // Pop-up buttons only: the small loader that asks for forms.js after the page loads, not the script tag.
+    const popup = await (await get("client.example.com", "popup")).text();
+    expect(popup.match(/data-asr-forms-later/g)).toHaveLength(1);
+    expect(popup).not.toMatch(/src="\/forms\.js"/);
+    expect(popup.indexOf("data-asr-tracker")).toBeLessThan(popup.indexOf("/forms.js"));
+    // A custom form needs forms.js at once: the deferred script tag.
+    const form = await (await get("client.example.com", "apply")).text();
+    expect(form.match(/src="\/forms\.js"/g)).toHaveLength(1);
+    expect(form).not.toContain("data-asr-forms-later");
+    expect(form.indexOf("data-asr-tracker")).toBeLessThan(form.indexOf("/forms.js"));
   });
 
   it("answers 404 with the strict sandbox for pages that aren't live", async () => {
