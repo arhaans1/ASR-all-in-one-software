@@ -88,7 +88,8 @@ export function onboardingSettings(branding: Record<string, unknown> | null | un
  * backgrounds (light text) that mail apps show in dark mode (branding.logoUrlDark). Returns the previous logo URL.
  */
 export async function setAgencyLogo(tx: UserTx, agencyId: string, logoUrl: string | null, variant: "light" | "dark" = "light"): Promise<string | null> {
-  if (logoUrl !== null) z.url({ protocol: variant === "dark" ? /^https$/ : /^https?$/ }).parse(logoUrl);
+  // Same rule for both logos (http only for local Storage); emails use https logos only (agencyEmailBrand, auth_email_agency).
+  if (logoUrl !== null) z.url({ protocol: /^https?$/ }).parse(logoUrl);
   const key = variant === "dark" ? "logoUrlDark" : "logoUrl";
   try {
     const [before] = await tx.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId));
@@ -115,6 +116,6 @@ export function resolveBranding(branding: Record<string, unknown> | null | undef
     ? branding.primaryColor
     : null;
   const logoUrl = typeof branding?.logoUrl === "string" && /^https?:\/\//.test(branding.logoUrl) ? branding.logoUrl : null;
-  const logoUrlDark = typeof branding?.logoUrlDark === "string" && /^https:\/\//.test(branding.logoUrlDark) ? branding.logoUrlDark : null;
+  const logoUrlDark = typeof branding?.logoUrlDark === "string" && /^https?:\/\//.test(branding.logoUrlDark) ? branding.logoUrlDark : null;
   return { primaryColor: color, logoUrl, logoUrlDark };
 }
