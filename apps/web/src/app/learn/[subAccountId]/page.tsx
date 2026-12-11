@@ -1,4 +1,5 @@
 import { communityFeed } from "@asr/core";
+import type { Metadata } from "next";
 import { GraduationCap, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,7 +11,14 @@ import { PaidBanner, PortalShell } from "./_ui/shell";
 import { requestLinkAction } from "./actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Community", robots: { index: false } };
+// The layout's "%s · business" template doesn't reach a page in its own segment (Next.js), so the home page sets its
+// whole title: the business's name, never the platform's (signed out, just "Community").
+export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }): Promise<Metadata> {
+  const { subAccountId } = await params;
+  const viewer = /^[0-9a-f-]{36}$/i.test(subAccountId) ? await portalViewer(subAccountId) : null;
+  const name = viewer ? ((await portalFor(subAccountId, viewer.contactId, viewer.preview).catch(() => null))?.home.business_name ?? null) : null;
+  return { title: { absolute: name ? `Community · ${name}` : "Community" }, robots: { index: false } };
+}
 
 const GOOGLE_MESSAGES: Record<string, string> = {
   noaccess: "isn't enrolled here. Sign in with the Google account (or email) you used to sign up, or contact the business.",
