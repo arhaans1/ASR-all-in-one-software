@@ -10,6 +10,8 @@ export const VARIANT_WIDTHS = [320, 640, 960, 1280, 1920] as const;
 export const VARIANT_MAX_WIDTH = 1920;
 /** The same-origin address of the media bucket's copies (passed through from public storage by /cdn/img). */
 export const VARIANT_PREFIX = "/_img/media/";
+/** A copy's media path (`<account>/<folder>/<file>.w<width>.webp`): plain names only, no `..` or hidden folders. */
+export const COPY_PATH = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.-]*)*\.w\d{2,4}\.webp$/;
 export type ImageVariants = { width: number | null; height: number | null; variants: number[] };
 /** A page's images with stored copies, by media path (`<account>/<folder>/<file>`). */
 export type PageImages = Record<string, ImageVariants>;

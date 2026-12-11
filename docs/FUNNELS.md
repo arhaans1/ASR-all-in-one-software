@@ -1048,6 +1048,18 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   preloaded from `<head>` (`imagesrcset`, `fetchpriority="high"`). On sections pages the images of the first section
   below the menu load at once with `fetchpriority="high"` (above it: at once; the rest lazily); sections give their
   images a fixed aspect ratio, so nothing shifts as they load. MCP `list_library` shows each image's `pageCopies`.
+- **The main image inside the page** (`hero-embed.ts`, `apps/web/src/lib/hero-embed.ts`): when a published page is
+  rendered (website pages and light sections pages, every account), its main image (the first one after `<body>` with
+  `fetchpriority="high"` and a width-based `srcset` of stored copies) is checked: the copy a phone would load (412 px
+  wide at a 2x screen, by the image's `sizes`) is read from public storage, and when it's a WebP of at most 20 KB it
+  goes into the `srcset` as a `data:` address. A phone then paints the image with the page instead of asking for it
+  after the HTML has arrived (one round trip less for the largest paint on mobile). Smaller copies leave the `srcset`
+  (the embedded one costs nothing more); bigger ones stay for screens that need them, and the website page's preload
+  then asks only for those, with a `media` query for the screens wide enough to need one (no preload when no screen
+  does). Hydrating a sections page leaves attributes as the server wrote them. Copies read are kept in memory for six
+  hours per name (they never change under the same name); if storage can't be reached the page renders as before and
+  renders a minute later try again. Images without stored copies, bigger copies and pages with an Order form or Order
+  confirmation section (rendered by the Next.js app) are unchanged.
 - **Website pages' fonts come from the page's own address** (`html-fonts.ts`): Google Fonts stylesheets and `@import`s
   are replaced by the `@font-face` rules inline, with every file cut to the characters the page shows (Google's own
   `text=` subsetting: its text, form placeholders and values, CSS `content:` strings, digits and common punctuation),
