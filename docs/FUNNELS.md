@@ -1040,8 +1040,9 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   turned upright, metadata dropped). The original stays as it is (emails and downloads use it). `media_assets.variants`
   lists the widths (null: not made yet; empty: none, the file can't be read). Published pages, website and sections,
   point their `srcset` (and background `image-set`) at the copies through `/_img/media/<path>` on the page's own
-  domain: the CDN fetches the file from storage and keeps it (next.config.ts `imageVariantRewrites`, only copy names
-  match), so no function runs and nothing is lost on a deploy. Images without copies keep `/api/thumb`. Recording an
+  domain: `/cdn/img` passes the file through from storage and the CDN keeps it for a year (next.config.ts
+  `imageVariantRewrites`, only copy names match). It isn't a straight rewrite to storage because storage's CDN sets a
+  cookie on every answer, and Vercel's CDN never keeps an answer that sets a cookie. Images without copies keep `/api/thumb`. Recording an
   image's copies refreshes the cached pages of its account that show it. The page looks up its images' copies with
   `app.page_image_variants` (visitors; only its own account's images). On website pages the hero's copies are also
   preloaded from `<head>` (`imagesrcset`, `fetchpriority="high"`). On sections pages the images of the first section
