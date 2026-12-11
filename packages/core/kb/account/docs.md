@@ -111,8 +111,8 @@ Details:
 On a doc, click **Download** and choose **Word (.docx)** or **PDF** (A4). Formatting, lists, checklists, quotes, tables
 and images are included; comment highlights are not.
 
-For text in Indian scripts, **Print / PDF** in the editor (your browser's print, showing only the page) usually gives
-the best PDF.
+For text in Indian scripts, **Print** in the editor (your browser's print, showing only the page; choose **Save as
+PDF**) usually gives the best PDF.
 
 Markdown export is available to AI apps through the MCP connector (`export_doc`).
 
