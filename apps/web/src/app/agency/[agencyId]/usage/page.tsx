@@ -120,10 +120,10 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
           <CardBody className="space-y-5">
             <UsageMeter label="Client accounts" used={usage.counts.subAccounts} limit={plan.subAccounts} />
             <UsageMeter
-              label="Team members"
+              label="People (agency and client accounts)"
               used={usage.counts.seats + usage.counts.pendingInvites}
               limit={plan.seats}
-              hint={usage.counts.pendingInvites ? `Includes ${usage.counts.pendingInvites} pending invitation(s).` : undefined}
+              hint={`Everyone who can sign in to the agency or any client account${usage.counts.pendingInvites ? `, plus ${usage.counts.pendingInvites} pending ${usage.counts.pendingInvites === 1 ? "invitation" : "invitations"}` : ""}.`}
             />
             <UsageMeter label="Contacts" used={usage.counts.contacts} limit={plan.contacts} />
           </CardBody>
@@ -350,9 +350,17 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                 <tr key={r.subAccountId} className="border-t border-line">
                   <td className="py-2 pr-3 text-ink">{r.name}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{r.sent.toLocaleString("en-IN")}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.delivered.toLocaleString("en-IN")}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">
+                    {r.delivered.toLocaleString("en-IN")}
+                    {/* Sent = delivered + bounced + those the mail provider hasn't confirmed either way yet. */}
+                    {r.sent - r.delivered - r.bounced > 0 ? (
+                      <span className="block text-xs text-muted" title="Accepted for sending; no delivery or bounce report from the receiving server yet">
+                        {(r.sent - r.delivered - r.bounced).toLocaleString("en-IN")} not confirmed
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="py-2 pr-3 text-right tabular-nums">{r.opened.toLocaleString("en-IN")}</td>
-                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.bounced, r.sent) > 2 && "text-danger")}>{rate(r.bounced, r.sent)}%</td>
+                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.bounced, r.sent) > 2 && "text-danger")}>{rate(r.bounced, r.sent)}%{r.bounced ? <span className="block text-xs text-muted">{r.bounced.toLocaleString("en-IN")} bounced</span> : null}</td>
                   <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.complained, r.sent) > 0.1 && "text-danger")}>{rate(r.complained, r.sent)}%</td>
                   <td className="py-2 pr-3">
                     {canCap ? (

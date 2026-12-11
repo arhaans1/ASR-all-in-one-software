@@ -33,18 +33,26 @@ export function PageHeader({
   description,
   actions,
   eyebrow,
+  back,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   eyebrow?: ReactNode;
+  /** A "‹ Back to …" link above the title. */
+  back?: { href: string; label: string };
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
-        {eyebrow ? <div className="mb-1 text-xs font-medium text-muted">{eyebrow}</div> : null}
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p> : null}
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0 flex-1 basis-72">
+        {back ? (
+          <a href={back.href} className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-ink">
+            <span aria-hidden>‹</span> {back.label}
+          </a>
+        ) : null}
+        {eyebrow ? <div className="mb-1 text-xs font-medium tracking-wide text-muted">{eyebrow}</div> : null}
+        <h1 className="text-[1.375rem] leading-tight font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
+        {description ? <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -100,15 +108,15 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center rounded-xl border border-dashed border-line-strong bg-surface px-6 py-12 text-center", className)}>
+    <div className={cn("flex flex-col items-center rounded-xl border border-line bg-surface px-6 py-14 text-center shadow-xs", className)}>
       {Icon ? (
-        <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
+        <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand ring-1 ring-brand/15">
           <Icon className="size-5" />
         </div>
       ) : null}
-      <p className="font-medium text-ink">{title}</p>
-      {children ? <div className="mt-1 max-w-sm text-sm text-muted">{children}</div> : null}
-      {action ? <div className="mt-4">{action}</div> : null}
+      <p className="text-[15px] font-semibold text-ink">{title}</p>
+      {children ? <div className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted">{children}</div> : null}
+      {action ? <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
 }
@@ -121,7 +129,7 @@ export function Skeleton({ className }: { className?: string }) {
 export const table = {
   wrap: "overflow-x-auto rounded-xl border border-line bg-surface shadow-xs",
   table: "w-full text-left text-sm",
-  head: "border-b border-line bg-surface-muted/50 text-xs font-medium text-muted",
+  head: "border-b border-line bg-surface-muted/60 text-xs font-medium text-muted",
   th: "px-4 py-2.5 font-medium",
   row: "border-b border-line last:border-0 transition-colors hover:bg-surface-muted/60",
   td: "px-4 py-3",

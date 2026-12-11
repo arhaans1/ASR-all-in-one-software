@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, chooseTrigger } from "./helpers";
 
 async function newWorkflow(page: Page, subAccountId: string, name: string, folder: string) {
   await page.goto(`/s/${subAccountId}/automations`);
@@ -18,7 +18,7 @@ test("Automations: folders (create in one, move, filter) and the Delete contact 
   await newWorkflow(page, subAccountId, "Spam clean-up", "");
 
   // The Delete contact step: warned about, refused unless it's last.
-  await page.getByLabel("Trigger").selectOption({ label: "Tag added" });
+  await chooseTrigger(page, "Tag added");
   await page.locator("#trig-tag").fill("spam");
   await page.getByRole("button", { name: "Add step", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete contact", exact: true }).click();

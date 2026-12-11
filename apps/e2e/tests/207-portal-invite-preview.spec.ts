@@ -75,5 +75,5 @@ test("portal: a new student gets an invite email that signs them in; the team pr
   await page.getByRole("button", { name: "Exit preview" }).click();
   await page.waitForURL(new RegExp(`/s/${subAccountId}/courses/${courseId}\\?tab=students`));
   await page.goto(`/learn/${subAccountId}`);
-  await expect(page.getByRole("heading", { name: "Sign in to your courses" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Sign in to / })).toBeVisible();
 });

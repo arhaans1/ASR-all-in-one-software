@@ -437,6 +437,8 @@ export type StudentHome = {
   unread_notifications?: number;
   /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */
   unread_chats?: number | null;
+  /** The business's own privacy and terms links (added by the portal loader from app.portal_brand). */
+  legal?: { privacyUrl: string | null; termsUrl: string | null };
 };
 export type StudentCourse = {
   id: string;
@@ -467,6 +469,16 @@ export type StudentLesson = {
 /** Starts "Signed in to the student portal" automations (run withService, after the signed link was checked). */
 export async function studentSignedIn(tx: UserTx, subAccountId: string, contactId: string) {
   await tx.execute(sql`select app.student_signed_in(${subAccountId}, ${contactId})`);
+}
+/** The client account's own brand in the student portal, signed in or not (docs/COURSES.md "Portal branding"). */
+export type PortalBrand = { businessName: string; logoUrl: string | null; primaryColor: string | null; privacyUrl: string | null; termsUrl: string | null };
+/** app.portal_brand (app_service only): name, logo, main colour and the business's own legal links. Null: no such account. */
+export async function portalBrand(tx: UserTx, subAccountId: string): Promise<PortalBrand | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return null;
+  const [row] = await tx.execute<{ business_name: string; logo_url: string | null; primary_color: string | null; privacy_url: string | null; terms_url: string | null }>(
+    sql`select * from app.portal_brand(${subAccountId})`,
+  );
+  return row ? { businessName: row.business_name, logoUrl: row.logo_url, primaryColor: row.primary_color, privacyUrl: row.privacy_url, termsUrl: row.terms_url } : null;
 }
 export async function studentHome(tx: UserTx, subAccountId: string, contactId: string) {
   const [row] = await tx.execute<{ h: StudentHome }>(sql`select app.student_home(${subAccountId}, ${contactId}) as h`);

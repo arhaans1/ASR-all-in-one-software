@@ -373,6 +373,9 @@ export const brandKits = pgTable(
     tagline: text("tagline"),
     /** How the business talks, for the AI writers ("warm, simple English, no jargon"). */
     voice: text("voice"),
+    /** The business's own privacy policy and terms (https), linked from the student portal instead of the platform's. */
+    privacyUrl: text("privacy_url"),
+    termsUrl: text("terms_url"),
     ...timestamps,
   },
   (t) => [
@@ -380,5 +383,9 @@ export const brandKits = pgTable(
     check("brand_kits_colors_check", sql`cardinality(${t.colors}) <= 8 and array_to_string(${t.colors}, ',') ~ '^(#[0-9a-f]{6}(,#[0-9a-f]{6})*)?$'`),
     check("brand_kits_font_check", sql`${t.font} in ('sans', 'serif')`),
     check("brand_kits_lengths_check", sql`(${t.tagline} is null or char_length(${t.tagline}) <= 200) and (${t.voice} is null or char_length(${t.voice}) <= 1000)`),
+    check(
+      "brand_kits_legal_urls_check",
+      sql`(${t.privacyUrl} is null or (${t.privacyUrl} ~ '^https://' and char_length(${t.privacyUrl}) <= 500)) and (${t.termsUrl} is null or (${t.termsUrl} ~ '^https://' and char_length(${t.termsUrl}) <= 500))`,
+    ),
   ],
 );

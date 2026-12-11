@@ -586,7 +586,7 @@ these events:
 
 **Platform revenue** (`/admin/revenue`, the platform owner only; linked from Super admin). Same date
 range and comparison as the other revenue reports:
-- Agencies sold: new agencies in the range and agencies by plan.
+- New agencies: agencies that signed up in the range (with how many paid), and agencies by plan.
 - Billing revenue from ASR's invoices: totals with GST, month on month, and first payments vs renewals. Agency plans are all recurring.
 - GST collected: taxable value, CGST, SGST and IGST.
 - MRR/ARR, active, trial, failing and cancelled agency plans, and downgrades waiting for renewal.

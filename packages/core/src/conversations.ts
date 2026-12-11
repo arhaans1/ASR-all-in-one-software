@@ -1,3 +1,4 @@
+import { assertNoPlaceholders } from "./placeholders";
 import { contacts, conversations, messages, messagingChannels, profiles, whatsappTemplates, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
@@ -213,6 +214,8 @@ export async function listConversations(tx: UserTx, subAccountId: string, opts: 
       unreadCount: conversations.unreadCount,
       lastMessageAt: conversations.lastMessageAt,
       lastMessagePreview: conversations.lastMessagePreview,
+      /** The channel of the latest message that isn't a note (the inbox row's channel badge), or null. */
+      lastChannel: sql<string | null>`(select m.channel from ${messages} m where m.conversation_id = ${conversations.id} and m.sub_account_id = ${conversations.subAccountId} and m.channel <> 'note' order by m.created_at desc limit 1)`,
       assignedUserId: conversations.assignedUserId,
       assignedName: assigneeName,
       starred: conversations.starred,
@@ -466,6 +469,8 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   if (d.template && d.channel !== "whatsapp") throw new UserFacingError("Templates are for the WhatsApp API channel.");
   if (attachments.length && d.template) throw new UserFacingError("Send files separately from a template.");
   if (!d.template && !d.body && !attachments.length) throw new UserFacingError("Write a message");
+  // Copy that was never finished ("[EDIT]", "[Your name]", a template's [bracket placeholders]) never goes out.
+  if (d.channel !== "note") assertNoPlaceholders(d.subject, d.body, d.template?.params, d.template?.header);
   if (d.channel === "facebook" || d.channel === "instagram") return queueSocialMessage(tx, scope, conversationId, d.channel, d, attachments.length > 0);
   let template: QueuedMessage["template"];
   if (d.template) {

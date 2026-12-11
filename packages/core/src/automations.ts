@@ -23,7 +23,8 @@ import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
 import { formatBookingTime } from "./calendar-notifications";
-import { funnelMergeFields, parseFunnelSettings, PLACEHOLDER } from "./funnel-settings";
+import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { workflowWatchLink } from "./paid-vsl";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
@@ -89,8 +90,12 @@ export const workflowInput = z
   if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });
   });
 
+/** "W2 Reminders" before "W10 Follow-up": names compared with their numbers as numbers, case ignored. */
+export const byNaturalName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" });
+
+/** The account's automations in natural name order (W1, W2 … W10), as the list, pickers and the MCP show them. */
 export async function listWorkflows(tx: UserTx, subAccountId: string) {
-  return tx
+  const rows = await tx
     .select({
       id: workflows.id,
       name: workflows.name,
@@ -104,6 +109,7 @@ export async function listWorkflows(tx: UserTx, subAccountId: string) {
     .from(workflows)
     .where(eq(workflows.subAccountId, subAccountId))
     .orderBy(desc(workflows.updatedAt));
+  return rows.sort(byNaturalName);
 }
 
 /** One automation's emails for pickers: its "Send email" steps in order (Email 1, Email 2, ...: an email sequence). */
@@ -252,7 +258,19 @@ export async function moveWorkflowsToFolder(tx: UserTx, subAccountId: string, wo
   }
 }
 
-export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft") {
+/** The steps that still hold placeholder copy ("[EDIT]", "[Reminder subject]"…), with the placeholders found in each. */
+export function stepsWithPlaceholders(steps: WorkflowStep[]): { step: WorkflowStep; marks: string[] }[] {
+  return allSteps(steps).flatMap((step) => {
+    const marks = findPlaceholders(step);
+    return marks.length ? [{ step, marks }] : [];
+  });
+}
+
+/**
+ * Turns an automation on, off or back to draft. On is refused while a step is unfinished or still holds placeholder
+ * copy (`allowPlaceholders`: only a funnel published with "Publish anyway", whose placeholder messages are then skipped).
+ */
+export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft", opts: { allowPlaceholders?: boolean } = {}) {
   if (status === "active") {
     const wf = await getWorkflow(tx, subAccountId, workflowId);
     if (!wf) throw new UserFacingError("Workflow not found.");
@@ -261,6 +279,14 @@ export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workfl
       (s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag) || ((s.type === "webhook" || s.type === "custom_webhook") && !s.url),
     );
     if (bad) throw new UserFacingError(`Finish the step “${describeStep(bad)}” first.`);
+    if (!opts.allowPlaceholders) {
+      const left = stepsWithPlaceholders(wf.steps);
+      if (left.length) {
+        const [first] = left;
+        const more = left.length > 1 ? ` (and ${left.length - 1} more ${left.length === 2 ? "step" : "steps"})` : "";
+        throw new UserFacingError(`The step “${describeStep(first!.step)}”${more} still has placeholder text: ${listPlaceholders(first!.marks)}. Replace it with your own words before turning the automation on.`);
+      }
+    }
     await assertCanDeleteContacts(tx, subAccountId, wf.steps);
     const problem = await metaStepProblem(tx, subAccountId, workflowId, wf.steps, true);
     if (problem) throw new UserFacingError(problem);
@@ -1387,10 +1413,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             detail = `${describeStep(step)}: skipped (event time passed)`;
             break;
           }
-          // Template copy that was never edited (funnel messages ship with [EDIT] markers): never send it to a real contact.
-          if (JSON.stringify(step).includes(PLACEHOLDER)) {
+          // Template copy that was never edited ("[EDIT]" markers, [bracket placeholders]): never send it to a real contact.
+          const marks = findPlaceholders(step);
+          if (marks.length) {
             kind = "skipped";
-            detail = `${describeStep(step)}: not sent, the message still has placeholder copy marked ${PLACEHOLDER}`;
+            detail = `${describeStep(step)}: not sent, the message still has placeholder copy marked ${listPlaceholders(marks)}`;
             break;
           }
           // No WhatsApp connected: skip the message (the rest of the workflow still runs).

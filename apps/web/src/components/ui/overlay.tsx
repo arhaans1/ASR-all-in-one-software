@@ -34,8 +34,11 @@ export function Dialog({
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] animate-in" />
         <DialogPrimitive.Content
           className={cn(
-            "fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-lg animate-in",
-            extraWide ? "max-w-6xl" : wide ? "max-w-2xl" : "max-w-md",
+            // On a phone it's a sheet from the bottom edge (easier to reach, room for the keyboard); a centred card from sm up.
+            "fixed z-50 overflow-y-auto border border-line bg-surface p-5 shadow-lg animate-in sm:p-6",
+            "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]",
+            "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:pb-6",
+            extraWide ? "sm:max-w-6xl" : wide ? "sm:max-w-2xl" : "sm:max-w-md",
           )}
         >
           <div className="mb-5 flex items-start justify-between gap-4">

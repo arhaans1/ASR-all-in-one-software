@@ -6,7 +6,7 @@ import type { ReportRunner } from "./reports";
 import { oneAfterAnother, planSummary, sideBySide, type Parts, type PlanRow } from "./revenue";
 
 /**
- * The platform owner's view of ASR's own income from agencies: agencies sold, billing revenue from
+ * The platform owner's view of ASR's own income from agencies: new agencies, billing revenue from
  * ASR's GST invoices (one per plan charge, GST included), MRR from each agency's paid plan, trials,
  * failing and cancelled plans, renewals, expected revenue and GST collected. Only the platform owner
  * can read agency plans (app.platform_agency_subscriptions refuses everyone else); invoices are

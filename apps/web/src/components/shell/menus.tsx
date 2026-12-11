@@ -47,7 +47,7 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
       align="start"
       className="max-h-[70vh] w-64 overflow-y-auto"
       trigger={
-        <button className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-surface-muted">
+        <button title={current.name} className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-surface-muted">
           {current.logoUrl ? (
             <img src={current.logoUrl} alt="" className="size-8 shrink-0 rounded-md object-contain" />
           ) : (
@@ -56,7 +56,8 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
             </span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-ink">{current.name}</span>
+            {/* Long account names wrap onto a second line in the sidebar instead of being cut off. */}
+            <span className="block truncate text-sm leading-snug font-semibold text-ink lg:line-clamp-2 lg:whitespace-normal lg:break-words">{current.name}</span>
             <span className="block truncate text-xs text-muted">{current.subtitle}</span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 text-subtle" />

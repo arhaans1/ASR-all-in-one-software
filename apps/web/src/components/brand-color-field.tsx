@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 import { Label } from "./ui/form";
 
-const SWATCHES = ["#4f46e5", "#2563eb", "#0891b2", "#0f766e", "#16a34a", "#c2410c", "#dc2626", "#be185d", "#7c3aed", "#18181b"];
+const SWATCHES = ["#2563eb", "#4f46e5", "#0891b2", "#0f766e", "#16a34a", "#c2410c", "#dc2626", "#be185d", "#7c3aed", "#18181b"];
 
 /** Colour picker + hex box with a live preview of a button in that colour. */
 export function BrandColorField({ defaultValue }: { defaultValue: string }) {
@@ -31,7 +31,7 @@ export function BrandColorField({ defaultValue }: { defaultValue: string }) {
         <input
           type="color"
           aria-label="Pick a custom colour"
-          value={valid ? color : "#4f46e5"}
+          value={valid ? color : "#2563eb"}
           onChange={(e) => setColor(e.target.value)}
           className="h-9 w-11 cursor-pointer rounded-lg border border-line bg-surface p-1"
         />

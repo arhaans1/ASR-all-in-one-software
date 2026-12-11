@@ -43,7 +43,7 @@ export function manifest(opts: { id: string; name: string; shortName: string; st
     scope: opts.scope,
     display: "standalone",
     background_color: "#f7f7f8",
-    theme_color: "#4f46e5",
+    theme_color: "#2563eb",
     icons: icons(opts.icon),
   };
 }
