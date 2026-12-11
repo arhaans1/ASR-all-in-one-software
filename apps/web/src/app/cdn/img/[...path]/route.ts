@@ -1,4 +1,3 @@
-import { COPY_PATH } from "@asr/core/image-variants-shared";
 import { supabaseEnv } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
@@ -6,6 +5,7 @@ export const dynamic = "force-dynamic";
 // A copy's address names one file that never changes, so browsers and the CDN keep it for a year (Vercel's CDN stores a
 // function's answer only with s-maxage).
 const KEEP = "public, max-age=31536000, s-maxage=31536000, immutable";
+const COPY = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.-]*)*\.w\d{2,4}\.webp$/;
 const MAX_BYTES = 5 * 1024 * 1024;
 
 const notFound = (seconds: number) => new Response("Not found", { status: 404, headers: { "cache-control": `public, s-maxage=${seconds}` } });
@@ -19,7 +19,7 @@ const unavailable = () => new Response("Try again", { status: 502, headers: { "c
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const path = (await params).path.join("/");
-  if (!COPY_PATH.test(path)) return notFound(300);
+  if (!COPY.test(path)) return notFound(300);
   const res = await fetch(`${supabaseEnv().url.replace(/\/+$/, "")}/storage/v1/object/public/media/${path}`, {
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),

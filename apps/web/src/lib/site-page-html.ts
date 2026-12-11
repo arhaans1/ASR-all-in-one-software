@@ -1,6 +1,5 @@
 import { buildTrackingParts, LATIN_LETTERS, pageImageVariants, selfHostPageFonts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
-import { withEmbeddedHero } from "@/lib/hero-embed";
 
 // Images in the project's public storage get resized copies: their stored copies, else /api/thumb (docs/FUNNELS.md "Speed").
 const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/` : undefined;
@@ -28,9 +27,7 @@ export async function siteHtmlDocument(input: {
   const html = page.content.html ?? "";
   // A page with pop-up forms keeps every basic Latin letter in its fonts: the pop-up's header (forms.js) uses them.
   const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id), fetch, usesFormsScript(html) ? LATIN_LETTERS : "");
-  // The main image's phone-sized copy goes inside the page when it's small (lib/hero-embed), before any custom code.
-  const fast = await withEmbeddedHero(speedUpHtml(fonted, { storage: STORAGE, images }));
-  let withCode = injectTrackingIntoHtml(fast, buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
+  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE, images }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.
