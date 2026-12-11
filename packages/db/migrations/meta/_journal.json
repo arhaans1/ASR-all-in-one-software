@@ -3627,6 +3627,20 @@
       "when": 1796992453121,
       "tag": "0878_dashboard_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 518,
+      "version": "7",
+      "when": 1796998633520,
+      "tag": "0879_tax_profile_logo_dark",
+      "breakpoints": true
+    },
+    {
+      "idx": 519,
+      "version": "7",
+      "when": 1796998634520,
+      "tag": "0880_email_logo_dark_fns",
+      "breakpoints": true
     }
   ]
 }

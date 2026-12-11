@@ -31,6 +31,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     updateMenuLink: async (_tx: unknown, agencyId: string, id: string, input: unknown) => void calls.push(["update", agencyId, id, input]),
     moveMenuLink: async (_tx: unknown, _a: string, id: string, dir: string) => void calls.push(["move", id, dir]),
     deleteMenuLink: async (_tx: unknown, _a: string, id: string) => void calls.push(["delete", id]),
+    setAgencyLogo: async (_tx: unknown, _a: string, url: string | null, variant: string) => {
+      calls.push(["logo", variant, url]);
+      branding = { ...branding, [variant === "dark" ? "logoUrlDark" : "logoUrl"]: url ?? undefined };
+      return null;
+    },
   };
 });
 
@@ -76,6 +81,7 @@ describe("MCP settings tools", () => {
       name: "Bright Media",
       primaryColor: "#0f766e",
       logoUrl: null,
+      logoUrlDark: null,
       metaBusinessId: "510878439923195",
       welcomeVideoUrl: null,
       metaInstructions: null,
@@ -95,5 +101,13 @@ describe("MCP settings tools", () => {
     expect(calls.at(-1)).toEqual(["onboarding", { metaBusinessId: "", welcomeVideoUrl: "https://loom.test/v", metaInstructions: "Add both pages.", metaVideoUrl: "https://loom.test/meta" }]);
     await expect(setup()("update_agency_settings")({ agency_id: STAFF, name: "New" })).rejects.toThrow(/Only agency owners/);
     await expect(setup()("get_agency_settings")({ agency_id: OTHER })).rejects.toThrow(/not a member/);
+  });
+
+  it("sets and removes the agency's logo and dark-mode logo (owners only)", async () => {
+    const out = await setup()("set_agency_logo")({ agency_id: AG, variant: "dark", url: "https://cdn.test/logo-dark.png" });
+    expect(calls).toEqual([["logo", "dark", "https://cdn.test/logo-dark.png"]]);
+    expect(out).toMatchObject({ logoUrl: null, logoUrlDark: "https://cdn.test/logo-dark.png" });
+    expect(await setup()("set_agency_logo")({ agency_id: AG, variant: "dark", url: null })).toMatchObject({ logoUrlDark: null });
+    await expect(setup()("set_agency_logo")({ agency_id: STAFF, variant: "light", url: null })).rejects.toThrow(/Only agency owners/);
   });
 });

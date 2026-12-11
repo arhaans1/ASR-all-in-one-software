@@ -10,7 +10,7 @@ import type { PlatformEmail } from "./platform-email";
  */
 
 /** The agency look for an email; null means ASR's own. */
-export type EmailBrand = { name: string; logoUrl: string | null; primaryColor: string | null };
+export type EmailBrand = { name: string; logoUrl: string | null; primaryColor: string | null; /** Optional logo for dark backgrounds. */ logoDarkUrl?: string | null };
 
 export type AuthHookPayload = {
   user: { id?: string; email?: string; new_email?: string; user_metadata?: Record<string, unknown> | null };
@@ -104,6 +104,7 @@ export function brandedEmail(p: {
     code: p.code ?? null,
     brandName: name,
     logoUrl: p.brand?.logoUrl,
+    logoDarkUrl: p.brand?.logoDarkUrl,
     brandColor: p.brand?.primaryColor,
     signoff: "Thanks,",
     reason: `You're receiving this because of your ${name} account.`,

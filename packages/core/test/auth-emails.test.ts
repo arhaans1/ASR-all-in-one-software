@@ -103,7 +103,8 @@ describe("platformFrom and branded invitations", () => {
   });
   it("agency brand only once its app domain is live", () => {
     expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "pending" })).toBeNull();
-    expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "active", logoUrl: "https://l.png", primaryColor: "#112233" })).toEqual({ name: "Acme", logoUrl: "https://l.png", primaryColor: "#112233" });
+    expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "active", logoUrl: "https://l.png", primaryColor: "#112233" })).toEqual({ name: "Acme", logoUrl: "https://l.png", primaryColor: "#112233", logoDarkUrl: null });
+    expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "active", logoUrlDark: "https://d.png" })?.logoDarkUrl).toBe("https://d.png");
   });
   it("invitation with a brand drops ASR's name", () => {
     const e = invitationEmail({ to: "a@b.c", link: "https://app.acme.in/invite/t", teamName: "Acme Growth", invitedBy: "Ravi", validDays: 7, brand });

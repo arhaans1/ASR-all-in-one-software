@@ -57,6 +57,8 @@ export const agencies = pgTable("agencies", {
 
 export type AgencyBranding = {
   logoUrl?: string;
+  /** Optional logo for dark backgrounds (light text): emails in dark mode. */
+  logoUrlDark?: string;
   primaryColor?: string;
   appDomain?: string;
   emailSenderDomain?: string;

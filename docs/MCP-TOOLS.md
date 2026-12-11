@@ -383,7 +383,8 @@ Agency owners (`agency_id`; changes need the White-label branding and domains pe
 
 | Tool | What it does |
 |---|---|
-| `get_brand_kit` | Business name, `brandColor` (the main colour: the kit's first, else the agency's), `colors`, `font` (`sans` / `serif`), `tagline`, `voice` (tone of voice: write like this), `logoUrl` and the facts from custom values. Read-only; old page-only keys keep it. |
+| `get_brand_kit` | Business name, `brandColor` (the main colour: the kit's first, else the agency's), `colors`, `font` (`sans` / `serif`), `tagline`, `voice` (tone of voice: write like this), `logoUrl`, `logoUrlDark` (the optional dark-mode logo for emails) and the facts from custom values. Read-only; old page-only keys keep it. |
+| `set_email_logo` | Sets or removes (`url: null`) the client account's logo on emails (`variant: "light"`, the default) or its dark-mode logo (`variant: "dark"`), from an https image link. Needs the account's settings permission. Returns `logoUrl`, `logoUrlDark` and the settings link. |
 | `update_brand_kit` | Optional `colors` (up to 8 `#rrggbb`, main first; replaces the list), `font`, `tagline`, `voice` (null clears). Only what's passed changes. Needs permission to change the account's settings. |
 
 See docs/BRAND-KIT.md.
@@ -805,7 +806,8 @@ never hand out keys they don't hold. Nobody changes their own access.
 
 | Tool | What it does |
 |---|---|
-| `get_agency_settings` | The agency's name, brand colour, logo, Meta Business ID and onboarding welcome video. |
+| `get_agency_settings` | The agency's name, brand colour, logo, dark-mode logo for emails (`logoUrlDark`), Meta Business ID and onboarding welcome video. |
+| `set_agency_logo` | Agency owners set or remove (`url: null`) the agency logo (`variant: "light"`, the default) or the dark-mode logo for emails (`variant: "dark"`), from an https image link. Returns the agency's settings. |
 | `update_agency_settings` | Agency owners change the name, brand colour (dark enough for white text), Meta Business ID or welcome video (`""` removes those two); the rest stays. |
 
 ## Agency team, field order and community posts

@@ -25,14 +25,15 @@ const hexColor = (v: string | null) => (v && /^#[0-9a-f]{6}$/i.test(v) ? v : nul
  */
 export async function authEmailSender(tx: UserTx, who: { userId?: string | null; email?: string | null; agencyId?: string | null }): Promise<AuthEmailSender | null> {
   const userId = who.userId && /^[0-9a-f-]{36}$/i.test(who.userId) ? who.userId : null;
-  const [r] = await tx.execute<{ agency_id: string; name: string; logo_url: string | null; primary_color: string | null; sending_domain: string | null }>(
+  const [r] = await tx.execute<{ agency_id: string; name: string; logo_url: string | null; primary_color: string | null; sending_domain: string | null; logo_url_dark?: string | null }>(
     sql`select * from app.auth_email_agency(${userId}::uuid, ${(who.email ?? "").trim()}, ${who.agencyId ?? null}::uuid)`,
   );
   if (!r) return null;
   const logoUrl = httpsUrl(r.logo_url);
   const domain = r.sending_domain || null;
   const branded = !!who.agencyId || !!logoUrl || !!domain;
-  return { agencyId: r.agency_id, brand: branded ? { name: r.name, logoUrl, primaryColor: hexColor(r.primary_color) } : null, domain: branded ? domain : null };
+  const logoDarkUrl = httpsUrl(r.logo_url_dark ?? null);
+  return { agencyId: r.agency_id, brand: branded ? { name: r.name, logoUrl, primaryColor: hexColor(r.primary_color), logoDarkUrl } : null, domain: branded ? domain : null };
 }
 
 /** The From line a branded email uses on the agency's domain. */
@@ -70,8 +71,8 @@ export async function sendAuthEmail(e: PlatformEmail, domain: string | null, dep
 
 /** What sign-in emails look like for an agency's people now (the agency email page and MCP). */
 export async function authEmailStatus(tx: UserTx, agencyId: string, deps: { ses?: SesApi | null } = {}) {
-  const [r] = await tx.execute<{ name: string; logo_url: string | null; primary_color: string | null; sending_domain: string | null }>(sql`
-    select a.name, a.branding ->> 'logoUrl' as logo_url, a.branding ->> 'primaryColor' as primary_color,
+  const [r] = await tx.execute<{ name: string; logo_url: string | null; logo_url_dark: string | null; primary_color: string | null; sending_domain: string | null }>(sql`
+    select a.name, a.branding ->> 'logoUrl' as logo_url, a.branding ->> 'logoUrlDark' as logo_url_dark, a.branding ->> 'primaryColor' as primary_color,
       (select d.domain from public.agency_sending_domains d where d.agency_id = a.id and d.is_default and d.status = 'verified' limit 1) as sending_domain
     from public.agencies a where a.id = ${agencyId}`);
   if (!r) return null;
@@ -83,7 +84,7 @@ export async function authEmailStatus(tx: UserTx, agencyId: string, deps: { ses?
   return {
     hookOn,
     branded,
-    brand: { name: r.name, logoUrl, primaryColor: hexColor(r.primary_color) },
+    brand: { name: r.name, logoUrl, primaryColor: hexColor(r.primary_color), logoDarkUrl: httpsUrl(r.logo_url_dark) },
     sendingDomain: domain,
     from: domain && sesReady ? authEmailFrom(r.name, domain) : null,
     sesReady,

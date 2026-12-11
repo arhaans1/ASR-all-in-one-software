@@ -60,6 +60,15 @@ export async function saveTaxProfileAction(subAccountId: string, _: ActionState,
 }
 
 export async function uploadBusinessLogoAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return uploadBusinessLogo(subAccountId, "light", form);
+}
+
+/** The optional logo for dark backgrounds (light text), shown by mail apps in dark mode. */
+export async function uploadDarkBusinessLogoAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return uploadBusinessLogo(subAccountId, "dark", form);
+}
+
+async function uploadBusinessLogo(subAccountId: string, variant: "light" | "dark", form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireSubAccount(subAccountId);
     const file = form.get("logo");
@@ -71,31 +80,39 @@ export async function uploadBusinessLogoAction(subAccountId: string, _: ActionSt
     if (!looksLike(type, bytes)) throw new UserFacingError("That file doesn't look like a valid image.");
 
     const supabase = await createSupabaseServerClient();
-    const path = `${ctx.agency.id}/${subAccountId}/logo-${randomUUID()}.${LOGO_TYPES[type]}`;
+    const path = `${ctx.agency.id}/${subAccountId}/${variant === "dark" ? "logo-dark" : "logo"}-${randomUUID()}.${LOGO_TYPES[type]}`;
     const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: type, cacheControl: "31536000", upsert: false });
     if (error) {
       console.error("business logo upload failed", error);
       throw new UserFacingError("Upload failed. Please try again.");
     }
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-    const previous = await asUser((tx) => setSubAccountLogo(tx, { agencyId: ctx.agency.id, subAccountId }, data.publicUrl));
+    const previous = await asUser((tx) => setSubAccountLogo(tx, { agencyId: ctx.agency.id, subAccountId }, data.publicUrl, variant));
     const old = storagePath(previous);
     if (old) await supabase.storage.from(BUCKET).remove([old]);
     revalidatePath(`/s/${subAccountId}/profile`);
-    return { message: "Logo updated." };
+    return { message: variant === "dark" ? "Dark-mode logo updated." : "Logo updated." };
   });
 }
 
 export async function removeBusinessLogoAction(subAccountId: string, _: ActionState): Promise<ActionState> {
+  return removeBusinessLogo(subAccountId, "light");
+}
+
+export async function removeDarkBusinessLogoAction(subAccountId: string, _: ActionState): Promise<ActionState> {
+  return removeBusinessLogo(subAccountId, "dark");
+}
+
+async function removeBusinessLogo(subAccountId: string, variant: "light" | "dark"): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireSubAccount(subAccountId);
-    const previous = await asUser((tx) => setSubAccountLogo(tx, { agencyId: ctx.agency.id, subAccountId }, null));
+    const previous = await asUser((tx) => setSubAccountLogo(tx, { agencyId: ctx.agency.id, subAccountId }, null, variant));
     const old = storagePath(previous);
     if (old) {
       const supabase = await createSupabaseServerClient();
       await supabase.storage.from(BUCKET).remove([old]);
     }
     revalidatePath(`/s/${subAccountId}/profile`);
-    return { message: "Logo removed." };
+    return { message: variant === "dark" ? "Dark-mode logo removed." : "Logo removed." };
   });
 }

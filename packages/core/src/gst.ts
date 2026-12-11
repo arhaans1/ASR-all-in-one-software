@@ -65,7 +65,7 @@ export const taxProfileInput = z.object({
   if (d.gstin && !d.address) ctx.addIssue({ code: "custom", path: ["address"], message: "Enter your registered address" });
 });
 
-export type TaxProfile = z.infer<typeof taxProfileInput> & { complete: boolean; nextNumber: string; logoUrl: string | null };
+export type TaxProfile = z.infer<typeof taxProfileInput> & { complete: boolean; nextNumber: string; logoUrl: string | null; logoUrlDark: string | null };
 
 /** The account's GST details, or the defaults (prefix from the account name) when not saved yet. */
 export async function getTaxProfile(tx: UserTx, subAccountId: string): Promise<TaxProfile> {
@@ -89,25 +89,30 @@ export async function getTaxProfile(tx: UserTx, subAccountId: string): Promise<T
     emailBuyers: row?.emailBuyers ?? true,
   };
   const logo = row?.logoUrl && /^https:\/\//i.test(row.logoUrl) ? row.logoUrl : null;
-  return { ...p, logoUrl: logo, complete: !!(p.gstin && p.legalName && p.address), nextNumber: `${p.invoicePrefix}/${fy}/${String((last?.seq ?? 0) + 1).padStart(4, "0")}` };
+  const logoDark = row?.logoUrlDark && /^https:\/\//i.test(row.logoUrlDark) ? row.logoUrlDark : null;
+  return { ...p, logoUrl: logo, logoUrlDark: logoDark, complete: !!(p.gstin && p.legalName && p.address), nextNumber: `${p.invoicePrefix}/${fy}/${String((last?.seq ?? 0) + 1).padStart(4, "0")}` };
 }
 
-/** The company logo on this account's emails (https), or none. Returns the previous URL. */
-export async function setSubAccountLogo(tx: UserTx, scope: { agencyId: string; subAccountId: string }, logoUrl: string | null): Promise<string | null> {
+/**
+ * The company logo on this account's emails (https), or none. variant "dark": the optional version for dark
+ * backgrounds (light text) that mail apps show in dark mode. Returns the previous URL.
+ */
+export async function setSubAccountLogo(tx: UserTx, scope: { agencyId: string; subAccountId: string }, logoUrl: string | null, variant: "light" | "dark" = "light"): Promise<string | null> {
   if (logoUrl !== null && !/^https:\/\//i.test(logoUrl.trim())) throw new UserFacingError("The logo must be an https:// address.");
   const url = logoUrl?.trim() || null;
+  const field = variant === "dark" ? { logoUrlDark: url } : { logoUrl: url };
   const [acct] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, scope.subAccountId));
-  const [before] = await tx.select({ logoUrl: taxProfiles.logoUrl }).from(taxProfiles).where(eq(taxProfiles.subAccountId, scope.subAccountId));
+  const [before] = await tx.select({ logoUrl: taxProfiles.logoUrl, logoUrlDark: taxProfiles.logoUrlDark }).from(taxProfiles).where(eq(taxProfiles.subAccountId, scope.subAccountId));
   try {
     await tx
       .insert(taxProfiles)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, invoicePrefix: defaultInvoicePrefix(acct?.name ?? ""), logoUrl: url })
-      .onConflictDoUpdate({ target: taxProfiles.subAccountId, set: { logoUrl: url } });
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, invoicePrefix: defaultInvoicePrefix(acct?.name ?? ""), ...field })
+      .onConflictDoUpdate({ target: taxProfiles.subAccountId, set: field });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to change the business profile.");
     throw error;
   }
-  return before?.logoUrl ?? null;
+  return (variant === "dark" ? before?.logoUrlDark : before?.logoUrl) ?? null;
 }
 
 export async function saveTaxProfile(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: z.input<typeof taxProfileInput>) {
@@ -143,7 +148,7 @@ export async function getPlatformTaxProfile(tx: UserTx): Promise<TaxProfile> {
     gstRate: row?.gstRate ?? 18,
     invoicePrefix: row?.invoicePrefix ?? "ASR",
   };
-  return { ...p, logoUrl: null, complete: !!(p.gstin && p.legalName && p.address), nextNumber: `${p.invoicePrefix}/${fy}/${String((last?.seq ?? 0) + 1).padStart(4, "0")}` };
+  return { ...p, logoUrl: null, logoUrlDark: null, complete: !!(p.gstin && p.legalName && p.address), nextNumber: `${p.invoicePrefix}/${fy}/${String((last?.seq ?? 0) + 1).padStart(4, "0")}` };
 }
 
 export async function savePlatformTaxProfile(tx: UserTx, input: z.input<typeof taxProfileInput>) {

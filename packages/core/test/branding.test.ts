@@ -42,6 +42,15 @@ describe("agency settings", () => {
     expect((await branding()).branding).toEqual({ primaryColor: "#7c3aed" });
   });
 
+  it("the dark-mode logo is kept apart from the normal logo, and removed on its own", async () => {
+    await as(owner, (tx) => setAgencyLogo(tx, agencyId, "https://x.supabase.co/storage/v1/object/public/branding/a/logo.png"));
+    expect(await as(owner, (tx) => setAgencyLogo(tx, agencyId, "https://x.supabase.co/storage/v1/object/public/branding/a/logo-dark.png", "dark"))).toBeNull();
+    expect((await branding()).branding).toMatchObject({ logoUrl: expect.stringContaining("/logo.png"), logoUrlDark: expect.stringContaining("/logo-dark.png") });
+    expect(await as(owner, (tx) => setAgencyLogo(tx, agencyId, null, "dark"))).toContain("logo-dark.png");
+    expect((await branding()).branding).toEqual({ primaryColor: "#7c3aed", logoUrl: "https://x.supabase.co/storage/v1/object/public/branding/a/logo.png" });
+    await as(owner, (tx) => setAgencyLogo(tx, agencyId, null));
+  });
+
   it("staff can't change settings; super admin can, with the agency's support grant", async () => {
     await expect(as(staff, (tx) => updateAgencySettings(tx, agencyId, { name: "Hacked", primaryColor: "#000000" }))).rejects.toThrow(
       "Only agency owners",
@@ -64,6 +73,6 @@ describe("agency settings", () => {
     expect(contrastWithWhite("#ffffff")).toBeCloseTo(1, 5);
     expect(contrastWithWhite("#000000")).toBeCloseTo(21, 0);
     expect(contrastWithWhite("#2563eb")).toBeGreaterThan(4.5);
-    expect(resolveBranding({ primaryColor: "url(evil)", logoUrl: "javascript:x" })).toEqual({ primaryColor: null, logoUrl: null });
+    expect(resolveBranding({ primaryColor: "url(evil)", logoUrl: "javascript:x", logoUrlDark: "javascript:x" })).toEqual({ primaryColor: null, logoUrl: null, logoUrlDark: null });
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { authEmails, type AuthHookPayload } from "../src/auth-emails";
 import { DEFAULT_REMINDER_BODY, DEFAULT_REMINDER_SUBJECT } from "../src/calendar-notifications";
 import { paidDocumentEmail, invoiceReminderEmail } from "../src/documents";
+import { renderMarketingFooterHtml } from "../src/email-footer";
 import { layoutFromPlain, renderAppEmail, splitPlainEmail } from "../src/email-layout";
 import { invoiceEmail } from "../src/invoice-emails";
 import { invitationEmail } from "../src/platform-email";
@@ -114,5 +115,33 @@ describe("shared email layout", () => {
     expect(noLogo.html).toContain("font-weight:700");
     expect(noLogo.html).toContain("Smile Dental");
     expect(authEmails(payload("signup"), target, httpLogo)[0]!.html).not.toContain("<img");
+  });
+});
+
+describe("logos in dark mode", () => {
+  it("puts the logo on a white panel that Gmail's dark mode doesn't invert", () => {
+    const { html } = layoutFromPlain({ subject: "Hello", body: "Hi Asha", brandName: "Smile Dental", logoUrl: "https://cdn.example.com/logo.png" });
+    expect(html).toMatch(/class="email-logo-panel"[^>]*bgcolor="#ffffff"[^>]*background-image:linear-gradient\(#ffffff,#ffffff\)/);
+    expect(html).toContain('class="email-logo-light" src="https://cdn.example.com/logo.png"');
+    // Without a dark-mode logo nothing swaps, so the panel stays white in dark mode too.
+    expect(html).not.toContain("email-logo-dark\"");
+    expect(html).not.toContain("email-logo-swap\"");
+  });
+
+  it("with a dark-mode logo, mail apps in dark mode show it without the panel; others keep the normal logo", () => {
+    const { html } = layoutFromPlain({ subject: "Hello", body: "Hi Asha", brandName: "Smile Dental", logoUrl: "https://cdn.example.com/logo.png", logoDarkUrl: "https://cdn.example.com/logo-dark.png" });
+    expect(html).toContain('class="email-logo-panel email-logo-swap"');
+    expect(html).toMatch(/<div class="email-logo-dark" style="display:none;[^"]*mso-hide:all"><img class="email-logo-dark-img" src="https:\/\/cdn\.example\.com\/logo-dark\.png"/);
+    const dark = html.slice(html.indexOf("@media (prefers-color-scheme: dark)"), html.indexOf("</style>"));
+    expect(dark).toContain(".email-logo-swap .email-logo-light { display: none !important; }");
+    expect(dark).toContain(".email-logo-swap .email-logo-dark { display: block !important;");
+    // An http dark logo is ignored.
+    expect(layoutFromPlain({ subject: "Hello", body: "Hi", brandName: "S", logoUrl: "https://cdn.example.com/logo.png", logoDarkUrl: "http://x.test/d.png" }).html).not.toContain("x.test");
+  });
+
+  it("the marketing footer's logo gets the panel too", () => {
+    const html = renderMarketingFooterHtml({ businessName: "Smile Dental", unsubscribeUrl: "https://crm.example.com/u/1", logoUrl: "https://cdn.example.com/logo.png", logoDarkUrl: "https://cdn.example.com/logo-dark.png" });
+    expect(html).toContain("email-logo-panel email-logo-swap");
+    expect(html).toContain("https://cdn.example.com/logo-dark.png");
   });
 });

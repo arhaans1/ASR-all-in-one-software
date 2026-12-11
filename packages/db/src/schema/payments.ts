@@ -447,6 +447,8 @@ export const taxProfiles = pgTable(
     emailBuyers: boolean("email_buyers").notNull().default(true),
     /** Company logo on this account's emails. https only. Never the agency's logo. */
     logoUrl: text("logo_url"),
+    /** Optional version for dark backgrounds (light text), shown by mail apps in dark mode. https only. */
+    logoUrlDark: text("logo_url_dark"),
     ...timestamps,
   },
   (t) => [
@@ -457,6 +459,7 @@ export const taxProfiles = pgTable(
     check("tax_profiles_prefix_check", sql`${t.invoicePrefix} ~ '^[A-Z0-9]{1,3}$'`),
     check("tax_profiles_lengths_check", sql`length(${t.legalName}) <= 200 and length(${t.address}) <= 500`),
     check("tax_profiles_logo_url_check", sql`${t.logoUrl} is null or ${t.logoUrl} ~* '^https://'`),
+    check("tax_profiles_logo_url_dark_check", sql`${t.logoUrlDark} is null or ${t.logoUrlDark} ~* '^https://'`),
   ],
 );
 

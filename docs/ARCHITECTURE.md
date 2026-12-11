@@ -79,6 +79,19 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   to Supabase Auth → URL Configuration → Redirect URLs (`https://app.youragency.com/**`).
 - Sessions are per domain: people sign in again on the agency's domain.
 
+### Email logos in dark mode
+- Every app email (`renderAppEmail` in `packages/core/src/email-layout.ts` and the marketing footer in
+  `email-footer.ts`) draws the logo with `emailLogoHtml`: on a white rounded panel (`bgcolor` plus a white
+  `linear-gradient` background image, which Gmail's dark mode doesn't invert), so dark logos stay visible on dark
+  backgrounds.
+- An optional dark-mode logo (a client account's `tax_profiles.logo_url_dark`, an agency's `branding.logoUrlDark`; https
+  only) is placed next to it, hidden by default, and `@media (prefers-color-scheme: dark)` (`EMAIL_LOGO_DARK_CSS`)
+  hides the light logo and panel and shows it. Mail apps without that media query keep the panel.
+- The send path reads a client account's two logos with `app.sub_account_email_logos` (app_service; falls back to
+  `app.sub_account_email_logo`), sign-in emails get the agency's from `app.auth_email_agency`'s `logo_url_dark`.
+  The client account's Settings page and Agency → Settings upload it; MCP `set_email_logo` / `set_agency_logo`, read with
+  `get_brand_kit` / `get_agency_settings`.
+
 ### Branded sign-in emails
 - Supabase Auth's **Send Email Hook** calls `POST /api/auth/send-email` instead of sending its own
   emails (sign-up confirmation, magic link, password reset, invite, email change, codes, security
