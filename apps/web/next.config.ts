@@ -143,7 +143,10 @@ const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source; Next compiles them.
   transpilePackages: ["@asr/core", "@asr/db"],
   // Docs' PDF export (@asr/core doc-export): pdfkit reads its own files at run time, so it isn't bundled.
-  serverExternalPackages: ["pdfmake", "pdfkit"],
+  // @sentry/nextjs is loaded from node_modules once per server instead of a bundled copy in each server layer
+  // (instrumentation, the proxy, pages): about 0.2 s less on a cold start. Sentry's config supports this (it injects its
+  // build values as globals for a server SDK Next doesn't compile).
+  serverExternalPackages: ["pdfmake", "pdfkit", "@sentry/nextjs"],
   poweredByHeader: false,
   // Clients' domains: page visits go to the edge-cached /cdn/site/<host>/<slug> without the proxy (clientDomainRewrites above).
   // The light form's script and phone data (scripts/build-form-lite.mjs): their names carry a hash of their content.
@@ -171,6 +174,9 @@ const nextConfig: NextConfig = {
     // Client router cache: a page visited in the last 30 s opens instantly when you click back to it.
     // Saving anything still refreshes it (server actions revalidate), so data you change is never stale.
     staleTimes: { dynamic: 30, static: 180 },
+    // `next start` loads every route's code after it starts; Vercel's servers skip that. apps/e2e/perf/cold-start.ts
+    // turns it off (COLD_NO_PRELOAD) so a local cold start is measured as Vercel runs one.
+    ...(process.env.COLD_NO_PRELOAD ? { preloadEntriesOnStart: false } : {}),
   },
 };
 
