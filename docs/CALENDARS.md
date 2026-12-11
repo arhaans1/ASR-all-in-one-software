@@ -107,6 +107,14 @@ weekday's usual hours, which you then change. Untick **Open** to close the whole
 - Database: `calendars.date_hours` (jsonb, `{"2026-12-24": [{"start": "10:00", "end": "13:00"}]}`),
   returned to visitors by `app.get_public_calendar`.
 
+## Booking page brand
+
+The booking page header shows the client account's logo (`tax_profiles.logo_url`, the Settings → Logo used on emails;
+only an `https://` address) and its business name. Without a logo it shows the name's first letter on a tile in the
+brand kit's first colour (`brand_kits.colors[1]`, only a `#rrggbb` value), falling back to the agency's colour.
+`app.get_public_calendar` returns both in `branding` (`logoUrl`, `primaryColor`) instead of the agency's own logo
+(migration 0896).
+
 ## After booking
 
 Calendar → Settings has two optional settings for what a visitor sees once booked:

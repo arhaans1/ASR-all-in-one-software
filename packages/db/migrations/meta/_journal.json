@@ -3641,6 +3641,13 @@
       "when": 1796998634520,
       "tag": "0880_email_logo_dark_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 520,
+      "version": "7",
+      "when": 1797010695762,
+      "tag": "0896_booking_page_brand",
+      "breakpoints": true
     }
   ]
 }

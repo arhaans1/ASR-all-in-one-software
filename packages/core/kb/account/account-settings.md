@@ -28,7 +28,7 @@ The time zone is used in many places: calendars, reports and scheduled sends, Da
 
 ## Logo
 
-"Shown on emails this account sends." If you don't add one, emails use the business name.
+"Shown on emails this account sends." If you don't add one, emails use the business name. The logo also shows at the top of your calendars' booking pages.
 
 1. Click the file box and choose a PNG, JPG or WebP image, up to 1 MB.
 2. Click **Upload**. You see "Logo updated."

@@ -26,12 +26,12 @@ import {
   type PlanOption,
   oneByOne,
 } from "@asr/core";
-import { CreditCard, TicketPercent } from "lucide-react";
+import { BarChart3, CreditCard, FileText, TicketPercent } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table } from "@/components/ui";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
@@ -60,6 +60,7 @@ import {
 } from "./actions";
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
+import { CheckoutLinkCell } from "./checkout-link-cell";
 import { ProductDialogs, RefundDialog, type ProductChoice } from "./row-dialogs";
 
 export const metadata = { title: "Payments" };
@@ -269,8 +270,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         description="Take payments into your own Razorpay or Stripe account. Every sale creates or updates the contact."
         actions={
           <>
-            <Link href={`/s/${subAccountId}/payments/revenue`} className="text-sm font-medium text-brand hover:underline">Revenue report</Link>
-            <Link href={`/s/${subAccountId}/payments/documents`} className="text-sm font-medium text-brand hover:underline">Proposals &amp; invoices</Link>
+            <ButtonLink href={`/s/${subAccountId}/payments/revenue`} variant="ghost">
+              <BarChart3 /> Revenue report
+            </ButtonLink>
+            <ButtonLink href={`/s/${subAccountId}/payments/documents`} variant="ghost">
+              <FileText /> Proposals &amp; invoices
+            </ButtonLink>
             {newProduct}
           </>
         }
@@ -283,60 +288,72 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       ) : null}
 
       {manager ? (
-        <div className="mb-6 grid gap-4 md:grid-cols-2">
-          {PROVIDER_KEYS.map((p) => {
-            const acc = accounts.find((a) => a.provider === p);
-            const g = GATEWAY_SETUP[p];
-            const hosted = p !== "razorpay" && p !== "stripe";
-            return (
-              <Card key={p}>
-                <CardHeader
-                  title={PAYMENT_PROVIDERS[p]}
-                  description={acc ? `Connected · key ending ${acc.keyHint}` : g.blurb}
-                  actions={acc ? <Badge tone={acc.testMode ? "warning" : "success"}>{acc.testMode ? "Test mode" : "Live"}</Badge> : null}
-                />
-                <CardBody className="space-y-3 text-sm">
+        <Card className="mb-6">
+          <CardHeader
+            title="Payment gateways"
+            description={accounts.length ? `${accounts.length} connected. Money goes straight to your own account.` : "Connect one to start selling. Money goes straight to your own account."}
+          />
+          <ul className="divide-y divide-line" data-gateways>
+            {PROVIDER_KEYS.map((p) => {
+              const acc = accounts.find((a) => a.provider === p);
+              const g = GATEWAY_SETUP[p];
+              const hosted = p !== "razorpay" && p !== "stripe";
+              return (
+                <li key={p} className="px-5 py-4" data-gateway={p}>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                    <div className="min-w-0 flex-1 basis-60">
+                      <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+                        {PAYMENT_PROVIDERS[p]}
+                        {acc ? <Badge tone={acc.testMode ? "warning" : "success"}>{acc.testMode ? "Test mode" : "Live"}</Badge> : null}
+                      </p>
+                      <p className="mt-0.5 text-sm text-muted">{acc ? `Connected · key ending ${acc.keyHint}` : g.blurb}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {acc ? (
+                        <ActionForm action={disconnectAccountAction.bind(null, subAccountId, p)}>
+                          <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
+                        </ActionForm>
+                      ) : null}
+                      <FormDialog
+                        trigger={acc ? "Replace keys" : `Connect ${PAYMENT_PROVIDERS[p]}`}
+                        triggerVariant="secondary"
+                        title={`Connect ${PAYMENT_PROVIDERS[p]}`}
+                        description={g.help}
+                        action={connectAccountAction.bind(null, subAccountId, p)}
+                        submitLabel="Check and save"
+                      >
+                        {hosted ? (
+                          <SelectField label="Mode" name="mode" defaultValue={acc && !acc.testMode ? "live" : "test"}>
+                            <option value="test">Test (sandbox: no real money)</option>
+                            <option value="live">Live</option>
+                          </SelectField>
+                        ) : null}
+                        {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
+                        <Field label={g.secretLabel} name="secret" type="password" required autoComplete="off" placeholder={g.secretPlaceholder} />
+                        {p === "instamojo" ? <Field label="Private salt" name="webhookSecret" type="password" required autoComplete="off" /> : null}
+                        {hosted ? null : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
+                        <p className="text-xs text-muted">
+                          Keys are encrypted and only used to create checkouts and confirm payments. Money goes straight to your account.
+                          {hosted ? ` ${PAYMENT_PROVIDERS[p]} takes one-time payments here; use Razorpay or Stripe for subscriptions and instalments.` : null}
+                        </p>
+                      </FormDialog>
+                    </div>
+                  </div>
                   {acc ? (
-                    <>
+                    <div className="mt-3 space-y-2 rounded-lg bg-surface-muted/60 p-3 text-sm">
                       <p className="text-muted">Webhook URL (add it in your {PAYMENT_PROVIDERS[p]} dashboard so payments confirm even if the buyer closes the tab):</p>
                       <CopyLink url={`${origin}/api/payments/webhook/${p}/${subAccountId}`} />
                       <p className="text-xs text-muted">
                         {g.events}
                         {acc.hasWebhookSecret || hosted ? null : <span className="mt-1 block text-warning">No webhook secret saved: subscriptions and instalments can&apos;t be sold until you add one (Replace keys).</span>}
                       </p>
-                      <ActionForm action={disconnectAccountAction.bind(null, subAccountId, p)}>
-                        <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
-                      </ActionForm>
-                    </>
+                    </div>
                   ) : null}
-                  <FormDialog
-                    trigger={acc ? "Replace keys" : `Connect ${PAYMENT_PROVIDERS[p]}`}
-                    triggerVariant={acc ? "secondary" : "primary"}
-                    title={`Connect ${PAYMENT_PROVIDERS[p]}`}
-                    description={g.help}
-                    action={connectAccountAction.bind(null, subAccountId, p)}
-                    submitLabel="Check and save"
-                  >
-                    {hosted ? (
-                      <SelectField label="Mode" name="mode" defaultValue={acc && !acc.testMode ? "live" : "test"}>
-                        <option value="test">Test (sandbox: no real money)</option>
-                        <option value="live">Live</option>
-                      </SelectField>
-                    ) : null}
-                    {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
-                    <Field label={g.secretLabel} name="secret" type="password" required autoComplete="off" placeholder={g.secretPlaceholder} />
-                    {p === "instamojo" ? <Field label="Private salt" name="webhookSecret" type="password" required autoComplete="off" /> : null}
-                    {hosted ? null : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
-                    <p className="text-xs text-muted">
-                      Keys are encrypted and only used to create checkouts and confirm payments. Money goes straight to your account.
-                      {hosted ? ` ${PAYMENT_PROVIDERS[p]} takes one-time payments here; use Razorpay or Stripe for subscriptions and instalments.` : null}
-                    </p>
-                  </FormDialog>
-                </CardBody>
-              </Card>
-            );
-          })}
-        </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
       ) : null}
 
       <Card className="mb-6">
@@ -390,8 +407,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       </span>
                     ) : null}
                   </td>
-                  <td className={table.td}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
-                  <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} qrName={p.name} /></td>
+                  <td className={`${table.td} whitespace-nowrap`}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
+                  <td className={table.td}><CheckoutLinkCell url={`${origin}/pay/${p.id}`} name={p.name} /></td>
                   <td className={`${table.td} text-right`}>
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">

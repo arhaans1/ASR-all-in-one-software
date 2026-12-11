@@ -26,8 +26,11 @@ import {
   visibleModules,
   type ContactFilter,
 } from "@asr/core";
+import { formatPhone } from "@asr/core/phone";
 import { cookies } from "next/headers";
-import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, PhoneCall, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
+import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, MoreHorizontal, PhoneCall, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
+import Link from "next/link";
+import { DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { FormDialog } from "@/components/form-dialog";
 import { LiveSearch } from "@/components/live-search";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, PageHeader } from "@/components/ui";
@@ -105,6 +108,7 @@ export default async function ContactsPage({
   const columnOptions = contactColumnOptions(fields);
   const columnKeys = parseContactColumns((await cookies()).get(contactColumnsCookie(subAccountId))?.value, columnOptions);
   const columnLabel = new Map(columnOptions.map((o) => [o.key, o.label]));
+  const shownColumns = new Set(columnKeys);
   const fieldDef = new Map(fields.map((f) => [f.key, f]));
 
   const base = `/s/${subAccountId}/contacts`;
@@ -154,41 +158,71 @@ export default async function ContactsPage({
         description={`${result.total.toLocaleString("en-IN")} ${active && !dirty ? `in ${active.name}` : filtered ? "matching" : "people in this account"}`}
         actions={
           <>
-            <ButtonLink href={`${base}/tasks`} variant="ghost" size="md">
-              <ListTodo /> Tasks
-            </ButtonLink>
             {manual.all > 0 ? (
               <ButtonLink href={`${base}/manual-actions`} variant="ghost" size="md">
                 <PhoneCall /> Manual actions <Badge>{manual.all}</Badge>
               </ButtonLink>
             ) : null}
-            <ButtonLink href={`${base}/companies`} variant="ghost" size="md">
-              <Building2 /> Companies
-            </ButtonLink>
-            <ButtonLink href={`${base}/objects`} variant="ghost" size="md">
-              <Boxes /> Objects
-            </ButtonLink>
-            {canMerge ? (
-              <ButtonLink href={`${base}/duplicates`} variant="ghost" size="md">
-                <CopyCheck /> Duplicates
-              </ButtonLink>
-            ) : null}
-            {manager ? (
-              <ButtonLink href={`${base}/tags`} variant="ghost" size="md">
-                <Tags /> Tags
-              </ButtonLink>
-            ) : null}
-            {manager ? (
-              <ButtonLink href={`${base}/fields`} variant="ghost" size="md">
-                <SlidersHorizontal /> Custom fields
-              </ButtonLink>
-            ) : null}
+            <DropdownMenu
+              trigger={
+                <button type="button" className={buttonClass("secondary")}>
+                  <MoreHorizontal /> More
+                </button>
+              }
+            >
+              <DropdownLabel>Records</DropdownLabel>
+              <DropdownItem asChild>
+                <Link href={`${base}/companies`}>
+                  <Building2 /> Companies
+                </Link>
+              </DropdownItem>
+              <DropdownItem asChild>
+                <Link href={`${base}/objects`}>
+                  <Boxes /> Objects
+                </Link>
+              </DropdownItem>
+              <DropdownItem asChild>
+                <Link href={`${base}/tasks`}>
+                  <ListTodo /> Tasks
+                </Link>
+              </DropdownItem>
+              {canMerge || manager ? (
+                <>
+                  <DropdownSeparator />
+                  <DropdownLabel>Manage</DropdownLabel>
+                  {canMerge ? (
+                    <DropdownItem asChild>
+                      <Link href={`${base}/duplicates`}>
+                        <CopyCheck /> Duplicates
+                      </Link>
+                    </DropdownItem>
+                  ) : null}
+                  {manager ? (
+                    <DropdownItem asChild>
+                      <Link href={`${base}/tags`}>
+                        <Tags /> Tags
+                      </Link>
+                    </DropdownItem>
+                  ) : null}
+                  {manager ? (
+                    <DropdownItem asChild>
+                      <Link href={`${base}/fields`}>
+                        <SlidersHorizontal /> Custom fields
+                      </Link>
+                    </DropdownItem>
+                  ) : null}
+                </>
+              ) : null}
+              <DropdownSeparator />
+              <DropdownItem asChild>
+                <a href={`${base}/export?${exportParams}`} download>
+                  <Download /> Export {filtered ? "these contacts" : "all contacts"}
+                </a>
+              </DropdownItem>
+            </DropdownMenu>
             <ButtonLink href={`${base}/import`} variant="secondary">
               <Upload /> Import
             </ButtonLink>
-            <a href={`${base}/export?${exportParams}`} className={buttonClass("secondary")} download>
-              <Download /> Export
-            </a>
             {addButton}
           </>
         }
@@ -292,13 +326,15 @@ export default async function ContactsPage({
             rows={result.rows.map((c) => ({
               id: c.id,
               name: contactDisplayName(c),
-              subtitle: c.companyName ?? c.email ?? c.phone ?? "",
+              // Under the name: the first of company, email and phone that isn't already a column (no email twice).
+              subtitle: (!shownColumns.has("company") && c.companyName) || (!shownColumns.has("email") && c.email) || (!shownColumns.has("phone") && c.phone && formatPhone(c.phone)) || "",
               email: c.email,
               phone: c.phone,
               tags: c.tags,
               added: formatDate(c.createdAt),
               cells: contactCells(c, columnKeys, {
                 date: (d) => formatDate(d),
+                phone: formatPhone,
                 owner: (id) => personName.get(id) ?? "",
                 custom: (key, value) => {
                   const def = fieldDef.get(key);

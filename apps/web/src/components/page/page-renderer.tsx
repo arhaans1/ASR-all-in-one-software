@@ -479,7 +479,8 @@ function SectionBody({ s }: { s: StoredSection }) {
       const center = s.align === "center";
       const image = safeImageUrl(s.imageUrl) || (editing && s.imageUrl !== null);
       return (
-        <section className="relative overflow-hidden py-20 sm:py-28">
+        // Without a picture the next section's own top padding is enough space below the buttons.
+        <section className={cn("relative overflow-hidden", image ? "py-20 sm:py-28" : "pt-20 pb-6 sm:pt-28 sm:pb-8")}>
           <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-40 h-80 bg-[radial-gradient(ellipse_at_center,var(--p)_0%,transparent_65%)] opacity-15" />
           <div className={cn(wrap, "relative grid items-center gap-12", image && !center && "lg:grid-cols-2")}>
             <div className={cn(center && "mx-auto max-w-3xl text-center")}>
@@ -546,7 +547,8 @@ function SectionBody({ s }: { s: StoredSection }) {
         <section className="py-20">
           <div className={wrap}>
             <T as="h2" value={s.heading} path={["heading"]} className={cn(h2, "mb-12 text-center")} />
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {/* One or two quotes sit in the middle rather than in the first columns of three. */}
+            <div className={cn("grid gap-6", s.items.length === 1 ? "mx-auto max-w-xl" : s.items.length === 2 ? "mx-auto max-w-4xl md:grid-cols-2" : "md:grid-cols-2 lg:grid-cols-3")}>
               {s.items.map((it, i) => (
                 <figure key={i} className="flex flex-col rounded-2xl bg-current/[0.03] p-7 ring-1 ring-current/10">
                   <div className="mb-4 flex gap-0.5 text-amber-400">

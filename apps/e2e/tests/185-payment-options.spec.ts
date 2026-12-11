@@ -25,7 +25,8 @@ test("payment options: the checkout offers pay in full or a deposit plan, and th
 
   // The full-price product offers the deposit as a second choice.
   const row = page.getByRole("row").filter({ hasText: "Mastery programme" });
-  await row.getByRole("button", { name: "Payment options" }).click();
+  await row.getByRole("button", { name: /^Settings for / }).click();
+  await page.getByRole("menuitem", { name: "Payment options" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel(/Label for Mastery programme/).fill("Pay in full");
   await dialog.getByLabel("Choice 2").selectOption(deposit!.id);

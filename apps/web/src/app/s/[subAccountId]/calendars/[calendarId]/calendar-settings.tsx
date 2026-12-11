@@ -143,8 +143,8 @@ export function CalendarSettings({
               {WEEKDAYS.map((day) => {
                 const ranges = s.weeklyHours[day] ?? [];
                 return (
-                  <li key={day} className="flex flex-wrap items-start gap-3 px-5 py-3">
-                    <label className="flex w-32 items-center gap-2 pt-1.5 text-sm font-medium text-ink">
+                  <li key={day} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-5 py-3">
+                    <label className="flex w-full items-center gap-2 pt-1.5 text-sm font-medium text-ink sm:w-32">
                       <input type="checkbox" checked={ranges.length > 0} onChange={(e) => setDay(day, e.target.checked ? [{ start: "10:00", end: "18:00" }] : [])} className="size-4 accent-brand" />
                       {DAY_LABEL[day]}
                     </label>
@@ -152,9 +152,9 @@ export function CalendarSettings({
                       {ranges.length === 0 ? <p className="pt-1.5 text-sm text-muted">Closed</p> : null}
                       {ranges.map((r, i) => (
                         <div key={i} className="flex items-center gap-2">
-                          <Input type="time" value={r.start} aria-label={`${DAY_LABEL[day]} from`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-32" />
+                          <Input type="time" value={r.start} aria-label={`${DAY_LABEL[day]} from`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-36 shrink-0" />
                           <span className="text-muted">–</span>
-                          <Input type="time" value={r.end} aria-label={`${DAY_LABEL[day]} until`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-32" />
+                          <Input type="time" value={r.end} aria-label={`${DAY_LABEL[day]} until`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-36 shrink-0" />
                           <button type="button" aria-label="Remove time range" onClick={() => setDay(day, ranges.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-danger">
                             <X className="size-4" />
                           </button>
@@ -179,8 +179,8 @@ export function CalendarSettings({
             />
             <ul className="divide-y divide-line">
               {Object.entries(s.dateHours).map(([ymd, ranges]) => (
-                <li key={ymd} className="flex flex-wrap items-start gap-3 px-5 py-3">
-                  <div className="w-40 pt-1.5 text-sm font-medium text-ink">
+                <li key={ymd} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-5 py-3">
+                  <div className="w-full pt-1.5 text-sm font-medium text-ink sm:w-40">
                     {dateLabel(ymd)}
                     <label className="mt-1 flex items-center gap-2 text-xs font-normal text-muted">
                       <input type="checkbox" checked={ranges.length > 0} onChange={(e) => setDate(ymd, e.target.checked ? [{ start: "10:00", end: "18:00" }] : [])} className="size-3.5 accent-brand" />
@@ -191,9 +191,9 @@ export function CalendarSettings({
                     {ranges.length === 0 ? <p className="pt-1.5 text-sm text-muted">Closed</p> : null}
                     {ranges.map((r, i) => (
                       <div key={i} className="flex items-center gap-2">
-                        <Input type="time" value={r.start} aria-label={`${dateLabel(ymd)} from`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-32" />
+                        <Input type="time" value={r.start} aria-label={`${dateLabel(ymd)} from`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-36 shrink-0" />
                         <span className="text-muted">–</span>
-                        <Input type="time" value={r.end} aria-label={`${dateLabel(ymd)} until`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-32" />
+                        <Input type="time" value={r.end} aria-label={`${dateLabel(ymd)} until`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-36 shrink-0" />
                         <button type="button" aria-label="Remove time range" onClick={() => setDate(ymd, ranges.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-danger">
                           <X className="size-4" />
                         </button>

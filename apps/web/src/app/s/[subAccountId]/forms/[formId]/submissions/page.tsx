@@ -1,4 +1,5 @@
 import { answerText, getForm, isSignatureValue, listSubmissions, oneByOne } from "@asr/core";
+import { FormTabs } from "../form-tabs";
 import { ArrowLeft, Download, Inbox } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -47,6 +48,7 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
           ) : null
         }
       />
+      <FormTabs subAccountId={subAccountId} formId={formId} current="/submissions" />
       {rows.length === 0 ? (
         <EmptyState icon={Inbox} title="No submissions yet">Share the form or add it to a page to start collecting leads.</EmptyState>
       ) : (

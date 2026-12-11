@@ -1,7 +1,10 @@
 "use client";
 
+import { ChevronDown, Settings2 } from "lucide-react";
+import { useState } from "react";
 import { FormDialog } from "@/components/form-dialog";
-import { Checkbox, Field, Label, SelectField, Textarea } from "@/components/ui";
+import { buttonClass, Checkbox, Field, Label, SelectField, Textarea } from "@/components/ui";
+import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import type { ActionState } from "@/lib/actions";
 import { GstFields } from "./gst-fields";
 
@@ -68,12 +71,37 @@ export function ProductDialogs({
   gst: { profileHref: string; registered: boolean; rate: number };
   actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action; options: Action };
 }) {
+  // One "Settings" menu per row instead of a button for each (the row ran off the screen); each item opens its dialog.
+  const [open, setOpen] = useState<string | null>(null);
+  const items: [string, string][] = [
+    ...(p.billing === "one_time" ? ([["bump", "Order bump"], ["offers", "Upsell"]] as [string, string][]) : []),
+    ...(courses.length || communities.length ? ([["access", "Access"]] as [string, string][]) : []),
+    ["gst", "GST"],
+    ["salesRole", "Sales role"],
+    ["stock", "Stock"],
+    ["options", "Payment options"],
+    ...(p.billing === "subscription" ? ([["planGroup", "Plan group"]] as [string, string][]) : []),
+  ];
   return (
     <>
+      <DropdownMenu
+        trigger={
+          <button type="button" aria-label={`Settings for ${p.name}`} className={buttonClass("ghost", "sm")}>
+            <Settings2 /> Settings <ChevronDown className="!size-3.5 text-muted" />
+          </button>
+        }
+      >
+        {items.map(([key, label]) => (
+          <DropdownItem key={key} onSelect={() => setOpen(key)}>
+            {label}
+          </DropdownItem>
+        ))}
+      </DropdownMenu>
       {p.billing === "one_time" ? (
         <FormDialog
-          trigger="Order bump"
-          triggerVariant="ghost"
+          trigger={null}
+          open={open === "bump"}
+          onOpenChange={(o) => setOpen(o ? "bump" : null)}
           title={`Order bump for ${p.name}`}
           description="A tick-box on the checkout page that adds a second product to the same payment. It must use the same currency and payment provider."
           action={actions.bump}
@@ -92,8 +120,9 @@ export function ProductDialogs({
       ) : null}
       {p.billing === "one_time" ? (
         <FormDialog
-          trigger="Upsell"
-          triggerVariant="ghost"
+          trigger={null}
+          open={open === "offers"}
+          onOpenChange={(o) => setOpen(o ? "offers" : null)}
           title={`Upsell and downsell after ${p.name}`}
           description="Shown after the payment, before the thank-you page. The upsell first; if they say no, the downsell. With Stripe, yes charges the card they just used (one click); with Razorpay, a checkout opens with their details filled in. Both must be one-time products with the same currency and payment provider."
           action={actions.offers}
@@ -126,8 +155,9 @@ export function ProductDialogs({
       ) : null}
       {courses.length || communities.length ? (
         <FormDialog
-          trigger="Access"
-          triggerVariant="ghost"
+          trigger={null}
+          open={open === "access"}
+          onOpenChange={(o) => setOpen(o ? "access" : null)}
           title={`What ${p.name} gives`}
           description="Buying it gives the course (which brings its group) and/or a community or group. Cancelling, refunds with access removal and subscriptions ending take it away. Changes apply to new buyers; people who already bought keep what they have."
           action={actions.access}
@@ -144,8 +174,9 @@ export function ProductDialogs({
         </FormDialog>
       ) : null}
       <FormDialog
-        trigger="GST"
-        triggerVariant="ghost"
+        trigger={null}
+        open={open === "gst"}
+        onOpenChange={(o) => setOpen(o ? "gst" : null)}
         title={`GST for ${p.name}`}
         description="Invoices are issued automatically when a GST product is paid, using the details in Settings."
         action={actions.gst}
@@ -155,8 +186,9 @@ export function ProductDialogs({
         {p.billing !== "one_time" ? <p className="text-xs text-muted">Changing GST on a subscription applies to new buyers. Existing subscriptions keep charging what they started with.</p> : null}
       </FormDialog>
       <FormDialog
-        trigger="Sales role"
-        triggerVariant="ghost"
+        trigger={null}
+        open={open === "salesRole"}
+        onOpenChange={(o) => setOpen(o ? "salesRole" : null)}
         title={`Sales role for ${p.name}`}
         description="Used by the Revenue page to split sales into L1 offers, courses, upsells and order bumps. Leave it on automatic to work it out from your funnels and order bumps."
         action={actions.salesRole}
@@ -172,8 +204,9 @@ export function ProductDialogs({
         </SelectField>
       </FormDialog>
       <FormDialog
-        trigger="Stock"
-        triggerVariant="ghost"
+        trigger={null}
+        open={open === "stock"}
+        onOpenChange={(o) => setOpen(o ? "stock" : null)}
         title={`Limited stock for ${p.name}`}
         description="Sell a set number, like seats in a cohort. Once they're gone the checkout shows Sold out, the order bump isn't offered and an upsell or downsell is skipped. Refunded orders free their place again."
         action={actions.stock}
@@ -187,8 +220,9 @@ export function ProductDialogs({
         ) : null}
       </FormDialog>
       <FormDialog
-        trigger="Payment options"
-        triggerVariant="ghost"
+        trigger={null}
+        open={open === "options"}
+        onOpenChange={(o) => setOpen(o ? "options" : null)}
         title={`Payment options for ${p.name}`}
         description="Let buyers pick how to pay on this checkout, e.g. pay in full or in instalments. Each choice is another product of yours (same currency), so it charges, invoices and gives access exactly as it does on its own. Up to 3 more choices."
         action={actions.options}
@@ -210,8 +244,9 @@ export function ProductDialogs({
       </FormDialog>
       {p.billing === "subscription" ? (
         <FormDialog
-          trigger="Plan group"
-          triggerVariant="ghost"
+          trigger={null}
+          open={open === "planGroup"}
+          onOpenChange={(o) => setOpen(o ? "planGroup" : null)}
           title={`Plan group for ${p.name}`}
           description="Subscriptions with the same plan group (same provider and currency) can be switched between: a pricier plan straight away, with the provider charging the difference; a cheaper one from the next renewal."
           action={actions.planGroup}
