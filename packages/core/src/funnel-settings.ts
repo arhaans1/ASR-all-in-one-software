@@ -249,3 +249,6 @@ export const FUNNEL_CUSTOM_VALUES = [
 
 /** Marks copy the user should replace before going live (publishing warns while any is left). */
 export const PLACEHOLDER = "[EDIT]";
+
+/** How a publish refused for placeholder text starts (the funnel page lists what's left, with "Publish anyway"). */
+export const PLACEHOLDER_LEAD = "Placeholder text is still in this funnel:";

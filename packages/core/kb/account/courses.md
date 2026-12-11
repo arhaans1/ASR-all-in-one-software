@@ -9,6 +9,8 @@ Courses lets a client account run online courses and memberships. You build modu
 
 Open it from **Courses** in the account's menu. The list shows every course as **Published** or **Draft**, and a **Student portal** link to share.
 
+The portal carries your brand: your logo, main colour and business name, and your own privacy and terms links (Settings → Brand kit).
+
 ## Who can use it
 
 - The account's plan must include the **Courses (memberships)** module.

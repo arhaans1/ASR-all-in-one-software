@@ -21,8 +21,8 @@ sign-in form.
 - The link (and the "Student portal" address on the Students and Members tabs, and the MCP tools' `portalUrl`) is on
   the account's own domain once one is live (Funnels → Domains; `/learn/<account>` works on any of its domains), else on
   the app's address. Domains are read as the team member, who needs Funnels access to see them (`portalOrigin`); both
-  addresses work. The portal's browser tab shows the business's name ("Community · <business>"), never the platform's;
-  signed out, just the page's title.
+  addresses work. The portal's browser tab shows the business's name ("Community · <business>", signed out
+  "Sign in · <business>"), never the platform's (see "Portal branding").
 - Nothing is sent while the course, the community, or a course's group's course is a **draft**: students can't sign in
   to a draft (`app.student_has_access`), so the team sees why ("… is a draft. Publish it, then send them a sign-in
   link") instead of a link that wouldn't work. The Add form shows the same warning.
@@ -32,6 +32,19 @@ sign-in form.
   the public sign-in form still shows one message whatever happened.
 - Code: `sendStudentLink` / `portalTarget` / `portalLinkMessage` in `packages/core/src/courses.ts`,
   `apps/web/src/lib/portal-link.ts` (`emailPortalLink`).
+
+## Portal branding
+
+The portal is the client's, so it shows the client account's own brand, signed in or not: its name, its logo (Settings
+→ Logo, else the agency's) and main colour (Brand kit, else the agency's) in the header, on the sign-in page ("Sign in
+to <business>") and as the browser tab's icon, the installed app's name, and at the bottom the business's own
+**Privacy** and **Terms** links (Settings → Brand kit; nothing is shown until they're added). The platform's own
+pages are never linked.
+
+- `app.portal_brand` (SECURITY DEFINER, app_service only) returns the name, logo, colour and links for an account that
+  isn't deleted; the portal reads it once per request (`brandFor` in `apps/web/src/app/learn/[subAccountId]/_ui/load.ts`)
+  and lays it over `student_home`'s agency branding. An unknown account's portal is a 404.
+- MCP: `get_brand_kit` returns `privacyUrl` / `termsUrl`; `update_brand_kit` takes `privacy_url` / `terms_url`.
 
 ## Preview as member
 
