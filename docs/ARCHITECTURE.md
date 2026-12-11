@@ -69,11 +69,25 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   emails (sign-up confirmation, magic link, password reset, invite, email change, codes, security
   notices). The request is checked against `SEND_EMAIL_HOOK_SECRET` (Standard Webhooks signature,
   5-minute window); anything else gets 401.
-- When the sign-in started on an agency's app domain (the email's `redirect_to` host resolves through
-  `app.resolve_app_domain`), the email carries the agency's name (as the sender name, the address stays
-  `EMAIL_FROM`'s), logo and colour, with no mention of ASR, and its link opens `/auth/confirm` on that
-  domain so the session is set there. Otherwise it's ASR's look on `APP_URL`. Links use `token_hash`, so
-  they skip Supabase's own verify page. Code in `packages/core/src/auth-emails.ts`.
+- Which agency an email is for, like GoHighLevel's white-label: when the sign-in started on an agency's app domain
+  (the email's `redirect_to` host resolves through `app.resolve_app_domain`), that agency, and the link opens
+  `/auth/confirm` on that domain so the session is set there. Otherwise the one agency the person works in (its team or
+  any of its client accounts, `memberships`) or has a pending invitation from, through `app.auth_email_agency`
+  (app_service, after the hook's signature was checked); none or more than one agency means ASR's look. The link then
+  opens on the address the sign-in started on (`APP_URL` by default). An agency found by membership brands emails once
+  it has a logo or a verified default sending domain (an agency that set up nothing keeps ASR's look); the app domain's
+  agency always does.
+- Branded emails carry the agency's name, logo and colour with no mention of ASR. With the agency's default sending
+  domain verified (Agency → Email sending, "Use for client accounts"), they come from `noreply@<that domain>` through
+  Amazon SES, without the configuration set so sign-in links are never rewritten for click tracking. Otherwise (or when
+  SES refuses, e.g. while the SES account is in the sandbox) they go through Resend from `EMAIL_FROM`'s address with the
+  agency's name. Links use `token_hash`, so they skip Supabase's own verify page. Code in
+  `packages/core/src/auth-emails.ts` (the emails) and `auth-email-sender.ts` (agency, From, sending).
+- Agency → Email sending shows how sign-in emails look now and sends the owner a sample ("Send me a test"). MCP:
+  `get_agency_email_settings` (domains and sign-in email status), `add_agency_email_domain`,
+  `verify_agency_email_domain`, `set_agency_default_email_domain`, `remove_agency_email_domain` and
+  `send_test_sign_in_email` (a marked sample whose link doesn't work, to the person's own address unless `to` is given;
+  agency owners).
 - Sign-in links ("Email me a sign-in link", the Intake tab's "Email the form link") are magic links that never
   create an account. Without the hook, Supabase returns the session in the #fragment: `/auth/confirm` sends it on to
   `/auth/link`, which hands the tokens to the server to check and set. See docs/PROJECTS.md "Sign-in links".

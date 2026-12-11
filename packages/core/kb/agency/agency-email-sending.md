@@ -1,6 +1,6 @@
 ---
 title: Email sending (agency domains and limits)
-summary: Send your clients' built-in email from your own agency domain instead of the platform's, set monthly email limits per client account, and resume sending after an automatic pause.
+summary: Send your clients' built-in email and your people's sign-in emails from your own agency domain instead of the platform's, set monthly email limits per client account, and resume sending after an automatic pause.
 area: email
 position: 150
 ---
@@ -65,6 +65,22 @@ From then on every client account without its own verified domain sends from an 
 To go back to the platform's domain, click **Stop using for clients**. To delete the domain, click **Remove** and
 confirm. If it was in use, client accounts send from the platform's shared domain again.
 
+## Branded sign-in emails
+
+Sign-in links, sign-in codes, invitations and password resets for the people in your agency team and your client
+accounts carry your agency's name, logo and colour instead of the platform's, once you've added a logo (in
+[Agency settings](/help/agency-settings-and-white-label)) or verified a domain here and clicked **Use for client
+accounts**. With that domain in use they come from `noreply@<your domain>`; without it, from the platform's address with
+your agency's name as the sender.
+
+- Someone who works in more than one agency gets the platform's look, since the email can't tell which agency is meant.
+- Someone who signs in on your own app address (like app.youragency.com) always gets your brand.
+- The **Sign-in emails** card on **Email sending** shows the look and the From address in use now. Click **Send me a
+  test** to get a sample sign-in email at your own address (its link doesn't work). "Sent to <your email> from
+  <address>."
+- If the card says "Not switched on for the platform yet", sign-in emails still use the platform's default sender until
+  the platform team turns branded sign-in emails on.
+
 ## Built-in email per client account
 
 On **Plan & usage**, the **Built-in email** card shows, for each client account and month:
@@ -124,6 +140,9 @@ the account. "Sending resumed."
   platform team is still setting up email. You can add domains, but sending and verifying may have to wait.
 - **The domain stays on Waiting for DNS.** Check each record's name and value. Some DNS providers add the domain to the
   name for you. DNS changes can take a few hours.
+- **Sign-in emails still come from the platform's address.** Check that your domain shows **Verified** and **Used by
+  client accounts**. If the email service can't send from your domain yet, sign-in emails go out from the platform's
+  address with your agency's name, so people can still sign in.
 - **"Enter a whole number, or leave it empty for no limit."** or **"Enter a number above 0, or leave it empty for no
   limit"** Type a whole number above 0 for the monthly limit.
 - **"Only people who manage client plans can set email limits."** Ask someone with the Client plans permission.

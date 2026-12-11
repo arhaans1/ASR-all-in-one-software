@@ -5,14 +5,15 @@ import type { PlatformEmail } from "./platform-email";
 /**
  * Sign-in emails (confirm email, magic link, password reset, invite, email change, codes) sent by
  * Supabase's "Send Email Hook" through our own platform email, so they can carry the agency's name,
- * logo and colour when someone signs in on the agency's own app domain. See docs/ARCHITECTURE.md.
+ * logo and colour (on the agency's own app domain, or for people in its team or client accounts: auth-email-sender.ts).
+ * See docs/ARCHITECTURE.md.
  */
 
 /** The agency look for an email; null means ASR's own. */
 export type EmailBrand = { name: string; logoUrl: string | null; primaryColor: string | null };
 
 export type AuthHookPayload = {
-  user: { email?: string; new_email?: string; user_metadata?: Record<string, unknown> | null };
+  user: { id?: string; email?: string; new_email?: string; user_metadata?: Record<string, unknown> | null };
   email_data: {
     token?: string;
     token_hash?: string;

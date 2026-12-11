@@ -1,10 +1,11 @@
 "use server";
 
-import { addAgencySendingDomain, checkSendingDomain, defaultSes, listAgencySendingDomains, removeAgencySendingDomain, setAgencyDefaultSendingDomain, UserFacingError } from "@asr/core";
+import { addAgencySendingDomain, authEmailStatus, checkSendingDomain, defaultSes, listAgencySendingDomains, removeAgencySendingDomain, sendAuthTestEmail, setAgencyDefaultSendingDomain, UserFacingError } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { asUser, requireAgency } from "@/lib/session";
+import { appUrl } from "@/lib/app-url";
+import { asUser, requireAgency, requireRealUser } from "@/lib/session";
 
 const path = (agencyId: string) => `/agency/${agencyId}/email`;
 
@@ -54,4 +55,18 @@ export async function setAgencyDefaultDomainAction(agencyId: string, domainId: s
     revalidatePath(path(agencyId));
     return { message: domainId ? "Client accounts now send from this domain." : "Client accounts now send from the platform's shared domain." };
   }, "setAgencyDefaultSendingDomain");
+}
+
+/** A sample sign-in email to the owner's own address, sent the way their people get them. */
+export async function sendSignInTestAction(agencyId: string, _prev: ActionState, _form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireDomainManager(agencyId);
+    const user = await requireRealUser();
+    if (!user.email) throw new UserFacingError("Your account has no email address.");
+    const status = await asUser((tx) => authEmailStatus(tx, agencyId));
+    if (!status) throw new UserFacingError("Agency not found.");
+    const r = await sendAuthTestEmail({ to: user.email, kind: "magiclink", agencyName: status.brand.name, brand: status.branded ? status.brand : null, domain: status.branded ? status.sendingDomain : null, origin: await appUrl() });
+    if (!r.id) throw new UserFacingError("Nothing could send it: email isn't set up yet.");
+    return { message: `Sent to ${user.email}${r.from ? ` from ${r.from}` : ""}.` };
+  }, "sendSignInTest");
 }

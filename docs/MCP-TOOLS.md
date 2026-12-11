@@ -365,6 +365,20 @@ domain, else the shared fallback address.
 | `send_test_email` | `to`: one test email with the saved settings; returns the from address used. Only when the user asks. |
 | `get_messaging_channels` | Email (built-in or SMTP, from address, domains), WhatsApp API (phone, setup, registration), WhatsApp (QR) numbers, mailbox (IMAP) and chat widget, each with `status` connected / needs_attention / pending / not_connected. No secrets. |
 
+### Agency email sending and branded sign-in emails
+
+Agency owners (`agency_id`; changes need the White-label branding and domains permission). See docs/ARCHITECTURE.md
+"Branded sign-in emails".
+
+| Tool | What it does |
+| --- | --- |
+| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `branded`, `brand`, `from`, `sendingDomain`. |
+| `add_agency_email_domain` | `domain` (a subdomain like mail.youragency.com). Returns the DNS records. Idempotent (`created: false`). |
+| `verify_agency_email_domain` | `domain_id` or `domain`: asks Amazon SES now; returns the domain, `problem` and `signInEmails`. |
+| `set_agency_default_email_domain` | `domain_id` or `domain` (verified): client accounts without their own domain and sign-in emails use it (`noreply@`). Neither, or `domain_id: null`: back to the platform's. |
+| `remove_agency_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES. |
+| `send_test_sign_in_email` | `kind` magiclink / recovery / invite / email (code), optional `to` (default: your own email). A marked sample whose link and code don't work, sent the way real ones are; returns `via` (ses / resend) and `from`. The smoke test for branded sign-in emails. Only when the user asks. |
+
 ## Brand kit
 
 | Tool | What it does |

@@ -2677,6 +2677,50 @@ describe("built-in email (SES)", () => {
     await as(ids.ownerA, (tx) => tx.delete(agencySendingDomains).where(eq(agencySendingDomains.id, d!.id)));
     expect(await t.admin.select().from(agencySendingDomains)).toEqual([]);
   });
+
+  it("branded sign-in emails: the server finds the one agency a person works in or was invited by, with its verified default domain", async () => {
+    const { agencySendingDomains, invitations, agencies } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    type Row = { agency_id: string; name: string; sending_domain: string | null };
+    const who = (userId: string | null, email: string, agencyId: string | null = null) =>
+      service((tx) => tx.execute<Row>(sql`select * from app.auth_email_agency(${userId}::uuid, ${email}, ${agencyId}::uuid)`));
+    const q = sql`select * from app.auth_email_agency(${ids.clientAdmin}::uuid, 'x@example.com', null)`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    // Its own two agencies, each with a client account and a person in it (other tests move the shared ones around).
+    const [x, y] = await t.admin.insert(agencies).values([{ name: "Auth X", slug: "auth-x" }, { name: "Auth Y", slug: "auth-y" }]).returning({ id: agencies.id });
+    const [sx, sy] = await t.admin.insert(subAccounts).values([{ agencyId: x!.id, name: "X Client" }, { agencyId: y!.id, name: "Y Client" }]).returning({ id: subAccounts.id });
+    const xPerson = await t.createUser("auth-email-x@example.com");
+    const yPerson = await t.createUser("auth-email-y@example.com");
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: sx!.id, agencyId: x!.id, userId: xPerson, role: "user" },
+      { subAccountId: sy!.id, agencyId: y!.id, userId: yPerson, role: "user" },
+    ]);
+    expect(await who(xPerson, "auth-email-x@example.com")).toMatchObject([{ agency_id: x!.id, name: "Auth X", sending_domain: null }]);
+    expect(await who(yPerson, "auth-email-y@example.com")).toMatchObject([{ agency_id: y!.id }]);
+    // Nobody: no row (ASR's look). The app domain's agency wins when given.
+    expect(await who(null, "stranger@example.com")).toEqual([]);
+    expect(await who(yPerson, "auth-email-y@example.com", x!.id)).toMatchObject([{ agency_id: x!.id }]);
+    // Someone invited by an agency who hasn't signed up yet gets it; invited by two agencies: ambiguous, none.
+    const invite = (agencyId: string, hash: string) => ({ agencyId, email: "Newbie@Example.com", agencyRole: "staff" as const, tokenHash: hash, expiresAt: new Date(Date.now() + 86_400_000) });
+    await t.admin.insert(invitations).values(invite(x!.id, "auth-email-x"));
+    expect(await who(null, "newbie@example.com")).toMatchObject([{ agency_id: x!.id }]);
+    // In agency X's client account and invited by agency Y: ambiguous.
+    await t.admin.insert(invitations).values({ ...invite(y!.id, "auth-email-y2"), email: "auth-email-x@example.com" });
+    expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
+    await t.admin.insert(invitations).values(invite(y!.id, "auth-email-y"));
+    expect(await who(null, "newbie@example.com")).toEqual([]);
+    await t.admin.delete(invitations).where(sql`${invitations.tokenHash} like 'auth-email-%'`);
+    // The agency's default sending domain, only while verified.
+    const [d] = await t.admin.insert(agencySendingDomains).values({ agencyId: x!.id, domain: "mail.auth-x.example", status: "pending", isDefault: true }).returning({ id: agencySendingDomains.id });
+    expect((await who(xPerson, "auth-email-x@example.com"))[0]!.sending_domain).toBeNull();
+    await t.admin.update(agencySendingDomains).set({ status: "verified" }).where(eq(agencySendingDomains.id, d!.id));
+    expect((await who(xPerson, "auth-email-x@example.com"))[0]!.sending_domain).toBe("mail.auth-x.example");
+    // An archived agency doesn't brand.
+    await t.admin.update(agencies).set({ deletedAt: new Date() }).where(eq(agencies.id, x!.id));
+    expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
+    await t.admin.delete(agencies).where(sql`${agencies.id} in (${x!.id}, ${y!.id})`);
+  });
 });
 
 describe("funnels", () => {

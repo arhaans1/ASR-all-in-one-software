@@ -1,4 +1,4 @@
-import { builtinEmailReady, listAgencySendingDomains, sharedEmailDomain } from "@asr/core";
+import { authEmailStatus, builtinEmailReady, listAgencySendingDomains, sharedEmailDomain } from "@asr/core";
 import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,7 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
-import { addAgencyDomainAction, removeAgencyDomainAction, setAgencyDefaultDomainAction, verifyAgencyDomainAction } from "./actions";
+import { addAgencyDomainAction, removeAgencyDomainAction, sendSignInTestAction, setAgencyDefaultDomainAction, verifyAgencyDomainAction } from "./actions";
 
 export const metadata = { title: "Email sending" };
 
@@ -15,7 +15,7 @@ export default async function AgencyEmailPage({ params }: { params: Promise<{ ag
   const ctx = await requireAgency(agencyId);
   if (ctx.role === "staff") notFound();
   const canEdit = ctx.permissions.includes("white_label.manage");
-  const domains = await asUser((tx) => listAgencySendingDomains(tx, agencyId));
+  const [domains, signIn] = await asUser((tx) => Promise.all([listAgencySendingDomains(tx, agencyId), authEmailStatus(tx, agencyId)]));
   const shared = domains.find((d) => d.isDefault && d.status === "verified");
   const sharedDomain = shared?.domain ?? sharedEmailDomain();
 
@@ -84,6 +84,32 @@ export default async function AgencyEmailPage({ params }: { params: Promise<{ ag
           ) : (
             <p className="text-sm text-muted">Only the agency owner can add or change sending domains.</p>
           )}
+        </CardBody>
+      </Card>
+      <Card className="mt-6">
+        <CardHeader
+          title="Sign-in emails"
+          description="Sign-in links, codes, invitations and password resets for people in your team and client accounts carry your name and logo once you've added a logo (Settings) or a verified domain above. With your domain used for client accounts, they come from noreply@ that domain."
+        />
+        <CardBody className="space-y-3 text-sm">
+          {signIn ? (
+            <>
+              <p>
+                <span className="text-muted">Look: </span>
+                {signIn.branded ? `${signIn.brand.name}${signIn.brand.logoUrl ? ", with your logo" : ""}` : "ASR Media Pro (add a logo or a domain to brand them)"}
+              </p>
+              <p>
+                <span className="text-muted">From: </span>
+                {signIn.from ?? (signIn.branded ? `${signIn.brand.name}, from the platform's address` : "ASR Media Pro")}
+              </p>
+              {!signIn.hookOn ? <p className="text-warning">Not switched on for the platform yet: sign-in emails still use the default sender.</p> : null}
+              {canEdit ? (
+                <ActionForm action={sendSignInTestAction.bind(null, agencyId)}>
+                  <SubmitButton size="sm" variant="secondary">Send me a test</SubmitButton>
+                </ActionForm>
+              ) : null}
+            </>
+          ) : null}
         </CardBody>
       </Card>
       <p className="mt-4 text-sm text-muted">
