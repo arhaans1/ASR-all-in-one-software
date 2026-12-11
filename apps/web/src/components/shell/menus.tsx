@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, PenLine, ShieldCheck } from "lucide-react";
+import { Bell, Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, PenLine, Search, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Avatar } from "../ui/display";
@@ -18,6 +18,8 @@ export type SwitcherData = {
   accountOnly: boolean;
   agencies: { id: string; name: string; role?: "owner" | "staff" | "support"; visitEndsAt?: Date }[];
   subAccounts: { id: string; name: string; agencyId?: string; agencyName: string }[];
+  /** Client accounts left out of the list (there are many): found with the search on the `home` page. */
+  moreAccounts?: number;
 };
 
 const timeIn = (d: Date) => new Date(d).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
@@ -103,6 +105,13 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
           ))}
         </div>
       ))}
+      {data.moreAccounts && data.home ? (
+        <DropdownItem asChild>
+          <Link href={data.home.href}>
+            <Search /> Search all accounts ({data.moreAccounts.toLocaleString("en-IN")} more)
+          </Link>
+        </DropdownItem>
+      ) : null}
     </DropdownMenu>
   );
 }

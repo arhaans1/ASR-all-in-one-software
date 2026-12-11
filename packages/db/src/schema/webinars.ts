@@ -102,6 +102,8 @@ export const webinarRegistrations = pgTable(
     foreignKey({ name: "webinar_registrations_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
     unique("webinar_registrations_session_key").on(t.webinarId, t.contactId, t.sessionAt),
     index("webinar_registrations_session_idx").on(t.sessionAt),
+    // Per-account counts by date (dashboard and reports: webinar registrations).
+    index("webinar_registrations_sub_account_registered_idx").on(t.subAccountId, t.registeredAt),
   ],
 );
 

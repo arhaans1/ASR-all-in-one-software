@@ -424,6 +424,8 @@ export const opportunities = pgTable(
       foreignColumns: [contacts.id, contacts.subAccountId],
     }).onDelete("cascade"),
     index("opportunities_pipeline_stage_idx").on(t.pipelineId, t.stageId),
+    // The dashboard's open and won deals of one account.
+    index("opportunities_sub_account_status_idx").on(t.subAccountId, t.status),
     index("opportunities_contact_idx").on(t.contactId),
     // For foreign keys that keep a link inside one account (custom object records ↔ deals).
     unique("opportunities_id_sub_account_key").on(t.id, t.subAccountId),
