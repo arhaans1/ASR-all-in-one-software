@@ -7,8 +7,12 @@
 //   UNCACHED  space-separated slugs rendered on every visit (website/HTML pages on the app's address)
 //   PHASES    comma-separated: first,burst,sustain,uncached (default: all) or purge (one burst right after a purge)
 //   MAX_CONC  hard cap on simultaneous requests (default 300)
+//   MAX_REQUESTS  hard cap on requests for the whole run (default 3000)
 //
-// Stops a phase early when more than 2% of its requests fail or its p95 passes 8 s, so it can't run away.
+// Modest by construction: visitors in the timed phases wait about a second between pages, as people do (a visitor that asks
+// again the moment a cached page arrives sends thousands a second: one run once sent 156,000 in 20 s and Vercel's DDoS
+// protection blocked it); the run never sends more than MAX_REQUESTS; and it stops at the first 403 or 429 (a firewall
+// or rate limit). A phase also stops early when more than 2% of its requests fail or its p95 passes 8 s.
 import https from "node:https";
 
 const BASE = process.env.BASE?.replace(/\/$/, "");
@@ -16,17 +20,24 @@ const CACHED = (process.env.CACHED ?? "").split(/\s+/).filter(Boolean);
 const UNCACHED = (process.env.UNCACHED ?? "").split(/\s+/).filter(Boolean);
 const PHASES = (process.env.PHASES ?? "first,burst,sustain,uncached").split(",");
 const MAX_CONC = Number(process.env.MAX_CONC ?? 300);
+const MAX_REQUESTS = Number(process.env.MAX_REQUESTS ?? 3000);
+let sent = 0;
+let blocked = false;
+const canSend = () => !blocked && sent < MAX_REQUESTS;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 if (!BASE) throw new Error("BASE is required");
 
 const agent = new https.Agent({ keepAlive: true, maxSockets: MAX_CONC });
 
 function get(url) {
+  sent++;
   return new Promise((resolve) => {
     const start = performance.now();
     const req = https.get(url, { agent, headers: { "user-agent": "ASR-load-test", "accept-encoding": "gzip, br", accept: "text/html" } }, (res) => {
       const ttfb = performance.now() - start;
       let bytes = 0;
       res.on("data", (chunk) => (bytes += chunk.length));
+      if (res.statusCode === 403 || res.statusCode === 429) blocked = true;
       res.on("end", () =>
         resolve({
           url,
@@ -90,20 +101,25 @@ async function burst(name, urls, copies) {
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(MAX_CONC, list.length) }, async () => {
-      while (next < list.length) results.push(await get(list[next++]));
+      while (next < list.length && canSend()) results.push(await get(list[next++]));
     }),
   );
   return report(name, results, (performance.now() - start) / 1000);
 }
 
-/** `conc` visitors each asking for a random page again and again for `seconds`. */
+/** `conc` visitors each opening a random page about once a second (1–1.5 s apart) for `seconds`. */
 async function sustain(name, urls, conc, seconds) {
   const results = [];
   const end = performance.now() + seconds * 1000;
   const start = performance.now();
   await Promise.all(
     Array.from({ length: Math.min(conc, MAX_CONC) }, async () => {
-      while (performance.now() < end) results.push(await get(urls[Math.floor(Math.random() * urls.length)]));
+      await sleep(Math.random() * 1000); // visitors arrive spread over the first second, not all on the same tick
+      while (performance.now() < end && canSend()) {
+        const started = performance.now();
+        results.push(await get(urls[Math.floor(Math.random() * urls.length)]));
+        await sleep(Math.max(0, 1000 + Math.random() * 500 - (performance.now() - started)));
+      }
     }),
   );
   return report(name, results, (performance.now() - start) / 1000);
@@ -111,9 +127,9 @@ async function sustain(name, urls, conc, seconds) {
 
 const cachedUrls = CACHED.map((s) => `${BASE}/${s}`);
 const uncachedUrls = UNCACHED.map((s) => `${BASE}/${s}`);
-const tooMuch = (r) => r.failedRate > 0.02 || r.p95 > 8000;
+const tooMuch = (r) => r.failedRate > 0.02 || r.p95 > 8000 || !canSend();
 
-console.log(`base ${BASE}: ${cachedUrls.length} cached pages, ${uncachedUrls.length} rendered per visit; cap ${MAX_CONC} at once`);
+console.log(`base ${BASE}: ${cachedUrls.length} cached pages, ${uncachedUrls.length} rendered per visit; at most ${MAX_CONC} at once, ${MAX_REQUESTS} in all`);
 
 // Nothing runs unless a test page of each kind answers 200 (a wrong address would only make a burst of 404s).
 for (const url of [cachedUrls.at(-1), uncachedUrls.at(-1)].filter(Boolean)) {
@@ -134,19 +150,22 @@ if (PHASES.includes("first")) {
   // First visits: every page once, all at the same moment (cached pages haven't been asked for yet).
   await burst("first visits: all pages at once", [...cachedUrls, ...uncachedUrls], 1);
 }
-if (PHASES.includes("burst") && cachedUrls.length) {
+if (PHASES.includes("burst") && cachedUrls.length && canSend()) {
   await burst("cached pages: 300 at the same moment", cachedUrls, Math.ceil(300 / cachedUrls.length));
 }
-if (PHASES.includes("sustain") && cachedUrls.length) {
-  await sustain("cached pages: 200 visitors for 20 s", cachedUrls, 200, 20);
+if (PHASES.includes("sustain") && cachedUrls.length && canSend()) {
+  await sustain("cached pages: 100 visitors for 20 s (a page a second each)", cachedUrls, 100, 20);
 }
 if (PHASES.includes("uncached") && uncachedUrls.length) {
-  for (const conc of [10, 25, 50, 100]) {
-    const r = await sustain(`rendered per visit: ${conc} visitors for 10 s`, uncachedUrls, conc, 10);
+  for (const conc of [10, 25, 50]) {
+    if (!canSend()) break;
+    const r = await sustain(`rendered per visit: ${conc} visitors for 10 s (a page a second each)`, uncachedUrls, conc, 10);
     if (tooMuch(r)) {
       console.log(`stopping the per-visit ramp at ${conc}: errors or p95 too high`);
       break;
     }
   }
 }
+console.log(`sent ${sent} requests in all${blocked ? "; stopped at a 403/429 (firewall or rate limit)" : ""}`);
 agent.destroy();
+if (blocked) process.exitCode = 2;
