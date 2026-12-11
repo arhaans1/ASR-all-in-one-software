@@ -119,13 +119,12 @@ export function clientDomainRewrites(env: Record<string, string | undefined> = p
 
 /**
  * Stored WebP copies of Library images (packages/core/src/image-variants.ts, docs/FUNNELS.md "Speed"), on every domain
- * the app serves: `/_img/media/<path>.w<width>.webp` is the media bucket's public file, fetched and kept by the CDN
- * without running a function. Only copies match (not originals or videos), so this is no general path into storage.
+ * the app serves: `/_img/media/<path>.w<width>.webp` goes to /cdn/img/<path>, which passes the media bucket's public file
+ * through without storage's cookie, so the CDN keeps it for a year (a straight rewrite to storage is never cached: its
+ * CDN sets a cookie on every answer). Only copies match (not originals or videos), so this is no general path into storage.
  */
-export function imageVariantRewrites(env: Record<string, string | undefined> = process.env): Rewrite[] {
-  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
-  if (!/^https?:\/\/[a-z0-9.:-]+$/i.test(base)) return [];
-  return [{ source: "/_img/media/:path([A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*\\.w\\d{2,4}\\.webp)", destination: `${base}/storage/v1/object/public/media/:path` }];
+export function imageVariantRewrites(): Rewrite[] {
+  return [{ source: "/_img/media/:path([A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*\\.w\\d{2,4}\\.webp)", destination: "/cdn/img/:path" }];
 }
 
 /**
@@ -151,10 +150,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/_asr/:path*", headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] },
-      // Image copies and Google font files: each address names one file that never changes, so the CDN keeps each for a
-      // year (storage and Google send their own cache times to browsers).
+      // Google font files: each address names one file that never changes, so the CDN keeps each for a year (Google sends
+      // its own cache time to browsers). Image copies (/_img) set their own cache times in /cdn/img.
       {
-        source: "/:dir(_img|_font)/:path*",
+        source: "/_font/:path*",
         headers: [
           { key: "x-vercel-enable-rewrite-caching", value: "1" },
           { key: "CDN-Cache-Control", value: "max-age=31536000" },
@@ -164,7 +163,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return { beforeFiles: [...imageVariantRewrites(process.env), ...fontRewrites(), ...clientDomainRewrites(process.env)], afterFiles: [], fallback: [] };
+    return { beforeFiles: [...imageVariantRewrites(), ...fontRewrites(), ...clientDomainRewrites(process.env)], afterFiles: [], fallback: [] };
   },
   experimental: {
     // Logo (1 MB) and conversation attachment (10 MB) uploads go through server actions.
