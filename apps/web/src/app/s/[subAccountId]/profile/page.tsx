@@ -160,6 +160,11 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
                 />
                 <p className="mt-1 text-xs text-muted">The AI page and email writers and connected AI apps (MCP) write like this.</p>
               </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Privacy policy link" name="privacyUrl" type="url" defaultValue={kit.privacyUrl ?? ""} maxLength={500} placeholder="https://yourbusiness.com/privacy" autoComplete="off" />
+                <Field label="Terms link" name="termsUrl" type="url" defaultValue={kit.termsUrl ?? ""} maxLength={500} placeholder="https://yourbusiness.com/terms" autoComplete="off" />
+              </div>
+              <p className="-mt-2 text-xs text-muted">Shown at the bottom of your student portal (courses and community) and its sign-in page. Left empty, no links are shown.</p>
             </fieldset>
             {canEdit ? <SubmitButton>Save brand kit</SubmitButton> : <p className="text-sm text-muted">Only people who can change settings can edit this.</p>}
           </ActionForm>

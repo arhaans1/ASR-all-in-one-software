@@ -199,6 +199,7 @@ export * from "./oauth";
 export * from "./team-workspace";
 export * from "./funnel-settings";
 export * from "./funnels";
+export { assertNoPlaceholders, findPlaceholders, listPlaceholders } from "./placeholders";
 export * from "./funnel-steps";
 export * from "./funnel-look";
 export * from "./form-stats";

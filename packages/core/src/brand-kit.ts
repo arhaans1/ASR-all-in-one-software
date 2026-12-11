@@ -16,6 +16,9 @@ export type BrandKit = {
   logoUrl: string | null;
   /** Optional logo for dark backgrounds (emails in dark mode). */
   logoUrlDark: string | null;
+  /** The business's own privacy policy and terms (https), linked from the student portal. */
+  privacyUrl: string | null;
+  termsUrl: string | null;
   /** The main colour: the kit's first, else the agency's, else null. */
   primaryColor: string | null;
   /** True once someone has saved the kit. */
@@ -32,6 +35,16 @@ const optionalText = (max: number, label: string) =>
     .nullish()
     .transform((v) => v ?? null);
 
+const legalUrl = (label: string) =>
+  z
+    .string()
+    .trim()
+    .max(500, `${label} can be up to 500 characters.`)
+    .refine((v) => !v || /^https:\/\/[^\s/]+\.[^\s]+$/i.test(v), `${label} must be a full https:// address.`)
+    .transform((v) => v || null)
+    .nullable()
+    .transform((v) => v ?? null);
+
 export const brandKitInput = z.object({
   colors: z
     .array(z.string().trim().toLowerCase().regex(HEX, "Colours are written like #1f6feb."))
@@ -40,6 +53,9 @@ export const brandKitInput = z.object({
   font: z.enum(["sans", "serif"]),
   tagline: optionalText(200, "The tagline"),
   voice: optionalText(1000, "The tone of voice"),
+  /** Left out: unchanged. Empty: removed. */
+  privacyUrl: legalUrl("The privacy policy link").optional(),
+  termsUrl: legalUrl("The terms link").optional(),
 });
 export type BrandKitInput = z.input<typeof brandKitInput>;
 
@@ -60,6 +76,8 @@ export async function getAccountBrandKit(tx: UserTx, subAccountId: string): Prom
     voice: row?.kit?.voice ?? null,
     logoUrl: row?.logoUrl ?? null,
     logoUrlDark: row?.logoUrlDark ?? null,
+    privacyUrl: row?.kit?.privacyUrl ?? null,
+    termsUrl: row?.kit?.termsUrl ?? null,
     primaryColor: colors[0] ?? (HEX.test(agencyColor) ? agencyColor : null),
     saved: !!row?.kit,
   };
@@ -68,11 +86,12 @@ export async function getAccountBrandKit(tx: UserTx, subAccountId: string): Prom
 /** Saves the whole kit (settings.edit, by row-level security). */
 export async function saveBrandKit(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: BrandKitInput): Promise<void> {
   const v = brandKitInput.parse(input);
+  const legal = { ...(v.privacyUrl !== undefined ? { privacyUrl: v.privacyUrl } : {}), ...(v.termsUrl !== undefined ? { termsUrl: v.termsUrl } : {}) };
   try {
     await tx
       .insert(brandKits)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...v })
-      .onConflictDoUpdate({ target: brandKits.subAccountId, set: { colors: v.colors, font: v.font, tagline: v.tagline, voice: v.voice } });
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, colors: v.colors, font: v.font, tagline: v.tagline, voice: v.voice, ...legal })
+      .onConflictDoUpdate({ target: brandKits.subAccountId, set: { colors: v.colors, font: v.font, tagline: v.tagline, voice: v.voice, ...legal } });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only people who can change this account's settings can change its brand kit.");
     throw error;

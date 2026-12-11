@@ -305,7 +305,10 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     // Back to our own room.
     await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, eventStart: later, room: "in_app", whatsappGroupLink: "https://chat.whatsapp.com/abc", offerLink: "https://smile.in/offer" }));
 
-    await expect(as((tx) => publishFunnel(tx, subAccountId, id))).rejects.toThrow(/placeholder copy/);
+    // Refused with each page and automation that still has placeholder text named.
+    const refused = await as((tx) => publishFunnel(tx, subAccountId, id)).then(() => "", (e: Error) => e.message);
+    expect(refused).toMatch(/^Placeholder text is still in this funnel: Page “[^”]+”: \[/);
+    expect(refused).toMatch(/Automation “[^”]+W1[^”]*”: \d+ steps?/);
     await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
     const live = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
     expect(live.status).toBe("published");
