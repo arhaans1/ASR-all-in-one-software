@@ -11,6 +11,8 @@ for (const file of process.argv.slice(2)) {
   const by = {};
   for (const x of items) by[x.resourceType] = (by[x.resourceType] ?? 0) + (x.transferSize ?? 0);
   const lcpEl = a["largest-contentful-paint-element"]?.details?.items?.[0]?.items?.[0]?.node?.snippet ?? "";
+  const host = new URL(r.finalDisplayedUrl ?? r.finalUrl).host;
+  const elsewhere = items.filter((x) => /^https?:/.test(x.url) && new URL(x.url).host !== host).map((x) => x.url.slice(0, 90));
   const top = [...items].sort((x, y) => (y.transferSize ?? 0) - (x.transferSize ?? 0)).slice(0, 6).map((x) => `${kb(x.transferSize ?? 0)}KB ${x.url.slice(0, 90)}`);
   rows.push({
     file,
@@ -31,6 +33,7 @@ for (const file of process.argv.slice(2)) {
     requests: items.length,
     lcpEl: lcpEl.slice(0, 160),
     top,
+    elsewhere,
   });
 }
 const median = (xs) => [...xs].sort((p, q) => p - q)[Math.floor(xs.length / 2)];
@@ -44,6 +47,8 @@ for (const [k, xs] of Object.entries(groups)) {
   console.log(`- ${k}: LCP ${median(xs.map((x) => x.lcp))} ms, FCP ${median(xs.map((x) => x.fcp))} ms, TTFB ${median(xs.map((x) => x.ttfb))} ms, total ${median(xs.map((x) => x.totalKB))} KB (images ${median(xs.map((x) => x.imageKB))} KB, fonts ${median(xs.map((x) => x.fontKB))} KB, scripts ${median(xs.map((x) => x.scriptKB))} KB)`);
   console.log(`  - LCP element: \`${xs[0].lcpEl.replace(/`/g, "'")}\``);
   console.log(`  - biggest: ${xs[0].top.join(" · ")}`);
+  const others = [...new Set(xs.flatMap((x) => x.elsewhere))];
+  console.log(`  - requests to other sites (any run): ${others.length ? others.join(" · ") : "none"}`);
 }
 
 // Detail for the median mobile run of each page: where LCP time goes and the request waterfall.
