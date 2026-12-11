@@ -1,4 +1,4 @@
-import { buildTrackingParts, LATIN_LETTERS, pageImageVariants, selfHostPageFonts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { buildTrackingParts, LATIN_LETTERS, pageImageVariants, selfHostPageFonts, speedUpHtml, formsScriptTag, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 
 // Images in the project's public storage get resized copies: their stored copies, else /api/thumb (docs/FUNNELS.md "Speed").
@@ -33,7 +33,8 @@ export async function siteHtmlDocument(input: {
   // Shown as the domain's 404 page: still a 404, kept out of search results.
   if (input.notFound || page.content.seo?.noindex) withCode = addToHead(withCode, '<meta name="robots" content="noindex">');
   const tracker = trackerScript(input.fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names });
-  return injectTrackerIntoHtml(withCode, usesFormsScript(html) ? `${tracker}\n${FORMS_SCRIPT_TAG}` : tracker);
+  // The forms script: later when the page only has pop-up buttons, at once for custom or embedded forms.
+  return injectTrackerIntoHtml(withCode, usesFormsScript(html) ? `${tracker}\n${formsScriptTag(html)}` : tracker);
 }
 
 /** The stored copies of a published page's Library images (none when they can't be read: the page uses /api/thumb). */

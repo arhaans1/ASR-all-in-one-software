@@ -208,11 +208,17 @@ function withSrcset(tag: string, o: ImageOptions): string {
   return tag.replace(/^<img/i, `<img srcset="${set}" sizes="${sizes}"`);
 }
 
-/** A logo: copies for ordinary and sharp screens (1x, 2x), when its width on the page is known. */
+/**
+ * A logo, when its width on the page is known: its stored copies up to the one twice as wide, by width (`sizes` is its
+ * width), so each screen takes the smallest copy that's sharp enough (a 1.75x phone needn't take the 2x copy);
+ * /api/thumb copies for ordinary and sharp screens (1x, 2x) otherwise.
+ */
 function withDensitySrcset(tag: string, o: ImageOptions): string {
   const src = resizable(tag, o.storage);
   const width = shownWidth(tag);
   if (!src || !width) return tag;
+  const stored = storedCopies(src, o.storage, o.images);
+  if (stored) return tag.replace(/^<img/i, `<img srcset="${variantSrcset(stored.path, stored.widths, width * 2)}" sizes="${width}px"`);
   const one = copyAt(src, width, o);
   const two = copyAt(src, width * 2, o);
   return tag.replace(/^<img/i, `<img srcset="${one} 1x${two !== one ? `, ${two} 2x` : ""}"`);

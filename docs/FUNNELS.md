@@ -1030,7 +1030,9 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   (`media`, `branding`) get a `srcset` of resized WebP copies from `/api/thumb` (320–1920 px, up to twice the width
   the page shows them at when it says, cached for a year: file names change when an image does), on website and
   sections pages. The hero gets one too, with `fetchpriority="high"`; so does a logo among the first three images
-  (`1x` / `2x` copies when its width is known). Warming asks for these first-screen copies right after the page, so
+  when its width is known: its stored copies up to twice that width, by width with `sizes` set to it, so each screen
+  takes the smallest copy that's sharp enough (a 168 px logo on a 1.75x phone takes the 320 px copy, not the 480);
+  `1x` / `2x` `/api/thumb` copies for images without stored copies. Warming asks for these first-screen copies right after the page, so
   no visitor waits for one to be made.
 - **Stored image copies** (`image-variants.ts`, migrations 0872–0873): every Library image (PNG, JPEG, WebP in the
   `media` bucket, uploaded anywhere: Library, page builder, funnels, courses, MCP, the AI generator) gets WebP copies
@@ -1088,7 +1090,12 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
 - **Pop-up forms:** `forms.js` loads up to three of the page's pop-up forms out of sight on the visitor's first scroll,
   tap, key or mouse move (or when they point at a pop-up button), else three seconds after the page loaded and then when
   the browser is idle, so the form never competes with the page's own loading. It shows the loaded one when a button
-  is clicked (one that isn't loaded yet loads at once).
+  is clicked (one that isn't loaded yet loads at once). On a website page whose only forms are pop-up buttons (no
+  `data-asr-form` or `data-asr-embed`), `forms.js` itself is asked for once the page has loaded, or at the visitor's
+  first move (`FORMS_SCRIPT_LATER`, a few hundred bytes inline): on a slow phone every byte asked for before the first
+  paint delays it. A move counts for the preload above; a pop-up button clicked before the script arrived opens once
+  it has. Pages with custom or embedded forms load it at once (deferred), so those work and show their first step
+  from the start.
 - **The light form:** pop-ups and embeds (`/cdn/form/<form>/<popup|embed>/<look>`) aren't a Next.js page: the route
   answers a small HTML document with the form already rendered (Preact, `renderToString`), the form's stylesheet inline
   (Tailwind built from the form's own files only) and one script, `/_asr/form-lite.<hash>.js` (about 41 KB gzipped,
