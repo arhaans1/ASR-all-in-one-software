@@ -119,7 +119,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                   Emails always show your logo on a white panel, so it stays visible in dark mode. Optionally add a version with light text: mail apps in dark mode (like Apple Mail) show it on the dark background instead.
                 </p>
                 <ActionForm action={uploadDarkLogoAction.bind(null, agencyId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <input type="file" name="logo" aria-label="Dark-mode logo file" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <input type="file" name="logo" aria-label="Dark-mode logo image" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
                   <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
                 </ActionForm>
                 {brand.logoUrlDark ? (

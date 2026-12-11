@@ -80,7 +80,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
                 </p>
                 {canEdit ? (
                 <><ActionForm action={uploadDarkBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <input type="file" name="logo" aria-label="Dark-mode logo file" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <input type="file" name="logo" aria-label="Dark-mode logo image" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
                   <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
                 </ActionForm>
                 {profile.logoUrlDark ? (

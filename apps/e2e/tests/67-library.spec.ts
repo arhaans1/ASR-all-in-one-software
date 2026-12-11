@@ -271,4 +271,13 @@ test("the agency logo: a bad file is refused; a PNG uploads, shows, and can be r
   expect((await db`select branding from agencies where id = ${agencyId}`)[0]!.branding.logoUrl).toContain("/storage/v1/object/public/");
   await page.getByRole("button", { name: "Remove logo" }).click();
   await expect.poll(async () => (await db`select branding from agencies where id = ${agencyId}`)[0]!.branding.logoUrl ?? null).toBeNull();
+
+  // The optional dark-mode logo for emails: its own upload and removal.
+  const darkForm = page.locator("form").filter({ has: page.getByLabel("Dark-mode logo image") });
+  await darkForm.getByLabel("Dark-mode logo image").setInputFiles({ name: "logo-dark.png", mimeType: "image/png", buffer: png(200, 80) });
+  await darkForm.getByRole("button", { name: "Upload dark-mode logo" }).click();
+  await expect(page.getByRole("img", { name: /dark-mode logo$/ })).toBeVisible();
+  expect((await db`select branding from agencies where id = ${agencyId}`)[0]!.branding.logoUrlDark).toContain("/logo-dark-");
+  await page.getByRole("button", { name: "Remove dark-mode logo" }).click();
+  await expect.poll(async () => (await db`select branding from agencies where id = ${agencyId}`)[0]!.branding.logoUrlDark ?? null).toBeNull();
 });
