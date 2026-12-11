@@ -1,0 +1,3 @@
+ALTER TABLE "brand_kits" ADD COLUMN "privacy_url" text;--> statement-breakpoint
+ALTER TABLE "brand_kits" ADD COLUMN "terms_url" text;--> statement-breakpoint
+ALTER TABLE "brand_kits" ADD CONSTRAINT "brand_kits_legal_urls_check" CHECK (("brand_kits"."privacy_url" is null or ("brand_kits"."privacy_url" ~ '^https://' and char_length("brand_kits"."privacy_url") <= 500)) and ("brand_kits"."terms_url" is null or ("brand_kits"."terms_url" ~ '^https://' and char_length("brand_kits"."terms_url") <= 500)));
