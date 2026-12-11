@@ -15,6 +15,7 @@ jobs:
       BASE: https://crm.asrmediapro.com/p/6c93daff-4719-445c-b79d-302346e707eb
       PHASES: first,burst,sustain,uncached
       MAX_CONC: "300"
+      RUN_LABEL: "after #557 (page-route), same phases as the first run"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +23,7 @@ jobs:
           node-version: 22
       - name: Burst
         run: |
+          echo "run: $RUN_LABEL"
           export CACHED="$(for i in $(seq -w 1 50); do printf 'load-test-sec-0%s ' "$i"; done)"
           export UNCACHED="$(for i in $(seq -w 1 50); do printf 'load-test-html-0%s ' "$i"; done)"
           node scripts/perf/live-load.mjs
