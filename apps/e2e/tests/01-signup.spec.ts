@@ -68,10 +68,11 @@ test("each level lands in its own place: client account, agency dashboard, super
   const meenaEmail = `${unique("meena")}@e2e.test`;
   await signUp(meena, "Meena Pillai", meenaEmail);
   await inviteToAccount(page, meena, first, meenaEmail);
+  // Their only client account, which opens its Dashboard (a redirect on the server, with no loading screen between).
   await meena.goto("/");
-  await meena.waitForURL(new RegExp(`/s/${first}$`));
+  await meena.waitForURL(new RegExp(`/s/${first}(/dashboard)?$`));
   await meena.goto("/workspaces");
-  await meena.waitForURL(new RegExp(`/s/${first}$`));
+  await meena.waitForURL(new RegExp(`/s/${first}(/dashboard)?$`));
   await meena.getByRole("button", { name: /Levels Clinic/ }).first().click();
   await expect(meena.getByRole("menuitem", { name: /All workspaces|All accounts/ })).toHaveCount(0);
   await expect(meena.getByText("Client accounts")).toHaveCount(0);
