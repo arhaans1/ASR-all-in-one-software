@@ -4,7 +4,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ExternalLink, Loader2, Menu, X } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useNavPending } from "../nav-feedback";
 import { cn } from "../ui/cn";
 import { NAV_ICONS, type NavSection } from "./icons";
@@ -17,17 +17,22 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
   const hit = (it: NavSection["items"][number], path: string) => !it.external && (it.exact ? path === it.href : path === it.href || path.startsWith(`${it.href}/`));
   // While a page is loading, the item being opened is lit (if the link is one of the menu's).
   const at = pendingPath && sections.some((sec) => sec.items.some((it) => hit(it, pendingPath))) ? pendingPath : pathname;
+  // Only the most specific match is lit: on /admin/support, "Support inbox" and not also "Super admin" (/admin).
+  const activeHref = sections
+    .flatMap((sec) => sec.items)
+    .filter((it) => hit(it, at))
+    .reduce<string | null>((best, it) => (best === null || it.href.length > best.length ? it.href : best), null);
   return (
-    <nav className="flex flex-col gap-5 px-3">
+    <nav className="flex flex-col gap-4 px-3">
       {sections.map((section, i) => (
         <div key={i}>
           {section.label ? (
-            <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-subtle uppercase">{section.label}</div>
+            <div className="mb-1 px-2 text-[11px] font-semibold tracking-wider text-subtle uppercase">{section.label}</div>
           ) : null}
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
               const Icon = NAV_ICONS[item.icon];
-              const active = hit(item, at);
+              const active = !item.external && item.href === activeHref;
               const itemClass = cn(
                 "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors",
                 active ? "bg-brand-soft text-brand" : "text-muted hover:bg-surface-muted hover:text-ink",
@@ -75,10 +80,21 @@ function ItemPending() {
 /** Desktop sidebar plus a slide-out version for phones. `top` and `bottom` are server-rendered slots. */
 export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top: ReactNode; bottom: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const content = (onNavigate?: () => void) => (
+  const pathname = usePathname();
+  const deskNav = useRef<HTMLDivElement>(null);
+  // Keep the open page's menu item in view in a long menu (on first load and after each move).
+  useEffect(() => {
+    const box = deskNav.current;
+    const item = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !item) return;
+    const b = box.getBoundingClientRect();
+    const r = item.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 2 + r.height / 2;
+  }, [pathname]);
+  const content = (onNavigate?: () => void, navRef?: Ref<HTMLDivElement>) => (
     <div className="flex h-full flex-col">
       <div className="px-3 pt-3 pb-4">{top}</div>
-      <div className="flex-1 overflow-y-auto pb-4">
+      <div ref={navRef} className="flex-1 overflow-y-auto overscroll-contain pb-4 [scrollbar-width:thin]">
         <NavList sections={sections} onNavigate={onNavigate} />
       </div>
       <div className="border-t border-line p-3">{bottom}</div>
@@ -87,7 +103,7 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
 
   return (
     <>
-      <aside data-safe-area="side" className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface lg:block print:hidden!">{content()}</aside>
+      <aside data-safe-area="side" className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface lg:block print:hidden!">{content(undefined, deskNav)}</aside>
 
       <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
         <div data-safe-area="topbar" className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur lg:hidden print:hidden">

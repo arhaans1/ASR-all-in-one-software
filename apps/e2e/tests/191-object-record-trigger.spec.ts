@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace } from "./helpers";
+import { db, eventually, newWorkspace, chooseTrigger } from "./helpers";
 
 // docs/AUTOMATIONS-MCP.md "object_record": the "Custom object record added or changed" trigger, set up in the builder
 // (object, "changes", one field), starts for the record's contact when that field changes (not another field).
@@ -21,7 +21,7 @@ test("custom object record trigger: editing the chosen field of a linked record 
   await page.getByRole("dialog").getByLabel("Name").fill("Premium changed");
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
-  await page.getByLabel("Trigger").selectOption({ label: "Custom object record added or changed" });
+  await chooseTrigger(page, "Custom object record added or changed");
   await expect(page.getByLabel("Object", { exact: true })).toHaveValue(obj!.id); // the only object is picked
   await page.getByLabel("When", { exact: true }).selectOption({ label: "A record of the contact changes" });
   await page.getByLabel("Field", { exact: true }).selectOption({ label: "Premium" });

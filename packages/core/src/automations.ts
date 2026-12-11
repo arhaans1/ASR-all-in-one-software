@@ -90,8 +90,12 @@ export const workflowInput = z
   if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });
   });
 
+/** "W2 Reminders" before "W10 Follow-up": names compared with their numbers as numbers, case ignored. */
+export const byNaturalName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" });
+
+/** The account's automations in natural name order (W1, W2 … W10), as the list, pickers and the MCP show them. */
 export async function listWorkflows(tx: UserTx, subAccountId: string) {
-  return tx
+  const rows = await tx
     .select({
       id: workflows.id,
       name: workflows.name,
@@ -105,6 +109,7 @@ export async function listWorkflows(tx: UserTx, subAccountId: string) {
     .from(workflows)
     .where(eq(workflows.subAccountId, subAccountId))
     .orderBy(desc(workflows.updatedAt));
+  return rows.sort(byNaturalName);
 }
 
 /** One automation's emails for pickers: its "Send email" steps in order (Email 1, Email 2, ...: an email sequence). */

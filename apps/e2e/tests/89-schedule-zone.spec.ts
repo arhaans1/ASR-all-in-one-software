@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique } from "./helpers";
+import { db, newWorkspace, unique, chooseTrigger } from "./helpers";
 
 // An account in Los Angeles: times typed into scheduling fields are its wall clock, whatever the browser's zone.
 // The browser is in India, as for most of the team, so a field read in the browser's zone would be 13½ hours off.
@@ -40,7 +40,7 @@ test("scheduling in the account's time zone: a broadcast for 9 am and a workflow
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
   const workflowId = page.url().split("/").pop()!;
-  await page.getByLabel("Trigger").selectOption({ label: "Tag added" });
+  await chooseTrigger(page, "Tag added");
   await page.locator("#trig-tag").fill("vip");
   await page.getByRole("button", { name: "Add step", exact: true }).click();
   await page.getByRole("menuitem", { name: "Wait until event time", exact: true }).click();
