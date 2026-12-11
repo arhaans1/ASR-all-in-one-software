@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, studentSignIn, unique } from "./helpers";
+import { db, newWorkspace, studentSignIn, unique, openComposer } from "./helpers";
 
 test("community: a live group with a team post and an event; a member posts, likes and comments; the team sees it and moderates", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Circle");
@@ -48,6 +48,7 @@ test("community: a live group with a team post and an event; a member posts, lik
   await studentSignIn(member, subAccountId, email);
   await member.goto(`/learn/${subAccountId}/community/${communityId}`);
   await expect(member.getByText("Introduce yourself below.")).toBeVisible();
+  await openComposer(member);
   await member.getByRole("textbox", { name: "Write a post" }).fill("Hi all, I'm Neha from Pune.");
   await member.getByRole("button", { name: "Post", exact: true }).click();
   await expect(member.getByText("Hi all, I'm Neha from Pune.")).toBeVisible();
@@ -73,7 +74,7 @@ test("community: a live group with a team post and an event; a member posts, lik
 
   // Moderation: the member's post is removed and disappears for members.
   await page.goto(`/s/${subAccountId}/community/${communityId}?tab=feed`);
-  const theirs = main.locator("div.space-y-2").filter({ hasText: "Hi all, I'm Neha from Pune." });
+  const theirs = main.locator("[data-post]").filter({ hasText: "Hi all, I'm Neha from Pune." });
   page.once("dialog", (d) => void d.accept());
   await theirs.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("Hi all, I'm Neha from Pune.")).toHaveCount(0);

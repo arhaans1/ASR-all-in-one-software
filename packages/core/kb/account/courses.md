@@ -25,6 +25,8 @@ The portal carries your brand: your logo, main colour and business name, and you
 3. Add modules and lessons on the **Content** tab (below).
 4. On the **Settings** tab, set **Visibility** to **Published** when you're ready. While it's a draft, students can't see it.
 
+The **Launch checklist** next to the content shows what's left: lessons, a description, a cover image, publishing and the course's community group. Click an open item to go to its setting.
+
 Every new course automatically gets its own discussion group in your community. See [Community](/help/community).
 
 ### Plan a course with AI
@@ -123,7 +125,7 @@ Your portal is at `/learn/<account>`; copy the link from the **Student portal** 
 In the portal, students see:
 
 - **Learning**: every course as a card. Open ones show progress; locked ones show a lock and the lowest price with a Pay button, and free preview lessons under **Watch free**.
-- The course player: modules and lessons, videos, notes, downloads, **Mark as complete**, quizzes (**Check my answers**), assignments (**Hand in**) and **Questions and comments** under each lesson.
+- The course player: a sidebar with the course's progress and its modules and lessons (ticked when done), the video, notes, downloads under **Resources**, **Mark as complete**, **Previous** and **Next** buttons, quizzes (**Check my answers**), assignments (**Hand in**) and **Questions and comments** under each lesson. Finishing every lesson shows a congratulations banner.
 - **Community**, **Groups**, **Calendar**, **Members**, **Leaderboard** and **Notifications** (see [Community](/help/community)).
 - **My account**: their profile, email settings, **Subscriptions and payment plans** (cancel a subscription or change plan), and **Invoices and documents** you sent them.
 

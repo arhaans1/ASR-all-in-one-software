@@ -88,42 +88,76 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
   const firstName = portal.home.student.first_name;
+  const me = (firstName ?? portal.home.student.email ?? "You").trim() || "You";
   return (
     <PortalShell sub={subAccountId} tab="community" home={portal.home}>
-      <div className="mx-auto grid max-w-5xl gap-6 px-4 py-5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="mx-auto grid max-w-5xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <PaidBanner show={sp.paid === "1"} what="your purchase" />
           {feed ? (
-            <>
-              <div>
-                <h1 className="text-xl font-bold">{feed.community.name}</h1>
-                {feed.community.description ? <p className="mt-0.5 text-sm text-black/60">{feed.community.description}</p> : null}
-              </div>
-              <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} />
-            </>
+            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} me={me} />
           ) : (
-            <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-8">
-              <Users className="mx-auto size-10" style={{ color }} />
-              <h1 className="mt-3 text-xl font-bold">Welcome{firstName ? `, ${firstName}` : ""} 👋</h1>
+            <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-10">
+              <span className="mx-auto flex size-14 items-center justify-center rounded-2xl" style={{ backgroundColor: `${color}14` }}>
+                <Users className="size-7" style={{ color }} />
+              </span>
+              <h1 className="mt-4 text-xl font-bold">Welcome{firstName ? `, ${firstName}` : ""}</h1>
               <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">Join a course to get into the community and its groups.</p>
-              <Link href={`/learn/${subAccountId}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+              <Link href={`/learn/${subAccountId}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
                 See the courses
               </Link>
             </div>
           )}
         </div>
         <aside className="space-y-4">
+          {feed ? (
+            <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="About this community">
+              <div className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
+              <div className="p-4">
+                <h1 className="text-lg leading-snug font-bold">{feed.community.name}</h1>
+                {feed.community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/60">{feed.community.description}</p> : null}
+                <dl className="mt-4 grid grid-cols-3 divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center">
+                  {[
+                    [general?.members ?? 0, general?.members === 1 ? "Member" : "Members"],
+                    [space.courses.length, space.courses.length === 1 ? "Course" : "Courses"],
+                    [space.groups.length, space.groups.length === 1 ? "Group" : "Groups"],
+                  ].map(([n, label]) => (
+                    <div key={label as string}>
+                      <dt className="sr-only">{label}</dt>
+                      <dd className="text-base font-bold">{n}</dd>
+                      <dd className="text-[11px] text-black/50">{label}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <Link href={`/learn/${subAccountId}/members`} className="mt-3 block rounded-xl py-2 text-center text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
+                  See members
+                </Link>
+              </div>
+            </section>
+          ) : null}
           {myCourses.length ? (
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
-              <h2 className="text-sm font-semibold">Continue learning</h2>
-              <ul className="mt-2 space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold">Continue learning</h2>
+                <Link href={`/learn/${subAccountId}/learning`} className="text-xs font-medium text-black/50 hover:text-black">All</Link>
+              </div>
+              <ul className="mt-3 space-y-3">
                 {myCourses.slice(0, 4).map((c) => {
                   const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
                   return (
                     <li key={c.id}>
-                      <Link href={`/learn/${subAccountId}/c/${c.id}`} className="block rounded-lg px-2 py-1.5 hover:bg-black/5">
-                        <span className="block truncate text-sm font-medium">{c.title}</span>
-                        <span className="mt-1 block h-1 overflow-hidden rounded-full bg-black/5"><span className="block h-full" style={{ width: `${pct}%`, backgroundColor: color }} /></span>
+                      <Link href={`/learn/${subAccountId}/c/${c.id}`} className="group flex items-center gap-3">
+                        <span
+                          className="size-11 shrink-0 rounded-lg bg-cover bg-center"
+                          style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}14)` }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium group-hover:underline">{c.title}</span>
+                          <span className="mt-1.5 flex items-center gap-2">
+                            <span className="block h-1.5 flex-1 overflow-hidden rounded-full bg-black/5"><span className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} /></span>
+                            <span className="text-[11px] text-black/45 tabular-nums">{pct}%</span>
+                          </span>
+                        </span>
                       </Link>
                     </li>
                   );
@@ -134,19 +168,24 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {myGroups.length ? (
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
               <h2 className="text-sm font-semibold">Your groups</h2>
-              <ul className="mt-2 space-y-1">
+              <ul className="mt-2 space-y-0.5">
                 {myGroups.slice(0, 6).map((g) => (
                   <li key={g.id}>
-                    <Link href={`/learn/${subAccountId}/groups/${g.id}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5">
-                      <span className="truncate">{g.name}</span>
-                      <span className="shrink-0 text-xs text-black/40">{g.members}</span>
+                    <Link href={`/learn/${subAccountId}/groups/${g.id}`} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.04]">
+                      <span
+                        className="flex size-7 shrink-0 items-center justify-center rounded-md bg-cover bg-center text-white"
+                        style={g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.cover_image_url)})` } : { backgroundColor: color }}
+                      >
+                        {g.cover_image_url ? null : <Users className="size-3.5" aria-hidden="true" />}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                      <span className="shrink-0 text-xs text-black/40 tabular-nums">{g.members}</span>
                     </Link>
                   </li>
                 ))}
               </ul>
             </section>
           ) : null}
-          {general ? <p className="px-1 text-xs text-black/50">{general.members} {general.members === 1 ? "member" : "members"}</p> : null}
         </aside>
       </div>
     </PortalShell>

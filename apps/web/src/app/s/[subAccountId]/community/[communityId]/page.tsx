@@ -9,6 +9,7 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
+import { PersonAvatar } from "@/components/person-avatar";
 import { PostImageField } from "./post-image-field";
 import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
@@ -180,14 +181,18 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             ) : null}
             {posts.length === 0 ? <p className="py-6 text-center text-sm text-muted">No posts yet.</p> : null}
             {posts.map((p) => (
-              <Card key={p.id} className={cn(p.pinned && "ring-1 ring-brand/30")}>
-                <CardBody className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs text-muted">
-                    <span className="font-medium text-ink">{p.authorName}</span>
-                    {p.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}
-                    <span>in # {chName[p.channelId]}</span>
-                    <span>· {zoneTime(p.createdAt, ctx.subAccount.timezone, SHORT_TIME)}</span>
-                    {p.pinned ? <span className="ml-auto inline-flex items-center gap-1 text-brand"><Pin className="size-3" /> Pinned</span> : null}
+              <Card key={p.id} data-post="" className={cn(p.pinned && "ring-1 ring-brand/30")}>
+                <CardBody className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <PersonAvatar name={p.authorName} team={p.authorIsTeam} brand="var(--brand)" />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                        <span className="truncate">{p.authorName}</span>
+                        {p.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}
+                      </p>
+                      <p className="text-xs text-muted">{zoneTime(p.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · # {chName[p.channelId]}</p>
+                    </div>
+                    {p.pinned ? <span className="inline-flex items-center gap-1 self-start text-xs font-medium text-brand"><Pin className="size-3" /> Pinned</span> : null}
                   </div>
                   {p.title ? <p className="font-semibold text-ink">{p.title}</p> : null}
                   <p className="text-sm whitespace-pre-wrap text-ink">{p.body}</p>
@@ -196,7 +201,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <img src={p.imageUrl} alt="" loading="lazy" className="max-h-96 w-full rounded-md border border-line object-contain" />
                   ) : null}
                   {p.pollOptions ? <PollResults options={p.pollOptions} counts={p.pollCounts ?? []} closed={Boolean(p.pollClosedAt)} /> : null}
-                  <div className="flex items-center gap-4 pt-1 text-xs text-muted">
+                  <div className="flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
                     <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
                     <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {plural(p.commentCount, "comment")}</Link>
                     {p.broadcastId ? <span className="inline-flex items-center gap-1" title="Emailed to members"><Mail className="size-3.5" /> Emailed</span> : null}
@@ -336,8 +341,26 @@ export default async function CommunityPage({ params, searchParams }: { params: 
       ) : null}
 
       {tab === "settings" && manager ? (
+        <div className="grid gap-8 lg:grid-cols-[200px_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="hidden lg:block">
+          <ul className="sticky top-6 space-y-0.5 text-sm">
+            {[
+              ["details", "Details"],
+              c.kind === "group" ? ["course", "Course"] : ["main", "Main community"],
+              ...(c.kind === "group" && !c.courseId ? [["joining", "Joining"]] : []),
+              ["posts", "Posts"],
+              ["access", "Who gets access"],
+              ["channels", "Channels"],
+              ...(c.kind === "group" ? [["danger", "Delete group"]] : []),
+            ].map(([id, label]) => (
+              <li key={id}>
+                <a href={`#${id}`} className={cn("block rounded-md px-3 py-1.5 text-muted hover:bg-surface hover:text-ink", id === "danger" && "text-danger hover:text-danger")}>{label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
         <div className="grid max-w-3xl gap-6">
-          <Card>
+          <Card className="relative"><span id="details" aria-hidden className="pointer-events-none absolute -top-6" />
             <CardHeader title="Details" />
             <CardBody>
               <ActionForm action={updateCommunityAction.bind(null, subAccountId, communityId)} className="space-y-4">
@@ -349,7 +372,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             </CardBody>
           </Card>
           {c.kind === "group" ? (
-            <Card>
+            <Card className="relative"><span id="course" aria-hidden className="pointer-events-none absolute -top-6" />
               <CardHeader title="Course" description="A course's group comes with the course: buying it gives both, and revoking or cancelling takes both away. Members you add by hand stay." />
               <CardBody>
                 <ActionForm action={linkGroupAction.bind(null, subAccountId, communityId)} className="flex flex-wrap items-center gap-2">
@@ -362,7 +385,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </CardBody>
             </Card>
           ) : (
-            <Card>
+            <Card className="relative"><span id="main" aria-hidden className="pointer-events-none absolute -top-6" />
               <CardHeader title="Main community" description="Everyone with access to any of your courses or groups can open it. It's the first thing members see in the portal." />
               <CardBody>
                 <ActionForm action={memberChatAction.bind(null, subAccountId, communityId)} className="space-y-3">
@@ -376,7 +399,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             </Card>
           )}
           {c.kind === "group" && !c.courseId ? (
-            <Card>
+            <Card className="relative"><span id="joining" aria-hidden className="pointer-events-none absolute -top-6" />
               <CardHeader title="Joining" description="Members who are signed in to the portal see this group in Groups." />
               <CardBody>
                 <ActionForm action={joinSettingsAction.bind(null, subAccountId, communityId)} className="space-y-3">
@@ -397,7 +420,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </CardBody>
             </Card>
           ) : null}
-          <Card>
+          <Card className="relative"><span id="posts" aria-hidden className="pointer-events-none absolute -top-6" />
             <CardHeader title="Posts" />
             <CardBody>
               <ActionForm action={postApprovalAction.bind(null, subAccountId, communityId)} className="space-y-3">
@@ -409,7 +432,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </ActionForm>
             </CardBody>
           </Card>
-          <Card>
+          <Card className="relative"><span id="access" aria-hidden className="pointer-events-none absolute -top-6" />
             <CardHeader
               title="Who gets access"
               description={c.kind === "general" ? "Anyone with access to a course or group gets the main community too. Products can also give it on its own." : "Buying any of these products gives this group. Products that give the group's course give the group too."}
@@ -444,7 +467,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               <CardBody><p className="text-xs text-muted">Add products under <Link href={`/s/${subAccountId}/payments`} className="underline">Payments</Link>.</p></CardBody>
             )}
           </Card>
-          <Card>
+          <Card className="relative"><span id="channels" aria-hidden className="pointer-events-none absolute -top-6" />
             <CardHeader title="Channels" description="“Team only” channels: only your team starts posts; members can still comment and like." />
             <ul className="divide-y divide-line">
               {c.channels.map((x) => (
@@ -467,11 +490,12 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             </CardBody>
           </Card>
           {c.kind === "group" ? (
-            <Card>
+            <Card className="relative ring-1 ring-danger/20"><span id="danger" aria-hidden className="pointer-events-none absolute -top-6" />
               <CardHeader title="Delete group" description="Removes all posts, comments and members." />
               <CardBody><ActionForm action={deleteCommunityAction.bind(null, subAccountId, communityId)}><SubmitButton variant="danger" size="sm" confirm="Delete this group for good, with its posts, comments and events? It can't be undone.">Delete group</SubmitButton></ActionForm></CardBody>
             </Card>
           ) : null}
+        </div>
         </div>
       ) : null}
     </>

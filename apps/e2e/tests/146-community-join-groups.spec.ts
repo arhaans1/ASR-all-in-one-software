@@ -61,7 +61,7 @@ test("joining groups: members ask to join with answers and the team approves; an
   await expect(req).toHaveCount(0);
   await expect(page.getByRole("table").getByText(emails[0]!)).toBeVisible();
   await a.reload();
-  await expect(a.getByRole("textbox", { name: "Write a post" })).toBeVisible();
+  await expect(a.getByText("Write something…")).toBeVisible();
 
   // Open: Ravi joins with one click.
   await page.goto(`${circle}?tab=settings`);
@@ -73,5 +73,5 @@ test("joining groups: members ask to join with answers and the team approves; an
   await b.goto(`/learn/${subAccountId}/groups/${circleId}`);
   await b.locator("[data-join-group]").getByRole("button", { name: "Join group" }).click();
   await expect(b.getByText("You're in! Welcome to the group.")).toBeVisible();
-  await expect(b.getByRole("textbox", { name: "Write a post" })).toBeVisible();
+  await expect(b.getByText("Write something…")).toBeVisible();
 });
