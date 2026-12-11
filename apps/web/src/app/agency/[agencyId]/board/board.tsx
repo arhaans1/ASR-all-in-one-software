@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
-import { Badge, Button, cn, Input, Label, Select, Textarea } from "@/components/ui";
+import { Badge, Button, cn, DateField, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { addTeamTaskAction, deleteTeamTaskAction, handTeamTaskAction, moveTeamTaskAction, saveTeamTaskAction } from "./actions";
 
@@ -171,7 +171,7 @@ function TaskDialog({ open, task, onClose, agencyId, boardUserId, me, team, clie
         <div><Label htmlFor="tt-title">Task</Label><Input id="tt-title" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus placeholder="Edit the VSL script" /></div>
         <div><Label htmlFor="tt-notes" hint="optional">Notes</Label><Textarea id="tt-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
         <div className="grid grid-cols-2 gap-3">
-          <div><Label htmlFor="tt-due" hint="optional">Due</Label><Input id="tt-due" type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} /></div>
+          <div><Label htmlFor="tt-due" hint="optional">Due</Label><DateField id="tt-due" value={dueOn} onChange={setDueOn} className="w-full" /></div>
           <div>
             <Label htmlFor="tt-client" hint="optional">Client</Label>
             <Select id="tt-client" value={client} onChange={(e) => setClient(e.target.value)}>

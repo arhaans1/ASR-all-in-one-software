@@ -7,7 +7,7 @@ import { browserTracking } from "@/lib/tracker-client";
 type Answer = { state?: "early" | "open" | "ended"; url?: string; sessionAt?: string; needEmail?: boolean; register?: string; error?: string };
 type View = { kind: "joining" } | { kind: "email"; error?: string } | { kind: "early"; at: string } | { kind: "ended" };
 
-const when = (iso: string) => new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(iso));
+const when = (iso: string) => new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(iso));
 
 /** Joins in the browser: the signed link or cookie first, the email step otherwise; then off to the room. */
 export function JoinClient({ webinarId, token, hasCookie, color, hasPassword, startsAt }: { webinarId: string; token: string | null; hasCookie: boolean; color: string; hasPassword: boolean; startsAt: string | null }) {

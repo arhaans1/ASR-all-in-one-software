@@ -153,7 +153,8 @@ export function formatMoney(value: number, currency: string) {
 
 const dateFormats = {
   medium: new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" }),
-  short: new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "short" }),
+  // "11 Dec, 4:30 pm": never the ambiguous 11/12/26.
+  short: new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
 };
 
 export function formatDate(d: Date, style: "medium" | "short" = "medium") {

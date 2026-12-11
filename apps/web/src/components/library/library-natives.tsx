@@ -18,7 +18,7 @@ export type NativeAccess = { view: boolean; edit: boolean; delete: boolean };
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const dateLabel = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 export const nativeLabel = (n: Pick<LibraryNative, "kind">) => (n.kind === "doc" ? "Doc" : "Sheet");
 
 /** "New file" next to "New folder": a blank Document or Sheet in the open folder, opened in its editor, or an imported one. */

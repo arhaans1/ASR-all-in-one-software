@@ -77,7 +77,7 @@ export function InboundWebhookPanel({ subAccountId, workflowId, canEdit, savedTi
         </div>
         {fields.length ? (
           <>
-            <p className="mb-1 text-xs text-muted">Received {new Date(info.receivedAt!).toLocaleString()}. Click a tag to copy it into a step.</p>
+            <p className="mb-1 text-xs text-muted">Received {new Date(info.receivedAt!).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}. Click a tag to copy it into a step.</p>
             <ul className="max-h-56 divide-y divide-line overflow-y-auto rounded-md border border-line text-xs">
               {fields.map(([k, v]) => (
                 <li key={k} className="flex items-center gap-2 px-2 py-1">

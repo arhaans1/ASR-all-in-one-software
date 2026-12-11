@@ -101,7 +101,7 @@ const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const sizeLabel = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const kindLabel = (m: string) => (m.startsWith("image/") ? "Image" : m.startsWith("video/") ? "Video" : (LIBRARY_DOC_MIMES[m as keyof typeof LIBRARY_DOC_MIMES]?.label ?? "File"));
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const dateLabel = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 /**
  * The Library (docs/ONBOARDING-REVAMP.md §4), Google Drive style: top-level folders as tabs, the open tab's folders as
