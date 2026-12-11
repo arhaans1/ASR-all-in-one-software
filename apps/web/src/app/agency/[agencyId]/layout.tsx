@@ -30,29 +30,51 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       : (["member", false] as const);
   const pause = visit === "none" ? null : await pauseLoad();
   const base = `/agency/${agencyId}`;
+  const owner_ = ctx.role !== "staff";
+  // Grouped like a SaaS admin: day-to-day work first, then selling and delivery, numbers, the team, and settings.
   const sections: NavSection[] = [
     {
       items: [
         { href: base, label: "Client accounts", icon: "clients", exact: true },
         { href: `${base}/board`, label: "My board", icon: "projects" },
-        { href: `${base}/chat`, label: "Team chat", icon: "conversations" },
         { href: `${base}/projects`, label: "Projects", icon: "projects" },
-        { href: `${base}/team`, label: "Team", icon: "team" },
-        { href: `${base}/roles`, label: "Roles", icon: "values" },
+        { href: `${base}/chat`, label: "Team chat", icon: "conversations" },
+      ],
+    },
+    {
+      label: "Sell & deliver",
+      items: [
         { href: `${base}/features`, label: "Plans & features", icon: "payments" },
         { href: `${base}/templates`, label: "Templates", icon: "snapshots" },
         ...(ctx.permissions.includes("client_delivery.manage") ? [{ href: `${base}/client-delivery`, label: "Client delivery", icon: "onboarding" as const }] : []),
-        { href: `${base}/support`, label: "Support access", icon: "admin" },
-        { href: `${base}/ai`, label: "AI settings", icon: "project_studio", exact: true },
-        { href: `${base}/ai/spend`, label: "AI spend", icon: "usage" },
-        { href: `${base}/reports`, label: "Reports", icon: "reporting" },
         { href: `${base}/prospecting`, label: "Prospecting", icon: "link" },
-        { href: `${base}/revenue`, label: "SaaS income", icon: "payments" },
         { href: `${base}/meta-ads`, label: "Meta Ads", icon: "meta_ads" },
+      ],
+    },
+    {
+      label: "Insights",
+      items: [
+        { href: `${base}/reports`, label: "Reports", icon: "reporting" },
+        { href: `${base}/revenue`, label: "SaaS income", icon: "payments" },
+        { href: `${base}/ai/spend`, label: "AI spend", icon: "usage" },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },
+      ],
+    },
+    {
+      label: "Team",
+      items: [
+        { href: `${base}/team`, label: "Team", icon: "team" },
+        { href: `${base}/roles`, label: "Roles", icon: "values" },
+        { href: `${base}/support`, label: "Support access", icon: "admin" },
+      ],
+    },
+    {
+      label: "Settings",
+      items: [
+        ...(owner_ ? [{ href: `${base}/settings`, label: "Agency settings", icon: "settings" as const }] : []),
+        ...(owner_ ? [{ href: `${base}/email`, label: "Email sending", icon: "email" as const }] : []),
+        { href: `${base}/ai`, label: "AI settings", icon: "project_studio", exact: true },
         { href: `${base}/usage`, label: "Plan & usage", icon: "usage" },
-        ...(ctx.role !== "staff" ? [{ href: `${base}/email`, label: "Email sending", icon: "email" as const }] : []),
-        ...(ctx.role !== "staff" ? [{ href: `${base}/settings`, label: "Settings", icon: "settings" as const }] : []),
         { href: `${base}/help`, label: "Help", icon: "help" as const },
       ],
     },
