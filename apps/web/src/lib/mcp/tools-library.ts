@@ -56,6 +56,8 @@ const fileOut = (f: LibraryFile, paths: Map<string, string>) => ({
   url: f.url,
   archived: f.archived,
   createdAt: f.createdAt,
+  // Published pages show images from their stored WebP copies (made within a minute of upload; docs/FUNNELS.md "Speed").
+  ...(f.bucket === "media" && /^image\/(?:png|jpeg|webp)$/.test(f.mime) ? { pageCopies: f.copies == null ? "pending" : f.copies.length ? f.copies.map((w) => `${w}px`) : "none" } : {}),
 });
 
 const folderOut = (f: LibraryFolder, paths: Map<string, string>) => ({ id: f.id, path: paths.get(f.id), name: f.name, fixed: !!f.systemKey, hidden: f.hidden, funnelId: f.funnelId });
@@ -86,7 +88,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "list_library",
-    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) and how many files are Unfiled. With path: that folder's sub-folders and files, newest first, 200 at a time (nextCursor: pass it as cursor for the next ones). archived: true lists deleted (archived) files instead.",
+    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) and how many files are Unfiled. With path: that folder's sub-folders and files, newest first, 200 at a time (nextCursor: pass it as cursor for the next ones). archived: true lists deleted (archived) files instead. Images show pageCopies: the widths of the WebP copies published pages load (made automatically within a minute of upload), pending until then, or none.",
     { ...subArg, path: pathArg.optional(), archived: z.boolean().optional(), cursor: z.string().max(200).optional().describe("nextCursor from the previous call, for the next files.") },
     async ({ sub_account_id, path, archived, cursor }) => {
       const a = await ctx.account(sub_account_id);

@@ -3585,6 +3585,20 @@
       "when": 1796742637151,
       "tag": "0871_agency_billing_pause_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 512,
+      "version": "7",
+      "when": 1796970859754,
+      "tag": "0872_media_image_variants",
+      "breakpoints": true
+    },
+    {
+      "idx": 513,
+      "version": "7",
+      "when": 1796970880308,
+      "tag": "0873_image_variants_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -72,7 +72,11 @@ export function pageCharacters(html: string): string {
   return [...set].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!).join("");
 }
 
-/** /api/font's address for a file on Google's font server (only its path and query are kept). */
+/**
+ * This site's address for a file on Google's font server: `/_font/l/<kit>/<skey>/<v>` (a subset kit) or `/_font/s/…`
+ * (a regular file), which the CDN fetches from Google and keeps without running a function (next.config.ts
+ * `fontRewrites`); anything else through /api/font (only its path and query are kept).
+ */
 export function fontProxyPath(gstatic: string): string | null {
   let u: URL;
   try {
@@ -81,6 +85,12 @@ export function fontProxyPath(gstatic: string): string | null {
     return null;
   }
   if (u.protocol !== "https:" || u.hostname !== "fonts.gstatic.com") return null;
+  if (u.pathname === "/l/font") {
+    const kit = u.searchParams.get("kit") ?? "";
+    const skey = u.searchParams.get("skey") ?? "";
+    const v = u.searchParams.get("v") ?? "";
+    if ([...u.searchParams.keys()].length === 3 && /^[A-Za-z0-9_-]{1,1000}$/.test(kit) && /^[a-f0-9]{1,64}$/.test(skey) && /^v\d{1,4}$/.test(v)) return `/_font/l/${kit}/${skey}/${v}`;
+  } else if (!u.search && /^\/s\/[a-z0-9]+\/v\d{1,4}\/[A-Za-z0-9_-]+\.woff2$/.test(u.pathname)) return `/_font${u.pathname}`;
   const path = u.pathname + u.search;
   return gstaticFontUrl(path) ? `/api/font?u=${encodeURIComponent(path)}` : null;
 }
@@ -141,10 +151,10 @@ async function loadFonts(hrefs: string[], text: string, fetcher: Fetcher): Promi
         if (!path) bad = true;
         return `url(${path})`;
       });
-      if (bad || !/url\(\/api\/font\?u=/.test(src)) return null;
+      if (bad || !/url\(\/(?:_font\/|api\/font\?u=)/.test(src)) return null;
       const family = /font-family:\s*([^;]+);/.exec(body)?.[1]?.trim() ?? "";
       firstFamily ??= family;
-      if (!preload && family === firstFamily && /font-style:\s*normal/.test(body)) preload = /url\((\/api\/font\?u=[^)]+)\)/.exec(src)![1]!;
+      if (!preload && family === firstFamily && /font-style:\s*normal/.test(body)) preload = /url\((\/(?:_font\/|api\/font\?u=)[^)]+)\)/.exec(src)![1]!;
       faces.push(`@font-face{${src.replace(/\s*\n\s*/g, "").replace(/;\s*$/, "")}}`);
     }
   }

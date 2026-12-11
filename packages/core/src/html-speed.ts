@@ -1,3 +1,5 @@
+import { pickVariant, storedCopies, variantSrc, variantSrcset, type PageImages } from "./image-variants-shared";
+
 /**
  * Small, safe speed fixes for published website (HTML) pages, done as they're served (docs/FUNNELS.md "Speed"). The
  * page's own HTML is never changed in the database, and the page looks the same once its fonts arrive:
@@ -47,8 +49,11 @@ function nonBlockingFont(href: string): string {
 
 const PRECONNECT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>';
 
-/** `storage`: the public storage address images are resized from (`<supabase>/storage/v1/object/public/`). */
-export function speedUpHtml(html: string, options: { storage?: string } = {}): string {
+/**
+ * `storage`: the public storage address images are resized from (`<supabase>/storage/v1/object/public/`). `images`: the
+ * page's Library images with stored copies (lib/image-variants), used instead of /api/thumb.
+ */
+export function speedUpHtml(html: string, options: { storage?: string; images?: PageImages } = {}): string {
   // Leave <noscript> blocks alone (they may hold the page's own fallbacks): set them aside and put them back after.
   const kept: string[] = [];
   let out = html.replace(NOSCRIPT, (m) => `\u0000${kept.push(m) - 1}\u0000`);
@@ -74,12 +79,12 @@ export function speedUpHtml(html: string, options: { storage?: string } = {}): s
 
   if (fonts && !/<link[^>]+rel=["']?preconnect["']?[^>]+fonts\.gstatic\.com/i.test(out)) out = addToHead(out, PRECONNECT);
 
-  out = images(out, options.storage);
+  out = images(out, options);
   const endless: string[] = [];
   out = out.replace(STYLE_BLOCK, (block, css: string) => {
     const small = minifyCss(css);
     endless.push(...endlessAnimations(small));
-    const next = cssImages(small, options.storage);
+    const next = cssImages(small, options.storage, options.images);
     return next === css ? block : block.replace(css, () => next);
   });
   out = contentVisibility(out);
@@ -92,6 +97,12 @@ const COPY_WIDTHS = [320, 640, 960, 1280, 1920];
 const RESIZABLE = /^(?:media|branding)\/[^?#"'<>\s]+\.(?:jpe?g|png|webp|avif)$/i;
 
 const thumbUrl = (src: string, width: number) => `/api/thumb?w=${width}&amp;src=${encodeURIComponent(src)}`;
+type ImageOptions = { storage?: string; images?: PageImages };
+/** A copy of a storage image at least `min` wide (or its widest): a stored copy when it has them, else /api/thumb. */
+function copyAt(src: string, min: number, o: ImageOptions): string {
+  const stored = storedCopies(src, o.storage, o.images);
+  return stored ? variantSrc(stored.path, pickVariant(stored.widths, min)) : thumbUrl(src, copyWidth(min));
+}
 /** The smallest copy at least this wide (or the biggest there is). */
 const copyWidth = (min: number) => COPY_WIDTHS.find((w) => w >= min) ?? COPY_WIDTHS[COPY_WIDTHS.length - 1]!;
 /** The image's width on the page: its width attribute, or a width in pixels in its style. */
@@ -106,7 +117,7 @@ function shownWidth(tag: string): number {
  * Images in <body>: fetchpriority="high" on the logo at the top and on the likely largest paint, lazy loading after it,
  * resized copies for storage images.
  */
-function images(html: string, storage?: string): string {
+function images(html: string, o: ImageOptions): string {
   const body = /<body\b[^>]*>/i.exec(html);
   const start = body ? body.index + body[0].length : 0;
   const ownPriority = /\sfetchpriority\s*=\s*["']?high/i.test(html.slice(start));
@@ -119,6 +130,7 @@ function images(html: string, storage?: string): string {
   let past = false;
   let decided = ownPriority;
   let logo = false;
+  let hero = "";
   for (let m = IMG.exec(html); m; m = IMG.exec(html)) {
     let tag = m[0];
     const loading = (attrValue(tag, "loading") ?? "").toLowerCase();
@@ -128,13 +140,14 @@ function images(html: string, storage?: string): string {
       else if (!logo && logoCandidate(tag)) {
         // The logo at the top shows in the first screen: it loads first too, at its own size.
         logo = true;
-        tag = withDensitySrcset(tag.replace(/^<img/i, '<img fetchpriority="high"'), storage);
+        tag = withDensitySrcset(tag.replace(/^<img/i, '<img fetchpriority="high"'), o);
         out += html.slice(at, m.index) + tag;
         at = m.index + m[0].length;
         seen += 1;
         continue;
       } else if (heroCandidate(tag)) {
-        tag = withSrcset(tag.replace(/^<img/i, '<img fetchpriority="high"'), storage);
+        tag = withSrcset(tag.replace(/^<img/i, '<img fetchpriority="high"'), o);
+        hero = tag;
         decided = true;
         past = true;
         out += html.slice(at, m.index) + tag;
@@ -145,12 +158,24 @@ function images(html: string, storage?: string): string {
     } else if (!decided) decided = true;
     if ((past || (ownPriority && prio === null && seen > 0) || seen >= 3) && !loading && prio === null) tag = tag.replace(/^<img/i, '<img loading="lazy" decoding="async"');
     if (prio !== null && /high/i.test(prio)) past = true;
-    else if (heroCandidate(tag)) tag = withSrcset(tag, storage);
+    else if (heroCandidate(tag)) tag = withSrcset(tag, o);
     out += html.slice(at, m.index) + tag;
     at = m.index + m[0].length;
     seen += 1;
   }
-  return out + html.slice(at);
+  return heroPreload(out + html.slice(at), hero);
+}
+
+/**
+ * The likely largest paint's copies, asked for from <head> (before the parser reaches the image), exactly as the image
+ * asks for them so the browser uses one download. Only for its stored copies or /api/thumb copies.
+ */
+function heroPreload(html: string, tag: string): string {
+  const srcset = tag ? attrValue(tag, "srcset") : null;
+  if (!srcset || !/(?:^|\s|,)(?:\/_img\/|\/api\/thumb\?)/.test(srcset)) return html;
+  const sizes = attrValue(tag, "sizes");
+  const q = (v: string) => v.replace(/"/g, "&quot;");
+  return addToHead(html, `<link rel="preload" as="image" imagesrcset="${q(srcset)}"${sizes ? ` imagesizes="${q(sizes)}"` : ""} fetchpriority="high">`);
 }
 
 const named = (tag: string) => `${attrValue(tag, "class") ?? ""} ${attrValue(tag, "id") ?? ""} ${attrValue(tag, "alt") ?? ""}`;
@@ -171,25 +196,26 @@ function resizable(tag: string, storage?: string): string | null {
 }
 
 /** A srcset of resized copies for an image in this project's public storage (none if the page set its own). */
-function withSrcset(tag: string, storage?: string): string {
-  const src = resizable(tag, storage);
+function withSrcset(tag: string, o: ImageOptions): string {
+  const src = resizable(tag, o.storage);
   if (!src) return tag;
   const width = shownWidth(tag);
   // Up to twice the shown width (a phone's sharper screen); any width when the page doesn't say.
+  const stored = storedCopies(src, o.storage, o.images);
   const widths = width > 0 ? COPY_WIDTHS.filter((w) => w <= copyWidth(width * 2)) : PAGE_WIDTHS;
-  const set = widths.map((w) => `${thumbUrl(src, w)} ${w}w`).join(", ");
+  const set = stored ? variantSrcset(stored.path, stored.widths, width > 0 ? width * 2 : undefined) : widths.map((w) => `${thumbUrl(src, w)} ${w}w`).join(", ");
   const sizes = width > 0 ? `(max-width: ${width}px) 100vw, ${width}px` : "100vw";
   return tag.replace(/^<img/i, `<img srcset="${set}" sizes="${sizes}"`);
 }
 
 /** A logo: copies for ordinary and sharp screens (1x, 2x), when its width on the page is known. */
-function withDensitySrcset(tag: string, storage?: string): string {
-  const src = resizable(tag, storage);
+function withDensitySrcset(tag: string, o: ImageOptions): string {
+  const src = resizable(tag, o.storage);
   const width = shownWidth(tag);
   if (!src || !width) return tag;
-  const one = copyWidth(width);
-  const two = copyWidth(width * 2);
-  return tag.replace(/^<img/i, `<img srcset="${thumbUrl(src, one)} 1x${two > one ? `, ${thumbUrl(src, two)} 2x` : ""}"`);
+  const one = copyAt(src, width, o);
+  const two = copyAt(src, width * 2, o);
+  return tag.replace(/^<img/i, `<img srcset="${one} 1x${two !== one ? `, ${two} 2x` : ""}"`);
 }
 
 /** Comments and extra whitespace out of a stylesheet (strings kept as they are). */
@@ -225,12 +251,12 @@ export function minifyCss(css: string): string {
  * resized WebP copies (`image-set`, 960 / 1920 px wide, 640 / 960 on phones), for browsers that support it. The page's
  * own rule stays (older browsers keep the original image), and nothing else in its cascade moves.
  */
-export function cssImages(css: string, storage?: string): string {
+export function cssImages(css: string, storage?: string, images?: PageImages): string {
   if (!storage || !css.includes(storage)) return css;
   const URL_IN_CSS = /url\(\s*(["']?)([^"')\s]+)\1\s*\)/g;
   const canResize = (u: string) => u.startsWith(storage) && RESIZABLE.test(u.slice(storage.length));
   const set = (decl: string, a: number, b: number) =>
-    decl.replace(URL_IN_CSS, (m, _q: string, u: string) => (canResize(u) ? `image-set(url("${thumbUrl(u, a).replace(/&amp;/g, "&")}") 1x,url("${thumbUrl(u, b).replace(/&amp;/g, "&")}") 2x)` : m));
+    decl.replace(URL_IN_CSS, (m, _q: string, u: string) => (canResize(u) ? `image-set(url("${copyAt(u, a, { storage, images }).replace(/&amp;/g, "&")}") 1x,url("${copyAt(u, b, { storage, images }).replace(/&amp;/g, "&")}") 2x)` : m));
   let out = "";
   let i = 0;
   while (i < css.length) {
@@ -391,11 +417,11 @@ export function firstScreenAssets(html: string, limit = 16): string[] {
   const found = new Set<string>();
   const own = (u: string) => {
     const url = u.trim().replace(/&amp;/g, "&");
-    if (/^\/api\/(?:thumb|font)\?/.test(url)) found.add(url);
+    if (/^\/api\/(?:thumb|font)\?|^\/_(?:img|font)\//.test(url)) found.add(url);
   };
   for (const m of html.matchAll(/<link\b[^>]*\brel=["']?preload["']?[^>]*>/gi)) own(/\shref=["']([^"']+)["']/i.exec(m[0])?.[1] ?? "");
   for (const m of html.matchAll(/<img\b[^>]*\bfetchpriority=["']?high[^>]*>/gi)) for (const part of (/\ssrcset=["']([^"']+)["']/i.exec(m[0])?.[1] ?? "").split(",")) own(part.trim().split(/\s+/)[0] ?? "");
-  for (const m of html.matchAll(/image-set\(([^;{}]*?)\)\s*(?:[;}]|$)/g)) for (const u of m[1]!.matchAll(/url\(["']?([^"')]+)["']?\)/g)) own(u[1]!);
+  for (const m of html.matchAll(/image-set\(((?:url\([^)]*\)|[^;{}()])*)\)/g)) for (const u of m[1]!.matchAll(/url\(["']?([^"')]+)["']?\)/g)) own(u[1]!);
   return [...found].slice(0, limit);
 }
 

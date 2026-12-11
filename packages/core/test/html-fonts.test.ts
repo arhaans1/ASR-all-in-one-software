@@ -31,8 +31,12 @@ describe("pageCharacters", () => {
 
 describe("font addresses", () => {
   it("only proxies Google's font files", () => {
-    expect(fontProxyPath("https://fonts.gstatic.com/s/dmsans/v15/abc-_x.woff2")).toBe(`/api/font?u=${encodeURIComponent("/s/dmsans/v15/abc-_x.woff2")}`);
-    expect(fontProxyPath("https://fonts.gstatic.com/l/font?kit=a&skey=b&v=v1")).toBe(`/api/font?u=${encodeURIComponent("/l/font?kit=a&skey=b&v=v1")}`);
+    // Regular files and subset kits: their own path, served by the CDN from Google (next.config.ts fontRewrites).
+    expect(fontProxyPath("https://fonts.gstatic.com/s/dmsans/v15/abc-_x.woff2")).toBe("/_font/s/dmsans/v15/abc-_x.woff2");
+    expect(fontProxyPath("https://fonts.gstatic.com/l/font?kit=a-B_1&skey=c491285d6722e4fa&v=v21")).toBe("/_font/l/a-B_1/c491285d6722e4fa/v21");
+    // Anything else Google may answer keeps /api/font.
+    expect(fontProxyPath("https://fonts.gstatic.com/l/font?kit=a&skey=b&v=v1&x=1")).toBe(`/api/font?u=${encodeURIComponent("/l/font?kit=a&skey=b&v=v1&x=1")}`);
+    expect(fontProxyPath("https://fonts.gstatic.com/l/font?kit=a&skey=zz&v=v1")).toBe(`/api/font?u=${encodeURIComponent("/l/font?kit=a&skey=zz&v=v1")}`);
     expect(fontProxyPath("https://evil.com/s/a/v1/b.woff2")).toBeNull();
     expect(fontProxyPath("http://fonts.gstatic.com/s/a/v1/b.woff2")).toBeNull();
     expect(gstaticFontUrl("/s/a/v1/../../x.woff2")).toBeNull();
@@ -44,7 +48,7 @@ describe("font addresses", () => {
 });
 
 describe("selfHostedFonts", () => {
-  it("asks Google for the subset with swap and rewrites files to /api/font", async () => {
+  it("asks Google for the subset with swap and rewrites files to this site (/_font)", async () => {
     const fetcher = googleFetcher((u) => (u.includes("Fraunces") ? SHEET("Fraunces", "italic", "f") : SHEET("DM Sans", "normal", "d1") + SHEET("DM Sans", "italic", "d2")));
     const out = await selfHostedFonts(["https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000&display=block", "https://fonts.googleapis.com/css2?family=Fraunces:ital@1"], "Hi 1", fetcher);
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -56,7 +60,7 @@ describe("selfHostedFonts", () => {
     expect(out!.css.match(/@font-face/g)).toHaveLength(3);
     expect(out!.css).not.toContain("gstatic");
     expect(out!.css).toContain("font-display: swap");
-    expect(out!.preload).toBe(`/api/font?u=${encodeURIComponent("/l/font?kit=d1&skey=1&v=v15")}`);
+    expect(out!.preload).toBe("/_font/l/d1/1/v15");
   });
 
   it("gives up (and retries a minute later) when Google fails or points elsewhere", async () => {
@@ -91,7 +95,7 @@ describe("selfHostPageFonts", () => {
     expect(out).not.toContain('rel="preconnect"');
     expect(out).not.toContain("@import");
     expect(out).toContain("body{margin:0}");
-    expect(out).toMatch(/^<!doctype html><html><head><link rel="preload" as="font" type="font\/woff2" href="\/api\/font\?u=[^"]+one[^"]+" crossorigin><style data-asr-fonts>@font-face\{/);
+    expect(out).toMatch(/^<!doctype html><html><head><link rel="preload" as="font" type="font\/woff2" href="\/_font\/l\/one\/1\/v15" crossorigin><style data-asr-fonts>@font-face\{/);
     // Without scripts nothing changes for the page: <noscript> keeps its link.
     expect(out).toContain(`<noscript><link rel="stylesheet" href="${css}"></noscript>`);
     expect(out.match(/rel="stylesheet"/g)).toHaveLength(1);

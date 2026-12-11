@@ -78,8 +78,8 @@ describe("logo", () => {
 
 describe("firstScreenAssets", () => {
   it("lists this site's font and image copies a page shows first", () => {
-    const html = `<head><link rel="preload" as="font" href="/api/font?u=%2Fs%2Fa.woff2" crossorigin><link rel="preload" as="image" href="https://x.com/a.jpg"><style>.h{background:image-set(url("/api/thumb?w=960&src=a") 1x,url("/api/thumb?w=1920&src=a") 2x)}</style></head><body><img srcset="/api/thumb?w=640&amp;src=b 640w, /api/thumb?w=960&amp;src=b 960w" fetchpriority="high" src="b"><img srcset="/api/thumb?w=640&amp;src=c 640w" loading="lazy"></body>`;
-    expect(firstScreenAssets(html)).toEqual(["/api/font?u=%2Fs%2Fa.woff2", "/api/thumb?w=640&src=b", "/api/thumb?w=960&src=b", "/api/thumb?w=960&src=a", "/api/thumb?w=1920&src=a"]);
+    const html = `<head><link rel="preload" as="font" href="/api/font?u=%2Fs%2Fa.woff2" crossorigin><link rel="preload" as="font" href="/_font/l/k/1/v2" crossorigin><link rel="preload" as="image" href="https://x.com/a.jpg"><style>.h{background:image-set(url("/api/thumb?w=960&src=a") 1x,url("/api/thumb?w=1920&src=a") 2x)}</style></head><body><img srcset="/api/thumb?w=640&amp;src=b 640w, /api/thumb?w=960&amp;src=b 960w" fetchpriority="high" src="b"><img srcset="/api/thumb?w=640&amp;src=c 640w" loading="lazy"></body>`;
+    expect(firstScreenAssets(html)).toEqual(["/api/font?u=%2Fs%2Fa.woff2", "/_font/l/k/1/v2", "/api/thumb?w=640&src=b", "/api/thumb?w=960&src=b", "/api/thumb?w=960&src=a", "/api/thumb?w=1920&src=a"]);
     expect(firstScreenAssets(html, 2)).toHaveLength(2);
     expect(firstScreenAssets("")).toEqual([]);
   });

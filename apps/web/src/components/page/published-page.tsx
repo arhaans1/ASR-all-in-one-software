@@ -8,13 +8,14 @@ import { TrackerScript } from "@/components/tracker-script";
 import { onClientDomain } from "@/lib/cdn-internal";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
+import { loadPageImages } from "@/lib/site-page-html";
 import type { VslWatchClient } from "./vsl-watch";
 
 type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVisitor>>>;
 
 /** A published page built from sections, as visitors see it: the tracker, the sections, forms, calendars and tracking code. */
 export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = null, cached = false, appAddress = false }: { subAccountId: string; page: PublishedPage; thankYou: string | null; vsl?: VslWatchClient | null; cached?: boolean; appAddress?: boolean }) {
-  const [forms, calendars, checkouts, reviews, tracking, order] = await Promise.all([
+  const [forms, calendars, checkouts, reviews, tracking, order, images] = await Promise.all([
     loadPageForms(subAccountId, page.content),
     loadPageCalendars(subAccountId, page.content),
     loadPageCheckouts(subAccountId, page.content),
@@ -24,12 +25,13 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
     thankYou && page.content.sections.some((s) => s.type === "orderConfirmation")
       ? thankYouOrder((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null)
       : null,
+    loadPageImages(page.id),
   ]);
   return (
     <>
       <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} cached={cached} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
-      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} />
+      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} />
       {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}

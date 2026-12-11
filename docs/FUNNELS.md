@@ -1032,11 +1032,28 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   sections pages. The hero gets one too, with `fetchpriority="high"`; so does a logo among the first three images
   (`1x` / `2x` copies when its width is known). Warming asks for these first-screen copies right after the page, so
   no visitor waits for one to be made.
+- **Stored image copies** (`image-variants.ts`, migrations 0872–0873): every Library image (PNG, JPEG, WebP in the
+  `media` bucket, uploaded anywhere: Library, page builder, funnels, courses, MCP, the AI generator) gets WebP copies
+  made by the jobs tick within a minute of upload, and existing images are copied a few a minute as a backfill. One copy
+  at each of 320, 640, 960, 1280 and 1920 px clearly below the image's own width, and one at its own width (at most
+  1920), stored next to the original as `<path without extension>.w<width>.webp` with a one-year cache (quality 75,
+  turned upright, metadata dropped). The original stays as it is (emails and downloads use it). `media_assets.variants`
+  lists the widths (null: not made yet; empty: none, the file can't be read). Published pages, website and sections,
+  point their `srcset` (and background `image-set`) at the copies through `/_img/media/<path>` on the page's own
+  domain: the CDN fetches the file from storage and keeps it (next.config.ts `imageVariantRewrites`, only copy names
+  match), so no function runs and nothing is lost on a deploy. Images without copies keep `/api/thumb`. Recording an
+  image's copies refreshes the cached pages of its account that show it. The page looks up its images' copies with
+  `app.page_image_variants` (visitors; only its own account's images). On website pages the hero's copies are also
+  preloaded from `<head>` (`imagesrcset`, `fetchpriority="high"`). On sections pages the images of the first section
+  below the menu load at once with `fetchpriority="high"` (above it: at once; the rest lazily); sections give their
+  images a fixed aspect ratio, so nothing shifts as they load. MCP `list_library` shows each image's `pageCopies`.
 - **Website pages' fonts come from the page's own address** (`html-fonts.ts`): Google Fonts stylesheets and `@import`s
   are replaced by the `@font-face` rules inline, with every file cut to the characters the page shows (Google's own
   `text=` subsetting: its text, form placeholders and values, CSS `content:` strings, digits and common punctuation),
-  `font-display: swap`, and the body font preloaded. The files come through `/api/font?u=<path on fonts.gstatic.com>`
-  (only Google's font files; cached for a year), so the page needs no connection to Google and gets one file per
+  `font-display: swap`, and the body font preloaded. The files come through `/_font/l/<kit>/<skey>/<v>` (a subset kit)
+  or `/_font/s/<family>/<v>/<file>.woff2`, which the CDN fetches from fonts.gstatic.com and keeps for a year without
+  running a function (next.config.ts `fontRewrites`; any other Google address through `/api/font?u=`), so the page
+  needs no connection to Google and gets one file per
   family and style instead of seven or so. The fonts keep every variable axis (weight and optical size), so the page
   looks the same. The answers are kept in memory; if Google can't be reached the page keeps its stylesheet (still
   non-blocking). The light form does the same with its theme fonts.

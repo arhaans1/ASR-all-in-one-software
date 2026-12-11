@@ -67,6 +67,7 @@ export function toLibraryFile(r: typeof mediaAssets.$inferSelect): LibraryFile {
     archived: !!r.deletedAt,
     createdBy: r.createdBy,
     createdAt: r.createdAt.toISOString(),
+    copies: r.variants ?? null,
   };
 }
 

@@ -19,7 +19,8 @@ import type { PageLook } from "@asr/core/form-theme";
 import { orderHeading, orderMoney, SAMPLE_ORDER, type OrderConfirmation } from "@asr/core/order-summary";
 import type { PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
-import { thumbSrcSet } from "@/lib/thumb";
+import type { PageImages } from "@asr/core/image-variants-shared";
+import { storedSrcSet, thumbSrcSet } from "@/lib/thumb";
 import { SectionIdContext, T, useEditing } from "./editable";
 import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
 
@@ -97,9 +98,16 @@ function Button({ label, href, path, labelKey, variant = "primary" }: { label: s
   );
 }
 
+/** A published page's Library images with stored copies (docs/FUNNELS.md "Speed"). */
+const ImagesContext = createContext<PageImages | undefined>(undefined);
+/** How a section's images load: "high" for the first screen's main section (asked for first), "eager" above it, else lazy. */
+const ImagePriorityContext = createContext<"high" | "eager" | "lazy">("lazy");
+
 function Img({ src, alt, className }: { src: string | null; alt: string; className?: string }) {
   const safe = safeImageUrl(src);
   const editing = useEditing();
+  const images = useContext(ImagesContext);
+  const priority = useContext(ImagePriorityContext);
   if (!safe) {
     return editing ? (
       <div className={cn("flex items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60", className)}>
@@ -108,9 +116,22 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
     ) : null;
   }
   // eslint-disable-next-line @next/next/no-img-element -- user-provided remote images
-  // Resized copies from /api/thumb when it's a storage image (none while editing, so a new upload shows at once).
-  const srcSet = editing ? undefined : thumbSrcSet(safe);
-  return <img src={safe} srcSet={srcSet} sizes={srcSet ? "(max-width: 1152px) 100vw, 1152px" : undefined} alt={alt} loading="lazy" decoding="async" className={cn("rounded-2xl object-cover", className)} />;
+  // Resized copies when it's a storage image: its stored copies, else /api/thumb (none while editing, so a new upload
+  // shows at once). The first screen's images load straight away, the main one first; the rest when scrolled near.
+  const srcSet = editing ? undefined : (storedSrcSet(safe, images) ?? thumbSrcSet(safe));
+  const lazy = editing || priority === "lazy";
+  return (
+    <img
+      src={safe}
+      srcSet={srcSet}
+      sizes={srcSet ? "(max-width: 1152px) 100vw, 1152px" : undefined}
+      alt={alt}
+      loading={lazy ? "lazy" : undefined}
+      fetchPriority={!editing && priority === "high" ? "high" : undefined}
+      decoding="async"
+      className={cn("rounded-2xl object-cover", className)}
+    />
+  );
 }
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
@@ -1077,6 +1098,7 @@ export function PageRenderer({
   reviews = null,
   order = null,
   fontLinks = true,
+  images,
 }: {
   content: PageContent;
   businessName: string;
@@ -1091,6 +1113,8 @@ export function PageRenderer({
   order?: OrderConfirmation | null;
   /** Google's stylesheets for the page fonts (off: the light page puts its own, from this site, in <head>). */
   fontLinks?: boolean;
+  /** The page's Library images with stored copies (published pages). */
+  images?: PageImages;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -1122,7 +1146,10 @@ export function PageRenderer({
     ...(fonts.body ? { font: content.theme.bodyFont!.trim() } : content.theme.font === "serif" ? { font: "serif" } : {}),
   };
   if (tokens?.surface ?? tokens?.background) look.dark = isDarkHex(look.background!);
+  // The first section below the menu and announcement bars holds the first screen's main image.
+  const main = content.sections.findIndex((s) => s.type !== "header" && s.type !== "bar");
   return (
+    <ImagesContext.Provider value={images}>
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
     <VslContext.Provider value={vsl}>
     <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
@@ -1145,6 +1172,7 @@ export function PageRenderer({
         // and "#contact" goes to the last section (the usual call to action).
         const firstOfType = content.sections.findIndex((x) => x.type === s.type) === i;
         const body = (
+          <ImagePriorityContext.Provider value={frame ? "lazy" : i === main ? "high" : i < main ? "eager" : "lazy"}>
           <SectionIdContext.Provider value={s.id}>
           <ButtonEventsContext.Provider value={s.events}>
             {i === content.sections.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
@@ -1155,6 +1183,7 @@ export function PageRenderer({
             </div>
           </ButtonEventsContext.Provider>
           </SectionIdContext.Provider>
+          </ImagePriorityContext.Provider>
         );
         // A sticky menu bar or announcement bar sticks to the page (not in the editor, where it would cover the toolbars).
         const sticky = (s.type === "header" || s.type === "bar") && s.sticky && !frame;
@@ -1176,5 +1205,6 @@ export function PageRenderer({
     </FormsContext.Provider>
     </VslContext.Provider>
     </PageThemeContext.Provider>
+    </ImagesContext.Provider>
   );
 }

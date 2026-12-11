@@ -395,7 +395,7 @@ The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the t
 
 | Tool | What it does |
 |---|---|
-| `list_library` | Without `path`: every folder (with `fixed` for the agency's fixed folders) and the Unfiled count. With `path` (or `Unfiled`): its folders and files. `archived: true`: deleted files. |
+| `list_library` | Without `path`: every folder (with `fixed` for the agency's fixed folders) and the Unfiled count. With `path` (or `Unfiled`): its folders and files. `archived: true`: deleted files. Images show `pageCopies`: the widths of the WebP copies published pages load, `pending` until made (within a minute), or `none`. |
 | `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
 | `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
 | `delete_library_folder` | `path` of an empty custom folder. |

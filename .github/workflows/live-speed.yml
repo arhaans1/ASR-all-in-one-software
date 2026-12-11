@@ -1,0 +1,55 @@
+name: Live speed
+
+# First-visit speed of live public pages from outside (Lighthouse, mobile and desktop, fresh browser each run), plus the
+# raw response of each page and its images (x-vercel-cache, time to first byte). Runs on demand, or on a push to a
+# claude/live-speed* branch (no deploy: Vercel builds main only). Reads public pages only; needs no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Space-separated page URLs"
+        required: false
+  push:
+    branches: ["claude/live-speed*"]
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      URLS: ${{ github.event.inputs.urls || 'https://lp.getpaidclients.in/ https://lp.getpaidclients.in/paid-vsl-strategy-call-book' }}
+      RUNS: "3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Raw responses (cache status and time to first byte)
+        run: |
+          for u in $URLS; do
+            for i in 1 2; do
+              curl -s -o /tmp/page.html -D /tmp/h.txt -w "$u try $i: HTTP %{http_code} ttfb %{time_starttransfer}s total %{time_total}s size %{size_download}B\n" --compressed "$u"
+              grep -iE '^(x-vercel-cache|age|cache-control|server-timing|content-encoding):' /tmp/h.txt | tr -d '\r' | sed 's/^/    /'
+            done
+            grep -oE '(src|href|srcset)="[^"]+"' /tmp/page.html | sed -E 's/^(src|href|srcset)="//; s/"$//; s/&amp;/\&/g' | tr ',' '\n' | awk '{print $1}' | grep -E 'api/thumb|api/font|_img/|_font/|supabase|_asr|\.js' | sort -u | head -16 | while read -r a; do
+              case "$a" in http*) full="$a";; /*) full="$(echo "$u" | grep -oE '^https://[^/]+')$a";; *) continue;; esac
+              curl -s -o /dev/null -D /tmp/a.txt -w "    asset ttfb %{time_starttransfer}s size %{size_download}B $(echo "$full" | cut -c1-110)\n" "$full"
+              grep -iE '^x-vercel-cache:' /tmp/a.txt | tr -d '\r' | sed 's/^/      /'
+            done
+          done
+      - name: Lighthouse (mobile and desktop)
+        run: |
+          mkdir -p lh
+          for u in $URLS; do
+            slug=$(echo "$u" | sed -E 's#https?://##; s#[^a-zA-Z0-9]+#-#g; s#-$##')
+            for i in $(seq 1 $RUNS); do
+              npx -y lighthouse@12.8.2 "$u" --quiet --only-categories=performance --chrome-flags="--headless=new --no-sandbox" --output=json --output-path="lh/$slug-mobile-$i.json" || true
+              npx -y lighthouse@12.8.2 "$u" --quiet --only-categories=performance --preset=desktop --chrome-flags="--headless=new --no-sandbox" --output=json --output-path="lh/$slug-desktop-$i.json" || true
+            done
+          done
+          node scripts/perf/live-lighthouse-summary.mjs lh/*.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse
+          path: lh/
+          retention-days: 14

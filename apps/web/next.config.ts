@@ -117,6 +117,29 @@ export function clientDomainRewrites(env: Record<string, string | undefined> = p
   return out;
 }
 
+/**
+ * Stored WebP copies of Library images (packages/core/src/image-variants.ts, docs/FUNNELS.md "Speed"), on every domain
+ * the app serves: `/_img/media/<path>.w<width>.webp` is the media bucket's public file, fetched and kept by the CDN
+ * without running a function. Only copies match (not originals or videos), so this is no general path into storage.
+ */
+export function imageVariantRewrites(env: Record<string, string | undefined> = process.env): Rewrite[] {
+  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\/[a-z0-9.:-]+$/i.test(base)) return [];
+  return [{ source: "/_img/media/:path([A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*\\.w\\d{2,4}\\.webp)", destination: `${base}/storage/v1/object/public/media/:path` }];
+}
+
+/**
+ * Google font files for pages' self-hosted fonts (packages/core/src/html-fonts.ts `fontProxyPath`), on every domain the
+ * app serves: `/_font/l/<kit>/<skey>/<v>` (a subset kit) and `/_font/s/<family>/<v>/<file>.woff2`, fetched from
+ * fonts.gstatic.com and kept by the CDN without running a function. Each file has its own path (no query string).
+ */
+export function fontRewrites(): Rewrite[] {
+  return [
+    { source: "/_font/l/:kit([A-Za-z0-9_-]+)/:skey([a-f0-9]+)/:v(v\\d{1,4})", destination: "https://fonts.gstatic.com/l/font?kit=:kit&skey=:skey&v=:v" },
+    { source: "/_font/s/:family([a-z0-9]+)/:v(v\\d{1,4})/:file([A-Za-z0-9_-]+\\.woff2)", destination: "https://fonts.gstatic.com/s/:family/:v/:file" },
+  ];
+}
+
 const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source; Next compiles them.
   transpilePackages: ["@asr/core", "@asr/db"],
@@ -126,10 +149,22 @@ const nextConfig: NextConfig = {
   // Clients' domains: page visits go to the edge-cached /cdn/site/<host>/<slug> without the proxy (clientDomainRewrites above).
   // The light form's script and phone data (scripts/build-form-lite.mjs): their names carry a hash of their content.
   async headers() {
-    return [{ source: "/_asr/:path*", headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] }];
+    return [
+      { source: "/_asr/:path*", headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] },
+      // Image copies and Google font files: each address names one file that never changes, so the CDN keeps each for a
+      // year (storage and Google send their own cache times to browsers).
+      {
+        source: "/:dir(_img|_font)/:path*",
+        headers: [
+          { key: "x-vercel-enable-rewrite-caching", value: "1" },
+          { key: "CDN-Cache-Control", value: "max-age=31536000" },
+          { key: "x-content-type-options", value: "nosniff" },
+        ],
+      },
+    ];
   },
   async rewrites() {
-    return { beforeFiles: clientDomainRewrites(process.env), afterFiles: [], fallback: [] };
+    return { beforeFiles: [...imageVariantRewrites(process.env), ...fontRewrites(), ...clientDomainRewrites(process.env)], afterFiles: [], fallback: [] };
   },
   experimental: {
     // Logo (1 MB) and conversation attachment (10 MB) uploads go through server actions.

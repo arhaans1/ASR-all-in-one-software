@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -268,6 +268,11 @@ export const mediaAssets = pgTable(
     quality: text("quality"),
     /** The medium-quality draft kept when an approved image is re-rendered at high quality. */
     draftPath: text("draft_path"),
+    /**
+     * Widths of the stored WebP copies of an image (`<path without extension>.w<width>.webp`, made by the jobs tick;
+     * docs/FUNNELS.md "Speed"): null until made, empty when the image has none (not an image sharp reads).
+     */
+    variants: smallint("variants").array(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -286,6 +291,8 @@ export const mediaAssets = pgTable(
     index("media_assets_folder_idx").on(t.subAccountId, t.folderId),
     // The Library's file lists: a folder's live files, newest first, paged by (created_at, id). NULLS FIRST is what
     // ORDER BY ... DESC means, so the index order serves the sort (with NULLS LAST Postgres would sort every row).
+    // Images still waiting for their stored copies (the jobs tick takes the newest first).
+    index("media_assets_variants_due_idx").on(t.createdAt.desc()).where(sql`${t.variants} is null and ${t.bucket} = 'media' and ${t.mime} in ('image/png', 'image/jpeg', 'image/webp')`),
     index("media_assets_live_folder_idx").on(t.subAccountId, t.folderId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()).where(sql`${t.deletedAt} is null`),
   ],
 );

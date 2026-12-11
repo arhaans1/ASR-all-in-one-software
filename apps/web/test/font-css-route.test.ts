@@ -16,7 +16,7 @@ describe("/api/font/css (the pop-up header's font, forms.js)", () => {
     expect(res.headers.get("content-type")).toContain("text/css");
     expect(res.headers.get("cache-control")).toContain("s-maxage=604800");
     const css = await res.text();
-    expect(css).toContain("url(/api/font?u=");
+    expect(css).toMatch(/url\(\/(?:_font\/|api\/font\?u=)/);
     expect(css).not.toContain("fonts.gstatic.com");
     const asked = new URL(fetcher.mock.calls[0]![0] as string);
     const text = asked.searchParams.get("text")!;
