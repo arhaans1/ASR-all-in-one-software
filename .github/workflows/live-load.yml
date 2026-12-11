@@ -1,8 +1,9 @@
 name: Live load
 
 # A short, modest burst of simultaneous visits to live TEST pages (never client pages): scripts/perf/live-load.mjs.
-# Phases: every page once at the same moment, 300 cached visits at once, 200 visitors for 20 s, then visitors on pages
-# rendered per visit, stepping 10 → 100 and stopping early on errors. Runs on demand only. Reads public pages; no secrets.
+# Phases: every page once at the same moment, 300 cached visits at once, 100 visitors for 20 s (a page a second each),
+# then visitors on pages rendered per visit, stepping 10 → 50. At most 3,000 requests a run; stops at the first 403/429
+# and a phase stops early on errors. Runs on demand only. Reads public pages; no secrets.
 on:
   workflow_dispatch:
     inputs:
