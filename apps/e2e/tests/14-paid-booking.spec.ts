@@ -60,6 +60,14 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
   const email = `${unique("payer")}@gmail.com`;
   await openBooking(visitor, calendarId);
   const slots = visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
+  const days = visitor.getByRole("button", { name: /^\w{3}, \d{1,2} \w{3}$/ });
+  await expect(slots.first()).toBeVisible();
+  // Late in the day (2-hour notice) today may have one time left: use the first day with two, and remember it.
+  for (let i = 1; (await slots.count()) < 2; i++) {
+    await days.nth(i).click();
+    await expect(days.nth(i)).toHaveAttribute("aria-pressed", "true");
+  }
+  const day = (await visitor.getByRole("button", { name: /^\w{3}, \d{1,2} \w{3}$/, pressed: true }).textContent())!.trim();
   const chosen = (await slots.nth(1).textContent())!.trim();
   await slots.nth(1).click();
   await visitor.getByLabel("Your name").fill("Lakshmi Nair");
@@ -72,6 +80,10 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
   expect(held).toMatchObject({ status: "pending_payment" });
   const other = await browser.newPage();
   await openBooking(other, calendarId);
+  // The same day as the visitor's, so the held time would be listed there if it weren't held.
+  await other.getByRole("button", { name: day, exact: true }).click();
+  await expect(other.getByRole("button", { name: day, exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(other.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).first()).toBeVisible();
   await expect(other.getByRole("button", { name: chosen, exact: true })).toHaveCount(0);
 
   // Paid → booked, with a paid order.
