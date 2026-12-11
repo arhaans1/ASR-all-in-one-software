@@ -1,5 +1,5 @@
 -- Dark-mode email logos (docs/ARCHITECTURE.md "Email logos in dark mode"): an optional second logo for dark backgrounds,
--- for a client account (tax_profiles.logo_url_dark, 0878) and an agency (branding.logoUrlDark). Mail apps that follow
+-- for a client account (tax_profiles.logo_url_dark, 0879) and an agency (branding.logoUrlDark). Mail apps that follow
 -- the reader's dark mode show it instead of the normal logo; everywhere else the normal logo sits on a white panel.
 
 -- The client account's email logos (https only): the normal one and the dark-mode one. Only app_service.
