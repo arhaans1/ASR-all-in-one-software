@@ -182,3 +182,10 @@ export async function openComposer(page: Page) {
   if (!(await box.isVisible())) await page.getByText("Write something…").click();
   await expect(box).toBeVisible();
 }
+
+/** Automation builder: picks the trigger in the "Choose a trigger" pane by its exact name. */
+export async function chooseTrigger(page: Page, label: string) {
+  await page.getByLabel("Trigger", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Choose a trigger" }).getByRole("menuitem", { name: label, exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Choose a trigger" })).toBeHidden();
+}

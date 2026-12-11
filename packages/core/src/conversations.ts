@@ -214,6 +214,8 @@ export async function listConversations(tx: UserTx, subAccountId: string, opts: 
       unreadCount: conversations.unreadCount,
       lastMessageAt: conversations.lastMessageAt,
       lastMessagePreview: conversations.lastMessagePreview,
+      /** The channel of the latest message that isn't a note (the inbox row's channel badge), or null. */
+      lastChannel: sql<string | null>`(select m.channel from ${messages} m where m.conversation_id = ${conversations.id} and m.sub_account_id = ${conversations.subAccountId} and m.channel <> 'note' order by m.created_at desc limit 1)`,
       assignedUserId: conversations.assignedUserId,
       assignedName: assigneeName,
       starred: conversations.starred,

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace, sentTo, tick, unique } from "./helpers";
+import { db, eventually, newWorkspace, sentTo, tick, unique, chooseTrigger } from "./helpers";
 
 test("trigger links: a tracked link in a broadcast is each contact's own; the click redirects, is counted and starts a workflow", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Links");
@@ -29,7 +29,7 @@ test("trigger links: a tracked link in a broadcast is each contact's own; the cl
   await page.getByRole("dialog").getByLabel("Name").fill("Hot leads");
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
-  await page.getByLabel("Trigger").selectOption({ label: "Clicked a trigger link" });
+  await chooseTrigger(page, "Clicked a trigger link");
   await page.getByLabel("Link", { exact: true }).selectOption({ label: "Book a call ({{trigger_link.book-a-call}})" });
   await page.getByRole("button", { name: "Add step" }).first().click();
   await page.getByRole("menuitem", { name: "Add tag" }).click();

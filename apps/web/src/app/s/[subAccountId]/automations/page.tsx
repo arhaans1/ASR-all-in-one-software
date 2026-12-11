@@ -1,4 +1,5 @@
 import { canManage, listWorkflows, TRIGGER_TYPES, WORKFLOW_RECIPES, type TriggerType } from "@asr/core";
+import { TONE, triggerMeta } from "./[workflowId]/step-catalog";
 import { Folder, Workflow } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -150,7 +151,9 @@ export default async function AutomationsPage({ params, searchParams }: { params
                         </span>
                       ) : null}
                     </td>
-                    <td className={`${table.td} text-muted`}>{TRIGGER_TYPES[(w.trigger as { type: TriggerType }).type] ?? "—"}</td>
+                    <td className={`${table.td} text-muted`}>
+                      <TriggerCell type={(w.trigger as { type: TriggerType }).type} />
+                    </td>
                     <td className={table.td}><Badge tone={tone}>{label}</Badge></td>
                     <td className={table.td}>{w.active}</td>
                     <td className={table.td}>{w.completed}</td>
@@ -180,5 +183,21 @@ export default async function AutomationsPage({ params, searchParams }: { params
         </div>
       )}
     </>
+  );
+}
+
+/** The trigger with its category icon; the full wording on hover. */
+function TriggerCell({ type }: { type: TriggerType }) {
+  const label = TRIGGER_TYPES[type];
+  if (!label) return <>—</>;
+  const m = triggerMeta(type);
+  const Icon = m.icon;
+  return (
+    <span className="inline-flex max-w-72 items-center gap-2" title={label}>
+      <span className={`flex size-6 shrink-0 items-center justify-center rounded-md ${TONE[m.tone]}`} aria-hidden>
+        <Icon className="size-3.5" />
+      </span>
+      <span className="truncate">{label.replace(/\s*\(.*\)\s*$/, "")}</span>
+    </span>
   );
 }

@@ -1,10 +1,10 @@
 import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
-import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
+import { ActionForm, SubmitButton } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
-import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
+import { Badge, Card, Field, formatDate, inputClass, PageHeader, SelectField, table } from "@/components/ui";
 import { asSuperAdmin, requireUser } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -172,7 +172,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <th className={table.th}>Agency</th>
               <th className={table.th}>Plan</th>
               <th className={table.th}>Client accounts</th>
-              <th className={table.th}>Team</th>
+              <th className={table.th} title="People on the agency's own team. Plan & usage also counts client account users and pending invitations.">Agency team</th>
               <th className={table.th} title="Built-in (Amazon SES) emails sent this month, against the plan's allowance">Emails this month</th>
               <th className={table.th}>Created</th>
               <th className={table.th}>
@@ -198,15 +198,29 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   <div className="text-xs text-muted">{a.slug}</div>
                 </td>
                 <td className={table.td}>
-                  <ActionForm action={setAgencyPlanAction.bind(null, a.id)} successMessage={`Plan updated for ${a.name}.`}>
-                    <AutoSubmitSelect name="plan" defaultValue={a.plan} aria-label={`Plan for ${a.name}`} className={`${inputClass} h-8 w-32 py-0`}>
-                      {PLAN_KEYS.map((k) => (
-                        <option key={k} value={k}>
-                          {PLANS[k].label}
-                        </option>
-                      ))}
-                    </AutoSubmitSelect>
-                  </ActionForm>
+                  {/* A plan change is deliberate: it opens a small dialog instead of changing on the first pick. */}
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <Badge tone={a.plan === "free" ? "neutral" : "brand"}>{planOf(a.plan).label}</Badge>
+                    <FormDialog
+                      trigger="Change"
+                      triggerVariant="ghost"
+                      triggerSize="sm"
+                      plusIcon={false}
+                      triggerLabel={`Change plan for ${a.name}`}
+                      title={`Change ${a.name}'s plan`}
+                      description="Limits change straight away. This doesn't touch the agency's billing: change or cancel its subscription separately."
+                      action={setAgencyPlanAction.bind(null, a.id)}
+                      submitLabel="Change plan"
+                    >
+                      <SelectField label="Plan" name="plan" defaultValue={a.plan}>
+                        {PLAN_KEYS.map((k) => (
+                          <option key={k} value={k}>
+                            {PLANS[k].label}
+                          </option>
+                        ))}
+                      </SelectField>
+                    </FormDialog>
+                  </div>
                 </td>
                 <td className={table.td}>
                   {owner ? (

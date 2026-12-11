@@ -1124,9 +1124,9 @@ export function describeStep(s: WorkflowStep): string {
     case "send_whatsapp_template":
       return `WhatsApp template: ${s.template || "(choose)"}`;
     case "add_tag":
-      return `Add tag “${s.tag}”`;
+      return s.tag ? `Add tag “${s.tag}”` : "Add tag";
     case "remove_tag":
-      return `Remove tag “${s.tag}”`;
+      return s.tag ? `Remove tag “${s.tag}”` : "Remove tag";
     case "create_opportunity":
       return `Create deal “${s.title}”`;
     case "wait_event": {

@@ -1,7 +1,7 @@
 "use client";
 
 import { FileUp, X } from "lucide-react";
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { cn } from "./cn";
 import { fileAccepted, formatBytes } from "./format";
 
@@ -16,6 +16,7 @@ export function FileDropzone({
   maxBytes,
   required,
   label = "Choose a file or drag it here",
+  inputLabel,
   hint,
   className,
   disabled,
@@ -25,6 +26,8 @@ export function FileDropzone({
   maxBytes?: number;
   required?: boolean;
   label?: string;
+  /** The file input's accessible name, when it should differ from the visible label. */
+  inputLabel?: string;
   hint?: string;
   className?: string;
   disabled?: boolean;
@@ -34,6 +37,18 @@ export function FileDropzone({
   const [file, setFile] = useState<{ name: string; size: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
+
+  // When the form is reset (e.g. after a successful upload), forget the chosen file too.
+  useEffect(() => {
+    const form = input.current?.form;
+    if (!form) return;
+    const onReset = () => {
+      setFile(null);
+      setError(null);
+    };
+    form.addEventListener("reset", onReset);
+    return () => form.removeEventListener("reset", onReset);
+  }, []);
 
   const take = (files: FileList | null) => {
     const f = files?.[0];
@@ -99,6 +114,7 @@ export function FileDropzone({
           type="file"
           name={name}
           accept={accept}
+          aria-label={inputLabel}
           required={required}
           disabled={disabled}
           onChange={(e) => take(e.currentTarget.files)}
