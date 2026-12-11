@@ -48,7 +48,7 @@ export default async function PlatformRevenuePage({ searchParams }: { searchPara
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="Agencies sold" value={num(r.agencies.new)} current={r.agencies.new} previous={r.agencies.previousNew} hint={`${num(r.agencies.total)} agencies in all`} />
+        <StatTile label="New agencies" value={num(r.agencies.new)} current={r.agencies.new} previous={r.agencies.previousNew} hint={`signed up in this period · ${num(t.firstPayments)} paid · ${num(r.agencies.total)} in all`} />
         <StatTile label="Billing revenue" value={money(t.gross)} current={t.gross} previous={r.previous.gross} hint={`${num(t.invoices)} ${t.invoices === 1 ? "invoice" : "invoices"}`} />
         <StatTile label="MRR now" value={money(p.mrr)} hint={`ARR ${money(p.arr)}`} />
         <StatTile label="GST collected" value={money(t.gst)} current={t.gst} previous={r.previous.gst} hint={`on ${money(t.taxable)} taxable value`} />

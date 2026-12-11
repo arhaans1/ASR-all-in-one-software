@@ -96,6 +96,11 @@ export function SellClientAccounts({
               ))}
             </SelectField>
             <SubmitButton variant="secondary">Save</SubmitButton>
+            {graceDays > 0 ? (
+              <p className="basis-full text-xs text-muted">
+                Your setting: client accounts keep working for {graceDays} {graceDays === 1 ? "day" : "days"} after a failed payment. New agencies start on &quot;Pause straight away&quot;.
+              </p>
+            ) : null}
           </ActionForm>
         ) : (
           <p className="text-sm text-muted">After a failed payment: {graceLabel(graceDays)}.</p>

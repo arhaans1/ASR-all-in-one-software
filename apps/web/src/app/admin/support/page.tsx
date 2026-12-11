@@ -90,7 +90,7 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
         </nav>
         <form method="get" action="/admin/support" className="flex flex-wrap items-center gap-2">
           {tab !== "open" ? <input type="hidden" name="status" value={tab} /> : null}
-          <Select name="assigned" defaultValue={assigned} aria-label="Assigned to">
+          <Select name="assigned" defaultValue={assigned} aria-label="Assigned to" className="w-auto min-w-36 max-w-52">
             <option value="">Anyone</option>
             <option value="me">Me</option>
             <option value="none">Nobody</option>
@@ -100,7 +100,7 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
               </option>
             ))}
           </Select>
-          <Input name="q" type="search" defaultValue={q} placeholder="Subject or #number" aria-label="Search tickets" className="w-56" />
+          <Input name="q" type="search" defaultValue={q} placeholder="Subject or #number" aria-label="Search tickets" className="w-full sm:w-56" />
           <button type="submit" className={buttonClass("secondary")}>
             Filter
           </button>
