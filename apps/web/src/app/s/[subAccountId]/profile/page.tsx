@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EmailLogoPreview } from "@/components/email-logo-preview";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
@@ -76,7 +77,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
               </div>
               <div className="flex flex-1 flex-col gap-3">
                 <p className="text-sm text-muted">
-                  Emails always show your logo on a white panel, so it stays visible in dark mode. Optionally add a version with light text: mail apps in dark mode (like Apple Mail) show it on the dark background instead.
+                  Optional: a version of your logo for dark backgrounds (light text). Mail apps in dark mode (like Apple Mail) show it instead of the automatic copy.
                 </p>
                 {canEdit ? (
                 <><ActionForm action={uploadDarkBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
@@ -92,6 +93,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
                 ) : null}
               </div>
             </div>
+            <EmailLogoPreview logoUrl={profile.logoUrl} logoUrlDark={profile.logoUrlDark} name={ctx.subAccount.name} />
         </CardBody>
       </Card>
       <Card>

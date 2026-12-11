@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const SUB = "11111111-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
-const kit: Record<string, unknown> = { logoUrl: "https://cdn.test/logo.png", logoUrlDark: null };
+process.env.NEXT_PUBLIC_SUPABASE_URL = "https://proj.supabase.co";
+const LOGO = "https://proj.supabase.co/storage/v1/object/public/branding/a/s/logo-1.png";
+const kit: Record<string, unknown> = { logoUrl: LOGO, logoUrlDark: null };
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
@@ -35,12 +37,19 @@ function setup() {
 
 describe("MCP email logo tools", () => {
   it("sets and removes the dark-mode logo, leaving the normal logo", async () => {
+    const badge = "https://crm.example.test/api/email/logo?p=branding%2Fa%2Fs%2Flogo-1.png&v=1";
     expect(await setup()("set_email_logo")({ sub_account_id: SUB, variant: "dark", url: "https://cdn.test/logo-dark.png" })).toEqual({
-      logoUrl: "https://cdn.test/logo.png",
+      logoUrl: LOGO,
       logoUrlDark: "https://cdn.test/logo-dark.png",
+      emailLogo: { lightMode: badge, gmailDarkMode: badge, appleMailDarkMode: "https://cdn.test/logo-dark.png" },
       settingsUrl: `https://crm.example.test/s/${SUB}/profile`,
     });
-    expect(await setup()("set_email_logo")({ sub_account_id: SUB, variant: "dark", url: null })).toMatchObject({ logoUrl: "https://cdn.test/logo.png", logoUrlDark: null });
+    // Without its own dark-mode logo, mail apps in dark mode get the automatic copy.
+    expect(await setup()("set_email_logo")({ sub_account_id: SUB, variant: "dark", url: null })).toMatchObject({
+      logoUrl: LOGO,
+      logoUrlDark: null,
+      emailLogo: { appleMailDarkMode: "https://crm.example.test/api/email/logo?p=branding%2Fa%2Fs%2Flogo-1.png&t=dark&v=1" },
+    });
     expect(calls).toEqual([[SUB, "dark", "https://cdn.test/logo-dark.png"], [SUB, "dark", null]]);
   });
 });

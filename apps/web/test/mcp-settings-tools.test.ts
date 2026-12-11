@@ -82,6 +82,7 @@ describe("MCP settings tools", () => {
       primaryColor: "#0f766e",
       logoUrl: null,
       logoUrlDark: null,
+      emailLogo: { lightMode: null, gmailDarkMode: null, appleMailDarkMode: null },
       metaBusinessId: "510878439923195",
       welcomeVideoUrl: null,
       metaInstructions: null,

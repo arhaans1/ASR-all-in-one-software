@@ -38,13 +38,15 @@ To take it off, click **Remove logo**.
 ### Logos in dark mode
 
 Phones and mail apps in dark mode show emails on a dark background, where a logo with dark text can disappear. So emails
-always show your logo on a small white rounded badge, part of the image itself, which keeps it readable in light and
-dark mode, Gmail included.
+show your logo on its own small rounded panel, part of the image itself: white behind a dark logo, dark grey behind a
+light (white) one. A logo that already has a solid background is shown as it is. This keeps it readable in light and
+dark mode, Gmail included. Under the logo, **How your logo looks in emails** shows it in light mode, Gmail's dark mode
+and Apple Mail's dark mode.
 
-If you have a version of your logo with light (white) text, add it under **Dark-mode logo**: choose the file and click
-**Upload dark-mode logo** ("Dark-mode logo updated."). Mail apps that support dark mode (Apple Mail, iPhone Mail,
-Outlook for Mac and some others) then show that version on the dark background instead of the panel; other mail apps
-keep showing the normal logo on the white panel. **Remove dark-mode logo** takes it off.
+Mail apps that support dark mode (Apple Mail, iPhone Mail, Outlook for Mac and some others) show a dark-mode version
+instead: by default a copy made automatically, with your logo's black and grey text turned white and its colours kept.
+If you have your own version with light text, add it under **Dark-mode logo**: choose the file and click **Upload
+dark-mode logo** ("Dark-mode logo updated."). **Remove dark-mode logo** goes back to the automatic copy.
 
 ## Brand kit
 
@@ -92,7 +94,7 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
 
 ## Use it from AI apps (MCP)
 
-- `get_brand_kit`: the business name, brand kit (colours, font, tagline, tone of voice, logo and dark-mode logo) and custom values. AI apps read this before writing pages or messages.
+- `get_brand_kit`: the business name, brand kit (colours, font, tagline, tone of voice, logo and dark-mode logo, and `emailLogo`: the logo pictures emails show in light and dark mode) and custom values. AI apps read this before writing pages or messages.
 - `set_email_logo`: set or remove the logo on emails (`variant` `light`, the default) or the dark-mode logo (`variant` `dark`), from an https image link (`upload_media` gives one); `null` removes it. Needs permission to change the account's settings.
 - `update_brand_kit`: change the brand kit. Only the fields given change. Needs permission to change the account's settings.
 - `update_client_account`: rename the account or change its time zone (or, for agency staff, its kind).

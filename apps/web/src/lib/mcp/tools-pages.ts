@@ -76,6 +76,7 @@ import {
   type PageContent,
   type StoredSection,
 } from "@asr/core";
+import { emailLogoPreview } from "@asr/core/email-footer";
 import { requireModuleAccess } from "./access";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -93,7 +94,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_brand_kit",
-    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, logo and optional dark-mode logo for emails) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
+    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, logo and optional dark-mode logo for emails, and emailLogo: the logo pictures emails show in light mode, Gmail's dark mode and mail apps that follow dark mode) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -107,6 +108,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         voice: kit.voice ?? null,
         logoUrl: kit.logoUrl ?? null,
         logoUrlDark: kit.logoUrlDark ?? null,
+        emailLogo: emailLogoPreview(kit.logoUrl, kit.logoUrlDark ?? null, ctx.origin),
         facts: kit.facts,
       };
     },
@@ -148,7 +150,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         await setSubAccountLogo(tx, a.scope, url, variant);
         const kit = await getAccountBrandKit(tx, a.scope.subAccountId);
-        return { logoUrl: kit.logoUrl, logoUrlDark: kit.logoUrlDark, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
+        return { logoUrl: kit.logoUrl, logoUrlDark: kit.logoUrlDark, emailLogo: emailLogoPreview(kit.logoUrl, kit.logoUrlDark, ctx.origin), settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
       });
     },
   );

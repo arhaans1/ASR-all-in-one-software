@@ -2,6 +2,7 @@ import { agencyAppDomain, DEFAULT_BRAND_COLOR, getMailboxChecker, listMenuLinks,
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { EmailLogoPreview } from "@/components/email-logo-preview";
 import { BrandColorField } from "@/components/brand-color-field";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
@@ -116,7 +117,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
               </div>
               <div className="flex flex-1 flex-col gap-3">
                 <p className="text-sm text-muted">
-                  Emails always show your logo on a white panel, so it stays visible in dark mode. Optionally add a version with light text: mail apps in dark mode (like Apple Mail) show it on the dark background instead.
+                  Optional: a version of your logo for dark backgrounds (light text). Mail apps in dark mode (like Apple Mail) show it in emails instead of the automatic copy.
                 </p>
                 <ActionForm action={uploadDarkLogoAction.bind(null, agencyId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
                   <input type="file" name="logo" aria-label="Dark-mode logo image" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
@@ -129,6 +130,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                 ) : null}
               </div>
             </div>
+            <EmailLogoPreview logoUrl={brand.logoUrl} logoUrlDark={brand.logoUrlDark} name={ctx.agency.name} />
           </CardBody>
         </Card>
 

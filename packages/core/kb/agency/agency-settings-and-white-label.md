@@ -54,11 +54,12 @@ To go back to no logo, click **Remove logo**.
 
 ### Dark-mode logo for emails
 
-Emails (sign-in emails and the app's own emails) show your logo on a small white rounded badge, part of the image
-itself, so a logo with dark text stays readable when the person's phone or mail app is in dark mode, Gmail included. If you also have a version with light (white) text, add it
-under **Dark-mode logo** and click **Upload dark-mode logo**. Mail apps that support dark mode then show that version on
-the dark background instead; the others keep the white panel. **Remove dark-mode logo** takes it off. The app's own
-screens keep using your normal logo.
+Emails (sign-in emails and the app's own emails) show your logo on its own small rounded panel, part of the image
+itself: white behind a dark logo, dark grey behind a light one. So it stays readable when the person's phone or mail app
+is in dark mode, Gmail included. Mail apps that support dark mode (like Apple Mail) show a dark-mode version instead: a
+copy made automatically (black text turned white), or your own if you add one under **Dark-mode logo** and click
+**Upload dark-mode logo**. **How your logo looks in emails** previews all three. The app's own screens keep using your
+normal logo.
 
 ## Run the app on your own address (custom app domain)
 
