@@ -181,7 +181,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             ) : null}
             {posts.length === 0 ? <p className="py-6 text-center text-sm text-muted">No posts yet.</p> : null}
             {posts.map((p) => (
-              <Card key={p.id} className={cn(p.pinned && "ring-1 ring-brand/30")}>
+              <Card key={p.id} data-post="" className={cn(p.pinned && "ring-1 ring-brand/30")}>
                 <CardBody className="space-y-3">
                   <div className="flex items-center gap-3">
                     <PersonAvatar name={p.authorName} team={p.authorIsTeam} brand="var(--brand)" />

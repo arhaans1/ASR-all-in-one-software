@@ -74,7 +74,7 @@ test("community: a live group with a team post and an event; a member posts, lik
 
   // Moderation: the member's post is removed and disappears for members.
   await page.goto(`/s/${subAccountId}/community/${communityId}?tab=feed`);
-  const theirs = main.locator("div.space-y-2").filter({ hasText: "Hi all, I'm Neha from Pune." });
+  const theirs = main.locator("[data-post]").filter({ hasText: "Hi all, I'm Neha from Pune." });
   page.once("dialog", (d) => void d.accept());
   await theirs.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("Hi all, I'm Neha from Pune.")).toHaveCount(0);
