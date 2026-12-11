@@ -1,6 +1,7 @@
-import { buildTrackingParts, LATIN_LETTERS, selfHostPageFonts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { buildTrackingParts, LATIN_LETTERS, pageImageVariants, selfHostPageFonts, speedUpHtml, FORMS_SCRIPT_TAG, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { getDatabase, withAnon } from "@asr/db";
 
-// Images in the project's public storage get resized copies through /api/thumb (docs/FUNNELS.md "Speed").
+// Images in the project's public storage get resized copies: their stored copies, else /api/thumb (docs/FUNNELS.md "Speed").
 const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/` : undefined;
 
 /**
@@ -18,18 +19,26 @@ export async function siteHtmlDocument(input: {
   clientDomain: boolean;
   notFound?: boolean;
   fields: TrackingValues;
+  /** The page's Library images with stored copies (looked up here when not given). */
+  images?: PageImages;
 }): Promise<string> {
   const { page, tracking } = input;
+  const images = input.images ?? (await loadPageImages(page.id));
   const html = page.content.html ?? "";
   // A page with pop-up forms keeps every basic Latin letter in its fonts: the pop-up's header (forms.js) uses them.
   const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id), fetch, usesFormsScript(html) ? LATIN_LETTERS : "");
-  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
+  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE, images }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.
   if (input.notFound || page.content.seo?.noindex) withCode = addToHead(withCode, '<meta name="robots" content="noindex">');
   const tracker = trackerScript(input.fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names });
   return injectTrackerIntoHtml(withCode, usesFormsScript(html) ? `${tracker}\n${FORMS_SCRIPT_TAG}` : tracker);
+}
+
+/** The stored copies of a published page's Library images (none when they can't be read: the page uses /api/thumb). */
+export function loadPageImages(pageId: string): Promise<PageImages> {
+  return withAnon(getDatabase(), (tx) => pageImageVariants(tx, pageId)).catch(() => ({}));
 }
 
 /** Puts a tag at the start of <head> (or of the document when it has none). */

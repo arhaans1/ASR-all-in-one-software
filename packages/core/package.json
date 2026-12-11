@@ -37,6 +37,7 @@
     "./site-redirects": "./src/site-redirects.ts",
     "./two-factor": "./src/two-factor.ts",
     "./thumbnails": "./src/thumbnails.ts",
+    "./image-variants-shared": "./src/image-variants-shared.ts",
     "./form-schema": "./src/form-schema.ts",
     "./form-theme": "./src/form-theme.ts",
     "./form-theme-look": "./src/form-theme-look.ts",

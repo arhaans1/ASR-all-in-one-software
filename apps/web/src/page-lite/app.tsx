@@ -15,13 +15,14 @@ export type LitePageData = {
   checkouts: Parameters<typeof PageRenderer>[0]["checkouts"];
   reviews: Parameters<typeof PageRenderer>[0]["reviews"];
   vsl: Parameters<typeof PageRenderer>[0]["vsl"];
+  images?: Parameters<typeof PageRenderer>[0]["images"];
 };
 
 export function LitePage({ data }: { data: LitePageData }) {
   // Page and form fonts come with the document, from this site (lib/page-lite-document.ts): no Google <link>s.
   return (
     <FormFontLinks.Provider value={false}>
-      <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} fontLinks={false} />
+      <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} images={data.images} fontLinks={false} />
     </FormFontLinks.Provider>
   );
 }

@@ -6,10 +6,12 @@ import {
   isRouteHost,
   isRouteSlug,
   pageAbRunning,
+  pageImageVariants,
   PUBLIC_PAGE_REVALIDATE,
   publishedPageTracking,
   resolveDomain,
   siteCacheTag,
+  type PageImages,
   type PublishedPage,
   type PublishedTracking,
 } from "@asr/core";
@@ -35,7 +37,7 @@ export function generateStaticParams() {
 
 type Found =
   | { kind: "app" }
-  | { kind: "page"; subAccountId: string; slug: string; page: PublishedPage; tracking: PublishedTracking | null; ab: boolean }
+  | { kind: "page"; subAccountId: string; slug: string; page: PublishedPage; tracking: PublishedTracking | null; ab: boolean; images: PageImages }
   | { kind: "moved"; subAccountId: string; to: string; permanent: boolean }
   | { kind: "missing"; subAccountId: string; notFound: { slug: string; page: PublishedPage; tracking: PublishedTracking | null } | null };
 
@@ -52,7 +54,7 @@ async function find(host: string, asked: string): Promise<Found> {
     const page = slug ? await getPublishedPage(tx, site.subAccountId, slug) : null;
     if (page && slug) {
       const html = !!page.content.html;
-      return { kind: "page", subAccountId: site.subAccountId, slug, page, tracking: html ? await publishedPageTracking(tx, page.id) : null, ab: await pageAbRunning(tx, page.id) };
+      return { kind: "page", subAccountId: site.subAccountId, slug, page, tracking: html ? await publishedPageTracking(tx, page.id) : null, ab: await pageAbRunning(tx, page.id), images: await pageImageVariants(tx, page.id) };
     }
     if (asked !== HOME_ROUTE_SLUG && slug) {
       const to = await pageSlugRedirect(tx, site.subAccountId, slug);
@@ -115,10 +117,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
   // picks their version (and remembers it) on every view after (lib/edge-routes.ts AB_COOKIE).
   const ab = found.ab ? abScript(path) : "";
   if (page.content.html) {
-    const doc = await siteHtmlDocument({ page, tracking: found.tracking, clientDomain: true, fields: {} });
+    const doc = await siteHtmlDocument({ page, tracking: found.tracking, clientDomain: true, fields: {}, images: found.images });
     return html(200, ab ? addToHead(doc, ab) : doc, timing(siteDocHeaders()));
   }
-  const built = await builtPage(host, found.subAccountId, found.slug, page);
+  const built = await builtPage(host, found.subAccountId, found.slug, page, found.images);
   if (built.status !== 200) throw new Error(`cached page ${found.slug} answered ${built.status}`);
   return html(200, ab ? addToHead(built.body, ab) : built.body, timing(built.headers));
 }
@@ -127,9 +129,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
  * A built (sections) page's HTML: light (rendered here with Preact, docs/FUNNELS.md "Speed"), or for a page with an
  * Order form section from its own cached copy (React, rendered once by /cdn/page).
  */
-async function builtPage(host: string, subAccountId: string, slug: string, page: PublishedPage) {
+async function builtPage(host: string, subAccountId: string, slug: string, page: PublishedPage, images?: PageImages) {
   if (isLightPage(page.content)) {
-    const body = await litePageDocument({ subAccountId, page, clientDomain: true, cached: true });
+    const body = await litePageDocument({ subAccountId, page, clientDomain: true, cached: true, images });
     return { status: 200, body, headers: LIGHT_HEADERS };
   }
   const res = await fetchCdn(`/cdn/page/${encodeURIComponent(host)}/${slug}`);

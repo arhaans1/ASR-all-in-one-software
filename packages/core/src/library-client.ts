@@ -45,6 +45,8 @@ export type LibraryFile = {
   archived: boolean;
   createdBy: string | null;
   createdAt: string;
+  /** Widths of an image's stored WebP copies for published pages (null: not made yet; empty: it has none). */
+  copies?: number[] | null;
 };
 
 export const LIBRARY_DOC_MIMES = {

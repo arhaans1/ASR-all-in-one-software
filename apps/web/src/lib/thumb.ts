@@ -1,3 +1,4 @@
+import { storedCopies, variantSrcset, type PageImages } from "@asr/core/image-variants-shared";
 import type { ThumbWidth } from "@asr/core/thumbnails";
 
 const STORAGE = `${(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "")}/storage/v1/object/public/`;
@@ -13,4 +14,10 @@ export function thumbSrcSet(url: string): string | undefined {
   if (!STORAGE.startsWith("http") || !url.startsWith(STORAGE) || url.includes("?") || !/\/(?:media|branding)\/[^#]+\.(?:jpe?g|png|webp|avif)$/i.test(url)) return undefined;
   const enc = encodeURIComponent(url);
   return ([640, 960, 1280, 1920] as const).map((w) => `/api/thumb?w=${w}&src=${enc} ${w}w`).join(", ");
+}
+
+/** A `srcset` of a Library image's stored WebP copies (lib/image-variants), when the page knows it has them. */
+export function storedSrcSet(url: string, images: PageImages | undefined): string | undefined {
+  const copies = storedCopies(url, STORAGE, images);
+  return copies ? variantSrcset(copies.path, copies.widths) : undefined;
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "media_assets" ADD COLUMN "variants" smallint[];--> statement-breakpoint
+CREATE INDEX "media_assets_variants_due_idx" ON "media_assets" USING btree ("created_at" DESC NULLS LAST) WHERE "media_assets"."variants" is null and "media_assets"."bucket" = 'media' and "media_assets"."mime" in ('image/png', 'image/jpeg', 'image/webp');

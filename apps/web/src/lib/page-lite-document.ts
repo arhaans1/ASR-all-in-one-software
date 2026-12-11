@@ -1,11 +1,12 @@
 import "server-only";
-import { buildTrackingParts, pageEventToken, publishedPageTracking, thankYouPixelEvent, usesFormsScript, type BrowserPixelEvent, type PublishedPage, type TrackingValues } from "@asr/core";
+import { buildTrackingParts, pageEventToken, publishedPageTracking, thankYouPixelEvent, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedPage, type TrackingValues } from "@asr/core";
 import { googleFontFamily, googleFontHref, pageFonts } from "@asr/core/fonts";
 import { LATIN_LETTERS, pageCharacters, selfHostedFonts } from "@asr/core/html-fonts";
 import { trackerCode } from "@asr/core/tracking";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { VslWatchClient } from "@/components/page/vsl-watch";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
+import { loadPageImages } from "@/lib/site-page-html";
 import type { LitePageData } from "@/page-lite/app";
 import { PAGE_LITE_CSS, PAGE_LITE_PRELOAD, PAGE_LITE_SCRIPT, renderLitePage } from "@/page-lite/generated";
 
@@ -46,16 +47,19 @@ export async function litePageDocument(input: {
   vsl?: VslWatchClient | null;
   appHost?: boolean;
   noindex?: boolean;
+  /** The page's Library images with stored copies (looked up here when not given). */
+  images?: PageImages;
 }): Promise<string> {
   const { subAccountId, page } = input;
   const content = page.content;
-  const [forms, calendars, reviews, tracking] = await Promise.all([
+  const [forms, calendars, reviews, tracking, images] = await Promise.all([
     loadPageForms(subAccountId, content),
     loadPageCalendars(subAccountId, content),
     loadPageReviews(subAccountId, content),
     loadTracking(subAccountId, page.id, content, input.thankYou ?? null, input.clientDomain),
+    input.images ?? loadPageImages(page.id),
   ]);
-  const data: LitePageData = { content, businessName: page.businessName, forms, calendars, checkouts: {}, reviews, vsl: input.vsl ?? null };
+  const data: LitePageData = { content, businessName: page.businessName, forms, calendars, checkouts: {}, reviews, vsl: input.vsl ?? null, images };
   const rendered = await renderLitePage(data);
 
   // Fonts: the page's own (docs/FUNNELS.md "Page fonts"), else the app's Geist (a serif page uses the device's serif).
