@@ -5,7 +5,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
 import { BrandColorField } from "@/components/brand-color-field";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Field, FileDropzone, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 import {
   checkAppDomainAction,
@@ -92,13 +92,14 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
               </div>
               <div className="flex flex-1 flex-col gap-3">
                 <ActionForm action={uploadLogoAction.bind(null, agencyId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <input
-                    type="file"
+                  <FileDropzone
                     name="logo"
-                    aria-label="Logo file"
                     accept="image/png,image/jpeg,image/webp"
+                    maxBytes={1024 * 1024}
                     required
-                    className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink"
+                    label="Choose your logo or drag it here"
+                    hint="PNG, JPG or WebP, up to 1 MB"
+                    className="min-w-0 flex-1 basis-64"
                   />
                   <SubmitButton>Upload</SubmitButton>
                 </ActionForm>
@@ -120,7 +121,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                   Optional: a version of your logo for dark backgrounds (light text). Mail apps in dark mode (like Apple Mail) show it in emails instead of the automatic copy.
                 </p>
                 <ActionForm action={uploadDarkLogoAction.bind(null, agencyId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <input type="file" name="logo" aria-label="Dark-mode logo image" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose the dark-mode logo or drag it here" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
                   <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
                 </ActionForm>
                 {brand.logoUrlDark ? (

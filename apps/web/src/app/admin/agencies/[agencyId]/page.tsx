@@ -57,7 +57,7 @@ export default async function AdminAgencyPage({ params }: { params: Promise<{ ag
               {subs.map((s) => (
                 <tr key={s.id} className={table.row}>
                   <td className={`${table.td} font-medium text-ink`}>{s.name}</td>
-                  <td className={table.td}>{s.kind === "internal" ? <Badge>Agency's own</Badge> : "Client"}</td>
+                  <td className={table.td}>{s.kind === "internal" ? <Badge tone="brand">Agency's own</Badge> : <Badge>Client</Badge>}</td>
                   <td className={`${table.td} text-muted`}>{formatDate(s.createdAt)}</td>
                   <td className={`${table.td} text-right`}>
                     {s.visiting ? (
