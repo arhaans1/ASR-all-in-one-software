@@ -84,7 +84,32 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
         </TabRow>
       </header>
       {children}
+      <footer className={`mx-auto flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-8 text-xs text-black/40 sm:px-5 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
+        <span>© {new Date().getFullYear()} {home.business_name}</span>
+        {home.legal ? <LegalLinks legal={home.legal} /> : null}
+      </footer>
     </div>
+  );
+}
+
+/**
+ * The business's own privacy policy and terms (brand kit), never the platform's: the portal belongs to the client.
+ * Nothing when the business hasn't added them (docs/COURSES.md "Portal branding").
+ */
+export function LegalLinks({ legal, className = "" }: { legal: { privacyUrl: string | null; termsUrl: string | null }; className?: string }) {
+  const links = [
+    legal.privacyUrl ? { href: legal.privacyUrl, label: "Privacy" } : null,
+    legal.termsUrl ? { href: legal.termsUrl, label: "Terms" } : null,
+  ].filter((l): l is { href: string; label: string } => !!l);
+  if (!links.length) return null;
+  return (
+    <p className={`flex items-center gap-3 text-xs text-black/45 ${className}`}>
+      {links.map((l) => (
+        <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer" className="hover:text-black hover:underline">
+          {l.label}
+        </a>
+      ))}
+    </p>
   );
 }
 

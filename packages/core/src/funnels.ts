@@ -1,7 +1,8 @@
 import { customValues, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, products, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
+import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus, stepsWithPlaceholders } from "./automations";
+import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { copyName } from "./duplicates";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { createForm, deleteForm, setFormStatus } from "./forms";
@@ -15,7 +16,7 @@ import {
   funnelSettingsSchema,
   isFunnelKind,
   parseFunnelSettings,
-  PLACEHOLDER,
+  PLACEHOLDER_LEAD,
   type FunnelSettings,
   type FunnelKind,
 } from "./funnel-settings";
@@ -546,14 +547,24 @@ export async function setFunnelChecklistItem(tx: UserTx, subAccountId: string, f
   }
 }
 
-/** Where placeholder copy ([EDIT]) is still left in the funnel's automations. */
-export async function funnelPlaceholders(tx: UserTx, subAccountId: string, workflowIds: string[]) {
+/**
+ * Where placeholder copy ("[EDIT]" markers, the templates' [bracket placeholders]) is still left: the funnel's pages
+ * (what visitors would see once it's live) and its automations (those messages are skipped, never sent).
+ */
+export async function funnelPlaceholders(tx: UserTx, subAccountId: string, workflowIds: string[], pageSteps: { name: string; pageId: string | null }[] = []) {
   const left: string[] = [];
+  const pageIds = pageSteps.flatMap((s) => (s.pageId ? [s.pageId] : []));
+  const rows = pageIds.length ? await tx.select({ id: pages.id, content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, pageIds))) : [];
+  for (const s of pageSteps) {
+    const row = rows.find((r) => r.id === s.pageId);
+    const marks = row ? findPlaceholders(row.content) : [];
+    if (marks.length) left.push(`Page “${s.name}”: ${listPlaceholders(marks)}`);
+  }
   for (const id of workflowIds) {
     const wf = await getWorkflow(tx, subAccountId, id);
     if (!wf) continue;
-    const n = JSON.stringify(wf.steps).split(PLACEHOLDER).length - 1;
-    if (n > 0) left.push(`${wf.name} (${n} ${n === 1 ? "message" : "messages"})`);
+    const n = stepsWithPlaceholders(wf.steps).length;
+    if (n > 0) left.push(`Automation “${wf.name}”: ${n} ${n === 1 ? "step" : "steps"}`);
   }
   return left;
 }
@@ -593,12 +604,12 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
     }
     if (f.settings.room !== "in_app" && f.type.includes("webinar") && !f.settings.joinLink) throw new UserFacingError(`Add the ${f.settings.room === "zoom" ? "Zoom" : "Google Meet"} link first (funnel settings).`);
     if (!opts.allowPlaceholders) {
-      const left = await funnelPlaceholders(tx, subAccountId, f.assets.workflowIds ?? []);
-      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. They are skipped (not sent) until you edit them. Edit them, or confirm you want to publish anyway.`);
+      const left = await funnelPlaceholders(tx, subAccountId, f.assets.workflowIds ?? [], f.steps.map((s) => ({ name: s.name, pageId: s.pageId })));
+      if (left.length) throw new UserFacingError(`${PLACEHOLDER_LEAD} ${left.join("; ")}.`);
     }
     for (const s of f.steps) if (s.pageId) await publishPage(tx, subAccountId, s.pageId);
     for (const id of f.assets.formIds ?? []) await setFormStatus(tx, subAccountId, id, "active");
-    for (const id of f.assets.workflowIds ?? []) await setWorkflowStatus(tx, subAccountId, id, "active");
+    for (const id of f.assets.workflowIds ?? []) await setWorkflowStatus(tx, subAccountId, id, "active", { allowPlaceholders: opts.allowPlaceholders });
     // The funnel's own product goes on sale with it.
     if (f.assets.productId) await tx.update(products).set({ status: "active" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId)));
     if (f.assets.webinarId) await tx.update(webinars).set({ status: "published" }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));

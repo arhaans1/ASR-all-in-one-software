@@ -94,7 +94,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_brand_kit",
-    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, logo and optional dark-mode logo for emails, and emailLogo: the logo pictures emails show in light mode, Gmail's dark mode and mail apps that follow dark mode) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
+    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, its own privacy policy and terms links (privacyUrl, termsUrl: shown in the student portal), logo and optional dark-mode logo for emails, and emailLogo: the logo pictures emails show in light mode, Gmail's dark mode and mail apps that follow dark mode) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -109,6 +109,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         logoUrl: kit.logoUrl ?? null,
         logoUrlDark: kit.logoUrlDark ?? null,
         emailLogo: emailLogoPreview(kit.logoUrl, kit.logoUrlDark ?? null, ctx.origin),
+        privacyUrl: kit.privacyUrl ?? null,
+        termsUrl: kit.termsUrl ?? null,
         facts: kit.facts,
       };
     },
@@ -117,15 +119,17 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_brand_kit",
-    "Change the client account's brand kit (Settings → Brand kit). Only the fields given change. colors: up to 8 '#rrggbb', the main colour first (replaces the list). Needs permission to change the account's settings.",
+    "Change the client account's brand kit (Settings → Brand kit). Only the fields given change. colors: up to 8 '#rrggbb', the main colour first (replaces the list). privacy_url / terms_url: the business's own https links, shown at the bottom of its student portal and sign-in page (null removes). Needs permission to change the account's settings.",
     {
       ...subArg,
       colors: z.array(z.string()).max(8).optional(),
       font: z.enum(["sans", "serif"]).optional(),
       tagline: z.string().max(200).nullable().optional(),
       voice: z.string().max(1000).nullable().optional(),
+      privacy_url: z.string().max(500).nullable().optional(),
+      terms_url: z.string().max(500).nullable().optional(),
     },
-    async ({ sub_account_id, colors, font, tagline, voice }) => {
+    async ({ sub_account_id, colors, font, tagline, voice, privacy_url, terms_url }) => {
       const a = await ctx.account(sub_account_id);
       return ctx.as(async (tx) => {
         const cur = await getAccountBrandKit(tx, a.scope.subAccountId);
@@ -134,9 +138,11 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           font: font ?? cur.font,
           tagline: tagline === undefined ? cur.tagline : tagline,
           voice: voice === undefined ? cur.voice : voice,
+          ...(privacy_url !== undefined ? { privacyUrl: privacy_url } : {}),
+          ...(terms_url !== undefined ? { termsUrl: terms_url } : {}),
         });
         const kit = await getAccountBrandKit(tx, a.scope.subAccountId);
-        return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
+        return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, privacyUrl: kit.privacyUrl, termsUrl: kit.termsUrl, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
       });
     },
   );
@@ -733,7 +739,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "publish_funnel",
-    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while messages still have placeholder copy marked [EDIT] unless allow_placeholders (messages still marked [EDIT] are skipped, never sent, until edited), or while a webinar funnel has no future date or room link. Returns warning when the funnel's checkout uses a payment gateway that isn't connected (payments fail until it is). published: false takes it offline (pages unpublished, forms and automations paused).",
+    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while its pages or automation messages still have placeholder text ([EDIT] or the templates' [bracket placeholders]; the error lists each page and automation) unless allow_placeholders (ask the user first: pages would show it to visitors; messages with it are skipped, never sent), or while a webinar funnel has no future date or room link. Returns warning when the funnel's checkout uses a payment gateway that isn't connected (payments fail until it is). published: false takes it offline (pages unpublished, forms and automations paused).",
     { ...subArg, funnel_id: z.uuid(), published: z.boolean().default(true), allow_placeholders: z.boolean().optional() },
     async ({ sub_account_id, funnel_id, published, allow_placeholders }) => {
       const a = await ctx.account(sub_account_id);

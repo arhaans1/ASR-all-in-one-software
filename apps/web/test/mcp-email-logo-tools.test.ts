@@ -6,7 +6,8 @@ const SUB = "11111111-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://proj.supabase.co";
 const LOGO = "https://proj.supabase.co/storage/v1/object/public/branding/a/s/logo-1.png";
-const kit: Record<string, unknown> = { logoUrl: LOGO, logoUrlDark: null };
+const kit: Record<string, unknown> = { logoUrl: LOGO, logoUrlDark: null, colors: [], font: "sans", tagline: null, voice: null, privacyUrl: null, termsUrl: null };
+const saved: unknown[] = [];
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
@@ -17,6 +18,10 @@ vi.mock("@asr/core", async (importOriginal) => {
       return null;
     },
     getAccountBrandKit: async () => ({ ...kit }),
+    saveBrandKit: async (_tx: unknown, _scope: unknown, input: Record<string, unknown>) => {
+      saved.push(input);
+      for (const k of ["privacyUrl", "termsUrl"]) if (input[k] !== undefined) kit[k] = input[k];
+    },
   };
 });
 
@@ -51,5 +56,14 @@ describe("MCP email logo tools", () => {
       emailLogo: { appleMailDarkMode: "https://crm.example.test/api/email/logo?p=branding%2Fa%2Fs%2Flogo-1.png&t=dark&v=1" },
     });
     expect(calls).toEqual([[SUB, "dark", "https://cdn.test/logo-dark.png"], [SUB, "dark", null]]);
+  });
+
+  it("update_brand_kit sets the portal's privacy and terms links, leaving out what isn't given", async () => {
+    expect(await setup()("update_brand_kit")({ sub_account_id: SUB, privacy_url: "https://smile.example/privacy" })).toMatchObject({
+      privacyUrl: "https://smile.example/privacy",
+      termsUrl: null,
+    });
+    expect(saved.at(-1)).toMatchObject({ privacyUrl: "https://smile.example/privacy" });
+    expect(saved.at(-1)).not.toHaveProperty("termsUrl");
   });
 });
