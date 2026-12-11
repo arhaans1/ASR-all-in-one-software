@@ -225,6 +225,14 @@ describe("MCP Library tools", () => {
     // The client's onboarding person has no Docs: no docs or sheets, and they don't count as Unfiled.
     expect((await setup(u.portal)("list_library")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" })).docsAndSheets).toEqual([]);
     expect((await setup(u.portal)("list_library")({ sub_account_id: sub })).unfiledFiles).toBe(unfiledOwner - 1);
+    // search: every folder; docs and sheets only for people with Docs.
+    const found = await owner("list_library")({ sub_account_id: sub, search: "sales PAGE" });
+    expect(found.docsAndSheets.map((n: { title: string; folder: string }) => `${n.title}:${n.folder}`)).toEqual(["Sales page:05 Strategy and Copy/Copy docs"]);
+    expect(found.url).toBe(`https://crm.example.test/s/${sub}/media?q=sales%20PAGE`);
+    expect((await setup(u.portal)("list_library")({ sub_account_id: sub, search: "sales page" })).docsAndSheets).toEqual([]);
+    // Files match by name in any folder ("_" is a plain character, not a wildcard).
+    expect((await setup(u.portal)("list_library")({ sub_account_id: sub, search: "PLAN." })).files.map((f: { name: string; folder: string }) => `${f.name}:${f.folder}`)).toEqual(["Plan.pdf:05 Strategy and Copy/Briefs"]);
+    expect((await owner("list_library")({ sub_account_id: sub, search: "Pla_" })).files).toEqual([]);
 
     // A folder holding a live doc can't be deleted; binned, it shows under archived and the folder can go.
     await expect(owner("delete_library_folder")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" })).rejects.toThrow("Empty the folder first");

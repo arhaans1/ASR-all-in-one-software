@@ -80,4 +80,23 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
   await page.getByRole("button", { name: "Delete forever" }).click();
   await expect(page.getByText("Doc deleted forever")).toBeVisible();
   expect(await db`select id from docs where id = ${docId}`).toHaveLength(0);
+
+  // New file → Import a spreadsheet: the imported sheet lands in the open folder.
+  await page.goto(`/s/${sub}/media?f=${folder!.id}`);
+  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("menuitem", { name: "Import a spreadsheet…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Excel or CSV file (.xlsx, .csv)").setInputFiles({ name: "Leads.csv", mimeType: "text/csv", buffer: Buffer.from("Name,City\nAsha,Pune\n") });
+  await dialog.getByRole("button", { name: "Import" }).click();
+  await page.waitForURL(new RegExp(`/s/${sub}/sheets/[0-9a-f-]{36}`));
+  const imported = page.url().split("/").pop()!.split("?")[0]!;
+  expect((await db`select folder_id, title from sheets where id = ${imported}`)[0]).toMatchObject({ folder_id: folder!.id, title: "Leads" });
+
+  // Search finds files in any folder by name, and docs and sheets by their title or text.
+  await page.goto(`/s/${sub}/media?q=Asha`);
+  const results = page.getByRole("region", { name: "Search results" });
+  await expect(results.getByRole("link", { name: "Leads", exact: true })).toBeVisible();
+  await expect(results.getByText("1 result")).toBeVisible();
+  await results.getByRole("button", { name: "Clear search" }).click();
+  await expect(page).not.toHaveURL(/q=/);
 });

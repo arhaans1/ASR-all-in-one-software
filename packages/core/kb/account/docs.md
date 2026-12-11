@@ -9,8 +9,9 @@ Docs is a simple document editor inside the client account (spreadsheets are in 
 Google Docs or Word, import Word files and Google Docs, comment and mention teammates, and download as Word or PDF. AI
 apps connected to the account can create and update docs too.
 
-Open it from **Docs** in the left menu of a client account. The list shows **All docs** with their **Title** and
-**Last edited** time, a **Search docs** box, and the **Bin**.
+Docs live in the account's [Library](/help/library), in folders next to your other files. Open **Library** in the left
+menu, go to a folder and click **New file** → **Document** to start one. **Search the Library** finds docs by their
+title or text, in any folder. (Old links to the Docs list open the Library; links to a doc still open the doc.)
 
 ## Who can use it
 
@@ -89,7 +90,7 @@ Things to know:
 
 ## Import Word files and Google Docs
 
-1. On the Docs list, click **Import**.
+1. In a Library folder, click **New file** → **Import a document…**. The doc goes into that folder.
 2. Choose one of:
    - a Word file (.docx, up to 10 MB),
    - **Or a Google Docs link**: paste a link to a Google Doc shared as "Anyone with the link",
@@ -120,9 +121,9 @@ Markdown export is available to AI apps through the MCP connector (`export_doc`)
 ## Bin and deleting
 
 - On a doc, **Move to bin** (needs "Delete docs"). "You can restore it from the bin."
-- Open **Bin** on the Docs list to see binned docs. A binned doc is read-only ("This doc is in the bin. Restore it to
+- Binned docs show under **Archived** in the Library (top right). A binned doc is read-only ("This doc is in the bin. Restore it to
   edit it again.").
-- **Restore** brings it back. **Delete forever** removes the doc, its version history, its images and any kept Word file. This
+- From its menu there, **Restore** brings it back. **Delete forever** removes the doc, its version history, its images and any kept Word file. This
   can't be undone, and the doc must be in the bin first.
 
 ## How it connects

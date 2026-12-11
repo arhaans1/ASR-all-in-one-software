@@ -58,10 +58,10 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 | Onboarding | `/s/<id>/dashboard/onboarding` | Client onboarding or Projects module |
 | Project overview | `/s/<id>/dashboard/project` | Client onboarding or Projects module |
 | Library | `/s/<id>/dashboard/library` | Library access (§4) |
-| Docs | `/s/<id>/dashboard/docs` | Library access (§4); the Library's native docs (§5) |
 
 - Sidebar: "Client onboarding" and "Projects" are no longer listed (the modules and permissions stay: they decide
-  who sees the tabs, and RLS still uses `onboarding` / `projects`). The sidebar item is now "Library".
+  who sees the tabs, and RLS still uses `onboarding` / `projects`). The sidebar item is now "Library". There's no Docs
+  tab or sidebar item: docs and sheets are Library files (docs/SHEETS.md "In the Library").
 - Redirects: `/onboarding` and `/onboarding/intake` → Onboarding tab; `/projects` → Project overview;
   `/projects/<id>` → Project overview for that project (`?tab=intake` → the team's intake view);
   `/dashboard/space` → Library. MCP links and emails point at the new addresses.
@@ -107,7 +107,7 @@ other Space address redirect to it. `/s/<id>/media` stays the page's address (pi
 Google Drive style. **Top tabs** are the top-level folders. Clicking a tab shows its inner folders as a **tree in a
 left sidebar** (any depth). On the right: the current folder's sub-folders, files and docs, with a **grid / list
 toggle**, breadcrumbs, multi-file drag-and-drop upload, "New folder", "New file" (Document or Sheet: the native doc
-or sheet, made in the folder; docs/SHEETS.md "In the Library"), and per item: preview (docs and sheets open in their
+or sheet, made in the folder, or an imported one; docs/SHEETS.md "In the Library"), a search box across every folder, and per item: preview (docs and sheets open in their
 editor), download, rename, move, delete (archive; an Archived view brings things back, binned docs and sheets
 included). The Dashboard frame and the full page render the same `LibraryBrowser` component.
 
