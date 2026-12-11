@@ -1,5 +1,5 @@
 import { pageSlugRedirect, publishedPageKind, publishedPageLight, resolveDomain } from "@asr/core/domains";
-import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parseSiteRoute, type SiteRoute } from "@asr/core/public-cache";
+import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parsePageRoute, parseSiteRoute, type PageRoute, type SiteRoute } from "@asr/core/public-cache";
 import { PAGE_VISIT_COOKIE, PAGE_VISIT_MAX_AGE, TRACKING_HEADER } from "@asr/core/tracking";
 import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
 import { getDatabase, withAnon } from "@asr/db";
@@ -78,73 +78,75 @@ function cachedRewrite(request: NextRequest, pathname: string, visit: PageVisit)
   return res;
 }
 
-// Small per-instance cache so busy pages don't hit the database on every request.
-const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();
-async function lookupDomain(host: string) {
-  const hit = domainCache.get(host);
+/**
+ * A per-instance memo of a database lookup, for `ms`, so busy pages don't hit the database on every request. A lookup that
+ * fails (the database busy or unreachable) answers `fallback` and isn't remembered: the next visit asks again, instead of
+ * every visit on this instance getting the fallback (a 404, say) for the memo's whole lifetime.
+ */
+async function remembered<T>(cache: Map<string, { value: T; expires: number }>, key: string, ms: number, max: number, fallback: T, lookup: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await withAnon(getDatabase(), (tx) => resolveDomain(tx, host)).catch(() => null);
-  if (domainCache.size > 1000) domainCache.clear();
-  domainCache.set(host, { value, expires: Date.now() + 60_000 });
+  let value: T;
+  try {
+    value = await lookup();
+  } catch {
+    return fallback;
+  }
+  if (cache.size > max) cache.clear();
+  cache.set(key, { value, expires: Date.now() + ms });
   return value;
 }
+
+const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();
+const lookupDomain = (host: string) => remembered(domainCache, host, 60_000, 1000, null, () => withAnon(getDatabase(), (tx) => resolveDomain(tx, host)));
 
 // Website pages (whole HTML documents) are served raw from /site/…; the rest render from sections.
 // Cached briefly: a page that just went live may render once through /p, which frames it.
 const kindCache = new Map<string, { value: "html" | "sections" | null; expires: number }>();
-async function pageKind(subAccountId: string, slug: string) {
-  const key = `${subAccountId}/${slug}`;
-  const hit = kindCache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await withAnon(getDatabase(), (tx) => publishedPageKind(tx, subAccountId, slug)).catch(() => null);
-  if (kindCache.size > 5000) kindCache.clear();
-  kindCache.set(key, { value, expires: Date.now() + 30_000 });
-  return value;
-}
-// Whether a page built from sections renders light (lib/page-lite-document.ts), for its /p/<account>/<slug> address.
+const pageKind = (subAccountId: string, slug: string) =>
+  remembered(kindCache, `${subAccountId}/${slug}`, 30_000, 5000, null, () => withAnon(getDatabase(), (tx) => publishedPageKind(tx, subAccountId, slug)));
+
+// What lives at a page's /p/<account>/<slug> address (its kind, and whether it renders light: lib/page-lite-document.ts).
+// From an edge-cached answer (/api/page-route), as for clients' domains: a burst of visitors starts many fresh proxy
+// instances, and when each asked the database itself they used up its connections (the pooler's limit is 200 clients).
+// The database is the fallback when that answer can't be had.
+const pageRouteCache = new Map<string, { value: PageRoute; expires: number }>();
 const lightCache = new Map<string, { value: boolean; expires: number }>();
-async function pageLight(subAccountId: string, slug: string) {
+async function pageRoute(subAccountId: string, slug: string): Promise<PageRoute> {
   const key = `${subAccountId}/${slug}`;
-  const hit = lightCache.get(key);
+  const hit = pageRouteCache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await withAnon(getDatabase(), (tx) => publishedPageLight(tx, subAccountId, slug)).catch(() => false);
-  if (lightCache.size > 5000) lightCache.clear();
-  lightCache.set(key, { value, expires: Date.now() + 30_000 });
-  return value;
+  const origin = (process.env.APP_URL ?? "").replace(/\/+$/, "");
+  const value = /^https?:\/\//.test(origin)
+    ? await fetch(`${origin}/api/page-route/${subAccountId}/${slug}`, { signal: AbortSignal.timeout(2500), headers: { accept: "application/json" } })
+        .then(async (res) => (res.ok || res.status === 404 ? parsePageRoute(await res.json()) : null))
+        .catch(() => null)
+    : null;
+  if (value) {
+    if (pageRouteCache.size > 5000) pageRouteCache.clear();
+    pageRouteCache.set(key, { value, expires: Date.now() + 30_000 });
+    return value;
+  }
+  const kind = await pageKind(subAccountId, slug);
+  const light = kind === "sections" && (await remembered(lightCache, key, 30_000, 5000, false, () => withAnon(getDatabase(), (tx) => publishedPageLight(tx, subAccountId, slug))));
+  return { kind, light };
 }
+
 // Old web addresses of pages (renamed in the funnel editor or the page settings) answer with a 308
 // to the page's current address. Looked up only when nothing is live at the address.
 const movedCache = new Map<string, { value: string | null; expires: number }>();
-async function movedTo(subAccountId: string, slug: string) {
-  const key = `${subAccountId}/${slug}`;
-  const hit = movedCache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await withAnon(getDatabase(), (tx) => pageSlugRedirect(tx, subAccountId, slug)).catch(() => null);
-  if (movedCache.size > 5000) movedCache.clear();
-  movedCache.set(key, { value, expires: Date.now() + 30_000 });
-  return value;
-}
+const movedTo = (subAccountId: string, slug: string) =>
+  remembered(movedCache, `${subAccountId}/${slug}`, 30_000, 5000, null, () => withAnon(getDatabase(), (tx) => pageSlugRedirect(tx, subAccountId, slug)));
+
 // The domain's own redirects (Pages → Domains → Redirects), looked up only when no page is live at the address.
 const redirectCache = new Map<string, { value: Awaited<ReturnType<typeof domainRedirect>>; expires: number }>();
-async function domainRedirectFor(host: string, path: string) {
-  const key = `${host}${path}`;
-  const hit = redirectCache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await withAnon(getDatabase(), (tx) => domainRedirect(tx, host, path)).catch(() => null);
-  if (redirectCache.size > 5000) redirectCache.clear();
-  redirectCache.set(key, { value, expires: Date.now() + 30_000 });
-  return value;
-}
+const domainRedirectFor = (host: string, path: string) =>
+  remembered(redirectCache, `${host}${path}`, 30_000, 5000, null, () => withAnon(getDatabase(), (tx) => domainRedirect(tx, host, path)));
+
 // The domain's 404 page and favicon (Domains → Redirects & SEO), looked up only for addresses with nothing on them.
 const settingsCache = new Map<string, { value: Awaited<ReturnType<typeof domainSettings>>; expires: number }>();
-async function domainSettingsFor(host: string) {
-  const hit = settingsCache.get(host);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await withAnon(getDatabase(), (tx) => domainSettings(tx, host)).catch(() => null);
-  if (settingsCache.size > 1000) settingsCache.clear();
-  settingsCache.set(host, { value, expires: Date.now() + 30_000 });
-  return value;
-}
+const domainSettingsFor = (host: string) => remembered(settingsCache, host, 30_000, 1000, null, () => withAnon(getDatabase(), (tx) => domainSettings(tx, host)));
+
 /** A 308 to `pathname`, keeping the query string (UTMs, fbclid). */
 function moved(request: NextRequest, pathname: string) {
   const url = request.nextUrl.clone();
@@ -167,7 +169,7 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/site-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
     const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
     const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);
@@ -238,7 +240,8 @@ export async function proxy(request: NextRequest) {
   const p = request.nextUrl.pathname;
   const pagePath = PAGE_PATH.exec(p);
   if (pagePath) {
-    const kind = await pageKind(pagePath[1]!, pagePath[2]!);
+    const plainLoad = (request.method === "GET" || request.method === "HEAD") && !request.headers.has("rsc") && !request.headers.has("next-action");
+    const { kind, light: lightPage } = await pageRoute(pagePath[1]!, pagePath[2]!);
     if (kind === "html") {
       const url = request.nextUrl.clone();
       url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
@@ -246,8 +249,7 @@ export async function proxy(request: NextRequest) {
       return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
     }
     // A light section page (plain page loads only: the app's own navigations and server actions stay with /p).
-    const plainLoad = (request.method === "GET" || request.method === "HEAD") && !request.headers.has("rsc") && !request.headers.has("next-action");
-    const light = kind === "sections" && plainLoad && process.env.PAGE_LITE !== "off" && (await pageLight(pagePath[1]!, pagePath[2]!));
+    const light = kind === "sections" && plainLoad && process.env.PAGE_LITE !== "off" && lightPage;
     // The edge-cached copy for a plain visit (docs/FUNNELS.md "Speed"), as on clients' domains: accounts without their own
     // domain share these addresses. Per visit: split-test visitors, thank-you pages and watch links (and website pages,
     // whose sandbox can't read the visit's cookie).
@@ -274,7 +276,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p === "/api/font" || p === "/api/font/css" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/page-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p === "/api/font" || p === "/api/font/css" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   // Signed preview links (docs/FUNNELS.md "Preview links"): no sign-in; the page checks the link itself.
   if (/^\/preview\/[0-9a-f-]{36}\/[0-9a-f-]{36}(\/html)?$/i.test(p) && request.nextUrl.searchParams.has("pt")) return NextResponse.next();
   // Where the visit was going, for pages that send people on (the sign-in code page keeps it as `next`). Always set here,

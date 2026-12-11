@@ -1,0 +1,38 @@
+name: Live load
+
+# A short, modest burst of simultaneous visits to live TEST pages (never client pages): scripts/perf/live-load.mjs.
+# Phases: every page once at the same moment, 300 cached visits at once, 200 visitors for 20 s, then visitors on pages
+# rendered per visit, stepping 10 → 100 and stopping early on errors. Runs on demand only. Reads public pages; no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "https://<app>/p/<test account id>"
+        required: true
+      cached:
+        description: "Space-separated slugs of section pages (edge-cached)"
+        required: true
+      uncached:
+        description: "Space-separated slugs of website (HTML) pages (rendered per visit on /p/ addresses)"
+        required: false
+      phases:
+        description: "first,burst,sustain,uncached or purge"
+        required: false
+        default: "first,burst,sustain,uncached"
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE: ${{ github.event.inputs.base }}
+      CACHED: ${{ github.event.inputs.cached }}
+      UNCACHED: ${{ github.event.inputs.uncached }}
+      PHASES: ${{ github.event.inputs.phases }}
+      MAX_CONC: "300"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/perf/live-load.mjs

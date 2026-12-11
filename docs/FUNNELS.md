@@ -987,6 +987,11 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   visitors, thank-you pages, watch links, the app's own navigations and server actions, and website (HTML) pages, whose
   sandbox can't read the visit's cookie on the app's addresses. They're purged with the account (`site:<account>`) and
   warmed with it, for accounts without an active domain (`app.public_warm_app_pages`, migration 0849, given `APP_URL`).
+  The proxy learns what lives at the address (a website page or sections, and whether it renders light) from
+  `/api/page-route/<account>/<slug>`, an edge-cached answer tagged `site:<account>`, as `/api/site-route` does for domains,
+  and keeps it 30 seconds per instance. A burst of visitors starts many fresh proxy instances: when each asked the
+  database itself, 300 visits at once used up the pooler's 200 client connections (live burst test, 11 Dec 2026). The
+  database is the fallback when that answer can't be had, and a lookup that fails is never remembered.
 - **Still through the proxy** (each rule is listed in `NEEDS_PROXY`): visitors in an A/B test (cookie `_asr_ab`), a
   thank-you page after paying (`?asr_ty=`), a paid video's watch link (`?v=`), Next's own navigation requests, form
   posts (`next-action`), anyone signed in to the app, every other path (`/f/…`, `/pay/…`, `/robots.txt`…) and slugs that

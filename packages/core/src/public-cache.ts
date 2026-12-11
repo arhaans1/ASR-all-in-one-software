@@ -45,6 +45,19 @@ export function parseSiteRoute(value: unknown): SiteRoute | null {
 }
 
 /**
+ * What the proxy needs to send a visit to a page's /p/<account>/<slug> address, from /api/page-route/<account>/<slug> (an
+ * edge-cached answer, like /api/site-route for domains). `kind` null: nothing is live there.
+ */
+export type PageRoute = { kind: "html" | "sections" | null; light: boolean };
+
+export function parsePageRoute(value: unknown): PageRoute | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const kind = v.kind === "html" || v.kind === "sections" ? v.kind : null;
+  return { kind, light: kind === "sections" && v.light === true };
+}
+
+/**
  * Query parameters the server reads on a page (everything else, like utm_* and fbclid, is read by the page itself and the
  * tracker's cookie): a thank-you page after paying (asr_ty) and a paid video's watch link (v). Visits with one of them are
  * rendered for that visitor.
