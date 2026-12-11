@@ -424,16 +424,18 @@ function AddStep({ subAccountId, funnelId, steps, pages }: { subAccountId: strin
   const [copyPageId, setCopyPageId] = useState(pages[0]?.id ?? "");
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
-  const [after, setAfter] = useState(steps.at(-1)?.id ?? "");
+  // "" = at the end (the default): the server appends after the funnel's last step as it is then, so a list that's a
+  // refresh behind (adding steps back to back) can't put the new one in the wrong place.
+  const [after, setAfter] = useState("");
   const { busy, run } = useRun();
   // Steps and pages change after the dialog was first shown (router.refresh): fall back to what's there now.
-  const afterStepId = steps.some((s) => s.id === after) ? after : (steps.at(-1)?.id ?? null);
+  const afterStepId = after && steps.some((s) => s.id === after) ? after : null;
   const copyId = pages.some((p) => p.id === copyPageId) ? copyPageId : (pages[0]?.id ?? "");
   const openDialog = () => {
     const t: FunnelPageType = steps.length ? "thank_you" : "optin";
     setPageType(t);
     setName(FUNNEL_PAGE_TYPES[t].label);
-    setAfter(steps.at(-1)?.id ?? "");
+    setAfter("");
     setOpen(true);
   };
   const submit = () =>
@@ -525,7 +527,7 @@ function AddStep({ subAccountId, funnelId, steps, pages }: { subAccountId: strin
           {steps.length ? (
             <div>
               <Label htmlFor="step-after">Place it after</Label>
-              <Select id="step-after" value={afterStepId ?? ""} onChange={(e) => setAfter(e.target.value)}>
+              <Select id="step-after" value={afterStepId ?? (steps.at(-1)?.id ?? "")} onChange={(e) => setAfter(e.target.value === steps.at(-1)?.id ? "" : e.target.value)}>
                 {steps.map((s, i) => (
                   <option key={s.id} value={s.id}>
                     {i + 1}. {s.name}
