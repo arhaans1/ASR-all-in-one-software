@@ -9,6 +9,7 @@ import { sendPasswordReset, sendSignInLinkAction, signIn, signInWithGoogle, sign
 import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
 import { appMetadata, appViewport } from "@/lib/pwa";
+import { authErrorKind } from "@/lib/auth-error";
 
 export const viewport = appViewport;
 
@@ -34,9 +35,12 @@ const POINTS = [
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string; mode?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; mode?: string; error_code?: string; error_description?: string }>;
 }) {
-  const { next = "/", error, mode } = await searchParams;
+  const sp = await searchParams;
+  const { next = "/", mode } = sp;
+  // Supabase's own error params (when it redirects straight here) count too.
+  const error = sp.error_description || sp.error_code ? (authErrorKind(new URLSearchParams(sp as Record<string, string>)) ?? sp.error) : sp.error;
   const brand = await agencyBrand();
   const name = brand?.name ?? "ASR All-in-One";
   const mark = brand?.logoUrl ? (
@@ -139,7 +143,11 @@ export default async function LoginPage({
           ) : null}
           {error ? (
             <p role="alert" className="mt-6 rounded-lg bg-danger/10 px-3 py-2.5 text-sm text-danger">
-              {error === "google" ? "Google sign-in didn't work. Please try again." : "That sign-in link is invalid or has expired. Please sign in again."}
+              {error === "expired"
+                ? "That sign-in took too long and expired. Please press Continue with Google again."
+                : error === "google"
+                  ? "Google sign-in didn't work. Please try again."
+                  : "That sign-in link is invalid or has expired. Please sign in again."}
             </p>
           ) : null}
 

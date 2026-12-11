@@ -1,4 +1,4 @@
-import { getKbArticle } from "@asr/core";
+import { getKbArticle, BUILT_IN_KB_ID_PREFIX } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { HelpArticle } from "@/components/help/help-center";
@@ -19,9 +19,14 @@ export default async function AdminHelpArticlePage({ params }: { params: Promise
         base="/admin/help/a"
         back="/admin/help"
         actions={
-          <Link href={`/admin/help/${article.id}`} className={buttonClass("secondary")}>
-            Edit
-          </Link>
+          // A built-in guide shown before "Update built-in articles" has been run can't be edited yet.
+          article.id.startsWith(BUILT_IN_KB_ID_PREFIX) ? (
+            <span className="text-sm text-muted">Built-in guide · run &quot;Update built-in articles&quot; on Help articles to edit it</span>
+          ) : (
+            <Link href={`/admin/help/${article.id}`} className={buttonClass("secondary")}>
+              Edit
+            </Link>
+          )
         }
       />
     </AppShell>

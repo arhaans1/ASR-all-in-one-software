@@ -101,6 +101,7 @@ export async function searchKbArticles(
   };
   if (!q) {
     const rows = await tx.select(cols).from(kbArticles).where(inArray(kbArticles.audience, audiences)).orderBy(asc(kbArticles.audience), asc(kbArticles.position), asc(kbArticles.title)).limit(limit);
+    if (!rows.length && (await kbIsEmpty(tx))) return searchBuiltIn(await readableAudiences(tx, audiences), "", limit, false);
     return rows.map((r) => ({ ...r, audience: r.audience as KbAudience, snippet: r.summary }));
   }
   const words = q.toLowerCase().match(/[a-z0-9]+/g) ?? [];
@@ -117,7 +118,64 @@ export async function searchKbArticles(
     .where(and(inArray(kbArticles.audience, audiences), match))
     .orderBy(desc(rank), asc(kbArticles.position))
     .limit(limit);
+  if (!rows.length && (await kbIsEmpty(tx))) return searchBuiltIn(await readableAudiences(tx, audiences), q, limit, !!opts.anyWord);
   return rows.map(({ rank: _rank, snippet, ...r }) => ({ ...r, audience: r.audience as KbAudience, snippet: cleanSnippet(snippet) || r.summary }));
+}
+
+/*
+ * Until support staff bring the built-in articles in (syncKbArticles), the help center reads them straight from the
+ * app, so Help is never empty on a fresh install. As soon as any article is in the table, only the table is used.
+ */
+async function kbIsEmpty(tx: UserTx): Promise<boolean> {
+  const [r] = await tx.execute<{ any: boolean }>(sql`select exists (select 1 from public.kb_articles) as any`);
+  return r?.any !== true;
+}
+
+/** Super admin articles are for support staff only, as in the table's row-level security. */
+async function readableAudiences(tx: UserTx, audiences: KbAudience[]): Promise<KbAudience[]> {
+  return audiences.includes("admin") && !(await isSupportStaff(tx)) ? audiences.filter((a) => a !== "admin") : audiences;
+}
+
+let builtInCache: KbArticleInput[] | null = null;
+function builtIns(): KbArticleInput[] {
+  return (builtInCache ??= builtInKbArticles());
+}
+
+/** The id a built-in article has before it's synced (it opens by slug). */
+export const BUILT_IN_KB_ID_PREFIX = "builtin-";
+
+export function searchBuiltIn(audiences: KbAudience[], query: string, limit: number, anyWord: boolean): KbSearchResult[] {
+  const words = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const scored = builtIns()
+    .filter((a) => audiences.includes(a.audience))
+    .map((a) => {
+      if (!words.length) return { a, score: 0 };
+      const title = a.title.toLowerCase();
+      const summary = a.summary.toLowerCase();
+      const body = a.bodyMd.toLowerCase();
+      const hits = words.map((w) => (title.includes(w) ? 3 : summary.includes(w) ? 2 : body.includes(w) ? 1 : 0));
+      const matched = anyWord ? hits.some((h) => h > 0) : hits.every((h) => h > 0);
+      return { a, score: matched ? hits.reduce((x, y) => x + y, 0) : -1 };
+    })
+    .filter((x) => x.score >= 0)
+    .sort((x, y) => y.score - x.score || KB_AUDIENCES.indexOf(x.a.audience) - KB_AUDIENCES.indexOf(y.a.audience) || x.a.position - y.a.position || x.a.title.localeCompare(y.a.title));
+  return scored.slice(0, limit).map(({ a }) => ({
+    id: `${BUILT_IN_KB_ID_PREFIX}${a.slug}`,
+    slug: a.slug,
+    title: a.title,
+    summary: a.summary,
+    audience: a.audience,
+    area: a.area,
+    position: a.position,
+    published: true,
+    snippet: a.summary,
+  }));
+}
+
+function builtInArticle(slug: string): KbArticle | null {
+  const a = builtIns().find((x) => x.slug === slug);
+  if (!a) return null;
+  return { ...a, id: `${BUILT_IN_KB_ID_PREFIX}${a.slug}`, bodyHtml: docContentToHtml(a.bodyMd, "markdown"), published: true, edited: false, updatedAt: new Date(0) };
 }
 
 /** A headline from Markdown as plain text: markup dropped, [[…]] kept around the matched words. */
@@ -132,7 +190,10 @@ function cleanSnippet(s: string): string {
 
 export async function getKbArticle(tx: UserTx, slug: string): Promise<KbArticle | null> {
   const [row] = await tx.select().from(kbArticles).where(eq(kbArticles.slug, slug.toLowerCase())).limit(1);
-  return row ? toArticle(row) : null;
+  if (row) return toArticle(row);
+  if (!(await kbIsEmpty(tx))) return null;
+  const a = builtInArticle(slug.toLowerCase());
+  return a && (await readableAudiences(tx, [a.audience])).length ? a : null;
 }
 
 export async function getKbArticleById(tx: UserTx, id: string): Promise<KbArticle | null> {
