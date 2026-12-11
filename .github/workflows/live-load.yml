@@ -13,10 +13,10 @@ jobs:
     timeout-minutes: 10
     env:
       BASE: https://crm.asrmediapro.com/p/6c93daff-4719-445c-b79d-302346e707eb
-      PHASES: uncached
+      PHASES: purge
       MAX_CONC: "300"
       MAX_REQUESTS: "1500"
-      RUN_LABEL: "paced: pages rendered per visit, 10 / 25 / 50 visitors at a page a second"
+      RUN_LABEL: "right after an update purged the test account: each cached page x3 at once, then again"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
