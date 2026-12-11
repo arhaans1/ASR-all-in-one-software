@@ -1,3 +1,4 @@
+import { assertNoPlaceholders } from "./placeholders";
 import { broadcastRecipients, broadcasts, contacts, contactSmartLists, messagingChannels, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -298,8 +299,13 @@ export async function assertSendingReady(tx: UserTx, subAccountId: string, kind:
 }
 
 export async function startBroadcast(tx: UserTx, subAccountId: string, id: string, origin: string, scheduledAt: Date | null) {
-  const [b] = await tx.select({ channel: broadcasts.channel, audience: broadcasts.audience }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
+  const [b] = await tx
+    .select({ channel: broadcasts.channel, audience: broadcasts.audience, subject: broadcasts.subject, body: broadcasts.body, design: broadcasts.design, abTest: broadcasts.abTest })
+    .from(broadcasts)
+    .where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
   const kind = b?.channel === "whatsapp" ? "whatsapp" : "email";
+  // Copy that was never finished ("[EDIT]", "[Your name]", a template's [bracket placeholders]) never goes out.
+  if (b && kind === "email") assertNoPlaceholders(b.subject, b.body, b.design, b.abTest);
   await assertSendingReady(tx, subAccountId, kind);
   if (scheduledAt && scheduledAt.getTime() < Date.now() - 60_000) throw new UserFacingError("Pick a time in the future.");
   const ids = b ? await audienceContactIds(tx, subAccountId, b.audience as z.input<typeof broadcastAudience>) : null;

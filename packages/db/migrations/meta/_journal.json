@@ -3645,6 +3645,20 @@
     {
       "idx": 520,
       "version": "7",
+      "when": 1797010348989,
+      "tag": "0889_brand_kit_legal_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 521,
+      "version": "7",
+      "when": 1797010349989,
+      "tag": "0890_portal_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 522,
+      "version": "7",
       "when": 1797010695762,
       "tag": "0896_booking_page_brand",
       "breakpoints": true

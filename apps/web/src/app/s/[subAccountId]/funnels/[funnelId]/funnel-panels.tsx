@@ -1,8 +1,8 @@
 "use client";
 
-import { formatWatchDelay, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
+import { formatWatchDelay, PLACEHOLDER_LEAD, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
 import Link from "next/link";
-import { CheckCircle2, Circle, Globe, Loader2, PauseCircle, Wrench } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, Globe, Loader2, PauseCircle, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -234,7 +234,7 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
     start(async () => {
       const res = await publishFunnelAction(subAccountId, funnelId, on, allowPlaceholders);
       if (!res.ok) {
-        if (res.error.includes("placeholder copy")) return void setPlaceholders(res.error);
+        if (res.error.startsWith(PLACEHOLDER_LEAD)) return void setPlaceholders(res.error);
         return void toast.error(res.error);
       }
       setPlaceholders(null);
@@ -253,15 +253,30 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
           {busy ? <Loader2 className="animate-spin" /> : <Globe />} Publish funnel
         </Button>
       )}
-      <Dialog open={placeholders !== null} onOpenChange={(o) => !o && setPlaceholders(null)} title="Placeholder copy is still in your messages" description="Messages marked [EDIT] are skipped, not sent, until you edit them.">
-        <p className="text-sm text-muted">{placeholders}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setPlaceholders(null)}>
-            I&apos;ll edit them first
-          </Button>
+      <Dialog
+        open={placeholders !== null}
+        onOpenChange={(o) => !o && setPlaceholders(null)}
+        title="Finish the placeholder text first"
+        description="Visitors would see it on the live pages. Messages that still have it are skipped, never sent."
+      >
+        <ul className="space-y-1.5 text-sm">
+          {(placeholders ?? "")
+            .replace(PLACEHOLDER_LEAD, "")
+            .replace(/\.$/, "")
+            .split("; ")
+            .filter(Boolean)
+            .map((line) => (
+              <li key={line} className="flex gap-2 rounded-md border border-line bg-surface-muted px-3 py-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+                <span className="min-w-0 break-words">{line.trim()}</span>
+              </li>
+            ))}
+        </ul>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button variant="danger" onClick={() => run(true, true)} disabled={busy}>
             Publish anyway
           </Button>
+          <Button onClick={() => setPlaceholders(null)}>I&apos;ll edit them first</Button>
         </div>
       </Dialog>
     </>
