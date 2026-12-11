@@ -1,0 +1,34 @@
+name: Live pop-up tracking
+
+# Does a pop-up submission on the live site carry the visit (visitor and session ids, fbp, fbc, UTMs, fbclid, the
+# real referrer)? scripts/perf/live-popup-tracking.mjs, from outside, as if from a Meta ad:
+#   A. a client's landing page with an HTML pop-up: the submit is stopped inside the browser (nothing is saved, no
+#      Pixel hit), and what it would have sent is checked;
+#   B. a test account's section pop-up: a real submission with the test phone and an Amazon SES simulator address,
+#      whose stored row is then checked in the database.
+# Runs on demand, or on a push to a claude/live-popup* branch. Needs no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/live-popup*"]
+
+jobs:
+  popup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      A_URL: https://lp.getpaidclients.in/
+      B_URL: https://crm.asrmediapro.com/p/ac941944-0b1b-4f23-a0f2-73196937a76a/pvsl-live-test-8-dec
+      TEST_PHONE: "98337 78712"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pop-up submissions carry the visit
+        run: |
+          mkdir -p /tmp/popup && cp scripts/perf/live-popup-tracking.mjs /tmp/popup/
+          (cd /tmp/popup && npm init -y > /dev/null && npm i --no-audit --no-fund playwright-core@1.63.0 > /dev/null)
+          export RUN_TAG="${GITHUB_RUN_ID}"
+          export TEST_EMAIL="success+popup-b-${GITHUB_RUN_ID}@simulator.amazonses.com"
+          CHROME_PATH="$(command -v google-chrome)" node /tmp/popup/live-popup-tracking.mjs | tee -a "$GITHUB_STEP_SUMMARY"
