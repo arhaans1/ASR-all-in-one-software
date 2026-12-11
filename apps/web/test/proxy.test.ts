@@ -59,6 +59,20 @@ describe("proxy: old page addresses (funnel editor)", () => {
     expect(domain.headers.get("x-middleware-rewrite")).toContain(`/p/${SUB}/nothing-here`);
   });
 
+  it("scanners' file addresses on a client's domain get a plain 404 without the page function; page-like ones still reach the page", async () => {
+    for (const path of ["/.env", "/.git/HEAD", "/wp-login.php", "/assets/js/auth.js", "/css/site.css", "/config.json", "/backup.sql"]) {
+      const res = await get(`https://client.example.com${path}`);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("x-middleware-rewrite"), path).toBeNull();
+    }
+    // The domain's own files and page-like addresses are untouched (the domain's 404 page answers those).
+    expect((await get("https://client.example.com/robots.txt")).headers.get("x-middleware-rewrite")).toContain("/site-files/robots.txt");
+    expect((await get("https://client.example.com/sitemap.xml")).headers.get("x-middleware-rewrite")).toContain("/site-files/sitemap.xml");
+    expect((await get("https://client.example.com/about.html")).headers.get("x-middleware-rewrite")).toContain("/p/none/none");
+    // The app's own addresses are not client domains: left alone.
+    expect((await get("https://crm.example.test/forms.js")).status).not.toBe(404);
+  });
+
   it("a plain visit to a built page's app address comes from the edge cache: light (/cdn/p) or Order form pages (/cdn/p-page)", async () => {
     live.set(`${SUB}/light-offer`, "sections");
     const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";

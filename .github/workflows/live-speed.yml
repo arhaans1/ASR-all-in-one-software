@@ -1,7 +1,8 @@
 name: Live speed
 
-# First-visit speed of live public pages from outside (Lighthouse, mobile and desktop, fresh browser each run), plus the
-# raw response of each page and its images (x-vercel-cache, time to first byte). Runs on demand, or on a push to a
+# Speed of live public pages from outside: first visits (Lighthouse, mobile and desktop, fresh browser each run), first and
+# repeat visits in one browser (the second load keeps the browser cache), and the raw response of each page and its images
+# (x-vercel-cache, time to first byte). Runs on demand, or on a push to a
 # claude/live-speed* branch (no deploy: Vercel builds main only). Reads public pages only; needs no secrets.
 on:
   workflow_dispatch:
@@ -48,6 +49,13 @@ jobs:
             done
           done
           node scripts/perf/live-lighthouse-summary.mjs lh/*.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: First and repeat visit (one browser, cache kept)
+        run: |
+          mkdir -p /tmp/lhflow
+          cp scripts/perf/live-repeat-visit.mjs /tmp/lhflow/
+          (cd /tmp/lhflow && npm init -y > /dev/null && npm i --no-audit --no-fund lighthouse@12.8.2 > /dev/null)
+          echo "### First and repeat visit" >> "$GITHUB_STEP_SUMMARY"
+          CHROME_PATH="$(command -v google-chrome)" OUT_DIR="$PWD/lh/repeat" node /tmp/lhflow/live-repeat-visit.mjs $URLS | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: lighthouse
