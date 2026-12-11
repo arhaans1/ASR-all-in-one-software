@@ -9,14 +9,10 @@ jobs:
     steps:
       - run: |
           P="9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9/other/12953750b5c4736a24bd34befa9afa15cea40732.w320.webp"
-          IMG="https://lp.getpaidclients.in/_img/media/$P"
-          SUPA="https://uizmnieoaojzckutudtt.supabase.co/storage/v1/object/public/media/$P"
-          for u in "$SUPA" "$IMG" "$IMG"; do
-            echo "=== $u"
-            curl -sS -o /dev/null -D - "$u" | grep -iE '^(HTTP|set-cookie|vary|cache-control|cdn-cache-control|x-vercel-cache|age|content-length|transfer-encoding|content-encoding|accept-ranges|x-vercel-id):' | sed -E 's/(set-cookie: [^=]+=)[^;]*/\1<value>/I'
-            sleep 2
+          for u in "https://uizmnieoaojzckutudtt.storage.supabase.co/storage/v1/object/public/media/$P" "https://uizmnieoaojzckutudtt.supabase.co/storage/v1/object/public/media/$P"; do
+            for i in 1 2; do
+              echo "=== $u"
+              curl -sS -o /dev/null -D - -w "ttfb %{time_starttransfer}s\n" "$u" | grep -iE '^(HTTP|set-cookie|vary|cache-control|cf-cache-status|server|content-length|ttfb)' | sed -E 's/(set-cookie: [^=]+=)[^;]*/\1<value>/I'
+              sleep 2
+            done
           done
-          echo "=== HEAD then GET"
-          curl -sSI "$IMG" | grep -iE '^(HTTP|x-vercel-cache|set-cookie)'
-          echo "=== range request"
-          curl -sS -o /dev/null -D - -H "range: bytes=0-99" "$IMG" | grep -iE '^(HTTP|x-vercel-cache|content-range)'
