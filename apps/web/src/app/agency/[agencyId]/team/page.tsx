@@ -1,10 +1,9 @@
 import { listAgencyStaffAccess, listAgencyTeam, listPendingInvitations, listRoles, listSubAccounts } from "@asr/core";
 import { StaffAccess } from "@/components/permissions/staff-access";
-import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
-import { Avatar, Field, inputClass, PageHeader, SelectField, table } from "@/components/ui";
+import { Avatar, Field, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { inviteAgencyMemberAction, removeAgencyMemberAction, setAgencyRoleAction } from "../../../team-actions";
 
@@ -80,16 +79,27 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                   </div>
                 </td>
                 <td className={table.td}>
-                  {isOwner ? (
-                    <ActionForm action={setAgencyRoleAction.bind(null, agencyId, m.userId)}>
-                      <AutoSubmitSelect name="role" defaultValue={m.role} aria-label="Role" className={`${inputClass} h-8 w-28 py-1 text-xs`}>
-                        <option value="owner">Owner</option>
-                        <option value="staff">Admin</option>
-                      </AutoSubmitSelect>
-                    </ActionForm>
-                  ) : (
+                  <div className="flex items-center gap-1.5">
                     <RoleBadge role={m.role} />
-                  )}
+                    {isOwner ? (
+                      <FormDialog
+                        trigger="Change"
+                        triggerVariant="ghost"
+                        triggerSize="sm"
+                        plusIcon={false}
+                        triggerLabel={`Change role for ${m.name ?? m.email ?? "this person"}`}
+                        title={`Change ${m.name ?? m.email ?? "this person"}'s role`}
+                        description="Owners also manage the agency, its team and billing. Admins work in every client account."
+                        action={setAgencyRoleAction.bind(null, agencyId, m.userId)}
+                        submitLabel="Change role"
+                      >
+                        <SelectField label="Role" name="role" defaultValue={m.role}>
+                          <option value="owner">Owner</option>
+                          <option value="staff">Admin</option>
+                        </SelectField>
+                      </FormDialog>
+                    ) : null}
+                  </div>
                 </td>
                 <td className={table.td}>
                   <div className="flex flex-wrap items-center gap-2">

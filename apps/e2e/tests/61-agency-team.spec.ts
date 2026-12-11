@@ -46,13 +46,18 @@ test("agency team: invite an admin, limit them to chosen client accounts, make t
 
   // The only owner can't step down or leave.
   const me = page.getByRole("row").filter({ hasText: "(you)" });
-  await me.getByLabel("Role").selectOption("staff");
+  await me.getByRole("button", { name: /^Change role for/ }).click();
+  await page.getByRole("dialog").getByLabel("Role").selectOption("staff");
+  await page.getByRole("dialog").getByRole("button", { name: "Change role" }).click();
   await expect(page.getByText("An agency must keep at least one owner.")).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.reload();
-  await expect(me.getByLabel("Role")).toHaveValue("owner");
+  await expect(me.getByText("Owner", { exact: true })).toBeVisible();
 
   // Make Ravi an owner: they can now invite.
-  await row.getByLabel("Role").selectOption("owner");
+  await row.getByRole("button", { name: /^Change role for/ }).click();
+  await page.getByRole("dialog").getByLabel("Role").selectOption("owner");
+  await page.getByRole("dialog").getByRole("button", { name: "Change role" }).click();
   await expect.poll(async () => (await db`select m.role from agency_members m join profiles p on p.id = m.user_id where m.agency_id = ${agencyId} and p.email = ${email}`)[0]?.role).toBe("owner");
   await ravi.goto(`/agency/${agencyId}/team`);
   await expect(ravi.getByRole("button", { name: "Invite" })).toBeVisible();

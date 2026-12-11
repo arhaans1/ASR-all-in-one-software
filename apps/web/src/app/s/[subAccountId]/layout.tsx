@@ -12,7 +12,7 @@ import {
 } from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
-import type { NavIcon, NavSection } from "@/components/shell/icons";
+import type { NavIcon, NavItem, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
 import { AgencyPausedPage, AgencyPauseBanner } from "@/components/agency-billing-pause";
 import {
@@ -36,6 +36,18 @@ const LEVEL_LABEL = {
 };
 
 /** White-label shell for one client account: agency colour/logo, menu built from permissions. */
+/** The account sidebar's groups, in order; a module goes in the group its icon names (unknown ones end in Workspace). */
+const NAV_GROUPS = [
+  { label: "", icons: ["dashboard"] },
+  { label: "Customers", icons: ["contacts", "opportunities", "conversations", "calendars"] },
+  { label: "Marketing", icons: ["pages", "funnels", "forms", "broadcasts", "automations", "social", "meta_ads", "webinars", "reputation"] },
+  { label: "Sell & teach", icons: ["payments", "courses", "community"] },
+  { label: "Workspace", icons: [] },
+] as const satisfies readonly { label: string; icons: readonly NavIcon[] }[];
+function navGroupOf(icon: NavIcon): string {
+  return NAV_GROUPS.find((g) => (g.icons as readonly NavIcon[]).includes(icon))?.label ?? "Workspace";
+}
+
 export default async function SubAccountLayout({
   children,
   params,
@@ -63,10 +75,7 @@ export default async function SubAccountLayout({
   const mediaAfter = library
     ? ["project_studio", "funnels", "conversations", "automations"].find((k) => visible.some((m) => m.key === k))
     : undefined;
-  const sections: NavSection[] = [
-    {
-      label: "CRM",
-      items: [
+  const moduleItems: NavItem[] = [
         // The Dashboard's widgets follow the modules they can open (docs/REPORTING.md "Dashboard").
         ...(visible.length
           ? [
@@ -142,9 +151,11 @@ export default async function SubAccountLayout({
             : []),
         ]),
         ...(library && !mediaAfter ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
-      ],
-    },
-  ].filter((section) => section.items.length > 0); // someone with no modules yet sees no empty "CRM" heading
+  ];
+  // Grouped like a modern CRM's sidebar; empty groups are dropped (someone with no modules yet sees no empty heading).
+  const sections: NavSection[] = NAV_GROUPS.map((g) => ({ label: g.label, items: moduleItems.filter((i) => navGroupOf(i.icon) === g.label) })).filter(
+    (section) => section.items.length > 0,
+  );
   // Modules the plan has locked: listed with an upgrade prompt (hidden ones aren't listed at all).
   const locked = MODULES.filter(
     (m) => m.available && ctx.features[m.key] === "locked",
