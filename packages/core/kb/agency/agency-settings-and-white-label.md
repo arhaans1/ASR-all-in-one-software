@@ -30,7 +30,9 @@ Sending client email from your own domain is on a separate page: see [Email send
   - invitations from your agency (to your team, client teams and new client owners) link to your address and carry your
     name, logo and colour;
   - sign-in emails (sign-in links, password resets) started on your address carry your brand, with no mention of the
-    platform (once the platform team has switched branded sign-in emails on).
+    platform (once the platform team has switched branded sign-in emails on). People in your team and client accounts
+    get your brand on sign-in emails anywhere once you've added a logo or a sending domain: see
+    [Email sending](/help/agency-email-sending).
 
 ## Change your name and colour
 

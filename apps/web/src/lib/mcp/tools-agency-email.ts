@@ -1,0 +1,159 @@
+import "server-only";
+import {
+  addAgencySendingDomain,
+  AUTH_TEST_KINDS,
+  authEmailStatus,
+  checkSendingDomain,
+  defaultSes,
+  getAgencyAccess,
+  listAgencySendingDomains,
+  normalizeDomain,
+  ownProfileEmail,
+  removeAgencySendingDomain,
+  sendAuthTestEmail,
+  setAgencyDefaultSendingDomain,
+  UserFacingError,
+  type AuthEmailDeps,
+  type SesApi,
+} from "@asr/core";
+import { z } from "zod";
+import type { McpCtx, ToolFn } from "./context";
+
+/**
+ * The agency's email sending as tools, like Agency → Email sending: its sending domains on the built-in Amazon SES
+ * (shared by client accounts without their own domain) and its branded sign-in emails (docs/ARCHITECTURE.md
+ * "Branded sign-in emails": magic links, codes, invites and password resets for the people in its team and client
+ * accounts carry its name and logo and come from noreply@ its default domain). Runs as the person (RLS); changing
+ * domains needs white_label.manage (agency owners), as on the page. Only "verify" reads SES and stores the result
+ * server side, after the domain was found as the person.
+ */
+export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => SesApi | null; sendPlatform?: AuthEmailDeps["sendPlatform"] } = {}) {
+  const ses = deps.ses ?? defaultSes;
+
+  async function agency(agencyId: string, manage = false) {
+    const access = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
+    if (!access || access.role === "staff") throw new UserFacingError("Only the agency owner can see the agency's email sending.");
+    if (manage && !access.permissions.includes("white_label.manage")) throw new UserFacingError("Only the agency owner can change sending domains.");
+    return access;
+  }
+
+  const overview = (agencyId: string) =>
+    ctx.as(async (tx) => {
+      const domains = await listAgencySendingDomains(tx, agencyId);
+      const signIn = await authEmailStatus(tx, agencyId, { ses: ses() });
+      return {
+        domains: domains.map((d) => ({ id: d.id, domain: d.domain, status: d.status, usedByClientAccounts: d.isDefault, lastError: d.lastError, verifiedAt: d.verifiedAt, records: d.records })),
+        signInEmails: signIn
+          ? {
+              on: signIn.hookOn,
+              branded: signIn.branded,
+              brand: signIn.brand,
+              from: signIn.from ?? (signIn.branded ? `${signIn.brand.name} (the platform's address)` : "ASR Media Pro (the platform's address)"),
+              sendingDomain: signIn.sendingDomain,
+              note: !signIn.hookOn
+                ? "Sign-in emails are still sent by the platform's default sender: the Send Email Hook isn't switched on yet."
+                : signIn.branded
+                  ? "People in your team and client accounts get sign-in emails with your name and logo."
+                  : "Add a logo (agency settings) or a verified default sending domain to brand sign-in emails.",
+            }
+          : null,
+        url: `${ctx.origin}/agency/${agencyId}/email`,
+      };
+    });
+
+  const findDomain = async (agencyId: string, ref: { domain_id?: string; domain?: string }) => {
+    if (!ref.domain_id && !ref.domain) throw new UserFacingError("Pass domain_id or domain.");
+    const name = ref.domain ? normalizeDomain(ref.domain) : null;
+    const d = (await ctx.as((tx) => listAgencySendingDomains(tx, agencyId))).find((x) => x.id === ref.domain_id || x.domain === name);
+    if (!d) throw new UserFacingError("That domain isn't added to this agency (add_agency_email_domain adds it).");
+    return d;
+  };
+  const domainRef = {
+    domain_id: z.uuid().optional().describe("The domain's id (get_agency_email_settings)"),
+    domain: z.string().max(253).optional().describe("Or the domain name, e.g. mail.youragency.com"),
+  };
+
+  tool(
+    "get_agency_email_settings",
+    "The agency's email sending: its sending domains on the built-in Amazon SES (status pending / verified / failed, the DNS records to add, which one client accounts without their own domain share), and its branded sign-in emails (magic links, codes, invites, password resets for people in its team and client accounts): whether they're on, branded, and the From address. Agency owners.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await agency(agency_id);
+      return overview(agency_id);
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "add_agency_email_domain",
+    "Add a sending domain (a subdomain like mail.youragency.com is best) to the agency on the built-in Amazon SES. Returns the DNS records to add: 3 DKIM CNAMEs (required), MAIL FROM MX and SPF TXT (recommended), DMARC TXT (recommended). Once verified, set it as the default (set_agency_default_email_domain) so client accounts and sign-in emails use it. Idempotent. Agency owners.",
+    { agency_id: z.uuid(), domain: z.string().min(3).max(253) },
+    async ({ agency_id, domain }) => {
+      await agency(agency_id, true);
+      const name = normalizeDomain(domain);
+      const existing = (await ctx.as((tx) => listAgencySendingDomains(tx, agency_id))).find((d) => d.domain === name);
+      if (!existing) await ctx.as((tx) => addAgencySendingDomain(tx, { agencyId: agency_id, userId: ctx.userId }, domain, ses()));
+      const o = await overview(agency_id);
+      return { created: !existing, domain: o.domains.find((d) => d.domain === name), url: o.url };
+    },
+  );
+
+  tool(
+    "verify_agency_email_domain",
+    "Check an agency sending domain with Amazon SES now. Returns its status, any problem and the DNS records. DNS changes can take minutes to hours; the app also re-checks automatically. Agency owners.",
+    { agency_id: z.uuid(), ...domainRef },
+    async ({ agency_id, domain_id, domain }) => {
+      await agency(agency_id, true);
+      const d = await findDomain(agency_id, { domain_id, domain });
+      const api = ses();
+      if (!api) throw new UserFacingError("The built-in email service isn't set up yet.");
+      const r = await ctx.service((tx) => checkSendingDomain(tx, d.id, d.domain, api, "agency"));
+      const o = await overview(agency_id);
+      return { domain: o.domains.find((x) => x.id === d.id), problem: r.error, signInEmails: o.signInEmails };
+    },
+  );
+
+  tool(
+    "set_agency_default_email_domain",
+    "Use a verified agency sending domain for the agency's client accounts that have no domain of their own, and for its branded sign-in emails (noreply@ that domain). domain_id null (or neither argument) stops using one: they go back to the platform's shared domain. Agency owners.",
+    { agency_id: z.uuid(), domain_id: z.uuid().nullable().optional(), domain: z.string().max(253).optional() },
+    async ({ agency_id, domain_id, domain }) => {
+      await agency(agency_id, true);
+      const id = domain_id || domain ? (await findDomain(agency_id, { domain_id: domain_id ?? undefined, domain })).id : null;
+      await ctx.as((tx) => setAgencyDefaultSendingDomain(tx, agency_id, id));
+      return overview(agency_id);
+    },
+  );
+
+  tool(
+    "remove_agency_email_domain",
+    "Remove an agency sending domain (and its Amazon SES identity). If it was the default, client accounts and sign-in emails use the platform's shared address again. Ask the user first. Agency owners.",
+    { agency_id: z.uuid(), ...domainRef },
+    async ({ agency_id, domain_id, domain }) => {
+      await agency(agency_id, true);
+      const d = await findDomain(agency_id, { domain_id, domain });
+      await ctx.as((tx) => removeAgencySendingDomain(tx, agency_id, d.id, ses()));
+      return { removed: d.domain, ...(await overview(agency_id)) };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "send_test_sign_in_email",
+    `Send a sample branded sign-in email (kind: ${AUTH_TEST_KINDS.join(", ")}; its link and code don't work) the way the agency's people get them: its name, logo and colour, from noreply@ its default verified domain through Amazon SES, else from the platform's address. Goes to the connected person's own email unless "to" is given. Returns how it went out (via ses or resend, and the From). Only send when the user asks. Agency owners.`,
+    { agency_id: z.uuid(), kind: z.enum(AUTH_TEST_KINDS).default("magiclink"), to: z.email().max(200).optional().describe("Default: your own sign-in email") },
+    async ({ agency_id, kind, to }) => {
+      await agency(agency_id, true);
+      const status = await ctx.as((tx) => authEmailStatus(tx, agency_id, { ses: ses() }));
+      if (!status) throw new UserFacingError("Agency not found.");
+      const address = (to ?? (await ctx.as((tx) => ownProfileEmail(tx, ctx.userId))) ?? "").trim().toLowerCase();
+      if (!address) throw new UserFacingError("Pass to: your profile has no email.");
+      const r = await sendAuthTestEmail(
+        { to: address, kind, agencyName: status.brand.name, brand: status.branded ? status.brand : null, domain: status.branded ? status.sendingDomain : null, origin: ctx.origin },
+        { ses: ses(), ...(deps.sendPlatform ? { sendPlatform: deps.sendPlatform } : {}) },
+      );
+      if (!r.id) throw new UserFacingError("Nothing could send it: neither Amazon SES nor the platform email is set up.");
+      return { sent: true, to: address, kind, via: r.via, from: r.from, branded: status.branded, hookOn: status.hookOn };
+    },
+  );
+}

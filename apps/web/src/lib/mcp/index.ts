@@ -11,6 +11,7 @@ import { helpTools } from "./tools-help";
 import { supportTools } from "./tools-support";
 import { domainTools } from "./tools-domains";
 import { emailTools } from "./tools-email";
+import { agencyEmailTools } from "./tools-agency-email";
 import { emailSettingsTools } from "./tools-email-settings";
 import { engageTools } from "./tools-engage";
 import { listTools } from "./tools-lists";
@@ -83,6 +84,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   calendarTools(tool, ctx);
   emailTools(tool, ctx);
   emailSettingsTools(tool, ctx);
+  agencyEmailTools(tool, ctx);
   listTools(tool, ctx);
   socialTools(tool, ctx);
   communityTools(tool, ctx);
