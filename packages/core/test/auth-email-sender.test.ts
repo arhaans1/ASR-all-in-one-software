@@ -12,18 +12,18 @@ const fakeSes = (fail = false) => {
 const email = { to: "me@example.com", subject: "Your sign-in link for Get Paid", text: "t", html: "<p>h</p>", fromName: "Get Paid" };
 
 describe("authEmailSender", () => {
-  const row = { agency_id: "a1", name: "Get Paid", logo_url: "https://cdn.test/logo.png", primary_color: "#112233", sending_domain: "mail.getpaid.in" };
+  const row = { agency_id: "a1", name: "Get Paid", logo_url: "https://cdn.test/logo.png", primary_color: "#112233", sending_domain: "mail.getpaid.in", logo_url_dark: "https://cdn.test/logo-dark.png" };
   it("brands with the agency's look and verified domain", async () => {
     expect(await authEmailSender(fakeTx(row), { userId: "11111111-1111-4111-8111-111111111111", email: "me@example.com" })).toEqual({
       agencyId: "a1",
-      brand: { name: "Get Paid", logoUrl: "https://cdn.test/logo.png", primaryColor: "#112233" },
+      brand: { name: "Get Paid", logoUrl: "https://cdn.test/logo.png", primaryColor: "#112233", logoDarkUrl: "https://cdn.test/logo-dark.png" },
       domain: "mail.getpaid.in",
     });
   });
   it("leaves an agency without a logo or domain in ASR's look, unless its app domain was used; drops bad logo / colour values", async () => {
-    const bare = { ...row, logo_url: "javascript:x", primary_color: "red", sending_domain: null };
+    const bare = { ...row, logo_url: "javascript:x", primary_color: "red", sending_domain: null, logo_url_dark: "http://x.test/d.png" };
     expect(await authEmailSender(fakeTx(bare), { email: "me@example.com" })).toEqual({ agencyId: "a1", brand: null, domain: null });
-    expect(await authEmailSender(fakeTx(bare), { email: "me@example.com", agencyId: "a1" })).toEqual({ agencyId: "a1", brand: { name: "Get Paid", logoUrl: null, primaryColor: null }, domain: null });
+    expect(await authEmailSender(fakeTx(bare), { email: "me@example.com", agencyId: "a1" })).toEqual({ agencyId: "a1", brand: { name: "Get Paid", logoUrl: null, primaryColor: null, logoDarkUrl: null }, domain: null });
     expect(await authEmailSender(fakeTx(null), { email: "me@example.com" })).toBeNull();
   });
 });

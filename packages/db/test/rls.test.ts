@@ -2678,6 +2678,23 @@ describe("built-in email (SES)", () => {
     expect(await t.admin.select().from(agencySendingDomains)).toEqual([]);
   });
 
+  it("email logos: the server reads a client account's logo and dark-mode logo; https only", async () => {
+    const { taxProfiles } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const q = sql`select * from app.sub_account_email_logos(${ids.subA1}::uuid)`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    // Only https links are stored.
+    expect(await pgError(t.admin.insert(taxProfiles).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, invoicePrefix: "CT", logoUrlDark: "http://x.test/d.png" }))).toBe("23514");
+    await t.admin
+      .insert(taxProfiles)
+      .values({ agencyId: ids.agencyA, subAccountId: ids.subA2, invoicePrefix: "CT", logoUrl: "https://cdn.test/a.png", logoUrlDark: "https://cdn.test/a-dark.png" })
+      .onConflictDoUpdate({ target: taxProfiles.subAccountId, set: { logoUrl: "https://cdn.test/a.png", logoUrlDark: "https://cdn.test/a-dark.png" } });
+    const [row] = await service((tx) => tx.execute<{ logo: string | null; logo_dark: string | null }>(sql`select * from app.sub_account_email_logos(${ids.subA2}::uuid)`));
+    expect(row).toEqual({ logo: "https://cdn.test/a.png", logo_dark: "https://cdn.test/a-dark.png" });
+    await t.admin.update(taxProfiles).set({ logoUrl: null, logoUrlDark: null }).where(eq(taxProfiles.subAccountId, ids.subA2));
+  });
+
   it("branded sign-in emails: the server finds the one agency a person works in or was invited by, with its verified default domain", async () => {
     const { agencySendingDomains, invitations, agencies } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
@@ -2716,6 +2733,9 @@ describe("built-in email (SES)", () => {
     expect((await who(xPerson, "auth-email-x@example.com"))[0]!.sending_domain).toBeNull();
     await t.admin.update(agencySendingDomains).set({ status: "verified" }).where(eq(agencySendingDomains.id, d!.id));
     expect((await who(xPerson, "auth-email-x@example.com"))[0]!.sending_domain).toBe("mail.auth-x.example");
+    // The agency's dark-mode logo comes along (https only is checked by the app).
+    await t.admin.update(agencies).set({ branding: { logoUrl: "https://cdn.test/x.png", logoUrlDark: "https://cdn.test/x-dark.png" } }).where(eq(agencies.id, x!.id));
+    expect(await who(xPerson, "auth-email-x@example.com")).toMatchObject([{ logo_url: "https://cdn.test/x.png", logo_url_dark: "https://cdn.test/x-dark.png" }]);
     // An archived agency doesn't brand.
     await t.admin.update(agencies).set({ deletedAt: new Date() }).where(eq(agencies.id, x!.id));
     expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);

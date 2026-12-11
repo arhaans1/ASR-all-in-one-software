@@ -3,7 +3,7 @@
  * CSS or fonts. A sub-account's mail shows that company's logo, or its name in bold. It never
  * shows the agency's logo or name. Emails designed in the builder keep their own HTML.
  */
-import { EMAIL_FONT, emailLogoSrc } from "./email-footer";
+import { EMAIL_FONT, EMAIL_LOGO_DARK_CSS, emailLogoHtml, emailLogoSrc } from "./email-footer";
 
 const NEUTRAL = "#1a1a1a";
 const CARD = "#ffffff";
@@ -115,6 +115,8 @@ export type AppEmail = {
   /** The sub-account's company name, or the agency's name on agency-level mail. */
   brandName: string;
   logoUrl?: string | null;
+  /** Optional logo for dark backgrounds, shown by mail apps in dark mode (emailLogoHtml). */
+  logoDarkUrl?: string | null;
   brandColor?: string | null;
   signoff?: string | null;
   reason?: string | null;
@@ -128,7 +130,7 @@ export function renderAppEmail(email: AppEmail): { html: string; text: string } 
   const logo = emailLogoSrc(email.logoUrl);
   const pre = (email.preheader ?? email.paragraphs[0] ?? email.heading).replace(/\s+/g, " ").trim().slice(0, 140);
   const mark = logo
-    ? `<img src="${esc(logo)}" alt="${esc(email.brandName)}" width="180" style="display:block;margin:0 auto;max-height:52px;max-width:180px;width:auto;height:auto;border:0" />`
+    ? emailLogoHtml({ src: logo, darkSrc: email.logoDarkUrl, alt: email.brandName, width: 180, maxHeight: 52 })
     : `<span class="email-brand" style="font-family:${EMAIL_FONT};font-size:20px;font-weight:700;letter-spacing:-0.01em;color:${color}">${esc(email.brandName)}</span>`;
   const paras = email.paragraphs.filter((p) => p.trim()).map((p) => `<tr><td class="email-text" style="padding:6px 32px;font-family:${EMAIL_FONT};font-size:16px;line-height:1.6;color:${TEXT}">${linkify(p)}</td></tr>`).join("");
   const code = email.code
@@ -159,6 +161,7 @@ export function renderAppEmail(email: AppEmail): { html: string; text: string } 
   .email-text, .email-text a { color: #f2f2f4 !important; }
   .email-muted, .email-muted a { color: #b4b4bc !important; }
   .email-faint, .email-faint a { color: #8e8e96 !important; }
+  ${EMAIL_LOGO_DARK_CSS}
 }
 </style></head>
 <body class="email-bg" style="margin:0;padding:0;background:${PAGE}">
@@ -193,6 +196,7 @@ export function layoutFromPlain(opts: {
   body: string;
   brandName: string;
   logoUrl?: string | null;
+  logoDarkUrl?: string | null;
   brandColor?: string | null;
   address?: string | null;
   reason?: string | null;
@@ -215,6 +219,7 @@ export function layoutFromPlain(opts: {
     secondaryLink: preset?.secondaryLink === undefined ? split.secondaryLink : preset.secondaryLink,
     brandName: opts.brandName,
     logoUrl: opts.logoUrl,
+    logoDarkUrl: opts.logoDarkUrl,
     brandColor: opts.brandColor,
     address: marketing ? null : opts.address,
     signoff: marketing ? null : preset?.signoff === undefined ? (opts.signoff ?? "Thanks,") : preset.signoff,

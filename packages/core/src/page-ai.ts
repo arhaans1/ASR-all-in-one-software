@@ -30,6 +30,8 @@ export type BrandContext = {
   tagline?: string | null;
   voice?: string | null;
   logoUrl?: string | null;
+  /** Optional logo for dark backgrounds (emails in dark mode). */
+  logoUrlDark?: string | null;
   facts: { name: string; value: string }[];
   /** Forms that "form" sections can embed. */
   forms?: { id: string; name: string }[];
@@ -73,6 +75,7 @@ export async function getBrandKit(tx: UserTx, subAccountId: string): Promise<Bra
     tagline: kit.tagline,
     voice: kit.voice,
     logoUrl: kit.logoUrl,
+    logoUrlDark: kit.logoUrlDark,
     facts,
     forms: formList,
     calendars: calendarList,

@@ -14,6 +14,8 @@ export type BrandKit = {
   tagline: string | null;
   voice: string | null;
   logoUrl: string | null;
+  /** Optional logo for dark backgrounds (emails in dark mode). */
+  logoUrlDark: string | null;
   /** The main colour: the kit's first, else the agency's, else null. */
   primaryColor: string | null;
   /** True once someone has saved the kit. */
@@ -43,7 +45,7 @@ export type BrandKitInput = z.input<typeof brandKitInput>;
 
 export async function getAccountBrandKit(tx: UserTx, subAccountId: string): Promise<BrandKit> {
   const [row] = await tx
-    .select({ kit: brandKits, branding: agencies.branding, logoUrl: taxProfiles.logoUrl })
+    .select({ kit: brandKits, branding: agencies.branding, logoUrl: taxProfiles.logoUrl, logoUrlDark: taxProfiles.logoUrlDark })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
     .leftJoin(brandKits, eq(brandKits.subAccountId, subAccounts.id))
@@ -57,6 +59,7 @@ export async function getAccountBrandKit(tx: UserTx, subAccountId: string): Prom
     tagline: row?.kit?.tagline ?? null,
     voice: row?.kit?.voice ?? null,
     logoUrl: row?.logoUrl ?? null,
+    logoUrlDark: row?.logoUrlDark ?? null,
     primaryColor: colors[0] ?? (HEX.test(agencyColor) ? agencyColor : null),
     saved: !!row?.kit,
   };

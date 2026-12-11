@@ -35,6 +35,16 @@ The time zone is used in many places: calendars, reports and scheduled sends, Da
 
 To take it off, click **Remove logo**.
 
+### Logos in dark mode
+
+Phones and mail apps in dark mode show emails on a dark background, where a logo with dark text can disappear. So emails
+always show your logo on a small white panel, which keeps it readable in light and dark mode.
+
+If you have a version of your logo with light (white) text, add it under **Dark-mode logo**: choose the file and click
+**Upload dark-mode logo** ("Dark-mode logo updated."). Mail apps that support dark mode (Apple Mail, iPhone Mail,
+Outlook for Mac and some others) then show that version on the dark background instead of the panel; other mail apps
+keep showing the normal logo on the white panel. **Remove dark-mode logo** takes it off.
+
 ## Brand kit
 
 "New pages, forms and emails start in these colours and font, the page editor offers them, and the AI writers use the tagline and tone of voice."
@@ -81,7 +91,8 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
 
 ## Use it from AI apps (MCP)
 
-- `get_brand_kit`: the business name, brand kit (colours, font, tagline, tone of voice, logo) and custom values. AI apps read this before writing pages or messages.
+- `get_brand_kit`: the business name, brand kit (colours, font, tagline, tone of voice, logo and dark-mode logo) and custom values. AI apps read this before writing pages or messages.
+- `set_email_logo`: set or remove the logo on emails (`variant` `light`, the default) or the dark-mode logo (`variant` `dark`), from an https image link (`upload_media` gives one); `null` removes it. Needs permission to change the account's settings.
 - `update_brand_kit`: change the brand kit. Only the fields given change. Needs permission to change the account's settings.
 - `update_client_account`: rename the account or change its time zone (or, for agency staff, its kind).
 - `delete_client_account`: delete (archive) the account, restorable for 7 days (agency staff only).

@@ -11,12 +11,14 @@ import {
   deleteMenuLinkAction,
   moveMenuLinkAction,
   removeAppDomainAction,
+  removeDarkLogoAction,
   removeLogoAction,
   saveMailboxCheckerAction,
   saveMenuLinkAction,
   setAppDomainAction,
   updateAgencySettingsAction,
   updateOnboardingSettingsAction,
+  uploadDarkLogoAction,
   uploadLogoAction,
 } from "./actions";
 import { MenuLinkFields } from "./menu-link-fields";
@@ -104,6 +106,25 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                     <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">
                       Remove logo
                     </SubmitButton>
+                  </ActionForm>
+                ) : null}
+              </div>
+            </div>
+            <div className="mt-6 flex flex-col gap-5 border-t border-line pt-5 sm:flex-row sm:items-center">
+              <div className="flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-line-strong bg-neutral-900 sm:w-48">
+                {brand.logoUrlDark ? <img src={brand.logoUrlDark} alt={`${ctx.agency.name} dark-mode logo`} className="max-h-16 max-w-[160px] object-contain" /> : <span className="px-3 text-center text-xs text-neutral-400">Dark-mode logo (optional)</span>}
+              </div>
+              <div className="flex flex-1 flex-col gap-3">
+                <p className="text-sm text-muted">
+                  Emails always show your logo on a white panel, so it stays visible in dark mode. Optionally add a version with light text: mail apps in dark mode (like Apple Mail) show it on the dark background instead.
+                </p>
+                <ActionForm action={uploadDarkLogoAction.bind(null, agencyId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
+                  <input type="file" name="logo" aria-label="Dark-mode logo file" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
+                </ActionForm>
+                {brand.logoUrlDark ? (
+                  <ActionForm action={removeDarkLogoAction.bind(null, agencyId)}>
+                    <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">Remove dark-mode logo</SubmitButton>
                   </ActionForm>
                 ) : null}
               </div>

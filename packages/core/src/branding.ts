@@ -83,9 +83,13 @@ export function onboardingSettings(branding: Record<string, unknown> | null | un
   return { metaBusinessId: id, welcomeVideoUrl: video, metaInstructions: instructions, metaVideoUrl: metaVideo };
 }
 
-/** Point the agency at an uploaded logo, or remove it (null). Returns the previous logo URL. */
-export async function setAgencyLogo(tx: UserTx, agencyId: string, logoUrl: string | null): Promise<string | null> {
-  if (logoUrl !== null) z.url({ protocol: /^https?$/ }).parse(logoUrl);
+/**
+ * Point the agency at an uploaded logo, or remove it (null). variant "dark": the optional version for dark
+ * backgrounds (light text) that mail apps show in dark mode (branding.logoUrlDark). Returns the previous logo URL.
+ */
+export async function setAgencyLogo(tx: UserTx, agencyId: string, logoUrl: string | null, variant: "light" | "dark" = "light"): Promise<string | null> {
+  if (logoUrl !== null) z.url({ protocol: variant === "dark" ? /^https$/ : /^https?$/ }).parse(logoUrl);
+  const key = variant === "dark" ? "logoUrlDark" : "logoUrl";
   try {
     const [before] = await tx.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId));
     const rows = await tx
@@ -93,13 +97,13 @@ export async function setAgencyLogo(tx: UserTx, agencyId: string, logoUrl: strin
       .set({
         branding:
           logoUrl === null
-            ? sql`${agencies.branding} - 'logoUrl'`
-            : sql`${agencies.branding} || ${JSON.stringify({ logoUrl })}::jsonb`,
+            ? sql`${agencies.branding} - ${key}::text`
+            : sql`${agencies.branding} || ${JSON.stringify({ [key]: logoUrl })}::jsonb`,
       })
       .where(eq(agencies.id, agencyId))
       .returning({ id: agencies.id });
     if (rows.length === 0) throw new UserFacingError("Only agency owners can change these settings.");
-    return before?.branding.logoUrl ?? null;
+    return before?.branding[key] ?? null;
   } catch (error) {
     rethrow(error);
   }
@@ -111,5 +115,6 @@ export function resolveBranding(branding: Record<string, unknown> | null | undef
     ? branding.primaryColor
     : null;
   const logoUrl = typeof branding?.logoUrl === "string" && /^https?:\/\//.test(branding.logoUrl) ? branding.logoUrl : null;
-  return { primaryColor: color, logoUrl };
+  const logoUrlDark = typeof branding?.logoUrlDark === "string" && /^https:\/\//.test(branding.logoUrlDark) ? branding.logoUrlDark : null;
+  return { primaryColor: color, logoUrl, logoUrlDark };
 }

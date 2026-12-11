@@ -68,6 +68,15 @@ export async function updateAgencySettingsAction(agencyId: string, _: ActionStat
 }
 
 export async function uploadLogoAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return uploadLogo(agencyId, "light", form);
+}
+
+/** The optional logo for dark backgrounds (light text), shown by mail apps in dark mode. */
+export async function uploadDarkLogoAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return uploadLogo(agencyId, "dark", form);
+}
+
+async function uploadLogo(agencyId: string, variant: "light" | "dark", form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireOwner(agencyId);
     const file = form.get("logo");
@@ -80,7 +89,7 @@ export async function uploadLogoAction(agencyId: string, _: ActionState, form: F
 
     // Uploaded as the signed-in user: storage rules only let this agency's owners write here.
     const supabase = await createSupabaseServerClient();
-    const path = `${agencyId}/logo-${randomUUID()}.${LOGO_TYPES[type]}`;
+    const path = `${agencyId}/${variant === "dark" ? "logo-dark" : "logo"}-${randomUUID()}.${LOGO_TYPES[type]}`;
     const { error } = await supabase.storage
       .from(BUCKET)
       .upload(path, bytes, { contentType: type, cacheControl: "31536000", upsert: false });
@@ -90,25 +99,33 @@ export async function uploadLogoAction(agencyId: string, _: ActionState, form: F
     }
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
 
-    const previous = await asUser((tx) => setAgencyLogo(tx, agencyId, data.publicUrl));
+    const previous = await asUser((tx) => setAgencyLogo(tx, agencyId, data.publicUrl, variant));
     const old = storagePath(previous);
     if (old) await supabase.storage.from(BUCKET).remove([old]); // best effort clean-up
     refresh(agencyId);
-    return { message: "Logo updated." };
+    return { message: variant === "dark" ? "Dark-mode logo updated." : "Logo updated." };
   });
 }
 
 export async function removeLogoAction(agencyId: string, _: ActionState): Promise<ActionState> {
+  return removeLogo(agencyId, "light");
+}
+
+export async function removeDarkLogoAction(agencyId: string, _: ActionState): Promise<ActionState> {
+  return removeLogo(agencyId, "dark");
+}
+
+async function removeLogo(agencyId: string, variant: "light" | "dark"): Promise<ActionState> {
   return runAction(async () => {
     await requireOwner(agencyId);
-    const previous = await asUser((tx) => setAgencyLogo(tx, agencyId, null));
+    const previous = await asUser((tx) => setAgencyLogo(tx, agencyId, null, variant));
     const old = storagePath(previous);
     if (old) {
       const supabase = await createSupabaseServerClient();
       await supabase.storage.from(BUCKET).remove([old]);
     }
     refresh(agencyId);
-    return { message: "Logo removed." };
+    return { message: variant === "dark" ? "Dark-mode logo removed." : "Logo removed." };
   });
 }
 

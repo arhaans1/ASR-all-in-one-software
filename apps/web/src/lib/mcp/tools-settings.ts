@@ -12,6 +12,7 @@ import {
   onboardingSettings,
   resolveBranding,
   saveEmailSignature,
+  setAgencyLogo,
   updateAgencySettings,
   updateMenuLink,
   updateOnboardingSettings,
@@ -49,7 +50,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
   const agencySettings = (a: { id: string; name: string; branding: Record<string, unknown> }) => {
     const brand = resolveBranding(a.branding);
     const onboarding = onboardingSettings(a.branding);
-    return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, metaInstructions: onboarding.metaInstructions, metaVideoUrl: onboarding.metaVideoUrl, url: settingsUrl(a.id) };
+    return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, logoUrlDark: brand.logoUrlDark, metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, metaInstructions: onboarding.metaInstructions, metaVideoUrl: onboarding.metaVideoUrl, url: settingsUrl(a.id) };
   };
   const settingsUrl = (agencyId: string) => `${ctx.origin}/agency/${agencyId}/settings`;
 
@@ -112,7 +113,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_agency_settings",
-    "The agency's settings: its name, brand colour and logo (used in client accounts and its emails), and client onboarding (the Meta Business ID clients add as a partner, the welcome video on the onboarding page).",
+    "The agency's settings: its name, brand colour and logo (used in client accounts and its emails) and optional dark-mode logo (logoUrlDark: light text, shown by mail apps in dark mode), and client onboarding (the Meta Business ID clients add as a partner, the welcome video on the onboarding page).",
     { agency_id: z.uuid() },
     async ({ agency_id }) => agencySettings((await agency(agency_id)).agency),
     { readOnly: true },
@@ -147,6 +148,18 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
           }),
         );
       }
+      return agencySettings((await agency(agency_id)).agency);
+    },
+  );
+
+  tool(
+    "set_agency_logo",
+    "Set or remove the agency's logo (variant light, the default) or its optional dark-mode logo (variant dark: a version with light text that mail apps in dark mode show on the dark background; without one, emails show the normal logo on a white panel). url: an https image link (upload_media gives one), or null to remove. Agency owners only. Returns the agency settings.",
+    { agency_id: z.uuid(), variant: z.enum(["light", "dark"]).default("light"), url: z.url({ protocol: /^https$/ }).max(1000).nullable() },
+    async ({ agency_id, variant, url }) => {
+      const before = await agency(agency_id);
+      if (before.role !== "owner" && before.role !== "platform_admin") throw new UserFacingError("Only agency owners can change these settings.");
+      await ctx.as((tx) => setAgencyLogo(tx, agency_id, url, variant));
       return agencySettings((await agency(agency_id)).agency);
     },
   );

@@ -24,6 +24,7 @@ import {
   getAccountBrandKit,
   getBrandKit,
   saveBrandKit,
+  setSubAccountLogo,
   getFunnel,
   getForm,
   getPage,
@@ -92,7 +93,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_brand_kit",
-    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, logo) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
+    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, logo and optional dark-mode logo for emails) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -105,6 +106,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         tagline: kit.tagline ?? null,
         voice: kit.voice ?? null,
         logoUrl: kit.logoUrl ?? null,
+        logoUrlDark: kit.logoUrlDark ?? null,
         facts: kit.facts,
       };
     },
@@ -133,6 +135,20 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         });
         const kit = await getAccountBrandKit(tx, a.scope.subAccountId);
         return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
+      });
+    },
+  );
+
+  tool(
+    "set_email_logo",
+    "Set or remove the client account's logo on its emails (variant light, the default; the account's Settings page) or its optional dark-mode logo (variant dark: a version with light text that mail apps in dark mode show on the dark background; without one, emails show the normal logo on a white panel). url: an https image link (upload_media gives one), or null to remove. Needs permission to change the account's settings.",
+    { ...subArg, variant: z.enum(["light", "dark"]).default("light"), url: z.url({ protocol: /^https$/ }).max(1000).nullable() },
+    async ({ sub_account_id, variant, url }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        await setSubAccountLogo(tx, a.scope, url, variant);
+        const kit = await getAccountBrandKit(tx, a.scope.subAccountId);
+        return { logoUrl: kit.logoUrl, logoUrlDark: kit.logoUrlDark, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
       });
     },
   );

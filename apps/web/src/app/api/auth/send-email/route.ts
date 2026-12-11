@@ -55,6 +55,7 @@ export async function POST(request: Request) {
     console.warn("auth email: agency lookup failed", error instanceof Error ? error.message : error);
   }
   if (!brand && sender?.brand) brand = sender.brand;
+  else if (brand && sender?.brand?.logoDarkUrl) brand = { ...brand, logoDarkUrl: sender.brand.logoDarkUrl };
 
   const emails = authEmails(payload, authLinkTarget(payload.email_data.redirect_to, platformOrigin, trusted), brand);
   try {

@@ -64,6 +64,6 @@ describe("agency settings", () => {
     expect(contrastWithWhite("#ffffff")).toBeCloseTo(1, 5);
     expect(contrastWithWhite("#000000")).toBeCloseTo(21, 0);
     expect(contrastWithWhite("#2563eb")).toBeGreaterThan(4.5);
-    expect(resolveBranding({ primaryColor: "url(evil)", logoUrl: "javascript:x" })).toEqual({ primaryColor: null, logoUrl: null });
+    expect(resolveBranding({ primaryColor: "url(evil)", logoUrl: "javascript:x", logoUrlDark: "http://x.test/d.png" })).toEqual({ primaryColor: null, logoUrl: null, logoUrlDark: null });
   });
 });

@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
-import { removeBusinessLogoAction, saveBrandKitAction, saveTaxProfileAction, uploadBusinessLogoAction } from "./actions";
+import { removeBusinessLogoAction, removeDarkBusinessLogoAction, saveBrandKitAction, saveTaxProfileAction, uploadBusinessLogoAction, uploadDarkBusinessLogoAction } from "./actions";
 
 export const metadata = { title: "Settings" };
 
@@ -70,6 +70,28 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
               <p className="text-sm text-muted">Only people who can change settings can edit this.</p>
             )}
           </div>
+            <div className="mt-6 flex flex-col gap-5 border-t border-line pt-5 sm:flex-row sm:items-center">
+              <div className="flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-line-strong bg-neutral-900 sm:w-48">
+                {profile.logoUrlDark ? <img src={profile.logoUrlDark} alt={`${ctx.subAccount.name} dark-mode logo`} className="max-h-16 max-w-[160px] object-contain" /> : <span className="px-3 text-center text-xs text-neutral-400">Dark-mode logo (optional)</span>}
+              </div>
+              <div className="flex flex-1 flex-col gap-3">
+                <p className="text-sm text-muted">
+                  Emails always show your logo on a white panel, so it stays visible in dark mode. Optionally add a version with light text: mail apps in dark mode (like Apple Mail) show it on the dark background instead.
+                </p>
+                {canEdit ? (
+                <><ActionForm action={uploadDarkBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
+                  <input type="file" name="logo" aria-label="Dark-mode logo file" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
+                </ActionForm>
+                {profile.logoUrlDark ? (
+                  <ActionForm action={removeDarkBusinessLogoAction.bind(null, subAccountId)}>
+                    <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">Remove dark-mode logo</SubmitButton>
+                  </ActionForm>
+                ) : null}
+                </>
+                ) : null}
+              </div>
+            </div>
         </CardBody>
       </Card>
       <Card>

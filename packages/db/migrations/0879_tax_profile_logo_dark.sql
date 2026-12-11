@@ -1,0 +1,2 @@
+ALTER TABLE "tax_profiles" ADD COLUMN "logo_url_dark" text;--> statement-breakpoint
+ALTER TABLE "tax_profiles" ADD CONSTRAINT "tax_profiles_logo_url_dark_check" CHECK ("tax_profiles"."logo_url_dark" is null or "tax_profiles"."logo_url_dark" ~* '^https://');

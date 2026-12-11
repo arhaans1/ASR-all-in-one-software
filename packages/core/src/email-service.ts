@@ -543,10 +543,10 @@ type ChannelRow = { address: string; display_name: string | null; settings: Reco
 const quoteName = (name: string) => `"${name.replace(/["\\\r\n]/g, "").slice(0, 100)}"`;
 
 /** The footer and headers marketing email must carry (CAN-SPAM, Gmail/Yahoo bulk-sender rules). */
-export function marketingCompliance(body: string, opts: { origin: string | null; contactId: string; postalAddress: string | null; businessName: string; logoUrl?: string | null }) {
+export function marketingCompliance(body: string, opts: { origin: string | null; contactId: string; postalAddress: string | null; businessName: string; logoUrl?: string | null; logoDarkUrl?: string | null }) {
   if (!opts.origin) return { body, headers: {} as Record<string, string>, footerHtml: undefined as string | undefined };
   const links = unsubscribeUrls(opts.origin, opts.contactId);
-  const content = { businessName: opts.businessName, address: footerAddress(opts.postalAddress), unsubscribeUrl: links.page, logoUrl: opts.logoUrl };
+  const content = { businessName: opts.businessName, address: footerAddress(opts.postalAddress), unsubscribeUrl: links.page, logoUrl: opts.logoUrl, logoDarkUrl: opts.logoDarkUrl };
   return {
     body: `${body.trimEnd()}\n\n${renderMarketingFooterText(content)}`,
     headers: { "List-Unsubscribe": `<${links.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
@@ -568,20 +568,26 @@ async function readInSavepoint<T>(tx: UserTx, fn: (inner: UserTx) => Promise<T>)
 }
 
 /**
- * The sub-account's own logo (https only). Never the agency's. app_service reads it through
- * app.sub_account_email_logo. A missing function must not abort the send.
+ * The sub-account's own logos (https only): the normal one and the optional dark-mode one. Never the agency's.
+ * app_service reads them through app.sub_account_email_logos (else the older app.sub_account_email_logo, else the
+ * table). A missing function must not abort the send.
  */
-async function subAccountLogoUrl(tx: UserTx, subAccountId: string): Promise<string | null> {
+async function subAccountLogos(tx: UserTx, subAccountId: string): Promise<{ light: string | null; dark: string | null }> {
+  const both = await readInSavepoint(tx, async (inner) => {
+    const [row] = await inner.execute<{ logo: string | null; logo_dark: string | null }>(sql`select * from app.sub_account_email_logos(${subAccountId}::uuid)`);
+    return { light: emailLogoSrc(row?.logo), dark: emailLogoSrc(row?.logo_dark) };
+  });
+  if (both !== undefined) return both;
   const fromFn = await readInSavepoint(tx, async (inner) => {
     const [row] = await inner.execute<{ logo: string | null }>(sql`select app.sub_account_email_logo(${subAccountId}::uuid) as logo`);
     return emailLogoSrc(row?.logo);
   });
-  if (fromFn !== undefined) return fromFn;
+  if (fromFn !== undefined) return { light: fromFn, dark: null };
   const fromTable = await readInSavepoint(tx, async (inner) => {
     const [row] = await inner.select({ logoUrl: taxProfiles.logoUrl }).from(taxProfiles).where(eq(taxProfiles.subAccountId, subAccountId)).limit(1);
     return emailLogoSrc(row?.logoUrl);
   });
-  return fromTable ?? null;
+  return { light: fromTable ?? null, dark: null };
 }
 
 /** Collapses runs of spaces, tabs and line breaks into one space. */
@@ -604,9 +610,10 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   let headers = { ...(m.headers ?? {}) };
   let footerHtml: string | undefined;
   let logoUrl: string | null = null;
-  if (m.marketing || !m.design) logoUrl = await subAccountLogoUrl(tx, m.subAccountId);
+  let logoDarkUrl: string | null = null;
+  if (m.marketing || !m.design) ({ light: logoUrl, dark: logoDarkUrl } = await subAccountLogos(tx, m.subAccountId));
   if (m.marketing) {
-    const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl });
+    const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl, logoDarkUrl });
     body = c.body;
     headers = { ...headers, ...c.headers };
     footerHtml = c.footerHtml;
@@ -621,6 +628,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
           body: m.body,
           brandName: s.business_name,
           logoUrl,
+          logoDarkUrl,
           marketingFooterHtml: footerHtml,
         }).html
       : layoutFromPlain({
@@ -628,6 +636,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
           body,
           brandName: s.business_name,
           logoUrl,
+          logoDarkUrl,
           address: footerAddress(s.physical_address),
           reason: `You're receiving this because of your activity with ${s.business_name}.`,
           presentation: m.presentation,

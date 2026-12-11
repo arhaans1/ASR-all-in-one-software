@@ -52,6 +52,14 @@ The change shows everywhere straight away.
 
 To go back to no logo, click **Remove logo**.
 
+### Dark-mode logo for emails
+
+Emails (sign-in emails and the app's own emails) show your logo on a small white panel, so a logo with dark text stays
+readable when the person's phone or mail app is in dark mode. If you also have a version with light (white) text, add it
+under **Dark-mode logo** and click **Upload dark-mode logo**. Mail apps that support dark mode then show that version on
+the dark background instead; the others keep the white panel. **Remove dark-mode logo** takes it off. The app's own
+screens keep using your normal logo.
+
 ## Run the app on your own address (custom app domain)
 
 Use a subdomain you own, such as `app.youragency.com`.
@@ -130,6 +138,9 @@ If the service is down or out of credits, submissions still go through with the 
 
 ## Use it from AI apps (MCP)
 
+- `get_agency_settings`: your agency's name, colour, logo, dark-mode logo and onboarding details.
+- `set_agency_logo`: set or remove the agency logo (`variant` `light`, the default) or the dark-mode logo for emails
+  (`variant` `dark`) from an https image link; `null` removes it. Agency owners only.
 - `list_menu_links`: your custom menu links in menu order.
 - `save_menu_link`: adds a menu link (up to 20) or changes one. Agency owners only.
 - `move_menu_link`: moves a menu link up or down.
