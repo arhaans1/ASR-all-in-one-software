@@ -42,7 +42,8 @@ test("Upsell and downsell: after paying, the upsell; no thanks shows the downsel
   const ids = Object.fromEntries((await db<{ id: string; name: string }[]>`select id, name from products where sub_account_id = ${subAccountId}`).map((p) => [p.name, p.id]));
 
   const courseRow = page.getByRole("row").filter({ hasText: "Glow course" });
-  await courseRow.getByRole("button", { name: "Upsell" }).click();
+  await courseRow.getByRole("button", { name: /^Settings for / }).click();
+  await page.getByRole("menuitem", { name: "Upsell" }).click();
   dialog = page.getByRole("dialog");
   // The product itself isn't offered after itself.
   await expect(dialog.getByLabel("Upsell").locator("option")).toHaveText(["No upsell", "Replay (₹299.00)", "VIP recordings (₹999.00)"]);

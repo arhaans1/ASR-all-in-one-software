@@ -1,5 +1,6 @@
-import { canExportDeals, canManage, contactDisplayName, dealLocation, contactPickList, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -29,6 +30,9 @@ export default async function OpportunitiesPage({
   // A link to one deal (`?deal=`, e.g. from a custom object record) opens its pipeline and status with the deal open.
   const dealAt = dealParam ? await asUser((tx) => dealLocation(tx, subAccountId, dealParam)).catch(() => null) : null;
   const pipelineParam = askedPipeline ?? dealAt?.pipelineId;
+  // No pipeline in the address: the one this person last picked in the switcher (a cookie), else the first
+  // pipeline with open deals (core defaultPipeline).
+  const remembered = (await cookies()).get(pipelineCookie(subAccountId))?.value ?? null;
   const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? dealAt?.status ?? "open") as DealStatus;
   // The board loads while the access check runs (RLS applies). The pipeline list and the board load side by side in
   // two transactions: the board guesses the pipeline (the one asked for, else the first) and loads again in the rare
@@ -44,11 +48,11 @@ export default async function OpportunitiesPage({
       ),
     ),
   );
-  const guessLoad = startLoading(asUser((tx) => loadBoard(tx, subAccountId, pipelineParam, status)).catch(() => null));
+  const guessLoad = startLoading(asUser((tx) => loadBoard(tx, subAccountId, pipelineParam ?? remembered, status)).catch(() => null));
   const boardData = startLoading(
     (async () => {
       const [[pipelines, dealFields, prefs, canExport, lostReasons], guess] = await Promise.all([listsLoad(), guessLoad()]);
-      const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
+      const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? defaultPipeline(pipelines, remembered);
       if (!pipeline) return null;
       const loaded = guess?.pipelineId === pipeline.id ? guess : await asUser((tx) => loadBoard(tx, subAccountId, pipeline.id, status));
       if (!loaded) return null;
@@ -123,7 +127,7 @@ export default async function OpportunitiesPage({
                 <Download /> Export
               </a>
             ) : null}
-            <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} view={view} canManage={manager} />
+            <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} view={view} canManage={manager} rememberAs={pipelineCookie(subAccountId)} />
             {manager ? (
               <PipelineEditor
                 subAccountId={subAccountId}

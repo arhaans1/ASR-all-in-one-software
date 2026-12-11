@@ -146,7 +146,7 @@ function StepRow({
   const canCopy = s.kind === "page" || s.kind === "link" || s.kind === "checkout";
   return (
     <li
-      className={`flex items-start gap-3 px-5 py-3 ${drag?.dragging ? "opacity-50" : ""} ${drag?.over ? "bg-brand-soft" : ""}`}
+      className={`flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5 ${drag?.dragging ? "opacity-50" : ""} ${drag?.over ? "bg-brand-soft" : ""}`}
       data-step={s.name}
       draggable={!!drag && !editing}
       onDragStart={(e) => {
@@ -185,8 +185,8 @@ function StepRow({
             onSaved={() => setEditing(null)}
           />
         ) : (
-          <span className="flex items-center gap-1.5">
-            <span className="text-sm font-medium text-ink">{s.name}</span>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-medium break-words text-ink">{s.name}</span>
             {canEdit ? (
               <button type="button" onClick={() => setEditing("name")} className="text-subtle hover:text-ink" aria-label={`Rename "${s.name}"`}>
                 <Pencil className="size-3.5" />
@@ -248,7 +248,7 @@ function StepRow({
         )}
       </div>
 
-      <span className="flex shrink-0 items-center gap-2 text-sm">
+      <span className="flex w-full shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-sm whitespace-nowrap sm:w-auto sm:flex-nowrap">
         {s.kind === "page" && s.pageId ? (
           <Link href={`${base}/pages/${s.pageId}`} className="font-medium text-brand hover:underline">
             Edit page

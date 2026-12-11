@@ -126,6 +126,7 @@ The **Share** card on the settings page has:
 
 - **Booking link**: copy and send it, or click **Open booking page**.
 - **Embed code**: an iframe to paste into any website.
+- The booking page shows the account's logo (**Settings** › **Logo**) and business name at the top. Without a logo it shows the name's first letter in the brand kit's first colour.
 - You can also add a **Booking calendar** section to one of your pages (see [Funnels and websites](/help/funnels-and-websites)).
 
 Visitors pick a day and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. They see "You're booked!" with the time, the meeting link, **Add to Google Calendar** and a link to change the booking. If a calendar is paused, visitors see "This calendar isn't taking bookings right now."

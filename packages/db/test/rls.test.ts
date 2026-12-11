@@ -580,6 +580,25 @@ describe("calendars", () => {
     expect(await t.admin.select().from(teamMembers).where(eq(teamMembers.teamId, team!.id))).toEqual([]);
   });
 
+  it("booking page brand: the client's own logo and brand colour, never the agency's logo", async () => {
+    const { calendars } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const [cal] = await t.admin.insert(calendars).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Brand check" }).returning();
+    const brand = async () =>
+      (await anon((tx) => tx.execute<{ branding: Record<string, string> }>(sql`select branding from app.get_public_calendar(${cal!.id})`)))[0]!.branding;
+    await t.admin.execute(sql`update agencies set branding = coalesce(branding, '{}') || '{"logoUrl": "https://agency.example/logo.png", "primaryColor": "#111111"}' where id = ${ids.agencyA}`);
+    expect(await brand()).toMatchObject({ primaryColor: "#111111" });
+    expect((await brand()).logoUrl).toBeUndefined();
+    await t.admin.execute(sql`insert into tax_profiles (agency_id, sub_account_id, invoice_prefix, logo_url) values (${ids.agencyA}, ${ids.subA1}, 'TST', 'https://client.example/logo.png')
+      on conflict (sub_account_id) do update set logo_url = excluded.logo_url`);
+    await t.admin.execute(sql`insert into brand_kits (agency_id, sub_account_id, colors) values (${ids.agencyA}, ${ids.subA1}, array['#0f766e'])
+      on conflict (sub_account_id) do update set colors = excluded.colors`);
+    expect(await brand()).toMatchObject({ logoUrl: "https://client.example/logo.png", primaryColor: "#0f766e" });
+    await t.admin.execute(sql`delete from calendars where id = ${cal!.id}`);
+    await t.admin.execute(sql`delete from tax_profiles where sub_account_id = ${ids.subA1}`);
+    await t.admin.execute(sql`delete from brand_kits where sub_account_id = ${ids.subA1}`);
+  });
+
   it("round-robin teams: managers set them (only people on the client's or agency's team), visitors book through the function", async () => {
     const { calendars, calendarMembers, appointments } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

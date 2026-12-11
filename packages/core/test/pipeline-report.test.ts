@@ -79,10 +79,12 @@ describe("pipeline report", () => {
     expect(stageConversion({ reached: 0, movedOn: 0 })).toBeNull();
   });
 
-  it("falls back to the first pipeline, and shows nothing without the Opportunities module", async () => {
+  it("falls back to the pipeline that has deals, and shows nothing without the Opportunities module", async () => {
     const r = await as(owner, (tx) => pipelineReport(tx, subAccountId, 7, "not-a-pipeline"));
     expect(r.pipelines.length).toBe(2);
-    expect(r.pipelineId).toBe(r.pipelines[0]!.id);
+    const withDeals = r.pipelines.find((p) => p.name === "IVF leads")!;
+    expect(r.pipelines[0]!.id).not.toBe(withDeals.id);
+    expect(r.pipelineId).toBe(withDeals.id);
     const m = await as(member, (tx) => pipelineReport(tx, subAccountId, 30));
     expect(m).toEqual({ days: 30, pipelines: [], pipelineId: null, stages: [], won: { deals: 0, value: 0 } });
     const rows = await as(member, (tx) => tx.execute(sql`select count(*)::int as n from deal_stage_moves`));

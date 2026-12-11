@@ -12,7 +12,8 @@ test("tags: see where a tag is used, rename it into another tag, delete one", as
     values (${agencyId}, ${subAccountId}, 'Lead nurture', 'draft', ${db.json({ type: "tag_added", tag: "lead" })}, ${db.json([{ id: "s1", type: "remove_tag", tag: "lead" }])}) returning id`;
 
   await page.goto(`/s/${subAccountId}/contacts`);
-  await page.getByRole("link", { name: "Tags", exact: true }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Tags", exact: true }).click();
   await page.waitForURL(/contacts\/tags/);
   const list = page.locator("[data-tag-list]");
   await expect(list.getByRole("link")).toHaveText([/Customer\s*1/, /lead\s*2/, /Old webinar\s*1/, /vip\s*1/]);
