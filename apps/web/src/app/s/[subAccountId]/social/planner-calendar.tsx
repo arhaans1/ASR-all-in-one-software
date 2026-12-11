@@ -26,9 +26,9 @@ const DOT: Record<string, string> = { facebook: "bg-[#1877F2]", instagram: "bg-[
 const noSubscribe = () => () => {};
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const monthTitle = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
-const dayTitle = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+const monthTitle = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" });
+const dayTitle = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short" });
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function addDays(d: Date, n: number) {

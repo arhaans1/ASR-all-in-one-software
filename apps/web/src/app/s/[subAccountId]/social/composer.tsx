@@ -79,7 +79,7 @@ export function SocialComposer({
       const r = await saveSocialPostAction(subAccountId, post?.id ?? null, { body, media: media.map((m) => ({ path: m.path })), format, firstComment: firstComment.trim() || null, accountIds: [...picked], overrides, scheduledAt }, action);
       if ("error" in r) return void toast.error(r.error);
       toast.success(
-        action === "draft" ? "Draft saved." : action === "approval" ? "Sent for approval." : action === "now" ? "Publishing now. Check its status here." : `Scheduled for ${new Date(scheduledAt!).toLocaleString()}.`,
+        action === "draft" ? "Draft saved." : action === "approval" ? "Sent for approval." : action === "now" ? "Publishing now. Check its status here." : `Scheduled for ${new Date(scheduledAt!).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.`,
       );
       router.push(`/s/${subAccountId}/social/${r.data}`);
       router.refresh();

@@ -4,7 +4,7 @@ import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, Field, FileDropzone, Label, PageHeader, Select, SettingsLayout, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
 import { removeBusinessLogoAction, removeDarkBusinessLogoAction, saveBrandKitAction, saveTaxProfileAction, uploadBusinessLogoAction, uploadDarkBusinessLogoAction } from "./actions";
@@ -21,10 +21,20 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
   const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");
   const canDelete = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.delete");
 
+  const sections = [
+    { id: "account", label: "Account" },
+    ...(canManage(ctx.level) ? [{ id: "email", label: "Email sending" }] : []),
+    { id: "logo", label: "Logo" },
+    { id: "brand-kit", label: "Brand kit" },
+    { id: "gst", label: "GST and invoices" },
+    ...(canDelete ? [{ id: "delete", label: "Delete account" }] : []),
+  ];
+
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-5xl">
       <PageHeader title="Settings" description={`${ctx.subAccount.name}'s account settings and registered business details. GST invoices are issued from these.`} />
-      <Card>
+      <SettingsLayout sections={sections}>
+      <Card id="account">
         <CardHeader title="Account" description="The account's name and the time zone its calendars, reports and scheduled sends use." />
         <CardBody>
           <ActionForm action={updateSubAccountAction.bind(null, ctx.agency.id, subAccountId)} className="space-y-4">
@@ -40,7 +50,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
         </CardBody>
       </Card>
       {canManage(ctx.level) ? (
-        <Card>
+        <Card id="email">
           <CardHeader
             title="Email sending"
             description="The address emails to your contacts come from (automations, funnels, booking messages, broadcasts), your own sending domain with its DNS records, sender name and reply-to."
@@ -48,7 +58,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           />
         </Card>
       ) : null}
-      <Card>
+      <Card id="logo">
         <CardHeader title="Logo" description="Shown on emails this account sends. PNG, JPG or WebP, up to 1 MB. If you don't add one, emails use the business name." />
         <CardBody>
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
@@ -58,7 +68,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
             {canEdit ? (
               <div className="flex flex-1 flex-col gap-3">
                 <ActionForm action={uploadBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <input type="file" name="logo" aria-label="Logo file" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose a logo or drag it here" inputLabel="Logo file" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
                   <SubmitButton>Upload</SubmitButton>
                 </ActionForm>
                 {profile.logoUrl ? (
@@ -81,7 +91,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
                 </p>
                 {canEdit ? (
                 <><ActionForm action={uploadDarkBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <input type="file" name="logo" aria-label="Dark-mode logo image" accept="image/png,image/jpeg,image/webp" required className="min-w-0 flex-1 text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:text-sm file:font-medium file:text-ink" />
+                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose the dark-mode logo or drag it here" inputLabel="Dark-mode logo image" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
                   <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
                 </ActionForm>
                 {profile.logoUrlDark ? (
@@ -96,7 +106,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
             <EmailLogoPreview logoUrl={profile.logoUrl} logoUrlDark={profile.logoUrlDark} name={ctx.subAccount.name} />
         </CardBody>
       </Card>
-      <Card>
+      <Card id="brand-kit">
         <CardHeader
           title="Brand kit"
           description="New pages, forms and emails start in these colours and font, the page editor offers them, and the AI writers use the tagline and tone of voice."
@@ -160,7 +170,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           </ActionForm>
         </CardBody>
       </Card>
-      <Card>
+      <Card id="gst">
         <CardHeader
           title="GST and invoices"
           description="When a product with GST turned on is paid, a tax invoice is issued automatically and the buyer gets a link to it on the thank-you page and by email."
@@ -212,7 +222,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
         </CardBody>
       </Card>
       {canDelete ? (
-        <Card className="border-danger/30">
+        <Card id="delete" className="border-danger/30">
           <CardHeader
             title="Delete this account"
             description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it from the agency's client accounts for 7 days; after that it's deleted for good with all its data."
@@ -230,6 +240,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           />
         </Card>
       ) : null}
+      </SettingsLayout>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { isoDateLabel } from "./format";
  */
 export function DateField({
   name,
+  value: controlled,
   defaultValue = "",
   min,
   max,
@@ -22,6 +23,8 @@ export function DateField({
   id,
 }: {
   name?: string;
+  /** Pass with onChange to control the value from outside. */
+  value?: string;
   defaultValue?: string;
   min?: string;
   max?: string;
@@ -32,7 +35,8 @@ export function DateField({
   "aria-label"?: string;
   id?: string;
 }) {
-  const [value, setValue] = useState(defaultValue);
+  const [inner, setValue] = useState(defaultValue);
+  const value = controlled ?? inner;
   const label = isoDateLabel(value);
   return (
     <div className={cn("relative inline-flex h-9 min-w-36 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm shadow-xs focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/15", className)}>

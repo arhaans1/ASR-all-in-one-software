@@ -1,5 +1,5 @@
 import type { CustomFieldDef } from "@asr/core";
-import { Field, Label, Select, Textarea } from "./ui";
+import { DateField, Field, Label, Select, Textarea } from "./ui";
 
 /**
  * Inputs for custom fields, named `cf:<key>`. Checkboxes and multi-selects also send a
@@ -98,7 +98,12 @@ export function CustomFieldInput({ def, value }: { def: CustomFieldDef; value: u
     case "monetary":
       return <Field label={`${def.label} (₹)`} name={name} id={id} inputMode="decimal" defaultValue={text} placeholder={placeholder ?? "0"} />;
     case "date":
-      return <Field label={def.label} name={name} id={id} type="date" defaultValue={text} />;
+      return (
+        <div>
+          <Label htmlFor={id}>{def.label}</Label>
+          <DateField id={id} name={name} defaultValue={text} className="w-full" />
+        </div>
+      );
     case "time":
       return <Field label={def.label} name={name} id={id} type="time" defaultValue={text} />;
     case "datetime":

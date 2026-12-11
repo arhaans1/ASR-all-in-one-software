@@ -242,7 +242,7 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
                 {pad((state.startsInMs / 3_600_000) % 24)}:{pad((state.startsInMs / 60_000) % 60)}:{pad((state.startsInMs / 1000) % 60)}
               </p>
               <p className="text-sm text-white/60" suppressHydrationWarning>
-                {new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(sessionMs))}
+                {new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(sessionMs))}
               </p>
               <a href={calendarUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/15">
                 <CalendarPlus className="size-4" /> Add to Google Calendar
