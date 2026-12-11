@@ -141,9 +141,17 @@ funnel and custom values aren't changed. The plan's funnel limit applies in the 
 ## Publishing
 
 `publishFunnel` checks that the event time is set and in the future (and the Zoom or Meet link for
-outside rooms). It refuses while any automation message still contains the placeholder marker
-`[EDIT]`, unless the user confirms (`allowPlaceholders`). Then it publishes the pages, turns on the
-forms and automations, and opens the webinar. `unpublishFunnel` reverses that; people already
+outside rooms). It refuses while placeholder text is left (`funnelPlaceholders`, `packages/core/src/placeholders.ts`):
+the `[EDIT]` marker or one of the templates' own `[bracket placeholders]` in a funnel page (named, with the
+placeholders found) or an automation step (named, with how many steps), unless the user confirms "Publish anyway"
+(`allowPlaceholders`). Then it publishes the pages, turns on the forms and automations, and opens the webinar.
+
+Placeholder text is caught everywhere a message leaves: a conversation message or "Send later" (`queueMessage`) and an
+email broadcast (`startBroadcast`) are refused, an automation can't be turned on while a step has any
+(`setWorkflowStatus`; only a funnel published anyway turns them on), and the runner skips (never sends) a message that
+still has some. What counts: `[EDIT]`, the exact `[bracket]` strings the funnel templates ship with, and a few
+hand-written ones (`[Insert …]`, `[Your name]`, `[TBD]`…). Other brackets (`[FREE]` in a subject, `[1]`, markdown
+links) are left alone. `unpublishFunnel` reverses that; people already
 registered keep their room link. Deleting a funnel deletes only the funnel record.
 
 ## Stats
@@ -324,8 +332,9 @@ really watched for the set time → the booking calendar with qualifying questio
   (`/preview/<account>/<page>`, the person's own session and RLS), which plays the locked video with the funnel's
   video link and delay without paying. Watch time is counted in the browser only and nothing is saved. To check it
   without signing in (or to send it to someone), use a signed preview link (below).
-- **Placeholder copy**: messages still marked `[EDIT]` are skipped by the automation runner (logged as not sent),
-  however the automation was switched on, so placeholder text never reaches contacts.
+- **Placeholder copy**: messages still marked `[EDIT]` (or holding a template's `[bracket placeholder]`) are skipped
+  by the automation runner (logged as not sent), however the automation was switched on, so placeholder text never
+  reaches contacts. See "Publishing".
 - **Booking**: the booking page uses the funnel's calendar; its booking questions are the qualifying questions.
 - **MCP**: `create_paid_vsl_funnel`, `get_paid_vsl_funnel`, `update_paid_vsl_funnel` (price, gateway, video, unlock minutes,
   calendar, WhatsApp channel, landing hero, pop-up, player, qualifying questions, stage names),

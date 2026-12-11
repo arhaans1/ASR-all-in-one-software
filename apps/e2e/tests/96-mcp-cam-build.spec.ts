@@ -69,7 +69,7 @@ test("MCP: a CAM funnel with bump, upsell, downsell, coupon and Meta tracking, b
   await mcp("update_funnel", { sub_account_id: sub, funnel_id: funnel.id, settings: { offerProductId: course.id } });
   const tracking = await mcp("set_tracking", { sub_account_id: sub, funnel_id: funnel.id, meta_dataset_id: dataset.id, auto_events: { view_content: true } });
   expect(tracking).toMatchObject({ funnel: { meta_dataset: { id: dataset.id, pixel_id: "123456789012345" }, uses_site_dataset: false, auto_events: { viewContent: true } } });
-  await expect(mcp("publish_funnel", { sub_account_id: sub, funnel_id: funnel.id })).rejects.toThrow(/placeholder copy/);
+  await expect(mcp("publish_funnel", { sub_account_id: sub, funnel_id: funnel.id })).rejects.toThrow(/Placeholder text is still in this funnel: Page “/);
   const live = await mcp<{ status: string; steps: { liveUrl: string | null }[] }>("publish_funnel", { sub_account_id: sub, funnel_id: funnel.id, allow_placeholders: true });
   expect(live.status).toBe("published");
   const [state] = await db<{ status: string; product: string }[]>`select status, settings->>'offerProductId' as product from funnels where id = ${funnel.id}`;

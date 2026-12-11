@@ -49,7 +49,7 @@ test("funnel page form: the visitor becomes a tagged contact and the 'Form submi
     return rows.at(-1)?.kind === "waiting" ? rows : null;
   }, "the automation to reach its first wait");
   expect(events.map((e) => e.kind)).not.toContain("error");
-  expect(events.map((e) => e.detail)).toEqual(expect.arrayContaining(["form_submitted", "Add tag “fn-lm-optin”", "Email: Here's your free [guide]: not sent, the message still has placeholder copy marked [EDIT]"]));
+  expect(events.map((e) => e.detail)).toEqual(expect.arrayContaining(["form_submitted", "Add tag “fn-lm-optin”", "Email: Here's your free [guide]: not sent, the message still has placeholder copy marked [EDIT], [One line on how to use it.]"]));
   expect((await sentTo("ses")).some((r) => JSON.stringify(r.body).includes(email))).toBe(false);
   // The deal is on the funnel's pipeline at "Opted in".
   const [deal] = await db`select s.name from opportunities o join pipeline_stages s on s.id = o.stage_id where o.contact_id = ${contact.id}`;
