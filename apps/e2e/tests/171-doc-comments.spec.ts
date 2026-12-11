@@ -100,9 +100,9 @@ test("Doc comments: on selected text with a mention, reply, resolve, reopen, who
   await expect(panel.locator(`#comment-${threadId}`)).toHaveClass(/border-amber-400/);
 
   // Deleting the thread removes its highlight from the doc.
-  page.once("dialog", (d) => void d.accept());
   await panel.locator(`#comment-${threadId}`).getByRole("button", { name: "Comment actions" }).first().click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog", { name: "Delete this comment and its replies?" }).getByRole("button", { name: "Delete" }).click();
   await expect(panel.getByTestId("comment-thread")).toHaveCount(1);
   await expect.poll(async () => (await stored(docId)).html).toBe("<p>Today: Join the Calm Kids course for 699 rupees.</p>");
   await expect(body.locator("span[data-comment]")).toHaveCount(0);

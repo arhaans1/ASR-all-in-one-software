@@ -81,8 +81,8 @@ test("email templates: customise a starter design, start a broadcast from it (a 
 
   // Deleting a template asks first; the broadcast made from it stays as it is.
   await page.goto(`${base}/${templateId}`);
-  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Delete template" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete template" }).click();
   await expect(page.getByText("Template deleted.")).toBeVisible();
   await page.waitForURL(new RegExp(`${base}$`));
   await expect(page.getByRole("row").filter({ hasText: "Diwali offer" })).toHaveCount(0);

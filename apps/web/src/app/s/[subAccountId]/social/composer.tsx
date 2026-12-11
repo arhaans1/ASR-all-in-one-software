@@ -14,6 +14,8 @@ import { Dialog } from "@/components/ui/overlay";
 import { uploadToLibrary } from "@/lib/media-upload";
 import { saveSocialPostAction, writeSocialPostAction } from "./actions";
 
+const POST_KIND_LABEL = { text: "text only", photo: "a photo", carousel: "a carousel", video: "a video", reel: "a reel" } as const;
+
 type Media = { path: string; url: string; mime: string };
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime";
 
@@ -192,7 +194,7 @@ export function SocialComposer({
               <p className="text-xs text-muted">Up to 10 images make a carousel. A video goes on its own; pick &quot;Reel&quot; for a vertical short video. Instagram needs at least one image or video.</p>
             )}
             <p className="text-xs text-muted">
-              Will go out as: <span className="font-medium text-ink">{socialPostKind(media, format)}</span>
+              Posts as: <span className="font-medium text-ink">{POST_KIND_LABEL[socialPostKind(media, format)]}</span>
             </p>
           </CardBody>
         </Card>
