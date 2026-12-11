@@ -118,7 +118,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               <CardBody className="space-y-2 text-sm">
                 <p className="font-medium text-ink">Give students access</p>
                 <p className="text-xs text-muted">Add students by hand, sell it with a product, or grant it in an automation.</p>
-                <Link href={`${base}?tab=students`} className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">Manage students <ChevronRight className="size-3.5" aria-hidden /></Link>
+                <Link href={`${base}?tab=students`} className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">Manage access <ChevronRight className="size-3.5" aria-hidden /></Link>
               </CardBody>
             </Card>
           </aside>
