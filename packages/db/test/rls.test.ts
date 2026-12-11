@@ -5807,6 +5807,14 @@ describe("manual actions", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_send_window(${e!.id}::uuid)`)))).toBe("42501");
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.workflow_send_window(${e!.id}::uuid)`)))).toBe("42501");
     expect((await withService(t.admin, (tx) => tx.execute<{ w: unknown }>(sql`select app.workflow_send_window(${e!.id}::uuid) as w`)))[0]!.w).toBeNull();
+    // "Stop when they pay" goals: the runner's check (0874) is a trusted server step only.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_paid_goal(${e!.id}::uuid)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.workflow_paid_goal(${e!.id}::uuid)`)))).toBe("42501");
+    expect((await withService(t.admin, (tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_paid_goal(${e!.id}::uuid) as ok`)))[0]!.ok).toBe(false);
+    for (const q of [sql`select app.workflow_goal_product(${e!.id}::uuid)`, sql`select app.contact_paid_product(${e!.id}::uuid, ${e!.id}::uuid, ${e!.id}::uuid)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withService(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    }
 
     expect(await as(ids.clientUser, (tx) => tx.select().from(manualActions))).toHaveLength(1);
     expect(await as(ids.ownerB, (tx) => tx.select().from(manualActions))).toHaveLength(0);

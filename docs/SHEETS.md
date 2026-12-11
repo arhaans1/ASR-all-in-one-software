@@ -150,7 +150,7 @@ Docs and sheets are files of the Library (docs/ONBOARDING-REVAMP.md §4), next t
 - **Each item**: Open, Copy link, Download (Word / Excel), Rename, Move, Delete (to the bin, shown under Archived);
   under Archived, Restore and Delete forever (`docs.delete`; a doc's kept Word file and images go too). The editor's
   back link returns to the item's folder (Archived when binned).
-- **Database** (migration 0874): `docs_folder_fk` / `sheets_folder_fk` on `(folder_id, sub_account_id)` →
+- **Database** (migration 0876): `docs_folder_fk` / `sheets_folder_fk` on `(folder_id, sub_account_id)` →
   `media_folders(id, sub_account_id)`, `ON DELETE SET NULL (folder_id)`, so a doc can only sit in a folder of its own
   account. `app.media_folder_before_delete` refuses a folder that still holds live docs or sheets ("empty the folder
   first"); binned ones fall back to no folder. The migration moved existing docs and sheets with no folder into a new

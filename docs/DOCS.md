@@ -24,7 +24,7 @@ formatting bar ("View only"). Clients use Docs in their own client account with 
   (`app.docs_before_write`), so "last edited by" can't be faked; the same trigger keeps a doc in its account and only
   lets `docs.delete` move it to the bin and back.
 - `folder_id` / `library_folder`: where the doc sits in the Library. `folder_id` points at `media_folders` of the same
-  account (`docs_folder_fk`, `ON DELETE SET NULL (folder_id)`, migration 0874); null means Unfiled. `library_folder` is
+  account (`docs_folder_fk`, `ON DELETE SET NULL (folder_id)`, migration 0876); null means Unfiled. `library_folder` is
   the older fixed-folder key, kept for reading only. See docs/SHEETS.md "In the Library".
 - `original_path` / `original_name`: an imported Word file kept for download (private `docs` bucket, see "Import and
   export").

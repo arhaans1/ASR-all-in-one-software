@@ -958,6 +958,9 @@ once the page is published:
   `x-asr-not-found-page` request header, which it drops from incoming requests. Pages built from sections show
   through `app/p/[subAccountId]/[slug]/not-found.tsx`, website pages through `/site/…`. Either way the answer is
   still a 404 with `noindex`, so search engines don't list it. Without one, the standard "Page not found".
+  Addresses of files a page domain never has (`/.env`, `/wp-login.php`, `/assets/js/app.js`: `NOT_A_PAGE` in
+  `proxy.ts`), which only scanners ask for, get a plain 404 from the proxy without starting the page function;
+  `robots.txt`, `sitemap.xml` and page-like addresses (`/about.html` too) are not affected.
 - **Favicon:** an https image (`domains.favicon_url`). Pages on the domain link `/site-icon`, which the proxy sends to
   `app/site-files/[file]/route.ts` and which redirects to the image (cached for an hour); website pages get the
   link added unless their HTML names an icon. The app's own addresses show no client icon.

@@ -152,6 +152,12 @@ function moved(request: NextRequest, pathname: string) {
   return NextResponse.redirect(url, 308);
 }
 
+/**
+ * Files a page domain never serves, asked for by scanners (/.env, /wp-login.php, /assets/js/app.js): a plain 404 from
+ * here, without starting the page function. Page-like addresses (/old-page, /about.html) still get the domain's 404 page.
+ */
+const NOT_A_PAGE = /(^|\/)\.[^/]|\.(?:js|mjs|css|map|php\d?|aspx?|jsp|cgi|env|ini|cfg|conf|config|ya?ml|json|xml|txt|sql|bak|old|log|zip|gz|tar|rar|7z|sh|py|rb|pl)$/i;
+
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
@@ -197,6 +203,7 @@ export async function proxy(request: NextRequest) {
         files.search = "";
         return NextResponse.rewrite(files);
       }
+      if (NOT_A_PAGE.test(path)) return new NextResponse("Not found", { status: 404, headers: { "cache-control": "public, max-age=3600" } });
       const url = request.nextUrl.clone();
       const valid = !!slug && /^[a-z0-9-]{1,64}$/.test(slug);
       url.pathname = valid ? `/p/${site.subAccountId}/${slug}` : "/p/none/none";

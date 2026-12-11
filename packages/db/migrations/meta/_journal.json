@@ -3603,8 +3603,15 @@
     {
       "idx": 514,
       "version": "7",
-      "when": 1796987186410,
-      "tag": "0874_docs_in_library",
+      "when": 1796987186365,
+      "tag": "0874_workflow_paid_goal",
+      "breakpoints": true
+    },
+    {
+      "idx": 515,
+      "version": "7",
+      "when": 1796989358707,
+      "tag": "0876_docs_in_library",
       "breakpoints": true
     }
   ]
