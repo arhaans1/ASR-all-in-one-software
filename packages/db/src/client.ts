@@ -23,6 +23,9 @@ export function createDatabase(url: string, options: { max?: number } = {}): Dat
     // remembers each query's parameter types instead, so a repeated query takes one round trip (docs/ARCHITECTURE.md).
     prepare: false,
     max: options.max ?? 5,
+    // Close a connection after 20 s unused. Supabase's pooler takes at most 200 clients at once (this plan), and a burst
+    // of visitors starts many server instances: without this, each kept its connections open for as long as it lived.
+    idle_timeout: 20,
   });
   return drizzle(client, { schema });
 }

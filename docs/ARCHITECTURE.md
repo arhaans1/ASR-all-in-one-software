@@ -190,6 +190,11 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   connection (the pool holds 5), so they run side by side in the database. Inside one transaction run queries one by one
   (`oneByOne` from `@asr/core`, or plain `await`s): `Promise.all` there was measured slower (the /admin pages took 100-140 ms
   instead of 65-70 ms), as statements sent together on one connection wait on TCP delayed acks.
+- **Database connections are few: 200 pooler clients for the whole platform** (Supabase's pooler on this plan), and
+  every server instance holds up to 5. A burst of visitors starts many instances, so public pages must not need the
+  database per visit: they come from the edge cache, and the proxy routes them from edge-cached answers
+  (`/api/site-route`, `/api/page-route`). Connections close after 20 s unused (`idle_timeout`) so a burst's instances
+  give theirs back. `apps/e2e/perf` and the live burst test (`scripts/perf/live-load.mjs`, test pages only) check this.
 - **Distinct values from a big table: walk an index.** RLS checks every row a query reads, so "everyone who appears in
   the log" read the whole log (`listAuditPeople`: 80 ms on 3,000 rows, growing with it). A recursive skip scan asks an
   index for the next value after the last one, reading about one row per value (indexes from migration 0281).
