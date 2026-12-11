@@ -39,6 +39,9 @@ describe("inbox channel filter", () => {
     expect(await names("whatsapp")).toEqual(["Ravi"]);
     expect(await names("chat")).toEqual(["Meera"]);
     expect(await names("social")).toEqual([]);
+    // Each row's channel badge: the latest message that isn't a note.
+    const badge = Object.fromEntries((await as(owner, (tx) => listConversations(tx, subAccountId))).map((c) => [c.name, c.lastChannel]));
+    expect([badge.Asha, badge.Meera, badge.Kavya]).toEqual(["email", "chat", null]);
     // An unknown value is ignored rather than trusted.
     expect(await as(owner, (tx) => listConversations(tx, subAccountId, { channel: "sms" as "email" }))).toHaveLength(4);
   });
