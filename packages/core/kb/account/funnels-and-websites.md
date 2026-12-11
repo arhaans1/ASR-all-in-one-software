@@ -169,7 +169,9 @@ The product and booking calendar drive the pipeline: paying for the product move
 On the **Publishing** tab, click **Publish funnel**. This publishes every page, turns on the forms and automations, and opens the webinar. Before publishing:
 
 - webinar funnels need a date and time in the future, and the Zoom or Meet link for outside rooms;
-- if any message still has [EDIT] placeholder copy, you'll see "Placeholder copy is still in your messages" and can edit them or click **Publish anyway**. Messages still marked [EDIT] are skipped, never sent to contacts, until you edit them.
+- if a page or message still has placeholder text ([EDIT] or the template's [square brackets]), you'll see "Finish the placeholder text first" with each page and automation listed. Edit them, or click **Publish anyway**. Messages that still have placeholder text are skipped, never sent to contacts, until you edit them.
+
+Placeholder text never leaves the app: a message or broadcast that still has it can't be sent, and an automation can't be turned on while one of its steps has it.
 
 **Unpublish** takes pages offline and pauses automations. People already registered keep their room link.
 

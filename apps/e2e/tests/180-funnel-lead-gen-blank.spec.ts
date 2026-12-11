@@ -27,9 +27,14 @@ test("Lead generation funnel: opt-in form on the page → download page, tagged 
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Funnel settings saved.")).toBeVisible();
 
-  // No placeholder copy in its messages: it publishes straight away.
+  // No placeholder copy in its messages, but its pages still have the template's [bracket placeholders]: publishing
+  // lists each page first, and goes ahead once confirmed.
   await page.goto(`/s/${subAccountId}/funnels/${funnelId}`);
   await page.getByRole("button", { name: "Publish funnel" }).click();
+  const check = page.getByRole("dialog", { name: "Finish the placeholder text first" });
+  await expect(check.getByText(/^Page “Opt-in page”: \[/)).toBeVisible();
+  await expect(check.getByText(/^Automation/)).toHaveCount(0);
+  await check.getByRole("button", { name: "Publish anyway" }).click();
   await expect(page.getByRole("button", { name: "Unpublish" })).toBeVisible();
   const optinUrl = (await page.getByRole("link", { name: /Open the page/ }).first().getAttribute("href"))!;
 
