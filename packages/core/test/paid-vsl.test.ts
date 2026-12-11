@@ -1,4 +1,4 @@
-import { appointments, calendars, contactNotes, contacts, formSubmissions, orders, pages, paymentAccounts, products, vslWatchProgress, withService, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
+import { appointments, calendars, contactNotes, contacts, formSubmissions, orders, pages, paymentAccounts, products, vslWatchProgress, withService, withUser, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
 import { and, eq } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,6 +23,7 @@ import {
   priceAmount,
   publishFunnel,
   recordVslWatch,
+  runDueWorkflows,
   setPaidVslFollowup,
   thankYouRef,
   unpublishFunnel,
@@ -351,6 +352,46 @@ describe("published: access, beats, unlock, leads, payments", () => {
     const landing = (await step("sales")).pageId!;
     const landingContent = (await pageRow(landing)).content as typeof page;
     expect(await as((tx) => vslWatchPreview(tx, subAccountId, landing, landingContent))).toBeNull();
+  });
+
+  it("W1 (payment not finished) skips or stops only for a payment of the funnel's own product", async () => {
+    const f = (await as((tx) => getFunnel(tx, subAccountId, funnelId)))!;
+    const productId = f.assets.productId!;
+    const w1 = f.assets.workflows!.registered!;
+    const [other] = await t.admin.insert(products).values({ agencyId, subAccountId, name: "Another course", amount: 49900, currency: "INR", provider: "razorpay" }).returning({ id: products.id });
+    const pay = async (contactId: string, product: string) => {
+      const id = randomUUID();
+      await t.admin.insert(orders).values({ id, agencyId, subAccountId, productId: product, productName: "x", contactId, amount: 9900, currency: "INR", provider: "razorpay", providerRef: `order_${id.slice(0, 8)}`, status: "pending", customer: {} });
+      await t.admin.update(orders).set({ status: "paid", paidAt: new Date() }).where(eq(orders.id, id)); // fires "order paid"
+    };
+    const register = (contactId: string) => t.admin.insert(formSubmissions).values({ agencyId, subAccountId, formId: f.assets.forms!.registration!, contactId });
+    const runOf = async (contactId: string) => (await t.admin.select().from(workflowEnrollments).where(and(eq(workflowEnrollments.workflowId, w1), eq(workflowEnrollments.contactId, contactId))))[0];
+    const tags = async (contactId: string) => (await t.admin.select({ tags: contacts.tags }).from(contacts).where(eq(contacts.id, contactId)))[0]!.tags;
+
+    // Paid for the funnel's product (the test phone), then registers again: W1 ends before its first step.
+    const [buyer] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Repeat", email: "repeat@example.com", phone: "+919833778712" }).returning({ id: contacts.id });
+    await pay(buyer!.id, productId);
+    await register(buyer!.id);
+    // Bought a different product of the account, then registers: W1 still runs.
+    const otherBuyer = await contact("Mira", "mira@example.com");
+    await pay(otherBuyer, other!.id);
+    await register(otherBuyer);
+    await runDueWorkflows(run, {});
+    expect(await runOf(buyer!.id)).toMatchObject({ status: "completed", currentStep: 0 });
+    expect(await tags(buyer!.id)).not.toContain("fn-pvsl-registered");
+    const events = await t.admin.select({ kind: workflowEvents.kind, detail: workflowEvents.detail }).from(workflowEvents).where(and(eq(workflowEvents.workflowId, w1), eq(workflowEvents.contactId, buyer!.id)));
+    expect(events).toContainEqual({ kind: "goal", detail: "Goal reached: already paid" });
+    expect(await runOf(otherBuyer)).toMatchObject({ status: "active" });
+    expect(await tags(otherBuyer)).toContain("fn-pvsl-registered");
+
+    // During the wait: another product's payment doesn't stop it; the funnel's product does.
+    await pay(otherBuyer, other!.id);
+    expect(await runOf(otherBuyer)).toMatchObject({ status: "active" });
+    await t.admin.update(workflowEnrollments).set({ nextRunAt: new Date(Date.now() - 1000) }).where(eq(workflowEnrollments.workflowId, w1));
+    await runDueWorkflows(run, {});
+    expect(await runOf(otherBuyer)).toMatchObject({ status: "active" });
+    await pay(otherBuyer, productId);
+    expect(await runOf(otherBuyer)).toMatchObject({ status: "completed" });
   });
 
   it("someone in another agency sees none of it", async () => {

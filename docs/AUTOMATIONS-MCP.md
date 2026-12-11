@@ -277,6 +277,15 @@ JSON (an object, or a one-item array) or form fields; query parameters work too.
 
 `appointment_booked`, `order_paid`, `replied`, `tag_added` (with `tag`), `form_submitted`.
 
+`order_paid` ("Stop when they pay") in a funnel's workflow (e.g. W1 "Registered, payment not finished") is about the
+funnel's own product (its `productId` / `offerProductId`, `app.workflow_goal_product`, migration 0874):
+- Someone who already paid for that product (main product or order bump) and fills in the form again gets none of the
+  reminders: before each run of an enrollment the runner asks `app.workflow_paid_goal` and ends the run there ("Goal
+  reached: already paid"). Test runs don't check it.
+- A payment for another product of the account doesn't stop it, neither before nor during the run; paying for the
+  funnel's product during the run ends it as before.
+- A workflow outside a funnel (no product known) keeps "any payment ends the run", with no check of earlier payments.
+
 ### Allow re-entry
 
 On by default: a contact can go through an automation again each time its trigger fires (never twice at the same time).
