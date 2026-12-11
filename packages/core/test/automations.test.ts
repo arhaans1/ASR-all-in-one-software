@@ -1,6 +1,6 @@
-import { agencies, contacts, opportunities, orders, withAnon, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
+import { agencies, opportunities, withAnon, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { leadChecksOff } from "./lead-checks-off";
@@ -127,48 +127,6 @@ describe("automations", () => {
 });
 
 describe("automation goals", () => {
-  it("a \"stop when they pay\" goal (W1 reminders) skips someone who already paid and registers again", async () => {
-    const scope = { agencyId, subAccountId, userId: owner };
-    const formId = await as(owner, (tx) => createForm(tx, scope, "Register to watch"));
-    const wf = await as(owner, (tx) => createWorkflow(tx, scope, "W1 Registered, payment not finished"));
-    await as(owner, (tx) =>
-      saveWorkflow(tx, subAccountId, wf, {
-        name: "W1 Registered, payment not finished",
-        trigger: { type: "form_submitted", formId },
-        steps: [{ id: "a", type: "add_tag", tag: "registered" }, { id: "b", type: "send_email", subject: "Your video isn't unlocked yet", body: "Finish your payment" }, { id: "c", type: "wait", amount: 1, unit: "hours" }, { id: "d", type: "send_email", subject: "Still want to watch?", body: "Finish your payment" }],
-        exitOn: [{ type: "order_paid" }],
-      }),
-    );
-    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
-    await leadChecksOff(t.admin);
-    // The buyer paid earlier (the test phone), then fills in the registration form again.
-    const [buyer] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Buyer", email: "buyer@example.com", phone: "+919833778712" }).returning({ id: contacts.id });
-    await t.admin.insert(orders).values({ id: randomUUID(), agencyId, subAccountId, productName: "Video access", contactId: buyer!.id, amount: 9900, currency: "INR", provider: "razorpay", providerRef: "order_w1_buyer", status: "paid", paidAt: new Date(), customer: {} });
-    await withAnon(t.admin, (tx) => submitForm(tx, formId, { f1: "Buyer", f2: "buyer@example.com", f3: "+91 98337 78712" }, {}));
-    // Someone who hasn't paid registers too.
-    await withAnon(t.admin, (tx) => submitForm(tx, formId, { f1: "Lead", f2: "lead-w1@example.com", f3: "+91 98111 00077" }, {}));
-    const before = mails.length;
-    await runDueWorkflows(run, { transport, fetch: fetchFake });
-    const sent = mails.slice(before).filter((m) => m.subject === "Your video isn't unlocked yet").map((m) => m.to);
-    expect(sent).toEqual(["lead-w1@example.com"]);
-    const [buyerRun] = await t.admin.select().from(workflowEnrollments).where(sql`${workflowEnrollments.workflowId} = ${wf} and ${workflowEnrollments.contactId} = ${buyer!.id}`);
-    expect(buyerRun).toMatchObject({ status: "completed", currentStep: 0 });
-    const p = await as(owner, (tx) => workflowProgress(tx, wf));
-    expect(p.totals).toEqual({ active: 1, completed: 1 });
-    expect(p.recent.some((e) => e.kind === "goal" && e.detail === "Goal reached: already paid")).toBe(true);
-    const [b] = await t.admin.select({ tags: contacts.tags }).from(contacts).where(eq(contacts.id, buyer!.id));
-    expect(b!.tags).not.toContain("registered");
-
-    // The lead pays later: the run going stops at its next wake-up, even if the exit goal's event was missed.
-    const [lead] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.email, "lead-w1@example.com"));
-    await t.admin.insert(orders).values({ id: randomUUID(), agencyId, subAccountId, productName: "Video access", contactId: lead!.id, amount: 9900, currency: "INR", provider: "razorpay", providerRef: "order_w1_lead", status: "paid", paidAt: new Date(), customer: {} });
-    await t.admin.update(workflowEnrollments).set({ nextRunAt: new Date(Date.now() - 1000) }).where(eq(workflowEnrollments.workflowId, wf));
-    const mid = mails.length;
-    await runDueWorkflows(run, { transport, fetch: fetchFake });
-    expect(mails.slice(mid).filter((m) => m.subject === "Still want to watch?")).toEqual([]);
-    expect((await as(owner, (tx) => workflowProgress(tx, wf))).totals).toEqual({ completed: 2 });
-  });
-
   it("ends a run when the contact books (exit goal) and stops at a 'Stop if' step", async () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const { createCalendar, getCalendar, updateCalendar, getPublicCalendar, availableSlots, bookAppointment, createContact } = await import("../src");

@@ -503,8 +503,8 @@ const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait
 
 /** Runs one claimed enrollment until it waits, finishes or fails. A test run skips the waits. */
 async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false): Promise<"waiting" | "completed" | "failed"> {
-  // A "stop when they pay" goal is also reached by a payment made before this run started (a buyer who registers again
-  // gets no "payment not finished" reminders): the run ends here, before any step.
+  // A funnel workflow's "stop when they pay" goal is also reached by a payment for the funnel's product made before this
+  // run started (a buyer who registers again gets no "payment not finished" reminders): the run ends here, before any step.
   if (!testRun) {
     const [paid] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_paid_goal(${e.id}) as ok`)).catch((error) => {
       console.error("paid goal check", error);
