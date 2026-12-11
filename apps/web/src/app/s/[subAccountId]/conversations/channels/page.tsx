@@ -1,7 +1,7 @@
 import { AI_PROVIDERS, AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getConversationAi, listAiCredentials, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers, WEEKDAYS } from "@asr/core";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Bot, Mail, MessageCircle, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
@@ -13,7 +13,8 @@ import { KnowledgeField } from "./knowledge-field";
 import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction, saveConversationAiAction } from "../actions";
 import { QrNumbersCard } from "./qr-numbers";
 import { RetryWhatsAppRegistration, WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
-import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whatsapp-guide";
+import { WhatsAppGuideBody, WhatsAppGuideLive } from "./whatsapp-guide";
+import { SetupDialog } from "./setup-dialog";
 import { setWabaAction } from "../templates/actions";
 
 export const metadata = { title: "Channels" };
@@ -61,10 +62,122 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
       </Link>
       <PageHeader
         title="Channels"
-        description="Email works out of the box with the built-in email service. WhatsApp goes out from your own accounts."
-        actions={<ButtonLink href={`/s/${subAccountId}/settings/email`} variant="secondary">Email sending</ButtonLink>}
+        description="Where your messages come in and go out. Connect each channel once; everything lands in one inbox."
       />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <nav aria-label="Channels" className="-mt-2 mb-8 flex flex-wrap gap-2">
+        {[
+          { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+          { id: "email", label: "Email", icon: Mail },
+          { id: "chat", label: "Website chat and AI", icon: Bot },
+        ].map((l) => (
+          <a key={l.id} href={`#${l.id}`} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-sm text-ink shadow-xs transition-colors hover:bg-surface-muted">
+            <l.icon className="size-3.5 text-muted" aria-hidden /> {l.label}
+          </a>
+        ))}
+      </nav>
+      <div className="space-y-10">
+        <ChannelSection id="whatsapp" icon={MessageCircle} title="WhatsApp" description="Scan a QR code to link your WhatsApp numbers in a minute, or connect the official WhatsApp Business API for templates and broadcasts.">
+          {qrCard}
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="WhatsApp Business API"
+            description={wa ? `Number ${wa.address}${waEmbedded ? " · connected with Facebook" : ""}` : "The official WhatsApp Business (Cloud) API on your own Meta account. Meta bills conversations to you."}
+            actions={wa ? <Badge tone={waPending || wa.lastError ? "warning" : "success"}>{waPending ? "Pending registration" : wa.lastError ? "Needs attention" : "Connected"}</Badge> : null}
+          />
+          <CardBody className="space-y-3 text-sm">
+            {wa?.lastError ? <p className="text-danger">Last problem: {wa.lastError}</p> : null}
+            {wa ? (
+              <>
+              {waPending ? (
+                <div className="space-y-2 rounded-lg border border-warning/40 bg-surface-muted p-3">
+                  <p className="font-medium text-ink">Saved, but not registered with WhatsApp yet</p>
+                  <p className="text-muted">{waSettings.registrationError || "Registration isn't finished yet."}</p>
+                  <p className="text-xs text-muted">
+                    Your Facebook connection is kept. We try again automatically when Meta approves the display name
+                    {waSettings.registrationNextAt ? ` and on a schedule (next try ${new Date(waSettings.registrationNextAt).toISOString().slice(0, 16).replace("T", " ")} UTC)` : ""}. Messages can&apos;t be sent from this number until then.
+                  </p>
+                  <RetryWhatsAppRegistration subAccountId={subAccountId} />
+                </div>
+              ) : null}
+              {waEmbedded ? (
+                <p className="text-muted">Messages, delivery receipts and template reviews come in through ASR&apos;s Meta app: nothing more to set up.{waSettings.coexistence ? " The number keeps working in the WhatsApp Business app too." : ""}</p>
+              ) : (
+              <div className="space-y-2 rounded-lg bg-surface-muted p-3">
+                <p className="font-medium text-ink">Finish in Meta → WhatsApp → Configuration → Webhook:</p>
+                <p className="text-xs text-muted">Callback URL</p>
+                <CopyLink url={`${origin}/api/channels/whatsapp/${wa.id}`} />
+                <p className="text-xs text-muted">Verify token</p>
+                <CopyLink url={wa.verifyToken ?? ""} />
+                <p className="text-xs text-muted">Then subscribe to the “messages” and “message_template_status_update” fields.</p>
+              </div>
+              )}
+              <div className="space-y-2 rounded-lg border border-line p-3">
+                <p className="font-medium text-ink">Message templates</p>
+                {(wa.settings as { wabaId?: string }).wabaId ? (
+                  <p className="text-muted">WhatsApp Business Account {(wa.settings as { wabaId?: string }).wabaId}</p>
+                ) : (
+                  <p className="text-muted">Add your WhatsApp Business Account ID (WhatsApp Manager → Account tools → or API setup) to create and submit templates.</p>
+                )}
+                {!waEmbedded ? (
+                  <ActionForm action={setWabaAction.bind(null, subAccountId)} className="flex flex-wrap items-end gap-2">
+                    <Field label="WhatsApp Business Account ID" name="wabaId" required inputMode="numeric" defaultValue={(wa.settings as { wabaId?: string }).wabaId ?? ""} className="min-w-56 flex-1" autoComplete="off" />
+                    <SubmitButton variant="secondary" size="sm">Check and save</SubmitButton>
+                  </ActionForm>
+                ) : null}
+                <ButtonLink href={`/s/${subAccountId}/conversations/templates`} variant="secondary" size="sm">Manage templates</ButtonLink>
+              </div>
+              </>
+            ) : es ? null : (
+              <p className="text-muted">You need a Meta app with WhatsApp added, a phone number, a permanent (system user) access token and the app secret. “How to set up” walks you through it.</p>
+            )}
+            {es && !wa ? <WhatsAppEmbeddedSignup subAccountId={subAccountId} appId={es.appId} configId={es.configId} graphVersion={es.graphVersion} replace={false} /> : null}
+            {es && waPending ? (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Connect with Facebook again</summary>
+                <div className="mt-2">
+                  <WhatsAppEmbeddedSignup subAccountId={subAccountId} appId={es.appId} configId={es.configId} graphVersion={es.graphVersion} replace existingWaba={waSettings.wabaId ?? null} />
+                </div>
+              </details>
+            ) : null}
+            {es && !wa ? <p className="text-xs text-muted">Or use your own Meta app: follow “How to set up”, then “Set up manually”.</p> : null}
+            <div className="flex flex-wrap gap-2">
+              <SetupDialog
+                label={waEmbedded ? "Setup checks" : "How to set up"}
+                title={waEmbedded ? "WhatsApp checks" : "WhatsApp (Cloud API) setup guide"}
+                description={waEmbedded ? "Connected with Facebook: ASR's Meta app handles the app, secret, webhook and Live mode. These are checked live with Meta." : "Setting up WhatsApp on your own Meta app, step by step. Once connected, each step is checked live with Meta."}
+              >
+          {wa ? (
+                  <Suspense fallback={<WhatsAppGuideBody checks={null} webhook={waWebhook} />}>
+                    <WhatsAppGuideLive subAccountId={subAccountId} webhook={waWebhook} />
+                  </Suspense>
+                ) : (
+                  <WhatsAppGuideBody checks={null} webhook={null} />
+                )}
+              </SetupDialog>
+              <FormDialog trigger={wa ? "Replace" : es ? "Set up manually" : "Connect WhatsApp"} triggerVariant={wa || es ? "secondary" : "primary"} title="Connect WhatsApp" description="We check the number with Meta before saving. Secrets are stored encrypted." action={connectWhatsAppAction.bind(null, subAccountId)} submitLabel="Check and save">
+                <Field label="Phone number ID" name="phoneNumberId" required inputMode="numeric" placeholder="From WhatsApp → API setup" autoComplete="off" />
+                <Field label="Permanent access token" name="accessToken" type="password" required autoComplete="off" />
+                <Field label="App secret" name="appSecret" type="password" required autoComplete="off" hint="App settings → Basic" />
+                <Field label="WhatsApp Business Account ID" name="wabaId" inputMode="numeric" autoComplete="off" hint="optional; needed for templates" />
+              </FormDialog>
+              {wa ? (
+                <ActionForm action={disconnectChannelAction.bind(null, subAccountId, "whatsapp")}>
+                  <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
+                </ActionForm>
+              ) : null}
+            </div>
+          </CardBody>
+        </Card>
+
+        </ChannelSection>
+
+        <ChannelSection
+          id="email"
+          icon={Mail}
+          title="Email"
+          description="Email goes out through the built-in email service from the start. Connect your own mailbox to send from it, or to see replies in Conversations."
+          actions={<ButtonLink href={`/s/${subAccountId}/settings/email`} variant="secondary" size="sm">Email sending settings</ButtonLink>}
+        >
         <Card>
           <CardHeader
             title="Your own email (SMTP)"
@@ -133,86 +246,9 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
           </CardBody>
         </Card>
 
-        <Card>
-          <CardHeader
-            title="WhatsApp"
-            description={wa ? `Number ${wa.address}${waEmbedded ? " · connected with Facebook" : ""}` : "The official WhatsApp Business (Cloud) API on your own Meta account. Meta bills conversations to you."}
-            actions={wa ? <Badge tone={waPending || wa.lastError ? "warning" : "success"}>{waPending ? "Pending registration" : wa.lastError ? "Needs attention" : "Connected"}</Badge> : null}
-          />
-          <CardBody className="space-y-3 text-sm">
-            {wa?.lastError ? <p className="text-danger">Last problem: {wa.lastError}</p> : null}
-            {wa ? (
-              <>
-              {waPending ? (
-                <div className="space-y-2 rounded-lg border border-warning/40 bg-surface-muted p-3">
-                  <p className="font-medium text-ink">Saved, but not registered with WhatsApp yet</p>
-                  <p className="text-muted">{waSettings.registrationError || "Registration isn't finished yet."}</p>
-                  <p className="text-xs text-muted">
-                    Your Facebook connection is kept. We try again automatically when Meta approves the display name
-                    {waSettings.registrationNextAt ? ` and on a schedule (next try ${new Date(waSettings.registrationNextAt).toISOString().slice(0, 16).replace("T", " ")} UTC)` : ""}. Messages can&apos;t be sent from this number until then.
-                  </p>
-                  <RetryWhatsAppRegistration subAccountId={subAccountId} />
-                </div>
-              ) : null}
-              {waEmbedded ? (
-                <p className="text-muted">Messages, delivery receipts and template reviews come in through ASR&apos;s Meta app: nothing more to set up.{waSettings.coexistence ? " The number keeps working in the WhatsApp Business app too." : ""}</p>
-              ) : (
-              <div className="space-y-2 rounded-lg bg-surface-muted p-3">
-                <p className="font-medium text-ink">Finish in Meta → WhatsApp → Configuration → Webhook:</p>
-                <p className="text-xs text-muted">Callback URL</p>
-                <CopyLink url={`${origin}/api/channels/whatsapp/${wa.id}`} />
-                <p className="text-xs text-muted">Verify token</p>
-                <CopyLink url={wa.verifyToken ?? ""} />
-                <p className="text-xs text-muted">Then subscribe to the “messages” and “message_template_status_update” fields.</p>
-              </div>
-              )}
-              <div className="space-y-2 rounded-lg border border-line p-3">
-                <p className="font-medium text-ink">Message templates</p>
-                {(wa.settings as { wabaId?: string }).wabaId ? (
-                  <p className="text-muted">WhatsApp Business Account {(wa.settings as { wabaId?: string }).wabaId}</p>
-                ) : (
-                  <p className="text-muted">Add your WhatsApp Business Account ID (WhatsApp Manager → Account tools → or API setup) to create and submit templates.</p>
-                )}
-                {!waEmbedded ? (
-                  <ActionForm action={setWabaAction.bind(null, subAccountId)} className="flex flex-wrap items-end gap-2">
-                    <Field label="WhatsApp Business Account ID" name="wabaId" required inputMode="numeric" defaultValue={(wa.settings as { wabaId?: string }).wabaId ?? ""} className="min-w-56 flex-1" autoComplete="off" />
-                    <SubmitButton variant="secondary" size="sm">Check and save</SubmitButton>
-                  </ActionForm>
-                ) : null}
-                <ButtonLink href={`/s/${subAccountId}/conversations/templates`} variant="secondary" size="sm">Manage templates</ButtonLink>
-              </div>
-              </>
-            ) : es ? null : (
-              <p className="text-muted">You need a Meta app with WhatsApp added, a phone number, a permanent (system user) access token and the app secret. The setup guide below walks you through it.</p>
-            )}
-            {es && !wa ? <WhatsAppEmbeddedSignup subAccountId={subAccountId} appId={es.appId} configId={es.configId} graphVersion={es.graphVersion} replace={false} /> : null}
-            {es && waPending ? (
-              <details className="text-sm">
-                <summary className="cursor-pointer text-muted">Connect with Facebook again</summary>
-                <div className="mt-2">
-                  <WhatsAppEmbeddedSignup subAccountId={subAccountId} appId={es.appId} configId={es.configId} graphVersion={es.graphVersion} replace existingWaba={waSettings.wabaId ?? null} />
-                </div>
-              </details>
-            ) : null}
-            {es && !wa ? <p className="text-xs text-muted">Or use your own Meta app: follow the setup guide below, then “Set up manually”.</p> : null}
-            <div className="flex flex-wrap gap-2">
-              <FormDialog trigger={wa ? "Replace" : es ? "Set up manually" : "Connect WhatsApp"} triggerVariant={wa || es ? "secondary" : "primary"} title="Connect WhatsApp" description="We check the number with Meta before saving. Secrets are stored encrypted." action={connectWhatsAppAction.bind(null, subAccountId)} submitLabel="Check and save">
-                <Field label="Phone number ID" name="phoneNumberId" required inputMode="numeric" placeholder="From WhatsApp → API setup" autoComplete="off" />
-                <Field label="Permanent access token" name="accessToken" type="password" required autoComplete="off" />
-                <Field label="App secret" name="appSecret" type="password" required autoComplete="off" hint="App settings → Basic" />
-                <Field label="WhatsApp Business Account ID" name="wabaId" inputMode="numeric" autoComplete="off" hint="optional; needed for templates" />
-              </FormDialog>
-              {wa ? (
-                <ActionForm action={disconnectChannelAction.bind(null, subAccountId, "whatsapp")}>
-                  <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
-                </ActionForm>
-              ) : null}
-            </div>
-          </CardBody>
-        </Card>
+        </ChannelSection>
 
-        {qrCard}
-
+        <ChannelSection id="chat" icon={Bot} title="Website chat and AI" description="A chat button for your website, and an AI assistant that answers chat and WhatsApp for you.">
         <Card data-chat-card="">
           <CardHeader
             title="Website chat"
@@ -328,16 +364,29 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
           </CardBody>
         </Card>
 
-        <WhatsAppGuideCard embedded={waEmbedded}>
-          {wa ? (
-            <Suspense fallback={<WhatsAppGuideBody checks={null} webhook={waWebhook} />}>
-              <WhatsAppGuideLive subAccountId={subAccountId} webhook={waWebhook} />
-            </Suspense>
-          ) : (
-            <WhatsAppGuideBody checks={null} webhook={null} />
-          )}
-        </WhatsAppGuideCard>
+        </ChannelSection>
       </div>
     </>
+  );
+}
+
+/** One group of channels: a heading with an icon and a line on what it's for, then its cards. */
+function ChannelSection({ id, icon: Icon, title, description, actions, children }: { id: string; icon: LucideIcon; title: string; description: string; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-6">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand" aria-hidden>
+            <Icon className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 id={`${id}-title`} className="text-base font-semibold text-ink">{title}</h2>
+            <p className="mt-0.5 max-w-2xl text-sm text-muted">{description}</p>
+          </div>
+        </div>
+        {actions}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">{children}</div>
+    </section>
   );
 }
