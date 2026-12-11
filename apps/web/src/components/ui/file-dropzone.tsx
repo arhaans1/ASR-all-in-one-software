@@ -16,6 +16,7 @@ export function FileDropzone({
   maxBytes,
   required,
   label = "Choose a file or drag it here",
+  inputLabel,
   hint,
   className,
   disabled,
@@ -25,6 +26,8 @@ export function FileDropzone({
   maxBytes?: number;
   required?: boolean;
   label?: string;
+  /** The file input's accessible name, when it should differ from the visible label. */
+  inputLabel?: string;
   hint?: string;
   className?: string;
   disabled?: boolean;
@@ -111,6 +114,7 @@ export function FileDropzone({
           type="file"
           name={name}
           accept={accept}
+          aria-label={inputLabel}
           required={required}
           disabled={disabled}
           onChange={(e) => take(e.currentTarget.files)}

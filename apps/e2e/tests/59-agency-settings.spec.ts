@@ -31,9 +31,9 @@ test("agency settings: name and colour, client onboarding details, logo checks, 
 
   // Logo: only real PNG, JPG or WebP images.
   const logo = page.locator("form").filter({ has: page.getByLabel("Logo file") });
+  // The wrong type is refused in the browser, before anything is uploaded (the server checks again).
   await logo.getByLabel("Logo file").setInputFiles({ name: "logo.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-  await logo.getByRole("button", { name: "Upload" }).click();
-  await expect(page.getByText("Use a PNG, JPG or WebP image.")).toBeVisible();
+  await expect(logo.getByText("That type of file isn't accepted here.")).toBeVisible();
   await logo.getByLabel("Logo file").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: Buffer.from("not really a png") });
   await logo.getByRole("button", { name: "Upload" }).click();
   await expect(page.getByText("That file doesn't look like a valid image.")).toBeVisible();
