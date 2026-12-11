@@ -38,6 +38,20 @@ jobs:
               grep -iE '^x-vercel-cache:' /tmp/a.txt | tr -d '\r' | sed 's/^/      /'
             done
           done
+      - name: Leftover third-party code (GHL, YouTube) in the live page and its scripts
+        run: |
+          pat='form_embed|leadconnector|msgsndr|gohighlevel|highlevel|filesafe|youtube\.com|youtube-nocookie|ytimg|youtu\.be|googlevideo'
+          for u in $URLS; do
+            origin=$(echo "$u" | grep -oE '^https://[^/]+')
+            curl -s --compressed -A "Mozilla/5.0 (Linux; Android 14) Mobile" -D /tmp/h.txt -o /tmp/p.html "$u"
+            hits=$(grep -oiE "$pat" /tmp/p.html | sort | uniq -c | tr -s ' ' | tr '\n' ';')
+            echo "$u: $(wc -c < /tmp/p.html) bytes, x-vercel-cache $(grep -i '^x-vercel-cache:' /tmp/h.txt | cut -d' ' -f2 | tr -d '\r'), matches: ${hits:-none}"
+            { grep -oE '<script[^>]+src="[^"]+"' /tmp/p.html | sed -E 's/.*src="([^"]+)".*/\1/'; echo /forms.js; } | sort -u | while read -r js; do
+              case "$js" in http*) full="$js";; /*) full="$origin$js";; *) continue;; esac
+              n=$(curl -s --compressed "$full" | grep -oiE "$pat" | wc -l)
+              echo "    script $(echo "$full" | cut -c1-100): ${n} matches"
+            done
+          done
       - name: Lighthouse (mobile and desktop)
         run: |
           mkdir -p lh
