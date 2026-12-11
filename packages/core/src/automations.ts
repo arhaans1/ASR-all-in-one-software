@@ -503,6 +503,18 @@ const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait
 
 /** Runs one claimed enrollment until it waits, finishes or fails. A test run skips the waits. */
 async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false): Promise<"waiting" | "completed" | "failed"> {
+  // A "stop when they pay" goal is also reached by a payment made before this run started (a buyer who registers again
+  // gets no "payment not finished" reminders): the run ends here, before any step.
+  if (!testRun) {
+    const [paid] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_paid_goal(${e.id}) as ok`)).catch((error) => {
+      console.error("paid goal check", error);
+      return [];
+    });
+    if (paid?.ok) {
+      await run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${e.current_step}, 'completed', null::timestamptz, null, 'goal', 'Goal reached: already paid')`));
+      return "completed";
+    }
+  }
   const steps = z.array(stepSchema).catch([]).parse(e.steps);
   const program = compileWorkflow(steps);
   const ctx = mergeContext(e, timeZone);

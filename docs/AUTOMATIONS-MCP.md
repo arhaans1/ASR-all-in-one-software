@@ -277,6 +277,12 @@ JSON (an object, or a one-item array) or form fields; query parameters work too.
 
 `appointment_booked`, `order_paid`, `replied`, `tag_added` (with `tag`), `form_submitted`.
 
+`order_paid` ("Stop when they pay", e.g. a funnel's W1 "Registered, payment not finished" reminders) also counts a
+payment made before the run: someone who already has a paid order in the account and fills in the form again gets
+none of the reminders. Before each run of an enrollment the runner asks `app.workflow_paid_goal` (migration 0874) and
+ends the run there ("Goal reached: already paid"), so a run that's waiting also stops at its next wake-up. Test runs
+don't check it.
+
 ### Allow re-entry
 
 On by default: a contact can go through an automation again each time its trigger fires (never twice at the same time).
