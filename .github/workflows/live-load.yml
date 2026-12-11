@@ -1,0 +1,27 @@
+name: Live load
+
+# A short, modest burst of simultaneous visits to live test pages under the synthetic "Load test" account (never client
+# pages): scripts/perf/live-load.mjs. Runs on a push to a claude/live-load* branch (no deploy: Vercel builds main only).
+# Reads public pages only; needs no secrets.
+on:
+  push:
+    branches: ["claude/live-load*"]
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE: https://crm.asrmediapro.com/p/6c93daff-4719-445c-b79d-302346e707eb
+      PHASES: first,burst,sustain,uncached
+      MAX_CONC: "300"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Burst
+        run: |
+          export CACHED="$(for i in $(seq -w 1 50); do printf 'load-test-sec-0%s ' "$i"; done)"
+          export UNCACHED="$(for i in $(seq -w 1 50); do printf 'load-test-html-0%s ' "$i"; done)"
+          node scripts/perf/live-load.mjs
