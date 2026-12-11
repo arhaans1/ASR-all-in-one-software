@@ -211,6 +211,7 @@ export * from "./permissions";
 export * from "./media";
 export * from "./media-import";
 export * from "./library";
+export * from "./library-natives";
 export * from "./delivery";
 export * from "./agency-funnel-types";
 export * from "./delivery-starter";

@@ -1,4 +1,4 @@
-import { createAgency, createSubAccount, getSubAccountAccess } from "@asr/core";
+import { createAgency, createDoc, createSheet, createSubAccount, getSubAccountAccess, setDocBinned } from "@asr/core";
 import { agencyMembers, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -204,5 +204,32 @@ describe("MCP Library tools", () => {
 
     // Other people can't read the file or get a link.
     await expect(setup(u.outsider)("get_library_file")({ sub_account_id: sub, file_id: brief.id })).rejects.toThrow("access");
+  });
+
+  it("folders show their docs and sheets (docs/SHEETS.md \"In the Library\"), only to people with Docs; delete guards and bin", async () => {
+    const owner = setup(u.owner);
+    const folder = (await owner("create_library_folder")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" })) as { id: string };
+    const scope = { agencyId, subAccountId: sub, userId: u.owner };
+    const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: u.owner }, fn);
+    const doc = await as((tx) => createDoc(tx, scope, { title: "Sales page", folderId: folder.id }));
+    const sheet = await as((tx) => createSheet(tx, scope, { title: "Leads", folderId: folder.id }));
+    await as((tx) => createDoc(tx, scope, { title: "Loose notes" }));
+    await expect(as((tx) => createDoc(tx, scope, { title: "Nowhere", folderId: crypto.randomUUID() }))).rejects.toThrow("That Library folder doesn't exist in this client account.");
+
+    const listed = await owner("list_library")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" });
+    expect(listed.docsAndSheets.map((n: { type: string; title: string }) => `${n.type}:${n.title}`).sort()).toEqual(["doc:Sales page", "sheet:Leads"]);
+    expect(listed.docsAndSheets.find((n: { id: string }) => n.id === doc.id)).toMatchObject({ folder: "05 Strategy and Copy/Copy docs", archived: false, url: `https://crm.example.test/s/${sub}/docs/${doc.id}` });
+    expect(listed.docsAndSheets.find((n: { id: string }) => n.id === sheet.id).url).toBe(`https://crm.example.test/s/${sub}/sheets/${sheet.id}`);
+    expect((await owner("list_library")({ sub_account_id: sub, path: "Unfiled" })).docsAndSheets.map((n: { title: string }) => n.title)).toEqual(["Loose notes"]);
+    const unfiledOwner = (await owner("list_library")({ sub_account_id: sub })).unfiledFiles;
+    // The client's onboarding person has no Docs: no docs or sheets, and they don't count as Unfiled.
+    expect((await setup(u.portal)("list_library")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" })).docsAndSheets).toEqual([]);
+    expect((await setup(u.portal)("list_library")({ sub_account_id: sub })).unfiledFiles).toBe(unfiledOwner - 1);
+
+    // A folder holding a live doc can't be deleted; binned, it shows under archived and the folder can go.
+    await expect(owner("delete_library_folder")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" })).rejects.toThrow("Empty the folder first");
+    await as((tx) => setDocBinned(tx, scope, doc.id, true));
+    expect((await owner("list_library")({ sub_account_id: sub, archived: true })).docsAndSheets.map((n: { id: string }) => n.id)).toEqual([doc.id]);
+    await expect(owner("delete_library_folder")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" })).rejects.toThrow("Empty the folder first");
   });
 });

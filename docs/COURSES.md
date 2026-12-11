@@ -18,9 +18,11 @@ in to the portal and works for **7 days**, and the portal address to sign in aga
 has **Send sign-in link** in the list (MCP `send_portal_link`), which sends the same 24-hour link as the portal's own
 sign-in form.
 
-- The link (and the "Student portal" address on the Students and Members tabs) is on the account's own domain once
-  one is live (Funnels → Domains; `/learn/<account>` works on any of its domains), else on the app's address. Domains
-  are read as the team member, who needs Funnels access to see them (`portalOrigin`); both addresses work.
+- The link (and the "Student portal" address on the Students and Members tabs, and the MCP tools' `portalUrl`) is on
+  the account's own domain once one is live (Funnels → Domains; `/learn/<account>` works on any of its domains), else on
+  the app's address. Domains are read as the team member, who needs Funnels access to see them (`portalOrigin`); both
+  addresses work. The portal's browser tab shows the business's name ("Community · <business>"), never the platform's;
+  signed out, just the page's title.
 - Nothing is sent while the course, the community, or a course's group's course is a **draft**: students can't sign in
   to a draft (`app.student_has_access`), so the team sees why ("… is a draft. Publish it, then send them a sign-in
   link") instead of a link that wouldn't work. The Add form shows the same warning.

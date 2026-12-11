@@ -1,4 +1,5 @@
-import { listLibraryFilesPage, UserFacingError } from "@asr/core";
+import { listLibraryFilesPage, listLibraryNatives, UserFacingError } from "@asr/core";
+import { libraryDocAccess } from "@/lib/docs";
 import { asUser, requireMediaLibrary } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +18,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   const archived = q.get("archived") === "1";
   if (!UUID.test(subAccountId) || (!archived && f !== "unfiled" && !(f && UUID.test(f)))) return Response.json({ error: "Pass ?f=<folder id>, ?f=unfiled or ?archived=1." }, { status: 400 });
   try {
-    // The access check and the read run side by side (one round trip fewer); the read is RLS-bound either way.
-    const [, page] = await Promise.all([
+    // The access check and the read run side by side (one round trip fewer); the read is RLS-bound either way. The
+    // first page also has the folder's docs and sheets (row-level security: none without Docs).
+    const before = q.get("before");
+    const where = { folderId: archived || f === "unfiled" ? null : f, archived };
+    const [ctx, page] = await Promise.all([
       requireMediaLibrary(subAccountId),
-      asUser((tx) => listLibraryFilesPage(tx, subAccountId, { folderId: archived || f === "unfiled" ? null : f, archived, before: q.get("before") })),
+      asUser(async (tx) => {
+        const files = await listLibraryFilesPage(tx, subAccountId, { ...where, before });
+        return before ? files : { ...files, natives: await listLibraryNatives(tx, subAccountId, where) };
+      }),
     ]);
-    return Response.json(page, { headers: { "cache-control": "private, no-store" } });
+    const body = libraryDocAccess(ctx) ? page : { files: page.files, next: page.next };
+    return Response.json(body, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 400 });
     throw error;

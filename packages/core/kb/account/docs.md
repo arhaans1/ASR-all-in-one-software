@@ -27,6 +27,9 @@ account with the same permissions.
 
 ## Create a doc
 
+In the [Library](/help/library), open a folder, click **New file** and choose **Document**: the doc is made in that
+folder and opens. Or:
+
 1. Go to **Docs** and click **New doc**.
 2. Type a **Title** (it starts as "Untitled document").
 3. Start writing, or paste from Google Docs or Word. Headings, bold, italic, underline, lists, links and tables are
@@ -124,7 +127,8 @@ Markdown export is available to AI apps through the MCP connector (`export_doc`)
 
 ## How it connects
 
-- **Library**: insert images from the [Library](/help/library).
+- **Library**: docs are files in [Library](/help/library) folders (**New file** → **Document**, rename, move, delete
+  and restore there), and you insert images from the Library.
 - **Project Studio**: client-reviewed drafts and AI generators live in [Project Studio](/help/project-studio); Docs is
   for everyday documents.
 - **AI apps**: an AI app connected with the [MCP connector](/help/mcp-connector) can write copy straight into a doc.
@@ -135,7 +139,8 @@ Markdown export is available to AI apps through the MCP connector (`export_doc`)
 - `get_doc`: a doc as Markdown, HTML or text, with its revision.
 - `create_doc`: a new doc from Markdown, HTML or text (a doc with exactly the same title is updated instead unless
   asked for a new one).
-- `update_doc`: change the title or content (replace, append or prepend).
+- `update_doc`: change the title or content (replace, append or prepend), or move the doc to a Library folder
+  (`folder_id`).
 - `import_docx`: import a Word file or Google Doc from a link or file, with its comments.
 - `export_doc`: Word, PDF, Markdown, HTML or text.
 - `delete_doc` and `restore_doc`: move to the bin (or delete forever), or restore.

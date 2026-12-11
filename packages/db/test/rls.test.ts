@@ -5701,6 +5701,33 @@ describe("docs", () => {
     expect(await as(ids.clientAdmin, (tx) => tx.select().from(docVersions).where(eq(docVersions.docId, doc!.id)))).toEqual([]);
   });
 
+  it("docs and sheets sit in Library folders of their own account; a folder with live ones can't be deleted", async () => {
+    const { docs, sheets, mediaFolders } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const data = { id: "wb", sheetOrder: ["s1"], sheets: { s1: { id: "s1", name: "Sheet1", rowCount: 10, columnCount: 5, cellData: {} } } };
+    const [box] = await t.admin.insert(mediaFolders).values({ ...base, name: "Docs box" }).returning();
+    const [elsewhere] = await t.admin.insert(mediaFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Other account" }).returning();
+    // Only a folder of the same account.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "Away", folderId: elsewhere!.id, createdBy: ids.clientAdmin })))).toBe("23503");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Away", data, folderId: crypto.randomUUID(), createdBy: ids.clientAdmin })))).toBe("23503");
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(docs).values({ ...base, title: "In the box", folderId: box!.id, createdBy: ids.clientAdmin }).returning());
+    const [sheet] = await as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "In the box", data, folderId: box!.id, createdBy: ids.clientAdmin }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(docs).set({ folderId: elsewhere!.id }).where(eq(docs.id, doc!.id))))).toBe("23503");
+
+    // Live ones keep the folder; binned ones fall back to no folder when it goes.
+    expect(await pgError(t.admin.delete(mediaFolders).where(eq(mediaFolders.id, box!.id)))).toBe("23503");
+    await as(ids.clientAdmin, (tx) => tx.update(docs).set({ archivedAt: new Date() }).where(eq(docs.id, doc!.id)));
+    expect(await pgError(t.admin.delete(mediaFolders).where(eq(mediaFolders.id, box!.id)))).toBe("23503");
+    await as(ids.clientAdmin, (tx) => tx.update(sheets).set({ archivedAt: new Date() }).where(eq(sheets.id, sheet!.id)));
+    expect(await t.admin.delete(mediaFolders).where(eq(mediaFolders.id, box!.id)).returning()).toHaveLength(1);
+    const [d] = await t.admin.select().from(docs).where(eq(docs.id, doc!.id));
+    const [s] = await t.admin.select().from(sheets).where(eq(sheets.id, sheet!.id));
+    expect([d!.folderId, d!.subAccountId, s!.folderId, s!.subAccountId]).toEqual([null, ids.subA1, null, ids.subA1]);
+    await t.admin.delete(docs).where(eq(docs.id, doc!.id));
+    await t.admin.delete(sheets).where(eq(sheets.id, sheet!.id));
+    await t.admin.delete(mediaFolders).where(eq(mediaFolders.id, elsewhere!.id));
+  });
+
   it("keeps the newest 100 versions of a doc", async () => {
     const { docs, docVersions } = await import("../src/schema");
     const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };

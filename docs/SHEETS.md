@@ -43,7 +43,8 @@ gates both. People with view only get the grid read-only (selecting, copying, fi
   only, and links (in rich text and the hyperlink plugin) only to `https`, `http`, `mailto` or a place in the sheet. `text` is a plain-text summary (tab names and the first cells) for search
   and previews. `revision` goes up on every save; `updated_by` / `edited_at` are set by the database
   (`app.sheets_before_write`), like docs.
-- `folder_id` / `library_folder`: where it sits in the Library (same as docs).
+- `folder_id` / `library_folder`: where it sits in the Library (same as docs: `sheets_folder_fk`; see "In the
+  Library").
 - `sheet_versions`: snapshots, same rules as `doc_versions` (one per 10 minutes of editing per person, named
   versions, "Before restore", imports; newest 100 kept).
 - `sheet_comments`: threads on a cell (`tab_id` + `cell` such as `B4`), replies, mentions, resolve, same rules and
@@ -134,6 +135,31 @@ Docs and Sheets share the Docs module and its menu item: a "Docs | Sheets" switc
 - `/s/<id>/sheets/<sheetId>/history`: versions (a values preview of each tab, name, restore).
 - Library: "New file" next to "New folder" → **Document** or **Sheet** creates it in that folder and opens it; docs and
   sheets list in their folder with the folder's files (rename, move, delete, share and open like any item).
+
+## In the Library
+
+Docs and sheets are files of the Library (docs/ONBOARDING-REVAMP.md §4), next to uploads, in the folder their
+`folder_id` names (null: Unfiled).
+
+- **New file**: next to "New folder" in every folder, for people with `docs.edit`: **Document** or **Sheet** makes a
+  blank one in that folder (`createNativeAction`, `apps/web/src/app/library-native-actions.ts`) and opens its editor.
+- **Listing**: `listLibraryNatives(tx, sub, { folderId, archived })` (`@asr/core` `library-natives.ts`) reads the folder's
+  docs and sheets as the person, so people without Docs see none. They come with the first page of a folder's files
+  (the Library page and `/api/library/<id>/files`); Archived shows binned ones of the whole account. `countUnfiled`
+  counts unfiled docs and sheets too.
+- **Each item**: Open, Copy link, Download (Word / Excel), Rename, Move, Delete (to the bin, shown under Archived);
+  under Archived, Restore and Delete forever (`docs.delete`; a doc's kept Word file and images go too). The editor's
+  back link returns to the item's folder (Archived when binned).
+- **Database** (migration 0876): `docs_folder_fk` / `sheets_folder_fk` on `(folder_id, sub_account_id)` →
+  `media_folders(id, sub_account_id)`, `ON DELETE SET NULL (folder_id)`, so a doc can only sit in a folder of its own
+  account. `app.media_folder_before_delete` refuses a folder that still holds live docs or sheets ("empty the folder
+  first"); binned ones fall back to no folder. The migration moved existing docs and sheets with no folder into a new
+  top-level folder per account, **Docs and sheets** (a doc's old `library_folder` key went to that fixed folder when it
+  existed). Moving isn't an edit: `updated_at` stayed as it was.
+- **MCP**: `list_library` with a path returns `docsAndSheets` (type, id, title, folder, url) beside `files`, and
+  `archived: true` lists binned ones; make one in a folder with `create_doc` / `create_sheet` and `folder_id` (ids from
+  `list_library`); move with `update_doc` / `update_sheet` `folder_id` (null: Unfiled). A folder of another account is
+  refused ("That Library folder doesn't exist in this client account.").
 
 ## MCP tools
 

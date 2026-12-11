@@ -1,13 +1,17 @@
 import "server-only";
 import { ensurePortalCommunity, studentChatUnread, studentHome, studentNotifications, studentSpace, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { brandColor } from "./shell";
 
 export type Portal = { contactId: string; /** A team member's read-only preview (docs/COURSES.md "Preview as member"). */ preview: boolean; home: StudentHome & { student: NonNullable<StudentHome["student"]> }; space: StudentSpace; color: string };
 
-/** The signed-in member's home and space (main community, every group and course, locked or not). */
-export async function portalFor(sub: string, contactId: string, preview = false): Promise<Portal | null> {
+/**
+ * The signed-in member's home and space (main community, every group and course, locked or not). Once per request: the
+ * layout's title (the business's name) and the page share it.
+ */
+export const portalFor = cache(async function portalFor(sub: string, contactId: string, preview = false): Promise<Portal | null> {
   const data = await portalTx(async (tx) => {
     const home = await studentHome(tx, sub, contactId);
     if (!home?.student) return null;
@@ -24,7 +28,7 @@ export async function portalFor(sub: string, contactId: string, preview = false)
     return { home: { ...home, unread_notifications: unread, unread_chats: unreadChats } as Portal["home"], space };
   });
   return data ? { contactId, preview, ...data, color: brandColor(data.home) } : null;
-}
+});
 
 /** Like portalFor, for pages that need a signed-in member: otherwise back to the sign-in page. */
 export async function requirePortal(sub: string): Promise<Portal> {

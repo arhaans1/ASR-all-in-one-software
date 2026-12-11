@@ -29,6 +29,7 @@ import {
   listDocComments,
   listDocs,
   listDocVersions,
+  moveDoc,
   nameCurrentDocVersion,
   reanchorDocComments,
   restoreDocVersion,
@@ -259,7 +260,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "update_doc",
-    "Change a doc: a new title and/or content (Markdown by default, or HTML / text). mode replace (default) swaps the whole body; append adds the content at the end; prepend at the start. Pass base_revision (from get_doc) to refuse the change if someone edited the doc since you read it. data: images in the content are stored as image files. A version of the doc is kept in its history. Comments stay: open ones whose quoted text is still in the doc keep their highlight.",
+    "Change a doc: a new title and/or content, or move it to another Library folder (folder_id) (Markdown by default, or HTML / text). mode replace (default) swaps the whole body; append adds the content at the end; prepend at the start. Pass base_revision (from get_doc) to refuse the change if someone edited the doc since you read it. data: images in the content are stored as image files. A version of the doc is kept in its history. Comments stay: open ones whose quoted text is still in the doc keep their highlight.",
     {
       ...subArg,
       doc_id: docIdArg,
@@ -268,11 +269,16 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       format: formatArg,
       mode: z.enum(["replace", "append", "prepend"]).optional(),
       base_revision: z.number().int().min(1).optional(),
+      folder_id: z.uuid().nullable().optional().describe("Move the doc into this Library folder (ids from list_library); null takes it out of folders (Unfiled)"),
     },
-    async ({ sub_account_id, doc_id, title, content, format, mode, base_revision }) => {
+    async ({ sub_account_id, doc_id, title, content, format, mode, base_revision, folder_id }) => {
       const a = await account(sub_account_id, "edit");
       const sub = a.scope.subAccountId;
-      if (title === undefined && content === undefined) throw new UserFacingError("Pass a new title, content, or both.");
+      if (title === undefined && content === undefined && folder_id === undefined) throw new UserFacingError("Pass a new title, content, folder_id, or a mix.");
+      if (title === undefined && content === undefined) {
+        await ctx.as((tx) => moveDoc(tx, a.scope, doc_id, { folderId: folder_id ?? null, libraryFolder: null }));
+        return out(sub, doc_id, "none");
+      }
       const fmt = format ?? "markdown";
       const html = content !== undefined ? docContentToHtml(content, fmt) : undefined;
       // Images go to the doc's own folder, so only once it's known to be in this account.
@@ -293,6 +299,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
           }
           // Markdown and text have no comment highlights: open comments whose text is still there get theirs back.
           if (content !== undefined) await reanchorDocComments(tx, sub, doc_id);
+          if (folder_id !== undefined) await moveDoc(tx, a.scope, doc_id, { folderId: folder_id, libraryFolder: null });
         });
       } catch (e) {
         await undoImages(stored);
