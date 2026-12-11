@@ -176,6 +176,13 @@ export async function deleteForeverFromArchived(page: Page, subAccountId: string
   await page.getByText("Nothing archived").waitFor();
 }
 
+/** The portal's post box starts folded ("Write something…"): opens it if it isn't open yet. */
+export async function openComposer(page: Page) {
+  const box = page.getByRole("textbox", { name: "Write a post" });
+  if (!(await box.isVisible())) await page.getByText("Write something…").click();
+  await expect(box).toBeVisible();
+}
+
 /** Automation builder: picks the trigger in the "Choose a trigger" pane by its exact name. */
 export async function chooseTrigger(page: Page, label: string) {
   await page.getByLabel("Trigger", { exact: true }).click();

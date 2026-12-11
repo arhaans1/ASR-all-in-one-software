@@ -69,7 +69,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                 </p>
               </div>
               {selected.access && feed ? (
-                <Feed sub={sub} contactId={portal.contactId} feed={feed} base={href(selected.id)} channel={ch} color={color} />
+                <Feed sub={sub} contactId={portal.contactId} feed={feed} base={href(selected.id)} channel={ch} color={color} me={(home.student.first_name ?? home.student.email ?? "You").trim() || "You"} />
               ) : join && !join.removed ? (
                 <JoinGroup sub={sub} communityId={selected.id} info={join} />
               ) : (
