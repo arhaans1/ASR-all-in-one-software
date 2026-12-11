@@ -1,7 +1,7 @@
 import { canManage, formatWatchTime, getWebinarWithAnalytics, listQuestions, listRegistrations, parseReminderSettings, parseRoomSettings, webinarMoments, webinarWatchReport, youtubeConnection } from "@asr/core";
 import { cleanSchedule } from "@asr/core/webinar-schedule";
 import { formatClock } from "@asr/core/webinar-interactions";
-import { BarChart3, ExternalLink, Users } from "lucide-react";
+import { BarChart3, ExternalLink, MessageCircleQuestion, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -139,7 +139,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
         )
       ) : tab === "questions" ? (
         questions.length === 0 ? (
-          <EmptyState title="No questions yet">Questions and chat messages attendees send from the room show up here. Your answer appears in their room.</EmptyState>
+          <EmptyState icon={MessageCircleQuestion} title="No questions yet">Questions and chat messages attendees send from the room show up here. Your answer appears in their room.</EmptyState>
         ) : (
           <div className="space-y-3">
             {questions.map((q) => (
