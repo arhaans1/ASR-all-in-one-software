@@ -82,15 +82,21 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const deskNav = useRef<HTMLDivElement>(null);
-  // Keep the open page's menu item in view in a long menu (on first load and after each move).
+  const phoneNav = useRef<HTMLDivElement>(null);
+  // Keep the open page's menu item in view in a long menu (on first load, after each move, and when the phone menu opens).
   useEffect(() => {
-    const box = deskNav.current;
-    const item = box?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!box || !item) return;
-    const b = box.getBoundingClientRect();
-    const r = item.getBoundingClientRect();
-    if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 2 + r.height / 2;
-  }, [pathname]);
+    const centre = (box: HTMLDivElement | null) => {
+      const item = box?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!box || !item) return;
+      const b = box.getBoundingClientRect();
+      const r = item.getBoundingClientRect();
+      if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 2 + r.height / 2;
+    };
+    centre(deskNav.current);
+    if (!open) return;
+    const frame = requestAnimationFrame(() => centre(phoneNav.current));
+    return () => cancelAnimationFrame(frame);
+  }, [pathname, open]);
   const content = (onNavigate?: () => void, navRef?: Ref<HTMLDivElement>) => (
     <div className="flex h-full flex-col">
       <div className="px-3 pt-3 pb-4">{top}</div>
@@ -120,7 +126,7 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
             <DialogPrimitive.Close className="absolute top-3 right-3 rounded-md p-1 text-muted hover:bg-surface-muted" aria-label="Close menu">
               <X className="size-4" />
             </DialogPrimitive.Close>
-            {content(() => setOpen(false))}
+            {content(() => setOpen(false), phoneNav)}
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
