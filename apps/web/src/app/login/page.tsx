@@ -66,7 +66,7 @@ export default async function LoginPage({
         style={{
           background: brand?.primaryColor
             ? `radial-gradient(120% 80% at 0% 0%, ${brand.primaryColor} 0%, color-mix(in srgb, ${brand.primaryColor} 70%, black) 55%, color-mix(in srgb, ${brand.primaryColor} 25%, black) 100%)`
-            : "radial-gradient(120% 80% at 0% 0%, #6366f1 0%, #4338ca 45%, #1e1b4b 100%)",
+            : "radial-gradient(120% 80% at 0% 0%, #3b82f6 0%, #1d4ed8 45%, #0b1a45 100%)",
         }}
       >
         <div className="flex items-center gap-2.5 text-lg font-semibold">
