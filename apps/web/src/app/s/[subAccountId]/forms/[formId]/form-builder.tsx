@@ -18,7 +18,6 @@ import {
   type ScoringOutcome,
 } from "@asr/core/form-schema";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Lock, Plus, Trash2 } from "lucide-react";
-import Link from "next/link";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -28,6 +27,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { FormTabs } from "./form-tabs";
 import { createScoreFieldAction, deleteFormAction, duplicateFormAction, saveFormAction, setFormStatusAction } from "../actions";
 import { DuplicateButton } from "@/components/duplicate-button";
 import { FormThemePanel } from "./form-theme-panel";
@@ -133,12 +133,6 @@ export function FormBuilder({
         <Input value={name} onChange={(e) => touch(setName)(e.target.value)} aria-label="Form name" className="h-10 max-w-sm text-base font-semibold" />
         {status === "active" ? <Badge tone="success">Accepting</Badge> : <Badge>Paused</Badge>}
         <div className="ml-auto flex items-center gap-2">
-          <Link href={`/s/${subAccountId}/forms/${form.id}/submissions`} className="text-sm text-muted hover:text-ink">
-            Submissions
-          </Link>
-          <Link href={`/s/${subAccountId}/forms/${form.id}/analytics`} className="text-sm text-muted hover:text-ink">
-            Analytics
-          </Link>
           <Button variant="secondary" size="sm" onClick={toggleStatus} disabled={saving}>
             {status === "active" ? "Pause" : "Resume"}
           </Button>
@@ -151,6 +145,7 @@ export function FormBuilder({
           </Button>
         </div>
       </div>
+      <FormTabs subAccountId={subAccountId} formId={form.id} current="" />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="space-y-6">

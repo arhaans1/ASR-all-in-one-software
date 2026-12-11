@@ -25,7 +25,8 @@ test("checkout quantity: buyers pick how many, the total follows and the order k
   await buyer.goto(`/pay/${product!.id}`);
   await expect(buyer.locator("[data-quantity]")).toHaveCount(0);
 
-  await page.getByRole("row").filter({ hasText: "Honey jar" }).getByRole("button", { name: "Stock" }).click();
+  await page.getByRole("row").filter({ hasText: "Honey jar" }).getByRole("button", { name: /^Settings for / }).click();
+  await page.getByRole("menuitem", { name: "Stock" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Most a buyer can choose per order").fill("3");
   await dialog.getByRole("button", { name: "Save" }).click();

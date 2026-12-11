@@ -22,7 +22,7 @@ Every new client account starts with a **Sales pipeline** with the stages New le
 
 Across the top:
 
-- The **pipeline picker** (the pipeline's name): switch pipelines. Admins also see **New pipeline** in it.
+- The **pipeline picker** (the pipeline's name): switch pipelines. Admins also see **New pipeline** in it. The page opens on the pipeline you last picked here; until you pick one, on the first pipeline that has open deals.
 - **Edit pipeline** (admins): rename the pipeline and manage its stages.
 - **Deal fields** (admins), **Import** and **Export**.
 - Under the heading: how many deals are shown and their total value, for example "12 open deals · ₹4,50,000".

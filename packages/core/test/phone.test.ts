@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countryFromHeader, countryOptions, normalizePhone, normalizeStoredPhone } from "../src/phone";
+import { countryFromHeader, countryOptions, formatPhone, normalizePhone, normalizeStoredPhone } from "../src/phone";
 
 describe("phone numbers", () => {
   it("reads Indian numbers the way people type or paste them", () => {
@@ -45,5 +45,14 @@ describe("phone numbers", () => {
     expect(opts[0]).toMatchObject({ code: "IN", dial: "+91" });
     expect(opts[0]!.label).toContain("India");
     expect(opts.length).toBeGreaterThan(200);
+  });
+
+  it("shows saved numbers grouped the way people read them", () => {
+    expect(formatPhone("+919876543210")).toBe("+91 98765 43210");
+    expect(formatPhone("+12015550123")).toBe("+1 201 555 0123");
+    expect(formatPhone("+442079460958")).toBe("+44 20 7946 0958");
+    expect(formatPhone("98765 43210")).toBe("98765 43210"); // no country code: as saved
+    expect(formatPhone("+91 ext 12")).toBe("+91 ext 12");
+    expect(formatPhone(null)).toBe("");
   });
 });

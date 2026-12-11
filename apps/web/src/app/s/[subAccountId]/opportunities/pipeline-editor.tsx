@@ -33,6 +33,7 @@ export function PipelineSwitcher({
   status,
   view = "board",
   canManage,
+  rememberAs,
 }: {
   subAccountId: string;
   pipelines: Pipeline[];
@@ -40,8 +41,14 @@ export function PipelineSwitcher({
   status: string;
   view?: "board" | "list";
   canManage: boolean;
+  /** Cookie that remembers the open pipeline, so Opportunities (with no pipeline in the address) opens it next time. */
+  rememberAs?: string;
 }) {
   const [creating, setCreating] = useState(false);
+  // Only a pipeline picked here is remembered: just opening the page (e.g. on an empty pipeline) doesn't pin it.
+  const remember = (id: string) => {
+    if (rememberAs) document.cookie = `${rememberAs}=${id}; path=/; max-age=31536000; samesite=lax`;
+  };
   const current = pipelines.find((p) => p.id === currentId);
   const href = (id: string) => `?${new URLSearchParams({ pipeline: id, ...(status !== "open" ? { status } : {}), ...(view === "list" ? { view } : {}) })}`;
   return (
@@ -57,7 +64,7 @@ export function PipelineSwitcher({
       >
         <DropdownLabel>Pipelines</DropdownLabel>
         {pipelines.map((p) => (
-          <DropdownItem key={p.id} asChild>
+          <DropdownItem key={p.id} asChild onSelect={() => remember(p.id)}>
             <Link href={href(p.id)}>
               <span className="flex-1 truncate">{p.name}</span>
               <span className="text-xs text-muted">{p.openDeals}</span>

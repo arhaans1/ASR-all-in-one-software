@@ -39,6 +39,17 @@ export async function listPipelineSummaries(tx: UserTx, subAccountId: string): P
     .orderBy(asc(pipelines.createdAt));
 }
 
+/** The cookie that remembers the pipeline someone last opened in an account (read by Opportunities). */
+export const pipelineCookie = (subAccountId: string) => `asr_pipeline_${subAccountId}`;
+
+/**
+ * The pipeline Opportunities opens when the address names none: the one this person used last, else the first
+ * (oldest) pipeline that has open deals, else the first. An empty default pipeline no longer hides the deals.
+ */
+export function defaultPipeline<P extends Pick<PipelineSummary, "id" | "openDeals">>(list: P[], remembered?: string | null): P | undefined {
+  return (remembered ? list.find((p) => p.id === remembered) : undefined) ?? list.find((p) => p.openDeals > 0) ?? list[0];
+}
+
 export async function listStages(tx: UserTx, subAccountId: string, pipelineId: string) {
   return tx
     .select({ id: pipelineStages.id, name: pipelineStages.name, position: pipelineStages.position })

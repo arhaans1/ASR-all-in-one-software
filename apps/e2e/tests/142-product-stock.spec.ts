@@ -45,7 +45,8 @@ test("limited stock: only N left, sold out after the last paid order, and raisin
   await expect(next.getByRole("button", { name: /pay/i })).toHaveCount(0);
 
   // A second seat opens it again.
-  await page.getByRole("button", { name: "Stock" }).click();
+  await page.getByRole("button", { name: /^Settings for / }).click();
+  await page.getByRole("menuitem", { name: "Stock" }).click();
   dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Sold so far: 1 of 1.")).toBeVisible();
   await dialog.getByLabel("How many can be sold").fill("2");
