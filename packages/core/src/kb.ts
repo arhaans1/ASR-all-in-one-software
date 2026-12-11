@@ -153,7 +153,7 @@ export function searchBuiltIn(audiences: KbAudience[], query: string, limit: num
       const title = a.title.toLowerCase();
       const summary = a.summary.toLowerCase();
       const body = a.bodyMd.toLowerCase();
-      const hits = words.map((w) => (title.includes(w) ? 3 : summary.includes(w) ? 2 : body.includes(w) ? 1 : 0));
+      const hits = words.map((w): number => (title.includes(w) ? 3 : summary.includes(w) ? 2 : body.includes(w) ? 1 : 0));
       const matched = anyWord ? hits.some((h) => h > 0) : hits.every((h) => h > 0);
       return { a, score: matched ? hits.reduce((x, y) => x + y, 0) : -1 };
     })
