@@ -27,6 +27,7 @@ jobs:
           node-version: 22
       - name: Pop-up submissions carry the visit
         run: |
+          set -o pipefail
           mkdir -p /tmp/popup && cp scripts/perf/live-popup-tracking.mjs /tmp/popup/
           (cd /tmp/popup && npm init -y > /dev/null && npm i --no-audit --no-fund playwright-core@1.63.0 > /dev/null)
           export RUN_TAG="${GITHUB_RUN_ID}"

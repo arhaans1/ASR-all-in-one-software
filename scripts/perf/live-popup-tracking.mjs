@@ -109,7 +109,8 @@ if (B_URL) {
   await page.waitForFunction(() => window.asrTracking && !window.asrTracking.pending && window.asrTracking.data && window.asrTracking.data.visitor_id, null, { timeout: 15000 }).catch(() => {});
   const pageTrk = await page.evaluate(() => (window.asrTracking && window.asrTracking.data) || {});
   console.log(`page tracking: visitor_id ${pageTrk.visitor_id || "-"}, session_id ${pageTrk.session_id || "-"}, fbp ${pageTrk.fbp || "-"}, fbc ${pageTrk.fbc || "-"}`);
-  await page.locator('a[href$="#popup"]:visible').first().click();
+  // "#popup" buttons render as <button> (page-renderer.tsx); plain "#popup" links open it too.
+  await page.getByRole("button", { name: /^Watch now/ }).or(page.locator('a[href="#popup"]')).first().click();
   const sheet = page.locator("[data-asr-popup-shell]");
   await sheet.getByRole("button", { name: /Continue to payment|Submit|Next/ }).first().waitFor({ timeout: 20000 });
   await fill(sheet, TEST_PHONE, TEST_EMAIL);
