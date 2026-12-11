@@ -41,7 +41,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { commentsView, type DocCommentsState } from "./comments-view";
 
 export type { DocCommentsState, DocCommentView } from "./comments-view";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, canUseLibrary, requireModule } from "@/lib/session";
 
 const base = (sub: string) => `/s/${sub}/docs`;
 
@@ -91,13 +91,16 @@ export async function saveDocAction(sub: string, docId: string, input: { title?:
 }
 
 export async function binDocAction(sub: string, docId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  let folderId: string | null = null;
   const result = await runAction(async () => {
     const scope = await access(sub, "delete");
-    await asUser((tx) => setDocBinned(tx, scope, docId, true));
+    folderId = (await asUser((tx) => setDocBinned(tx, scope, docId, true))).folderId;
   }, "binDoc");
   if (result?.error) return result;
   revalidatePath(base(sub));
-  redirect(base(sub));
+  revalidatePath(`/s/${sub}/media`);
+  // Back to the folder it was in (it now shows under Archived there); people without the Library get the old list.
+  redirect(canUseLibrary(await requireModule(sub, "docs")) ? `/s/${sub}/media?f=${folderId ?? "unfiled"}` : base(sub));
 }
 
 export async function restoreDocAction(sub: string, docId: string, _: ActionState, __: FormData): Promise<ActionState> {

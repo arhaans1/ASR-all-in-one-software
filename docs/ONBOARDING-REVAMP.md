@@ -8,7 +8,7 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 
 1. **Funnel type first.** A new client account gets a funnel type, not a project. The agency launches the project
    when it's ready; the project is named after the type and uses that type's template.
-2. **One place.** The Dashboard page gets tabs: **Dashboard | Onboarding | Project overview | Library | Docs**. The
+2. **One place.** The Dashboard page gets tabs: **Dashboard | Onboarding | Project overview** (the Library and docs live in the sidebar's Library). The
    separate "Client onboarding" and "Projects" menu items go away (their old addresses redirect).
 3. **The intake is the onboarding.** The Onboarding tab is the intake form as a horizontal stepper wizard. The old
    "Your onboarding steps" list, the welcome / guide video steps and the Drive / assets / worksheet / Start here links
@@ -57,7 +57,6 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 | Dashboard | `/s/<id>/dashboard` | everyone with a module (widgets follow modules, as before). Clients also get a project card: progress, what's waiting on them, updates |
 | Onboarding | `/s/<id>/dashboard/onboarding` | Client onboarding or Projects module |
 | Project overview | `/s/<id>/dashboard/project` | Client onboarding or Projects module |
-| Library | `/s/<id>/dashboard/library` | Library access (§4) |
 
 - Sidebar: "Client onboarding" and "Projects" are no longer listed (the modules and permissions stay: they decide
   who sees the tabs, and RLS still uses `onboarding` / `projects`). The sidebar item is now "Library". There's no Docs
@@ -97,10 +96,11 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 
 ## 4. Library (one drive per client account)
 
-"Library" is the only name in the UI: the sidebar item, the Dashboard tab, the page title, the client's view, MCP
+"Library" is the only name in the UI: the sidebar item, the page title, the client's view, MCP
 tools and these docs. It replaces both the old "Media library" page and the "Space" tab; `/dashboard/space` and any
-other Space address redirect to it. `/s/<id>/media` stays the page's address (pickers link there); the Dashboard tab
-`/s/<id>/dashboard/library` shows the same Library inside the Dashboard frame.
+other Space address redirect to it. `/s/<id>/media` is its one address (pickers link there). It
+used to have a second copy as a Dashboard tab (`/s/<id>/dashboard/library`); that address now redirects to `/media`,
+keeping the folder or search, so there's one Library and no Dashboard tab for it.
 
 ### Layout
 

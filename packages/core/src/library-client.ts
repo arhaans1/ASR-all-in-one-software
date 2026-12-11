@@ -156,7 +156,7 @@ export function libraryView(search: LibrarySearch, folders: LibraryFolder[], opt
   return first ? { kind: "folder", id: first.id } : { kind: "unfiled" };
 }
 
-/** The address of a view on a Library page (`base`: "/s/<id>/media" or "/s/<id>/dashboard/library"). */
+/** The address of a view on a Library page (`base`: "/s/<id>/media"). */
 export function libraryHref(base: string, v: LibraryView | null): string {
   if (!v) return base;
   if (v.kind === "folder") return `${base}?f=${v.id}`;

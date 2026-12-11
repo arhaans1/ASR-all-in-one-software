@@ -3,7 +3,7 @@ import { ArrowLeft, Copy, History, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { SheetEditor } from "@/components/sheets/sheet-editor";
+import { SheetDownloadMenu, SheetEditor } from "@/components/sheets/sheet-editor";
 import { ButtonLink } from "@/components/ui";
 import { docAccess, editorBackLink } from "@/lib/docs";
 import { asUser, canUseLibrary, requireModule, startLoading } from "@/lib/session";
@@ -45,6 +45,7 @@ export default async function SheetPage({ params, searchParams }: { params: Prom
           <ArrowLeft /> {back.label}
         </ButtonLink>
         <div className="flex items-center gap-1">
+          <SheetDownloadMenu />
           {can.edit && !binned ? (
             <ActionForm action={duplicateSheetAction.bind(null, subAccountId, sheet.id)}>
               <SubmitButton variant="ghost" size="sm">
@@ -59,13 +60,13 @@ export default async function SheetPage({ params, searchParams }: { params: Prom
             <ConfirmDialog
               trigger={
                 <>
-                  <Trash2 /> Move to bin
+                  <Trash2 /> Delete
                 </>
               }
-              title="Move this sheet to the bin?"
-              description="You can restore it from the bin."
+              title="Delete this sheet?"
+              description="It moves to Archived in the Library, where you can restore it."
               action={binSheetAction.bind(null, subAccountId, sheet.id)}
-              confirmLabel="Move to bin"
+              confirmLabel="Delete"
             />
           ) : null}
         </div>
@@ -77,7 +78,7 @@ export default async function SheetPage({ params, searchParams }: { params: Prom
       ) : null}
       {binned ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm">
-          <span>This sheet is in the bin. Restore it to edit it again.</span>
+          <span>This sheet is archived (deleted). Restore it to edit it again.</span>
           {can.delete ? (
             <ConfirmDialog trigger="Restore" title="Restore this sheet?" action={restoreSheetAction.bind(null, subAccountId, sheet.id)} confirmLabel="Restore" danger={false} triggerVariant="secondary" successMessage="Restored." />
           ) : null}

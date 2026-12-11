@@ -28,11 +28,9 @@ People who can only view see the sheet marked **View only**: they can select, co
 
 ## Create a sheet
 
-In the [Library](/help/library), open a folder, click **New file** and choose **Sheet**: the sheet is made in that
-folder and opens. Or:
-
-1. Go to **Docs**, switch to **Sheets** and click **New sheet**.
-2. Type a **Title** at the top (it starts as "Untitled spreadsheet").
+1. In the [Library](/help/library), open a folder, click **New file** and choose **Sheet**: the sheet is made in that
+   folder and opens.
+2. Type a **Title** at the top (it starts as "Untitled sheet").
 3. Click a cell and type, or paste a table from Excel, Google Sheets or a web page. Values, formulas and most
    formatting come with it.
 
@@ -116,13 +114,13 @@ You don't see other people's cursors as they type.
 4. Click a version to preview its values (each tab), then **Restore this version**. The sheet as it is now is kept in
    the history first.
 
-## Bin and deleting
+## Deleting and Archived
 
-- On a sheet, **Move to bin** (needs "Delete docs and sheets"). "You can restore it from the bin."
-- Binned sheets show under **Archived** in the Library (top right). A binned sheet is read-only ("This sheet is in the bin. Restore
-  it to edit it again.").
-- From its menu there, **Restore** brings it back. **Delete forever** removes the sheet and its version history. This can't be undone, and
-  the sheet must be in the bin first.
+- On a sheet, click **Delete** (needs "Delete docs and sheets"). It moves to **Archived** in the Library (top right), and you're taken
+  back to its folder. In the Library, a sheet's menu has **Delete** too; it asks first.
+- An archived sheet is read-only ("This sheet is archived (deleted). Restore it to edit it again.").
+- From its menu under **Archived**, **Restore** brings it back. **Delete forever** removes the sheet, its version
+  history. This can't be undone, and only archived sheets can be deleted forever.
 
 ## Limits
 
