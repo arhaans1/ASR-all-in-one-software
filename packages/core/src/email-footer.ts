@@ -16,21 +16,77 @@ export function emailLogoSrc(url: string | null | undefined): string | null {
   return /^https:\/\//i.test(u) ? u : null;
 }
 
+/** The badge's geometry, drawn at twice the shown size (email-logo-image.ts). */
+export const EMAIL_LOGO_BADGE = { innerWidth: 360, innerHeight: 104, padX: 32, padY: 20, radius: 20, version: "1" } as const;
+
+type Env = Record<string, string | undefined>;
+const serverEnv = (): Env => (typeof process === "undefined" ? {} : process.env);
+
 /**
- * A logo for an email, readable in dark mode: it sits on a white rounded panel, so a dark logo on a transparent
- * background never ends up black on black. The panel's white is also set as a background image, which Gmail's dark
- * mode doesn't invert. With a dark-mode logo (light text), mail apps that follow the reader's dark mode
- * (prefers-color-scheme: Apple Mail, iOS Mail, Outlook for Mac, ...) show that one with no panel instead; the swap needs
- * EMAIL_LOGO_DARK_CSS in the email's <style>. Elsewhere the dark-mode copy stays hidden.
+ * The app path of a stored logo's email image (GET /api/email/logo, email-logo-image.ts): "badge" is the logo on its
+ * own opaque rounded panel (white, or dark grey behind a light logo), which Gmail's dark mode can't darken; "dark" is
+ * the automatic dark-mode copy (black text turned light). Null for a logo that isn't a file in the project's public
+ * Storage.
  */
-export function emailLogoHtml(o: { src: string; darkSrc?: string | null; alt: string; width: number; maxHeight: number }): string {
-  const dark = emailLogoSrc(o.darkSrc);
-  const img = (src: string, cls: string) =>
-    `<img class="${cls}" src="${esc(src)}" alt="${esc(o.alt)}" width="${o.width}" style="display:block;margin:0 auto;max-height:${o.maxHeight}px;max-width:${o.width}px;width:auto;height:auto;border:0;outline:none;text-decoration:none" />`;
+export function emailLogoImagePath(url: string | null | undefined, kind: "badge" | "dark" = "badge", env: Env = serverEnv()): string | null {
+  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
+  const u = emailLogoSrc(url);
+  if (!u || !base) return null;
+  const prefix = `${base}/storage/v1/object/public/`;
+  if (!u.startsWith(prefix)) return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(u.slice(prefix.length).split(/[?#]/)[0]!);
+  } catch {
+    return null;
+  }
+  if (!/^(branding|media)\/[A-Za-z0-9][A-Za-z0-9._/-]*\.(png|jpe?g|webp|gif)$/i.test(path) || path.includes("..")) return null;
+  const q = new URLSearchParams({ p: path, ...(kind === "dark" ? { t: "dark" } : {}), v: EMAIL_LOGO_BADGE.version });
+  return `/api/email/logo?${q}`;
+}
+
+/** The full link to a stored logo's email image for sending (APP_URL), or null (see emailLogoImagePath). */
+export function emailLogoBadgeUrl(url: string | null | undefined, env: Env = serverEnv(), kind: "badge" | "dark" = "badge"): string | null {
+  const origin = (env.APP_URL ?? "").trim().replace(/\/+$/, "");
+  const path = emailLogoImagePath(url, kind, env);
+  return path && /^https:\/\//.test(origin) ? `${origin}${path}` : null;
+}
+
+/**
+ * How a logo shows in emails, for previews and MCP: in light mode and in Gmail's dark mode (the badge), and in mail
+ * apps that follow dark mode (the uploaded dark-mode logo, else the automatic copy). Links on `origin` ("" for app
+ * paths); nulls for logos that aren't stored files.
+ */
+export function emailLogoPreview(logoUrl: string | null | undefined, logoDarkUrl: string | null | undefined, origin: string, env: Env = serverEnv()) {
+  const at = (path: string | null) => (path ? `${origin.replace(/\/+$/, "")}${path}` : null);
+  const badge = at(emailLogoImagePath(logoUrl, "badge", env));
+  return { lightMode: badge, gmailDarkMode: badge, appleMailDarkMode: emailLogoSrc(logoDarkUrl) ?? at(emailLogoImagePath(logoUrl, "dark", env)) };
+}
+
+/**
+ * A logo for an email, readable in dark mode. A stored logo is shown as its badge: the logo baked onto its own
+ * rounded panel inside the image (white, or dark grey behind a light logo), so even Gmail on Android, which darkens
+ * every colour in the HTML, can't make it vanish. Any other logo sits on a white rounded panel in the HTML. Mail apps
+ * that follow the reader's dark mode (prefers-color-scheme: Apple Mail, iOS Mail, Outlook for Mac...) hide it and
+ * show the dark-mode logo instead: the one uploaded, else for a stored logo the automatic copy (black text turned
+ * light). Needs EMAIL_LOGO_DARK_CSS in the email's dark-mode styles.
+ */
+export function emailLogoHtml(o: { src: string; darkSrc?: string | null; alt: string; width: number; maxHeight: number }, env: Env = serverEnv()): string {
+  const badge = emailLogoBadgeUrl(o.src, env);
+  const dark = emailLogoSrc(o.darkSrc) ?? (badge ? emailLogoBadgeUrl(o.src, env, "dark") : null);
+  const { innerWidth, innerHeight, padX, padY } = EMAIL_LOGO_BADGE;
+  const img = (src: string, cls: string, w: number, h: number) =>
+    `<img class="${cls}" src="${esc(src)}" alt="${esc(o.alt)}" width="${w}" style="display:block;margin:0 auto;max-height:${h}px;max-width:${w}px;width:auto;height:auto;border:0;outline:none;text-decoration:none" />`;
   const darkCopy = dark
-    ? `<!--[if !mso]><!--><div class="email-logo-dark" style="display:none;max-height:0;overflow:hidden;mso-hide:all">${img(dark, "email-logo-dark-img")}</div><!--<![endif]-->`
+    ? `<!--[if !mso]><!--><div class="email-logo-dark" style="display:none;max-height:0;overflow:hidden;mso-hide:all">${img(dark, "email-logo-dark-img", o.width, o.maxHeight)}</div><!--<![endif]-->`
     : "";
-  return `<table role="presentation" class="${dark ? "email-logo-panel email-logo-swap" : "email-logo-panel"}" align="center" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="margin:0 auto;background-color:#ffffff;background-image:linear-gradient(#ffffff,#ffffff);border-radius:10px"><tr><td align="center" style="padding:10px 16px">${img(o.src, "email-logo-light")}${darkCopy}</td></tr></table>`;
+  const cls = dark ? "email-logo-panel email-logo-swap" : "email-logo-panel";
+  if (badge) {
+    const w = Math.round((o.width * (innerWidth + padX * 2)) / innerWidth);
+    const h = Math.round((o.maxHeight * (innerHeight + padY * 2)) / innerHeight);
+    return `<table role="presentation" class="${cls} email-logo-badge" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto"><tr><td align="center">${img(badge, "email-logo-light", w, h)}${darkCopy}</td></tr></table>`;
+  }
+  return `<table role="presentation" class="${cls}" align="center" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="margin:0 auto;background-color:#ffffff;background-image:linear-gradient(#ffffff,#ffffff);border-radius:10px"><tr><td align="center" style="padding:10px 16px">${img(o.src, "email-logo-light", o.width, o.maxHeight)}${darkCopy}</td></tr></table>`;
 }
 
 /** The dark-mode rules for emailLogoHtml, inside @media (prefers-color-scheme: dark). */

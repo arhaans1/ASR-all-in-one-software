@@ -28,6 +28,8 @@ const OPEN_PATHS = new Set([
   "/api/email/inbound",
   // The email countdown timer's picture: public, made only from its link (no account data).
   "/api/email/countdown",
+  // Email logo badges (a stored logo on white, for dark mode): public, read only from public Storage.
+  "/api/email/logo",
   "/api/auth/send-email",
   // Replies to support emails, received by Resend (Standard Webhooks signature).
   "/api/support/inbound",

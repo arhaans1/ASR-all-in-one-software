@@ -18,6 +18,7 @@ import {
   updateOnboardingSettings,
   UserFacingError,
 } from "@asr/core";
+import { emailLogoPreview } from "@asr/core/email-footer";
 import { z } from "zod";
 import type { McpCtx, ToolFn } from "./context";
 
@@ -50,7 +51,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
   const agencySettings = (a: { id: string; name: string; branding: Record<string, unknown> }) => {
     const brand = resolveBranding(a.branding);
     const onboarding = onboardingSettings(a.branding);
-    return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, logoUrlDark: brand.logoUrlDark, metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, metaInstructions: onboarding.metaInstructions, metaVideoUrl: onboarding.metaVideoUrl, url: settingsUrl(a.id) };
+    return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, logoUrlDark: brand.logoUrlDark, emailLogo: emailLogoPreview(brand.logoUrl, brand.logoUrlDark, ctx.origin), metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, metaInstructions: onboarding.metaInstructions, metaVideoUrl: onboarding.metaVideoUrl, url: settingsUrl(a.id) };
   };
   const settingsUrl = (agencyId: string) => `${ctx.origin}/agency/${agencyId}/settings`;
 
@@ -113,7 +114,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_agency_settings",
-    "The agency's settings: its name, brand colour and logo (used in client accounts and its emails) and optional dark-mode logo (logoUrlDark: light text, shown by mail apps in dark mode), and client onboarding (the Meta Business ID clients add as a partner, the welcome video on the onboarding page).",
+    "The agency's settings: its name, brand colour and logo (used in client accounts and its emails) and optional dark-mode logo (logoUrlDark: light text, shown by mail apps in dark mode; emailLogo: the logo pictures emails show in light mode, Gmail's dark mode and dark-mode mail apps), and client onboarding (the Meta Business ID clients add as a partner, the welcome video on the onboarding page).",
     { agency_id: z.uuid() },
     async ({ agency_id }) => agencySettings((await agency(agency_id)).agency),
     { readOnly: true },
