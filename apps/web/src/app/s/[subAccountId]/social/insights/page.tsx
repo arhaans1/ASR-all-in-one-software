@@ -1,10 +1,12 @@
 import { reportDays, SOCIAL_PLATFORM_LABELS, socialInsightsOverview } from "@asr/core";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { RangeTabs } from "@/components/range-tabs";
-import { ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
+import { Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { fmtCount } from "../insights-view";
+import { canCreateSocial } from "../permissions";
+import { SocialHeader } from "../social-header";
 
 export const metadata = { title: "Social insights" };
 
@@ -24,15 +26,9 @@ export default async function SocialInsightsPage({ params, searchParams }: { par
   };
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Social insights"
-        description="Followers, reach and engagement for posts published from the planner. Numbers come from Meta and refresh on their own."
-        actions={
-          <ButtonLink href={base} variant="secondary" size="sm">
-            <ArrowLeft /> Planner
-          </ButtonLink>
-        }
-      />
+      <SocialHeader subAccountId={subAccountId} active="insights" canCreate={canCreateSocial(ctx)}>
+        Followers, reach and engagement for posts published from the planner. Numbers come from Meta and refresh on their own.
+      </SocialHeader>
       <RangeTabs base={`${base}/insights`} days={days} />
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[

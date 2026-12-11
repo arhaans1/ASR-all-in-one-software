@@ -1,7 +1,7 @@
 import type { StudentHome } from "@asr/core";
 import { Bell, BookOpen, CalendarDays, LayoutGrid, MessageCircle, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { signOutAction } from "../actions";
 import { TabRow } from "./tab-scroll";
 
@@ -32,7 +32,8 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
   ];
   const initial = (home.student?.first_name ?? home.student?.email ?? "?").trim().charAt(0).toUpperCase();
   return (
-    <div className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]">
+    // --brand: the portal's main buttons (SubmitButton) in the business's own colour.
+    <div className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]" style={{ "--brand": color } as CSSProperties}>
       <header className="sticky top-0 z-20 border-b border-black/5 bg-white/95 backdrop-blur">
         <div className={`mx-auto flex items-center gap-3 px-4 pt-3 sm:px-5 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
           {home.branding?.logoUrl ? (

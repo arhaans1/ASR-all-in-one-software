@@ -1,5 +1,6 @@
 import { defaultLaunchInput } from "@asr/core/meta-ads-launch-spec";
-import { ButtonLink, PageHeader } from "@/components/ui";
+import { Link2 } from "lucide-react";
+import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { LaunchBuilder } from "../builder";
 import { requireLaunchPage } from "../guard";
 
@@ -13,9 +14,9 @@ export default async function NewLaunchPage({ params, searchParams }: { params: 
     <div className="space-y-6">
       <PageHeader title="New Meta campaign" description="Created in the ad account you pick, paused. Nothing spends until you activate it." actions={<ButtonLink href={`${base}?tab=campaigns`} variant="ghost">Back to campaigns</ButtonLink>} />
       {!link ? (
-        <p className="rounded-lg bg-warning/10 p-4 text-sm text-warning">
-          Link this account&apos;s Meta ad account first in <a className="underline" href={`${base}?tab=settings`}>Meta Ads → Settings</a>.
-        </p>
+        <EmptyState icon={Link2} title="Link an ad account first" action={<ButtonLink href={`${base}?tab=settings`}>Open Meta Ads settings</ButtonLink>}>
+          Campaigns are created in this account&apos;s linked Meta ad account. Connect Meta and link one in Settings, then come back here.
+        </EmptyState>
       ) : (
         <LaunchBuilder
           subAccountId={subAccountId}

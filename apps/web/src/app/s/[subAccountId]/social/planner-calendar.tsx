@@ -199,7 +199,7 @@ export function PlannerCalendar({ subAccountId, posts, view, anchor, canMove }: 
           <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">{undated.map((p) => card(p, false))}</div>
         </section>
       ) : null}
-      <p className="text-xs text-muted">Times are in your device&apos;s time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
+      <p className="text-xs text-muted">Times are in your device&apos;s time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).{canMove ? " Drag a post to another day to move it." : ""}</p>
     </div>
   );
 }

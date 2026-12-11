@@ -302,15 +302,17 @@ export async function moveSheet(tx: UserTx, scope: Scope, sheetId: string, to: {
 }
 
 /** Bin (archived) or restore. Needs docs.delete. */
-export async function setSheetBinned(tx: UserTx, scope: Scope, sheetId: string, binned: boolean) {
+/** Moves a sheet to the bin (the Library's Archived) or back. Returns the Library folder it sits in. */
+export async function setSheetBinned(tx: UserTx, scope: Scope, sheetId: string, binned: boolean): Promise<{ folderId: string | null }> {
   await requireSheet(tx, scope.subAccountId, sheetId);
   const rows = await tx
     .update(sheets)
     .set({ archivedAt: binned ? new Date() : null })
     .where(and(eq(sheets.id, sheetId), eq(sheets.subAccountId, scope.subAccountId)))
-    .returning({ id: sheets.id })
+    .returning({ id: sheets.id, folderId: sheets.folderId })
     .catch((e) => denied(e, "Only people who can delete docs and sheets can move them to the bin."));
   if (!rows.length) throw new UserFacingError("Only people who can delete docs and sheets can move them to the bin.");
+  return { folderId: rows[0]!.folderId };
 }
 
 /** Deletes a binned sheet for good (and its versions). */

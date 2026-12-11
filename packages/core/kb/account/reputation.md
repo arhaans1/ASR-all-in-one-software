@@ -105,7 +105,7 @@ Rules:
 
 ## The Reputation page
 
-- **Last 30 days** tiles: **Requests sent**, **Opened**, **Rated**, **Average rating**, **Went to your review page**
+- **Last 30 days** tiles: **Requests sent**, **Opened**, **Rated**, **Average rating**, **Clicked through** (went on to your review page)
   and **Private feedback**, with percentages of requests sent. "Opened" can include link previews made by WhatsApp.
 - **Requests** table (latest 100): contact, when and how it was sent, status ("Not opened yet", "Opened" or "Went to
   your review page"), stars, private feedback and the customer's review words.

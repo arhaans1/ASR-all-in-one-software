@@ -1,5 +1,5 @@
 import { budgetStatus, getCamInputs, getSubAccountRouting, isStuckJob, listFunnels, listJobs, listStudioItems } from "@asr/core";
-import { PenTool } from "lucide-react";
+import { FileText, LayoutTemplate, Mails, Megaphone, PenTool } from "lucide-react";
 import Link from "next/link";
 import { BudgetBanner } from "@/components/ai-spend";
 import { Badge, ButtonLink, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
@@ -7,9 +7,10 @@ import { asUser, requireModule, startLoading } from "@/lib/session";
 import { DriveDocsImport } from "@/components/drive-import";
 import { Generators } from "./generators";
 import { NewStudioItem } from "./new-item";
+import { studioStatus } from "./status";
 
 export const metadata = { title: "Project Studio" };
-const STATUS = { draft: ["Draft", "neutral"], in_review: ["In review", "warning"], changes_requested: ["Changes requested", "danger"], approved: ["Approved", "success"] } as const;
+const ITEM_TYPES = { doc: ["Document", FileText], sales_page_copy: ["Sales page copy", LayoutTemplate], ad_copy: ["Ad copy", Megaphone], nurture_sequence: ["Nurture emails", Mails] } as const;
 
 export default async function ProjectStudioPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ funnel?: string }> }) {
   const { subAccountId } = await params;
@@ -64,17 +65,25 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
         </EmptyState>
       ) : (
         <Card>
+          <div className="flex items-center justify-between border-b border-line px-5 py-3">
+            <p className="text-sm font-medium text-ink">Drafts and reviews</p>
+            <p className="text-xs text-muted">{items.length} {items.length === 1 ? "item" : "items"}</p>
+          </div>
           <ul className="divide-y divide-line">
             {items.map((i) => {
-              const [label, tone] = STATUS[i.status as keyof typeof STATUS] ?? STATUS.draft;
+              const [label, tone] = studioStatus(i.status);
+              const [kind, Icon] = ITEM_TYPES[i.itemType as keyof typeof ITEM_TYPES] ?? ITEM_TYPES.doc;
               return (
                 <li key={i.id}>
-                  <Link href={`/s/${subAccountId}/project-studio/${i.id}`} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-surface-muted">
-                    <span className="font-medium text-ink">{i.title}</span>
-                    <span className="flex items-center gap-3 text-xs text-muted">
+                  <Link href={`/s/${subAccountId}/project-studio/${i.id}`} className="group flex items-center gap-3 px-5 py-3 hover:bg-surface-muted">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand"><Icon className="size-4" aria-hidden /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-ink group-hover:text-brand">{i.title}</span>
+                      <span className="block text-xs text-muted">{kind} · updated {formatDate(i.updatedAt)}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
                       {i.approvedReviewId && i.status !== "approved" ? <Badge tone="success">Has an approved version</Badge> : null}
                       <Badge tone={tone}>{label}</Badge>
-                      {formatDate(i.updatedAt)}
                     </span>
                   </Link>
                 </li>

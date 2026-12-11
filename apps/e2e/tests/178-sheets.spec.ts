@@ -98,8 +98,8 @@ test("Sheets: type and autosave, MCP reads and writes, simultaneous edits merged
 
   // Bin (the Library's Archived), and delete forever from there.
   await page.goto(`/s/${sub}/sheets/${sheetId}`);
-  await page.getByRole("button", { name: "Move to bin" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await page.waitForURL(new RegExp(`/s/${sub}/media`));
   await page.goto(`/s/${sub}/media?archived=1`);
   await expect(page.getByRole("link", { name: "Price list", exact: true })).toBeVisible();

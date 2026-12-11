@@ -32,7 +32,7 @@ import { redirect } from "next/navigation";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { docAccess } from "@/lib/docs";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, canUseLibrary, requireModule } from "@/lib/session";
 
 const base = (sub: string) => `/s/${sub}/sheets`;
 
@@ -242,13 +242,16 @@ export async function duplicateSheetAction(sub: string, sheetId: string, _: Acti
 }
 
 export async function binSheetAction(sub: string, sheetId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  let folderId: string | null = null;
   const result = await runAction(async () => {
     const scope = await access(sub, "delete");
-    await asUser((tx) => setSheetBinned(tx, scope, sheetId, true));
+    folderId = (await asUser((tx) => setSheetBinned(tx, scope, sheetId, true))).folderId;
   }, "binSheet");
   if (result?.error) return result;
   revalidatePath(base(sub));
-  redirect(base(sub));
+  revalidatePath(`/s/${sub}/media`);
+  // Back to the folder it was in (it now shows under Archived there); people without the Library get the old list.
+  redirect(canUseLibrary(await requireModule(sub, "docs")) ? `/s/${sub}/media?f=${folderId ?? "unfiled"}` : base(sub));
 }
 
 export async function restoreSheetAction(sub: string, sheetId: string, _: ActionState, __: FormData): Promise<ActionState> {

@@ -47,11 +47,6 @@ export default async function DocPage({ params, searchParams }: { params: Promis
           <ArrowLeft /> {back.label}
         </ButtonLink>
         <div className="flex items-center gap-1">
-          {doc.originalName ? (
-            <a href={`${base}/${doc.id}/original`} className={buttonClass("ghost", "sm")} title={`Download ${doc.originalName}`}>
-              <FileDown /> Original {doc.source === "google_doc" ? "(Google Doc as Word)" : "Word file"}
-            </a>
-          ) : null}
           <DropdownMenu
             trigger={
               <button type="button" className={buttonClass("ghost", "sm")}>
@@ -69,6 +64,13 @@ export default async function DocPage({ params, searchParams }: { params: Promis
                 <FileText /> PDF
               </a>
             </DropdownItem>
+            {doc.originalName ? (
+              <DropdownItem asChild>
+                <a href={`${base}/${doc.id}/original`} title={`Download ${doc.originalName}`}>
+                  <FileDown /> Original {doc.source === "google_doc" ? "(Google Doc as Word)" : "Word file"}
+                </a>
+              </DropdownItem>
+            ) : null}
           </DropdownMenu>
           <ButtonLink href={`${base}/${doc.id}/history`} variant="ghost" size="sm">
             <History /> Version history
@@ -77,20 +79,20 @@ export default async function DocPage({ params, searchParams }: { params: Promis
             <ConfirmDialog
               trigger={
                 <>
-                  <Trash2 /> Move to bin
+                  <Trash2 /> Delete
                 </>
               }
-              title="Move this doc to the bin?"
-              description="You can restore it from the bin."
+              title="Delete this doc?"
+              description="It moves to Archived in the Library, where you can restore it."
               action={binDocAction.bind(null, subAccountId, doc.id)}
-              confirmLabel="Move to bin"
+              confirmLabel="Delete"
             />
           ) : null}
         </div>
       </div>
       {binned ? (
         <div data-doc-no-print className="mx-auto mb-4 flex max-w-[52rem] flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm">
-          <span>This doc is in the bin. Restore it to edit it again.</span>
+          <span>This doc is archived (deleted). Restore it to edit it again.</span>
           {can.delete ? <ConfirmDialog trigger="Restore" title="Restore this doc?" action={restoreDocAction.bind(null, subAccountId, doc.id)} confirmLabel="Restore" danger={false} triggerVariant="secondary" successMessage="Restored." /> : null}
         </div>
       ) : null}

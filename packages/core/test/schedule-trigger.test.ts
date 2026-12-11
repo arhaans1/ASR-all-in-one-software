@@ -38,8 +38,9 @@ const contact = async (tags: string[] = []) => (await as((tx) => createContact(t
 /** HH:MM in India time, `minutes` from now. */
 const indiaTime = (minutes: number) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.now() + minutes * 60_000));
-const indiaWeekday = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short" }).format(new Date()).toLowerCase() as "mon";
-const indiaDay = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric" }).format(new Date()));
+// The weekday and date in India `minutes` from now: the same moment as indiaTime(minutes), so the checks hold just after midnight.
+const indiaWeekday = (minutes = 0) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short" }).format(new Date(Date.now() + minutes * 60_000)).toLowerCase() as "mon";
+const indiaDay = (minutes = 0) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric" }).format(new Date(Date.now() + minutes * 60_000)));
 const slot = async (trigger: object, tz = "Asia/Kolkata") => {
   const [r] = await t.admin.execute<{ s: string | null; local: string | null }>(
     sql`select app.schedule_slot(${JSON.stringify(trigger)}::jsonb, ${tz})::text as s, to_char(app.schedule_slot(${JSON.stringify(trigger)}::jsonb, ${tz}) at time zone ${tz}, 'YYYY-MM-DD HH24:MI') as local`,
@@ -98,15 +99,15 @@ describe("Scheduler trigger", () => {
     const dailyLater = await slot({ frequency: "daily", time: indiaTime(30) });
     expect(Math.abs(new Date(dailyLater.s!).getTime() - (now + 30 * 60_000 - 86_400_000))).toBeLessThan(61_000);
     // Weekly: today when today is picked; otherwise an earlier day within the week.
-    const today = await slot({ frequency: "weekly", weekdays: [indiaWeekday()], time: indiaTime(-5) });
+    const today = await slot({ frequency: "weekly", weekdays: [indiaWeekday(-5)], time: indiaTime(-5) });
     expect(today.s).toBe(daily.s);
-    const others = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].filter((d) => d !== indiaWeekday());
+    const others = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].filter((d) => d !== indiaWeekday(-5));
     const other = await slot({ frequency: "weekly", weekdays: others.slice(0, 1), time: indiaTime(-5) });
     const ago = now - new Date(other.s!).getTime();
     expect(ago).toBeGreaterThan(86_000_000);
     expect(ago).toBeLessThan(7 * 86_400_000);
     // Monthly: today's date; day 31 lands on the month's last day in shorter months.
-    expect((await slot({ frequency: "monthly", dayOfMonth: indiaDay(), time: indiaTime(-5) })).s).toBe(daily.s);
+    expect((await slot({ frequency: "monthly", dayOfMonth: indiaDay(-5), time: indiaTime(-5) })).s).toBe(daily.s);
     const last = await slot({ frequency: "monthly", dayOfMonth: 31, time: "10:00" });
     const d = new Date(`${last.local!.slice(0, 10)}T00:00:00Z`);
     expect(new Date(d.getTime() + 86_400_000).getUTCDate()).toBe(1);

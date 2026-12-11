@@ -1,3 +1,5 @@
+export { PersonAvatar, personColor } from "@/components/person-avatar";
+
 /** A member's level as a small badge on their initial (Skool-style). */
 export function Avatar({ name, level, color, size = "md" }: { name: string; level?: number; color: string; size?: "md" | "lg" }) {
   const box = size === "lg" ? "size-16 text-2xl" : "size-11 text-base";

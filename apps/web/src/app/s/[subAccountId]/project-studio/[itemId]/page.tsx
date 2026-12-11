@@ -1,4 +1,6 @@
 import { contentToText, getStudioItem, listCalendars, listCourses, listForms, listProducts, listStudioVersions, canManage, visibleModules } from "@asr/core";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -27,7 +29,8 @@ export default async function StudioItemPage({ params }: { params: Promise<{ sub
     : null;
   return (
     <>
-      <PageHeader title={data.item.title} description={`Project Studio · ${ctx.subAccount.name}`} />
+      <Link href={`/s/${subAccountId}/project-studio`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" aria-hidden /> Project Studio</Link>
+      <PageHeader title={data.item.title} description={ctx.subAccount.name} />
       <StudioItemView
         subAccountId={subAccountId}
         itemId={itemId}

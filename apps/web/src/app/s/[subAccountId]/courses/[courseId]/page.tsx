@@ -1,5 +1,5 @@
 import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalOrigin } from "@asr/core";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -81,12 +81,48 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
         </Card>
       ) : null}
       {tab === "content" ? (
-        <ContentEditor
-          subAccountId={subAccountId}
-          courseId={courseId}
-          canEdit={manager}
-          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
-        />
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,48rem)_18rem]">
+          <ContentEditor
+            subAccountId={subAccountId}
+            courseId={courseId}
+            canEdit={manager}
+            modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
+          />
+          <aside className="space-y-4 xl:sticky xl:top-6">
+            <Card>
+              <CardHeader title="Launch checklist" />
+              <ul className="space-y-1 px-3 pb-3 text-sm">
+                {[
+                  [totalLessons > 0 || included.length > 0, course.bundleCourseIds.length ? "Courses included" : "Lessons added", null],
+                  [Boolean(course.description), "Description written", `${base}?tab=settings`],
+                  [Boolean(course.coverImageUrl), "Cover image added", `${base}?tab=settings`],
+                  [course.status === "published", "Published", `${base}?tab=settings`],
+                  [Boolean(course.group), "Community group", `${base}?tab=settings`],
+                ].map(([done, label, href]) => (
+                  <li key={label as string}>
+                    {href && !done && manager ? (
+                      <Link href={href as string} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-muted hover:bg-surface-muted hover:text-ink">
+                        <Circle className="size-4 text-line" aria-hidden />{label as string}
+                        <ChevronRight className="ml-auto size-3.5" aria-hidden />
+                      </Link>
+                    ) : (
+                      <div className={cn("flex items-center gap-2 px-2 py-1.5", done ? "text-ink" : "text-muted")}>
+                        {done ? <CheckCircle2 className="size-4 text-success" aria-hidden /> : <Circle className="size-4 text-line" aria-hidden />}{label as string}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+            <Card>
+              <CardBody className="space-y-2 text-sm">
+                <p className="font-medium text-ink">Give students access</p>
+                <p className="text-xs text-muted">Add students by hand, sell it with a product, or grant it in an automation.</p>
+                <Link href={`${base}?tab=students`} className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">Manage access <ChevronRight className="size-3.5" aria-hidden /></Link>
+              </CardBody>
+            </Card>
+          </aside>
+        </div>
       ) : null}
 
       {tab === "quizzes" ? (
