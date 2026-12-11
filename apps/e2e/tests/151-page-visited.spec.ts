@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace, unique } from "./helpers";
+import { db, eventually, newWorkspace, unique, chooseTrigger } from "./helpers";
 
 // docs/AUTOMATIONS-MCP.md "Visited a page": a contact we know (they opted in from this browser) opens a page, and the
 // automation with the "Visited a page" trigger for that page starts for them.
@@ -22,7 +22,7 @@ test("visited a page: a known contact opening the chosen page starts the automat
   await page.getByRole("dialog").getByLabel("Name").fill("Read the guide");
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
-  await page.getByLabel("Trigger").selectOption({ label: "Visited a page" });
+  await chooseTrigger(page, "Visited a page");
   const pagePick = page.getByLabel("Page", { exact: true });
   await expect(pagePick.locator("option", { hasText: "Any published page" })).toHaveCount(1);
   const thanksId = await pagePick.locator("option", { hasText: "/free-guide-thank-you" }).getAttribute("value");
