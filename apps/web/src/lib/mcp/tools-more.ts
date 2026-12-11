@@ -61,6 +61,7 @@ import {
   renewInvitation,
   revokeInvitation,
   removeSubAccountMember,
+  portalOrigin,
 } from "@asr/core";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
@@ -89,7 +90,9 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     await ctx.as((tx) => enrollByEmail(tx, a.scope, course_id, { email, name }));
     const invite = send_invite ? await emailPortalLink(ctx.as, a.scope.subAccountId, email, { courseId: course_id }, { invite: true, origin: ctx.origin }) : null;
-    return { ok: true, invite, portalUrl: `${ctx.origin}/learn/${a.scope.subAccountId}` };
+    const sub = a.scope.subAccountId;
+    const portalUrl = invite?.portalUrl ?? `${await ctx.as((tx) => portalOrigin(tx, sub, ctx.origin))}/learn/${sub}`;
+    return { ok: true, invite, portalUrl };
   });
 
   // ── Webinars ──
