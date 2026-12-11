@@ -175,3 +175,10 @@ export async function deleteForeverFromArchived(page: Page, subAccountId: string
   await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();
   await page.getByText("Nothing archived").waitFor();
 }
+
+/** The portal's post box starts folded ("Write something…"): opens it if it isn't open yet. */
+export async function openComposer(page: Page) {
+  const box = page.getByRole("textbox", { name: "Write a post" });
+  if (!(await box.isVisible())) await page.getByText("Write something…").click();
+  await expect(box).toBeVisible();
+}

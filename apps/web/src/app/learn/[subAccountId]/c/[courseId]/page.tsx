@@ -1,6 +1,6 @@
 import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
 import { isImageUrl } from "@asr/core/lesson-images";
-import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
+import { ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
@@ -111,12 +111,16 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const done = all.filter((l) => l.completed).length;
   const idx = unlockedLessons.findIndex((l) => l.id === lesson?.id);
   const next = idx >= 0 ? unlockedLessons[idx + 1] : undefined;
+  const prev = idx > 0 ? unlockedLessons[idx - 1] : undefined;
   const embed = videoEmbed(lesson?.video_url);
   // "Lessons with a video" (docs/COURSES.md "Completing with the video"): only players that tell us the video ended.
   const followVideo = !!lesson && embed?.kind !== "link" && videoEndTrackable(lesson.video_url);
   const doneForm = lesson ? (
     <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
-      <button className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: lesson.completed ? "#16a34a" : color }}>
+      <button
+        className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition ${lesson.completed ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100" : "text-white hover:opacity-90"}`}
+        style={lesson.completed ? undefined : { backgroundColor: color }}
+      >
         <CheckCircle2 className="size-4" /> {lesson.completed ? "Completed" : "Mark as complete"}
       </button>
     </form>
@@ -125,29 +129,19 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const comments = lesson ? await portalTx((tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null;
   const certificate = finished ? await portalTx((tx) => studentCertificate(tx, subAccountId, contactId, courseId)) : null;
 
+  const pctDone = all.length ? Math.round((done / all.length) * 100) : 0;
+  const position = lesson ? all.findIndex((l) => l.id === lesson.id) + 1 : 0;
+  const lessonModule = lesson ? course.modules.find((m) => m.lessons.some((l) => l.id === lesson.id)) : undefined;
   return (
     <PortalShell sub={subAccountId} tab="learning" home={home} wide>
-      <div className="border-b border-black/5 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-5">
-          <Link href={`/learn/${subAccountId}/learning`} className="text-black/50 hover:text-black" aria-label="All courses"><ArrowLeft className="size-5" /></Link>
-          <p className="min-w-0 truncate font-semibold">{course.title}</p>
-          {groupOpen ? (
-            <Link href={`/learn/${subAccountId}/groups/${info!.group_id}`} className="ml-auto inline-flex shrink-0 items-center gap-1 text-sm text-black/60 hover:text-black">
-              <MessagesSquare className="size-4" /> <span className="hidden sm:inline">Discussion</span>
-            </Link>
-          ) : null}
-          <p className={`${groupOpen ? "" : "ml-auto "}shrink-0 text-sm text-black/50`}>{included.length && all.length === 0 ? `${included.length} courses` : `${done}/${all.length} done`}</p>
-        </div>
-        <div className="h-1 bg-black/5"><div className="h-full" style={{ width: `${all.length ? (done / all.length) * 100 : 0}%`, backgroundColor: color }} /></div>
-      </div>
       {sp.paid === "1" ? <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5"><PaidBanner show what="this course and its group" /></div> : null}
       {finished ? (
         <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
-            <Award className="size-6 shrink-0" style={{ color }} />
-            <p className="min-w-0 flex-1 font-medium">You finished {course.title}. Well done!</p>
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl p-4 text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}>
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/20"><Award className="size-5" /></span>
+            <p className="min-w-0 flex-1 font-semibold">You finished {course.title}. Well done!</p>
             {certificate ? (
-              <a href={`/certificate/${formatCertificateCode(certificate)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+              <a href={`/certificate/${formatCertificateCode(certificate)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold shadow-sm hover:bg-white/90" style={{ color }}>
                 View your certificate
               </a>
             ) : null}
@@ -155,7 +149,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         </div>
       ) : null}
       {included.length ? (
-        <div className="mx-auto max-w-6xl space-y-3 px-4 pt-5 sm:px-5">
+        <div className="mx-auto max-w-6xl space-y-3 px-4 pt-6 sm:px-5">
           <h2 className="font-semibold">Included in this bundle</h2>
           <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-3">
             {included.map((c) => {
@@ -165,7 +159,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   <div className="aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
                   <div className="p-4">
                     <p className="font-semibold">{c.title}</p>
-                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/5"><div className="h-full" style={{ width: `${pct}%`, backgroundColor: color }} /></div>
+                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/5"><div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} /></div>
                     <p className="mt-1.5 text-xs text-black/50">{c.completed} of {c.lessons} lessons · {pct}%</p>
                   </div>
                 </Link>
@@ -175,30 +169,73 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         </div>
       ) : null}
       {included.length && all.length === 0 ? null : (
-      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <nav className="order-2 space-y-4 lg:order-1" aria-label="Course outline">
-          {course.modules.map((m) => (
-            <div key={m.id} className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/5">
-              <p className="px-2 pb-1 text-sm font-semibold">{m.title}</p>
-              {!m.unlocked ? <p className="flex items-center gap-1.5 px-2 pb-1 text-xs text-black/50"><Lock className="size-3" /> Opens on {DATE.format(new Date(m.unlock_at))}</p> : null}
-              <ul>
-                {m.lessons.map((l) => (
-                  <li key={l.id}>
-                    {l.open ? (
-                      <Link href={`/learn/${subAccountId}/c/${courseId}?l=${l.id}`} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 ${l.id === lesson?.id ? "bg-black/5 font-medium" : ""}`}>
-                        {l.completed ? <CheckCircle2 className="size-4 shrink-0" style={{ color }} /> : <Circle className="size-4 shrink-0 text-black/25" />}
-                        <span className="truncate">{l.title}</span>
-                      </Link>
-                    ) : (
-                      <span className="flex items-center gap-2 px-2 py-1.5 text-sm text-black/40" title={m.unlocked ? "Complete the lessons before this one to open it" : undefined}><Lock className="size-3.5 shrink-0" /><span className="truncate">{l.title}</span></span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <nav className="order-2 lg:order-1" aria-label="Course outline">
+          <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 lg:sticky lg:top-28">
+            <div className="border-b border-black/5 p-4">
+              <Link href={`/learn/${subAccountId}/learning`} className="inline-flex items-center gap-1 text-xs font-medium text-black/50 hover:text-black"><ArrowLeft className="size-3.5" /> All courses</Link>
+              <p className="mt-2 leading-snug font-semibold">{course.title}</p>
+              <div className="mt-3 flex items-center gap-2">
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/5"><div className="h-full rounded-full transition-all" style={{ width: `${pctDone}%`, backgroundColor: color }} /></div>
+                <span className="text-xs font-semibold tabular-nums">{pctDone}%</span>
+              </div>
+              <p className="mt-1.5 flex items-center justify-between text-xs text-black/50">
+                <span>{included.length && all.length === 0 ? `${included.length} courses` : `${done}/${all.length} done`}</span>
+                {groupOpen ? (
+                  <Link href={`/learn/${subAccountId}/groups/${info!.group_id}`} className="inline-flex items-center gap-1 font-medium hover:text-black">
+                    <MessagesSquare className="size-3.5" /> Discussion
+                  </Link>
+                ) : null}
+              </p>
             </div>
-          ))}
+            <div className="max-h-[calc(100vh-16rem)] divide-y divide-black/5 overflow-y-auto">
+              {course.modules.map((m, mi) => {
+                const mDone = m.lessons.filter((l) => l.completed).length;
+                return (
+                  <details key={m.id} open={course.modules.length <= 6 || !lessonModule || lessonModule.id === m.id} className="group/m">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-black/[0.02] [&::-webkit-details-marker]:hidden">
+                      <ChevronDown className="size-4 shrink-0 -rotate-90 text-black/40 transition group-open/m:rotate-0" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">{m.title}</span>
+                        {!m.unlocked ? (
+                          <span className="flex items-center gap-1 text-xs text-black/50"><Lock className="size-3" /> Opens on {DATE.format(new Date(m.unlock_at))}</span>
+                        ) : (
+                          <span className="text-xs text-black/45">{m.title.toLowerCase().startsWith("module") ? "" : `Module ${mi + 1} · `}{mDone} of {m.lessons.length}</span>
+                        )}
+                      </span>
+                    </summary>
+                    <ul className="pb-2">
+                      {m.lessons.map((l) => {
+                        const on = l.id === lesson?.id;
+                        return (
+                          <li key={l.id}>
+                            {l.open ? (
+                              <Link
+                                href={`/learn/${subAccountId}/c/${courseId}?l=${l.id}`}
+                                aria-current={on ? "page" : undefined}
+                                className={`flex items-center gap-2.5 border-l-[3px] py-2 pr-4 pl-[calc(1rem-3px)] text-sm transition ${on ? "bg-black/[0.035] font-medium" : "border-transparent text-black/75 hover:bg-black/[0.025]"}`}
+                                style={on ? { borderColor: color } : undefined}
+                              >
+                                {l.completed ? <CheckCircle2 className="size-4 shrink-0" style={{ color }} /> : on ? <PlayCircle className="size-4 shrink-0" style={{ color }} /> : <Circle className="size-4 shrink-0 text-black/25" />}
+                                <span className="truncate">{l.title}</span>
+                              </Link>
+                            ) : (
+                              <span className="flex items-center gap-2.5 py-2 pr-4 pl-4 text-sm text-black/40" title={m.unlocked ? "Complete the lessons before this one to open it" : undefined}>
+                                <Lock className="size-3.5 shrink-0" />
+                                <span className="truncate">{l.title}</span>
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </details>
+                );
+              })}
+            </div>
+          </div>
         </nav>
-        <section className="order-1 lg:order-2">
+        <section className="order-1 min-w-0 lg:order-2">
           {lesson ? (
             <div className="space-y-6">
             <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
@@ -213,24 +250,32 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   complete={followVideo && course.video_completion === "auto" && !lesson.completed && !lesson.quiz?.required && !lesson.assignment?.required ? setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, true) : undefined}
                 />
               ) : null}
-              <div className="space-y-4 p-6">
-                <h1 className="text-2xl font-bold">{lesson.title}</h1>
-                {embed?.kind === "link" ? <a href={embed.href} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color }}>Watch the video</a> : null}
-                {lesson.body ? <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-black/80">{lesson.body}</div> : null}
+              <div className="space-y-5 p-5 sm:p-7">
+                <div>
+                  <p className="text-xs font-semibold tracking-wide uppercase" style={{ color }}>
+                    {lessonModule ? `${lessonModule.title} · ` : ""}Lesson {position} of {all.length}
+                  </p>
+                  <h1 className="mt-1.5 text-2xl leading-tight font-bold tracking-tight">{lesson.title}</h1>
+                </div>
+                {embed?.kind === "link" ? <a href={embed.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: color }}><PlayCircle className="size-4" /> Watch the video</a> : null}
+                {lesson.body ? <div className="text-[15px] leading-relaxed whitespace-pre-wrap text-black/80">{lesson.body}</div> : null}
                 {lesson.attachments.filter((a) => isImageUrl(a.url)).map((a) => (
                   // eslint-disable-next-line @next/next/no-img-element -- client images from any https host
                   <img key={a.url} src={a.url} alt={a.name} loading="lazy" className="w-full rounded-xl" />
                 ))}
                 {lesson.attachments.some((a) => !isImageUrl(a.url)) ? (
-                  <div className="flex flex-wrap gap-2">
-                    {lesson.attachments.filter((a) => !isImageUrl(a.url)).map((a) => (
-                      <a key={a.url} href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-3 py-1.5 text-sm hover:bg-black/5"><Download className="size-4" /> {a.name}</a>
-                    ))}
+                  <div>
+                    <p className="mb-2 text-xs font-semibold tracking-wide text-black/45 uppercase">Resources</p>
+                    <div className="flex flex-wrap gap-2">
+                      {lesson.attachments.filter((a) => !isImageUrl(a.url)).map((a) => (
+                        <a key={a.url} href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03]"><Download className="size-4 text-black/50" /> {a.name}</a>
+                      ))}
+                    </div>
                   </div>
                 ) : null}
                 {lesson.quiz ? <QuizCard key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} quiz={lesson.quiz} color={color} /> : null}
                 {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} /> : null}
-                <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-4">
+                <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-5">
                   {lesson.quiz?.required && !lesson.completed ? (
                     <p className="text-sm text-black/55">Pass the quiz to complete this lesson.</p>
                   ) : lesson.assignment?.required && !lesson.completed ? (
@@ -240,18 +285,30 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   ) : (
                     doneForm
                   )}
-                  {next ? (
-                    <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="text-sm font-medium hover:underline">Next: {next.title} →</Link>
-                  ) : course.lessons_in_order && !lesson.completed && all.findIndex((l) => l.id === lesson.id) < all.length - 1 ? (
-                    <p className="text-sm text-black/55">Complete this lesson to open the next one.</p>
-                  ) : null}
+                  <div className="ml-auto flex items-center gap-2">
+                    {prev ? (
+                      <Link href={`/learn/${subAccountId}/c/${courseId}?l=${prev.id}`} aria-label={`Previous: ${prev.title}`} className="inline-flex items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium text-black/65 ring-1 ring-black/10 hover:bg-black/[0.03] hover:text-black">
+                        <ChevronLeft className="size-4" /> Previous
+                      </Link>
+                    ) : null}
+                    {next ? (
+                      <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="inline-flex max-w-[16rem] items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03]">
+                        <span className="truncate">Next: {next.title}</span> <ChevronRight className="size-4 shrink-0" />
+                      </Link>
+                    ) : course.lessons_in_order && !lesson.completed && all.findIndex((l) => l.id === lesson.id) < all.length - 1 ? (
+                      <p className="text-sm text-black/55">Complete this lesson to open the next one.</p>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             </article>
             {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments} color={color} /> : null}
             </div>
           ) : (
-            <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">{unlockedLessons.length ? "This lesson isn't available yet." : "Lessons will appear here soon."}</p>
+            <div className="rounded-2xl bg-white p-10 text-center shadow-sm ring-1 ring-black/5">
+              <Lock className="mx-auto size-8 text-black/20" aria-hidden="true" />
+              <p className="mt-3 text-black/60">{unlockedLessons.length ? "This lesson isn't available yet." : "Lessons will appear here soon."}</p>
+            </div>
           )}
         </section>
       </div>

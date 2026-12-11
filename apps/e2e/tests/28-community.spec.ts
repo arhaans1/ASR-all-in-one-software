@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, studentSignIn, unique } from "./helpers";
+import { db, newWorkspace, studentSignIn, unique, openComposer } from "./helpers";
 
 test("community: a live group with a team post and an event; a member posts, likes and comments; the team sees it and moderates", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Circle");
@@ -48,6 +48,7 @@ test("community: a live group with a team post and an event; a member posts, lik
   await studentSignIn(member, subAccountId, email);
   await member.goto(`/learn/${subAccountId}/community/${communityId}`);
   await expect(member.getByText("Introduce yourself below.")).toBeVisible();
+  await openComposer(member);
   await member.getByRole("textbox", { name: "Write a post" }).fill("Hi all, I'm Neha from Pune.");
   await member.getByRole("button", { name: "Post", exact: true }).click();
   await expect(member.getByText("Hi all, I'm Neha from Pune.")).toBeVisible();

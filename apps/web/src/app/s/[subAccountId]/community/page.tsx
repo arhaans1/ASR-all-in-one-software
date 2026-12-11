@@ -1,9 +1,11 @@
 import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActivity } from "@asr/core";
-import { Users } from "lucide-react";
+import { BookOpen, Globe, Hash, MessageSquare, Users } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Field, PageHeader } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { plural } from "@/lib/plural";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { createCommunityAction, moderateAction } from "./actions";
@@ -38,20 +40,35 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
         <EmptyState icon={Users} title="No community yet" action={create}>Give members a place to share progress, ask questions and celebrate wins.</EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {list.map((c) => (
-            <Link key={c.id} href={`/s/${subAccountId}/community/${c.id}`}>
-              <Card className="p-5 hover:border-brand/40">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-medium text-ink">{c.name}</p>
-                  {c.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft</Badge>}
-                </div>
-                <p className="mt-1 text-xs text-muted">
-                  {c.kind === "general" ? "Main community · everyone with access" : c.courseTitle ? `Group · comes with "${c.courseTitle}"` : "Group"}
-                </p>
-                <p className="mt-1 text-xs text-muted">{c.kind === "general" ? "" : `${c.members} members · `}{c.posts} posts</p>
-              </Card>
-            </Link>
-          ))}
+          {list.map((c) => {
+            const Icon = c.kind === "general" ? Globe : c.courseTitle ? BookOpen : Hash;
+            return (
+              <Link key={c.id} href={`/s/${subAccountId}/community/${c.id}`} className="group">
+                <Card className="flex h-full flex-col p-5 transition hover:border-brand/40 hover:shadow-sm">
+                  <div className="flex items-start gap-3">
+                    <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg", c.kind === "general" ? "bg-brand text-white" : "bg-brand/10 text-brand")}>
+                      <Icon className="size-5" aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="truncate font-medium text-ink group-hover:text-brand">{c.name}</p>
+                        {c.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft</Badge>}
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-muted">
+                        {c.kind === "general" ? "Main community · everyone with access" : c.courseTitle ? `Group · comes with "${c.courseTitle}"` : "Group"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
+                    {c.kind === "general" ? null : (
+                      <span className="inline-flex items-center gap-1.5"><Users className="size-3.5" aria-hidden />{plural(c.members, "member")}</span>
+                    )}
+                    <span className="inline-flex items-center gap-1.5"><MessageSquare className="size-3.5" aria-hidden />{plural(c.posts, "post")}</span>
+                  </div>
+                </Card>
+              </Link>
+            );
+          })}
         </div>
       )}
       {activity.length ? (

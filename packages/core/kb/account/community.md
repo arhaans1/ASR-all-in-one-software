@@ -28,7 +28,7 @@ Open it from **Community** in the account's menu. The page lists the main commun
 2. Enter a **Name** and click **Create**. It starts with Announcements (team only), General and Wins channels.
 3. Open the group's **Settings** to set details, visibility, channels and who gets access.
 
-Each space has the tabs **Feed**, **Events**, **Members** and (for admins) **Settings**.
+Each space has the tabs **Feed**, **Events**, **Members** and (for admins) **Settings**. On wide screens, Settings lists its sections (Details, Joining, Posts, Who gets access, Channels and so on) on the left; click one to jump to it.
 
 ## Post to members (Feed)
 
@@ -105,7 +105,7 @@ Members can message each other one to one. It's off until an admin turns on **Le
 
 Members sign in to your portal at `/learn/<account>` (the **Where members sign in** card has the link). The tabs are:
 
-- **Community**: the main community's feed, plus "Continue learning" and "Your groups".
+- **Community**: the main community's feed and, on the side, its name, description and counts (members, courses, groups), "Continue learning" and "Your groups".
 - **Groups**: every group. Open ones show their feed; locked ones show a lock message with Pay buttons or a join panel.
 - **Learning**: your courses (see [Courses](/help/courses)).
 - **Calendar**: upcoming events.
@@ -114,7 +114,7 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
 - **Profile / My account**: bio, link and email settings, subscriptions and documents.
 
-Members can post (with one image up to 5 MB), comment, like and mention others with `@Name`. Other members see their first name and last initial, level and what they write, never their email.
+Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. Other members see their first name and last initial, level and what they write, never their email.
 
 ### Points and levels
 
