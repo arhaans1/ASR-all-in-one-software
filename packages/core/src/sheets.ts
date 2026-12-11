@@ -236,7 +236,7 @@ export async function saveSheet(
   opts: { snapshot?: boolean; current?: Sheet } = {},
 ): Promise<{ revision: number; updatedAt: Date; editedAt: Date; title: string }> {
   const current = opts.current ?? (await requireSheet(tx, scope.subAccountId, sheetId));
-  if (current.archivedAt) throw new UserFacingError("This sheet is in the bin. Restore it first.");
+  if (current.archivedAt) throw new UserFacingError("This sheet is archived. Restore it first.");
   if (input.baseRevision !== undefined && input.baseRevision !== current.revision) throw new SheetConflictError(current.revision);
   const data = input.data !== undefined ? cleanWorkbook(input.data) : current.data;
   const title = input.title !== undefined ? cleanSheetTitle(input.title) : current.title;
@@ -273,7 +273,7 @@ export async function changeSheet<R extends { data: Workbook }>(
 ): Promise<R & { revision: number }> {
   for (let attempt = 0; ; attempt++) {
     const current = await requireSheet(tx, scope.subAccountId, sheetId);
-    if (current.archivedAt) throw new UserFacingError("This sheet is in the bin. Restore it first.");
+    if (current.archivedAt) throw new UserFacingError("This sheet is archived. Restore it first.");
     const result = await change(current.data);
     try {
       const saved = await saveSheet(tx, scope, sheetId, { data: result.data, baseRevision: current.revision }, { current });
@@ -310,15 +310,15 @@ export async function setSheetBinned(tx: UserTx, scope: Scope, sheetId: string, 
     .set({ archivedAt: binned ? new Date() : null })
     .where(and(eq(sheets.id, sheetId), eq(sheets.subAccountId, scope.subAccountId)))
     .returning({ id: sheets.id, folderId: sheets.folderId })
-    .catch((e) => denied(e, "Only people who can delete docs and sheets can move them to the bin."));
-  if (!rows.length) throw new UserFacingError("Only people who can delete docs and sheets can move them to the bin.");
+    .catch((e) => denied(e, "Only people who can delete docs and sheets can delete or restore them."));
+  if (!rows.length) throw new UserFacingError("Only people who can delete docs and sheets can delete or restore them.");
   return { folderId: rows[0]!.folderId };
 }
 
 /** Deletes a binned sheet for good (and its versions). */
 export async function deleteSheetForever(tx: UserTx, subAccountId: string, sheetId: string) {
   const sheet = await requireSheet(tx, subAccountId, sheetId);
-  if (!sheet.archivedAt) throw new UserFacingError("Move the sheet to the bin first.");
+  if (!sheet.archivedAt) throw new UserFacingError("Delete the sheet first (it moves to Archived), then delete it forever.");
   const rows = await tx.delete(sheets).where(and(eq(sheets.id, sheetId), eq(sheets.subAccountId, subAccountId))).returning({ id: sheets.id });
   if (!rows.length) throw new UserFacingError("Only people who can delete docs and sheets can delete them for good.");
 }

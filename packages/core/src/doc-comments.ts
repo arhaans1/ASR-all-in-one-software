@@ -120,7 +120,7 @@ export async function saveDocCommentMarks(tx: UserTx, docId: string, html: strin
     if (error instanceof Error && /Only comment highlights/.test(`${error.message} ${(error as { cause?: Error }).cause?.message ?? ""}`)) {
       throw new UserFacingError("Only comment highlights can be saved this way.");
     }
-    denied(error, "Comments are off for this doc, or it's in the bin.");
+    denied(error, "Comments are off for this doc, or it's archived.");
   }
   if (revision < 0) throw new DocConflictError(-revision);
   return revision;
@@ -144,7 +144,7 @@ export async function addDocComment(tx: UserTx, scope: DocScope, docId: string, 
   const body = cleanBody(input.body);
   const doc = await getDoc(tx, scope.subAccountId, docId);
   if (!doc) throw new UserFacingError("No doc with that id in this client account.");
-  if (doc.archivedAt) throw new UserFacingError("This doc is in the bin. Restore it to comment.");
+  if (doc.archivedAt) throw new UserFacingError("This doc is archived. Restore it to comment.");
   if (!doc.allowComments) throw new UserFacingError("Comments are off for this doc.");
   const quote = input.parentId ? null : input.quote?.replace(/\s+/g, " ").trim().slice(0, DOC_COMMENT_QUOTE_MAX) || null;
   const mentions = body.includes("@") ? mentionedTeam(body, await docMentionCandidates(tx, scope.subAccountId)) : [];

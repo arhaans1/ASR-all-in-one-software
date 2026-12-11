@@ -107,9 +107,9 @@ describe("sheets", () => {
 
     // The member can edit but not bin; the owner bins, restores, and deletes for good.
     await expect(as((tx) => setSheetBinned(tx, scope(member), id, true), member)).rejects.toThrow(/Only people who can delete/);
-    await expect(as((tx) => deleteSheetForever(tx, subAccountId, id))).rejects.toThrow(/bin first/);
+    await expect(as((tx) => deleteSheetForever(tx, subAccountId, id))).rejects.toThrow(/moves to Archived/);
     await as((tx) => setSheetBinned(tx, scope(), id, true));
-    await expect(as((tx) => saveSheet(tx, scope(), id, { title: "x" }))).rejects.toThrow(/in the bin/);
+    await expect(as((tx) => saveSheet(tx, scope(), id, { title: "x" }))).rejects.toThrow(/archived/);
     expect((await as((tx) => listSheets(tx, subAccountId, { bin: true }))).map((s) => s.id)).toEqual([id]);
     await as((tx) => deleteSheetForever(tx, subAccountId, id));
     expect(await as((tx) => getSheet(tx, subAccountId, id))).toBeNull();
@@ -161,6 +161,6 @@ describe("sheet comments", () => {
     expect(await as((tx) => deleteSheetComment(tx, subAccountId, a.id))).toEqual({ sheetId: id, threadDeleted: true });
     expect((await as((tx) => listSheetComments(tx, subAccountId, id))).map((t) => t.id)).toEqual([b.id]);
     await as((tx) => setSheetBinned(tx, scope(), id, true));
-    await expect(as((tx) => addSheetComment(tx, scope(), id, { body: "x", cell: "A1" }))).rejects.toThrow(/in the bin/);
+    await expect(as((tx) => addSheetComment(tx, scope(), id, { body: "x", cell: "A1" }))).rejects.toThrow(/archived/);
   });
 });

@@ -233,7 +233,7 @@ export type SaveDocInput = {
  */
 export async function saveDoc(tx: UserTx, scope: Scope, docId: string, input: SaveDocInput, opts: { snapshot?: boolean } = {}): Promise<{ revision: number; updatedAt: Date; editedAt: Date; title: string }> {
   const current = await requireDoc(tx, scope.subAccountId, docId);
-  if (current.archivedAt) throw new UserFacingError("This doc is in the bin. Restore it first.");
+  if (current.archivedAt) throw new UserFacingError("This doc is archived. Restore it first.");
   if (input.baseRevision !== undefined && input.baseRevision !== current.revision) throw new DocConflictError(current.revision);
   const html = input.html !== undefined ? docContentToHtml(input.html, "html") : current.html;
   const title = input.title !== undefined ? cleanDocTitle(input.title) : current.title;
@@ -288,15 +288,15 @@ export async function setDocBinned(tx: UserTx, scope: Scope, docId: string, binn
     .set({ archivedAt: binned ? new Date() : null })
     .where(and(eq(docs.id, docId), eq(docs.subAccountId, scope.subAccountId)))
     .returning({ id: docs.id, folderId: docs.folderId })
-    .catch((e) => denied(e, "Only people who can delete docs can move them to the bin."));
-  if (!rows.length) throw new UserFacingError("Only people who can delete docs can move them to the bin.");
+    .catch((e) => denied(e, "Only people who can delete docs and sheets can delete or restore them."));
+  if (!rows.length) throw new UserFacingError("Only people who can delete docs and sheets can delete or restore them.");
   return { folderId: rows[0]!.folderId };
 }
 
 /** Deletes a binned doc for good (and its versions). Returns the original file's Storage path, if any, to remove. */
 export async function deleteDocForever(tx: UserTx, subAccountId: string, docId: string): Promise<{ originalPath: string | null }> {
   const doc = await requireDoc(tx, subAccountId, docId);
-  if (!doc.archivedAt) throw new UserFacingError("Move the doc to the bin first.");
+  if (!doc.archivedAt) throw new UserFacingError("Delete the doc first (it moves to Archived), then delete it forever.");
   const rows = await tx.delete(docs).where(and(eq(docs.id, docId), eq(docs.subAccountId, subAccountId))).returning({ id: docs.id });
   if (!rows.length) throw new UserFacingError("Only people who can delete docs can delete them for good.");
   return { originalPath: doc.originalPath };
