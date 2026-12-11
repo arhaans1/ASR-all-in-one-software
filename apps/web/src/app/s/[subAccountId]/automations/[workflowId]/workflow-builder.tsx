@@ -1,13 +1,15 @@
 "use client";
 
 import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL, type SendWindow } from "@asr/core/workflow-schema";
-import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
+import { Dialog } from "@/components/ui/overlay";
+import { ACTION_GROUPS, actionMeta, TONE, TRIGGER_GROUPS, triggerMeta } from "./step-catalog";
+import { CatalogPicker, splitLabel } from "./step-picker";
 import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
@@ -95,6 +97,9 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const [savedTick, setSavedTick] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** The list the "Add an action" pane adds to (and where: null = at the end). */
+  const [adding, setAdding] = useState<{ key: ListKey; at: number | null } | null>(null);
+  const [pickTrigger, setPickTrigger] = useState(false);
   const [pending, start] = useTransition();
   const touch = () => setDirty(true);
   const update = (id: string, patch: Partial<WorkflowStep>) => {
@@ -126,12 +131,12 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     setOpen(b.id);
     touch();
   };
-  const add = (key: ListKey, type: StepType) => {
+  const add = (key: ListKey, type: StepType, at: number | null = null) => {
     let st = key.parent === null ? newStep(type, newId()) : newSimpleStep(type as Exclude<StepType, "if_else">, newId());
     if (st.type === "send_whatsapp" && options.whatsapp.includes("api") && !options.whatsapp.includes("qr")) st = { ...st, channel: "api" };
     // "On the day of" an event: at a time on the account's clock unless changed.
     if (st.type === "wait_event") st = { ...st, timezone: timeZone };
-    setSteps((all) => editList(all, key, (list) => [...list, st]));
+    setSteps((all) => editList(all, key, (list) => (at === null ? [...list, st] : [...list.slice(0, at), st, ...list.slice(at)])));
     setOpen(st.id);
     touch();
   };
@@ -153,12 +158,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const renderList = (key: ListKey, list: WorkflowStep[], prefix: string, addSuffix = ""): React.ReactNode => (
     <>
       {list.map((s, i) => (
-        <Card key={s.id} className={cn(open === s.id && "ring-2 ring-brand/40", s.type === "if_else" && "border-brand/30")}>
-          <div className="flex items-center gap-2 px-5 py-3">
-            <span className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-brand/10 px-1.5 text-xs font-semibold text-brand">{s.type === "if_else" ? <GitBranch className="size-3.5" /> : `${prefix}${i + 1}`}</span>
-            <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
+        <div key={s.id}>
+        {i > 0 ? <Connector onInsert={canEdit ? () => setAdding({ key, at: i }) : undefined} label={`Insert a step before step ${prefix}${i + 1}`} /> : null}
+        <Card className={cn("transition-shadow hover:shadow-sm", open === s.id && "ring-2 ring-brand/40", s.type === "if_else" && "border-brand/30")}>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <StepIcon type={s.type} />
+            <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left" aria-expanded={open === s.id}>
               <p className="truncate text-sm font-medium text-ink">{describeStep(s)}</p>
-              <p className="text-xs text-muted">{STEP_TYPES[s.type]}{s.type === "wait" && waitingAfter(s.id) ? ` · ${waitingAfter(s.id)} waiting here` : ""}</p>
+              <p className="truncate text-xs text-muted">
+                <span className="font-medium tabular-nums">Step {prefix}{i + 1}</span> · {splitLabel(STEP_TYPES[s.type])[0]}
+                {s.type === "wait" && waitingAfter(s.id) ? ` · ${waitingAfter(s.id)} waiting here` : ""}
+              </p>
               {stepWarning(s) ? <p className="mt-0.5 text-xs font-medium text-danger">{stepWarning(s)}</p> : null}
             </button>
             {canEdit ? (
@@ -174,7 +184,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
               <div className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
                 <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">Yes</p>
-                {renderList({ parent: s.id, branch: "yes" }, s.yes, "Y", " (yes)")}
+                <div>{renderList({ parent: s.id, branch: "yes" }, s.yes, "Y", " (yes)")}</div>
                 {s.yes.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
               </div>
               {(s.branches ?? []).map((b, k) => (
@@ -191,13 +201,13 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                       <StepEditor step={elseIfTest(s, b)} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={[]} emails={emailSteps(steps)} onChange={(p) => branchChange(s.id, b.id, p as Partial<ElseIfBranch>)} />
                     </div>
                   ) : null}
-                  {renderList({ parent: s.id, branch: b.id }, b.steps, `E${k + 1}.`, ` (else if ${k + 1})`)}
+                  <div>{renderList({ parent: s.id, branch: b.id }, b.steps, `E${k + 1}.`, ` (else if ${k + 1})`)}</div>
                   {b.steps.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
                 </div>
               ))}
               <div className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
                 <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{s.branches?.length ? "No (none matched)" : "No"}</p>
-                {renderList({ parent: s.id, branch: "no" }, s.no, "N", " (no)")}
+                <div>{renderList({ parent: s.id, branch: "no" }, s.no, "N", " (no)")}</div>
                 {s.no.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
               </div>
               {canEdit && (s.branches?.length ?? 0) < MAX_ELSE_IF ? (
@@ -208,18 +218,15 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             </div>
           ) : null}
         </Card>
+        </div>
       ))}
       {canEdit ? (
-        <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{addSuffix}</Button>}>
-          {(Object.keys(STEP_TYPES) as StepType[])
-            .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
-            .filter((k) => key.parent === null || (k !== "if_else" && k !== "goal")) // one level of branching; goals are main steps
-            .map((k) => (
-              <DropdownItem key={k} onSelect={() => add(key, k)}>
-                {STEP_TYPES[k]}
-              </DropdownItem>
-            ))}
-        </DropdownMenu>
+        <>
+          {list.length > 0 ? <Connector /> : null}
+          <Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full border-dashed" onClick={() => setAdding({ key, at: null })}>
+            <Plus /> Add step{addSuffix}
+          </Button>
+        </>
       ) : null}
     </>
   );
@@ -418,11 +425,23 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           <Card>
             <CardHeader title="When this happens" />
             <CardBody className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label>Trigger</Label>
-                <Select value={trigger.type} disabled={!canEdit} onChange={(e) => setTriggerType(e.target.value as TriggerType)} aria-label="Trigger">
-                  {Object.entries(TRIGGER_TYPES).filter(([k]) => k !== "facebook_lead_form" || options.leadsOn || trigger.type === k).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </Select>
+              <div className="sm:col-span-2">
+                <Label htmlFor="trigger-type">Trigger</Label>
+                <button
+                  id="trigger-type"
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => setPickTrigger(true)}
+                  data-trigger={trigger.type}
+                  className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 text-left transition-colors hover:border-brand/40 hover:bg-brand/5 focus-visible:ring-2 focus-visible:ring-brand/20 focus-visible:outline-none disabled:cursor-default disabled:hover:border-line disabled:hover:bg-surface"
+                >
+                  <TriggerIcon type={trigger.type} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-ink">{splitLabel(TRIGGER_TYPES[trigger.type])[0]}</span>
+                    <span className="block truncate text-xs text-muted">{triggerMeta(trigger.type).hint ?? splitLabel(TRIGGER_TYPES[trigger.type])[1] ?? triggerMeta(trigger.type).group}</span>
+                  </span>
+                  {canEdit ? <span className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-brand">Change <ChevronRight className="size-3.5" /></span> : null}
+                </button>
               </div>
               {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
               {isAppointmentTrigger(trigger.type) ? refMulti("Calendars", options.calendars, "Any calendar") : null}
@@ -803,7 +822,10 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             </CardBody>
           </Card>
 
-          {renderList({ parent: null }, steps, "")}
+          <div className="!mt-0">
+            <Connector />
+            {renderList({ parent: null }, steps, "")}
+          </div>
           <Card>
             <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence. Below: whether a contact can go through it again." />
             <CardBody className="space-y-2 text-sm">
@@ -891,6 +913,28 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         </Card>
       </div>
 
+      <CatalogPicker
+        open={adding !== null}
+        onOpenChange={(o) => (o ? null : setAdding(null))}
+        title="Add an action"
+        description={adding?.key.parent ? "Runs inside this branch." : adding?.at !== null && adding?.at !== undefined ? `Goes in as step ${adding.at + 1}.` : "Runs after the steps above."}
+        groups={ACTION_GROUPS}
+        labels={STEP_TYPES}
+        // One level of branching; goals are main steps. "Send WhatsApp template" is part of "Send WhatsApp message".
+        allowed={(k) => k !== "send_whatsapp_template" && (adding?.key.parent === null || (k !== "if_else" && k !== "goal"))}
+        onPick={(k) => adding && add(adding.key, k, adding.at)}
+      />
+      <CatalogPicker
+        open={pickTrigger}
+        onOpenChange={setPickTrigger}
+        title="Choose a trigger"
+        description="What starts a contact on this automation."
+        groups={TRIGGER_GROUPS}
+        labels={TRIGGER_TYPES}
+        allowed={(k) => k !== "facebook_lead_form" || options.leadsOn || trigger.type === k}
+        current={trigger.type}
+        onPick={(k) => k !== trigger.type && setTriggerType(k)}
+      />
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this workflow?" description="Contacts in it stop where they are. Messages already sent stay.">
         <ActionForm action={deleteWorkflowAction.bind(null, subAccountId, workflow.id)}>
           <div className="flex justify-end gap-2">
@@ -899,6 +943,47 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           </div>
         </ActionForm>
       </Dialog>
+    </div>
+  );
+}
+
+/** The icon tile on a step card, coloured by category. */
+function StepIcon({ type }: { type: StepType }) {
+  const m = actionMeta(type);
+  const Icon = m.icon;
+  return (
+    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONE[m.tone])} aria-hidden>
+      <Icon className="size-4" />
+    </span>
+  );
+}
+
+function TriggerIcon({ type }: { type: TriggerType }) {
+  const m = triggerMeta(type);
+  const Icon = m.icon;
+  return (
+    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONE[m.tone])} aria-hidden>
+      <Icon className="size-4" />
+    </span>
+  );
+}
+
+/** The line between two steps; with `onInsert`, a "+" on it adds a step there. */
+function Connector({ onInsert, label }: { onInsert?: () => void; label?: string }) {
+  return (
+    <div className="group/conn relative flex h-6 items-center justify-center" aria-hidden={onInsert ? undefined : true}>
+      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-line" />
+      {onInsert ? (
+        <button
+          type="button"
+          onClick={onInsert}
+          aria-label={label}
+          title={label}
+          className="relative flex size-5 items-center justify-center rounded-full border border-line bg-surface text-muted opacity-0 shadow-xs transition-opacity group-hover/conn:opacity-100 hover:border-brand hover:text-brand focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand/30 focus-visible:outline-none"
+        >
+          <Plus className="size-3" />
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2, History } from "lucide-react";
+  ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2, History, LayoutTemplate, Megaphone, AlignLeft, LayoutGrid, Columns2, ListOrdered, PanelsTopLeft, Hash, CircleHelp, Users, ImageIcon, Video, Images, GalleryHorizontal, Music, Award, MapPin, Quote, Star, MousePointerClick, ClipboardList, CalendarDays, ShoppingCart, BadgeIndianRupee, Timer, Gauge, Receipt, Lock, SeparatorHorizontal, Share2, PanelBottom, Code } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -850,6 +850,57 @@ function SaveBadge({ state }: { state: SaveState }) {
   );
 }
 
+/** The blank sections, grouped like a page reads from top to bottom; a type missing here lands in "Other". */
+const SECTION_GROUP_LIST: { label: string; types: SectionType[] }[] = [
+  { label: "Top of the page", types: ["hero", "header", "bar"] },
+  { label: "Content", types: ["text", "features", "split", "steps", "tabs", "stats", "faq", "team"] },
+  { label: "Pictures and media", types: ["image", "video", "gallery", "slider", "audio", "logos", "map"] },
+  { label: "Proof", types: ["testimonials", "reviews"] },
+  { label: "Sell and capture", types: ["cta", "form", "booking", "checkout", "pricing", "countdown", "progress", "orderConfirmation", "vsl_watch"] },
+  { label: "Layout and more", types: ["divider", "social", "footer", "code"] },
+];
+function sectionGroups() {
+  const known = new Set(SECTION_GROUP_LIST.flatMap((g) => g.types));
+  const groups = SECTION_GROUP_LIST.map((g) => ({ ...g, types: g.types.filter((t) => SECTION_TYPES.includes(t)) }));
+  const other = SECTION_TYPES.filter((t) => !known.has(t));
+  return other.length ? [...groups, { label: "Other", types: other }] : groups;
+}
+const SECTION_ICONS: Partial<Record<SectionType, typeof LayoutTemplate>> = {
+  hero: LayoutTemplate,
+  header: PanelTop,
+  bar: Megaphone,
+  text: AlignLeft,
+  features: LayoutGrid,
+  split: Columns2,
+  steps: ListOrdered,
+  tabs: PanelsTopLeft,
+  stats: Hash,
+  faq: CircleHelp,
+  team: Users,
+  image: ImageIcon,
+  video: Video,
+  gallery: Images,
+  slider: GalleryHorizontal,
+  audio: Music,
+  logos: Award,
+  map: MapPin,
+  testimonials: Quote,
+  reviews: Star,
+  cta: MousePointerClick,
+  form: ClipboardList,
+  booking: CalendarDays,
+  checkout: ShoppingCart,
+  pricing: BadgeIndianRupee,
+  countdown: Timer,
+  progress: Gauge,
+  orderConfirmation: Receipt,
+  vsl_watch: Lock,
+  divider: SeparatorHorizontal,
+  social: Share2,
+  footer: PanelBottom,
+  code: Code,
+};
+
 function AddSection({
   busy,
   globals,
@@ -864,6 +915,11 @@ function AddSection({
   onAi: (instruction: string, type: SectionType | null) => void;
 }) {
   const [type, setType] = useState<SectionType | "">("");
+  const [find, setFind] = useState("");
+  const q = find.trim().toLowerCase();
+  const blankGroups = sectionGroups()
+    .map((g) => ({ ...g, types: g.types.filter((t) => !q || SECTION_LABELS[t].toLowerCase().includes(q)) }))
+    .filter((g) => g.types.length);
   return (
     <div className="space-y-5">
       <form
@@ -903,13 +959,28 @@ function AddSection({
         </div>
       ) : null}
       <div>
-        <p className="mb-2 text-sm font-medium text-ink">Or add a blank one</p>
-        <div className="grid grid-cols-3 gap-2">
-          {SECTION_TYPES.map((t) => (
-            <button key={t} type="button" onClick={() => onBlank(t)} className="rounded-lg border border-line px-3 py-2 text-sm text-ink hover:border-brand hover:bg-brand-soft">
-              {SECTION_LABELS[t]}
-            </button>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium text-ink">Or add a blank one</p>
+          <Input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a section" aria-label="Find a section" className="h-8 w-48 text-sm" />
+        </div>
+        <div className="space-y-4">
+          {blankGroups.map((g) => (
+            <div key={g.label}>
+              <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted uppercase">{g.label}</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {g.types.map((t) => {
+                  const Icon = SECTION_ICONS[t] ?? LayoutTemplate;
+                  return (
+                    <button key={t} type="button" onClick={() => onBlank(t)} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm text-ink hover:border-brand hover:bg-brand-soft">
+                      <Icon className="size-4 shrink-0 text-muted" aria-hidden />
+                      {SECTION_LABELS[t]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ))}
+          {blankGroups.length === 0 ? <p className="text-sm text-muted">No section matches &ldquo;{find}&rdquo;.</p> : null}
         </div>
       </div>
     </div>

@@ -145,7 +145,7 @@ they are. It also needs payouts and a ledger, which don't exist yet.
 ## Order bumps
 
 A second product offered as a tick-box on a product's checkout ("Yes, add the workbook for ₹199").
-Set it per product: Payments → Order bump.
+Set it per product: Payments → the product's Settings menu → Order bump.
 
 - The bump must be another active product of **the same account** with the **same currency and
   provider** (one payment), must not sell a client plan, and two products can't be each other's
@@ -162,7 +162,7 @@ Set it per product: Payments → Order bump.
 
 ## Upsells and downsells
 
-Offers shown **after** a one-time product is paid, before its thank-you page (Payments → Upsell on
+Offers shown **after** a one-time product is paid, before its thank-you page (Payments → Settings → Upsell on
 the product). The upsell first; if the buyer says no, the downsell; then the product's thank-you
 message or redirect.
 

@@ -39,10 +39,13 @@ const n = (v: unknown) => Number(v ?? 0);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function pipelineReport(tx: UserTx, subAccountId: string, days: ReportDays, pipelineId?: string | null): Promise<PipelineReport> {
-  const pipelines = (await tx.execute<{ id: string; name: string }>(
-    sql`select id, name from pipelines where sub_account_id = ${subAccountId} order by created_at, id`,
-  )) as unknown as { id: string; name: string }[];
-  const picked = pipelines.find((p) => p.id === pipelineId) ?? pipelines[0];
+  const list = (await tx.execute<{ id: string; name: string; has_deals: boolean }>(
+    sql`select pl.id, pl.name, exists (select 1 from opportunities o where o.pipeline_id = pl.id) as has_deals
+      from pipelines pl where pl.sub_account_id = ${subAccountId} order by pl.created_at, pl.id`,
+  )) as unknown as { id: string; name: string; has_deals: boolean }[];
+  const pipelines = list.map(({ id, name }) => ({ id, name }));
+  // None asked for: the first pipeline that has deals, so an empty default pipeline doesn't hide the report.
+  const picked = pipelines.find((p) => p.id === pipelineId) ?? list.find((r) => r.has_deals) ?? pipelines[0];
   if (!picked || !uuid.test(picked.id)) return { days, pipelines, pipelineId: null, stages: [], won: { deals: 0, value: 0 } };
   const p = picked.id;
   const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;

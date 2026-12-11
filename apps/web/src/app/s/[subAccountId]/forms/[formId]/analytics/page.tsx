@@ -1,5 +1,6 @@
 import { formConversion, formStats, getForm, reportDays } from "@asr/core";
 import { formSteps } from "@asr/core/form-steps";
+import { FormTabs } from "../form-tabs";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -47,6 +48,7 @@ export default async function FormAnalyticsPage({ params, searchParams }: { para
         description={`How many people saw “${form.name}”, started it and sent it.`}
         actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} /><PrintReportButton /></div>}
       />
+      <FormTabs subAccountId={subAccountId} formId={formId} current="/analytics" />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-form-stats="">
         <StatTile label="Views" value={num(s.views)} hint={`${num(s.visitors)} ${s.visitors === 1 ? "person" : "people"}`} />
         <StatTile label="Started" value={num(s.starts)} hint={`${pct(s.visitors ? s.starts / s.visitors : null)} of people who saw it`} />

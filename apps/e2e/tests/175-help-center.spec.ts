@@ -24,8 +24,10 @@ test("Help center: staff write and publish an article; agencies and client accou
 
   // A draft isn't in the client account's help (for people who aren't support staff).
   await db`delete from platform_admins where user_id = ${me!.id}`;
+  // (The built-in guides can match "refund" too; the draft itself must not be listed.)
   await page.goto(`/s/${subAccountId}/help?q=refund`);
-  await expect(page.getByText("No articles match")).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Search help" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Refund an order" })).toHaveCount(0);
   await page.goto(`/s/${subAccountId}/help/${slug}`);
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await db`insert into platform_admins (user_id, role) values (${me!.id}, 'support')`;

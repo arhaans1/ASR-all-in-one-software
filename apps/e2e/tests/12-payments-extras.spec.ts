@@ -25,7 +25,8 @@ test("payments: order bump + coupon at checkout, then a partial refund from the 
   const [course] = await db`select id from products where sub_account_id = ${subAccountId} and name = 'Smile course'`;
   const [workbook] = await db`select id from products where sub_account_id = ${subAccountId} and name = 'Workbook'`;
   const courseRow = page.getByRole("row").filter({ hasText: "Smile course" });
-  await courseRow.getByRole("button", { name: "Order bump" }).click();
+  await courseRow.getByRole("button", { name: /^Settings for / }).click();
+  await page.getByRole("menuitem", { name: "Order bump" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Offer").selectOption(workbook!.id);
   await dialog.getByLabel("Headline").fill("Add the workbook for ₹300");

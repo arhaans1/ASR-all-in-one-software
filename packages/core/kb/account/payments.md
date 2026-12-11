@@ -80,7 +80,7 @@ When a payment is confirmed:
 
 An order bump is a tick-box on the checkout that adds a second product to the same payment ("Yes! Add the workbook for just ₹199").
 
-1. On the product's row, click **Order bump**.
+1. On the product's row, open **Settings** and choose **Order bump**.
 2. Pick the **Offer**: another active one-time product with the same currency and provider.
 3. Optionally add a **Headline** (up to 200 characters) and **Why they want it** (up to 1,000 characters; if left empty, the bump product's description is used).
 4. Click **Save**.
@@ -91,7 +91,7 @@ When the buyer ticks it, one payment covers both products. They get both product
 
 Offers shown after a one-time product is paid, before its thank-you page.
 
-1. On the product's row, click **Upsell**.
+1. On the product's row, open **Settings** and choose **Upsell**.
 2. Pick the **Upsell**, and optionally a **Downsell (if they say no)**. Both must be other one-time products with the same currency and provider.
 3. Optionally add a **Headline** and **Why they want it** for each.
 4. Click **Save**.
@@ -108,7 +108,7 @@ A paid upsell or downsell is a normal order: tags, access, automations, GST invo
 
 ## Limited stock
 
-Use **Limited stock** when creating a product, or **Stock** on its row, to sell a set number (seats in a cohort, limited copies). Leave it empty for unlimited.
+Use **Limited stock** when creating a product, or **Settings** › **Stock** on its row, to sell a set number (seats in a cohort, limited copies). Leave it empty for unlimited.
 
 - Paid orders count (as the main product, an order bump, an upsell or a downsell), plus subscriptions and instalment plans that were charged or started a free trial.
 - Refunded orders free their place again. A checkout that was started but not paid holds nothing.
@@ -148,7 +148,7 @@ Renewals are confirmed only by the provider's webhook, so a subscription or inst
 ### Options on the product
 
 - **Free trial (days)** (subscriptions only, 1 to 365): the buyer sets up their card or mandate and pays nothing today. They get the course and community straight away, and are first charged when the trial ends. One trial per buyer per product. If the first charge fails or they cancel, access ends with the trial.
-- **Plan group** (subscriptions only): subscriptions in the same plan group (same provider and currency) can be switched between. Set it when creating, or with **Plan group** on the product's row.
+- **Plan group** (subscriptions only): subscriptions in the same plan group (same provider and currency) can be switched between. Set it when creating, or with **Settings** › **Plan group** on the product's row.
 - **Remove course and community access when the subscription ends** (or, for instalments, **if the instalments stop early**): on by default. Paying every instalment keeps access.
 
 ### What happens on each charge
@@ -190,7 +190,7 @@ The money goes back through your own Razorpay or Stripe to how the buyer paid, u
 For accounts registered for GST, a tax invoice is issued automatically when a GST product is paid.
 
 1. Fill in the account's business profile (**Settings**, the **GST and invoices** card): **GSTIN**, **Legal name**, the registered address, the default **HSN/SAC**, the **GST rate (%)** (18% by default) and the **Invoice prefix** (up to 3 characters). See [Account settings](/help/account-settings).
-2. Tick **GST applicable** on the product (at creation, or **GST** on its row) and choose whether the price includes or excludes GST.
+2. Tick **GST applicable** on the product (at creation, or **Settings** › **GST** on its row) and choose whether the price includes or excludes GST.
 
 How it works:
 

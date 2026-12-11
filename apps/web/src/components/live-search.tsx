@@ -49,7 +49,7 @@ export function LiveSearch({
 
   return (
     <form
-      className="relative w-full max-w-md flex-1"
+      className="relative min-w-0 grow basis-full sm:max-w-md sm:basis-64"
       role="search"
       onSubmit={(e) => {
         e.preventDefault();

@@ -108,3 +108,14 @@ export function normalizeStoredPhone(raw: string | null | undefined, country: Co
 export function storedPhone(raw: string): string {
   return raw ? (normalizeStoredPhone(raw) ?? raw) : raw;
 }
+
+/**
+ * A saved number as people read it: "+919876543210" → "+91 98765 43210", "+14155550123" → "+1 415 555 0123".
+ * Anything that isn't a valid +country number is shown exactly as saved.
+ */
+export function formatPhone(raw: string | null | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v.startsWith("+")) return v;
+  const p = parsePhoneNumberFromString(v);
+  return p?.isValid() ? p.formatInternational() : v;
+}

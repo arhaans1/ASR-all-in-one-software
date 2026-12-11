@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, tick } from "./helpers";
+import { db, newWorkspace, tick, chooseTrigger } from "./helpers";
 
 async function addStep(page: Page, type: string, button = "Add step") {
   await page.getByRole("button", { name: button, exact: true }).click();
@@ -27,7 +27,7 @@ test("Automation builder: a tag starts a workflow of note, task, field update an
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
   const workflowId = page.url().split("/").pop()!;
 
-  await page.getByLabel("Trigger").selectOption({ label: "Tag added" });
+  await chooseTrigger(page, "Tag added");
   await page.locator("#trig-tag").fill("vip");
 
   // Task first, then the note; the note is moved up to step 1.
@@ -111,7 +111,7 @@ test("Automation builder: Start another automation and a random A/B split", asyn
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
   const workflowId = page.url().split("/").pop()!;
-  await page.getByLabel("Trigger").selectOption({ label: "Tag added" });
+  await chooseTrigger(page, "Tag added");
   await page.locator("#trig-tag").fill("hot");
 
   await addStep(page, "Start another automation");

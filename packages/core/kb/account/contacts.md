@@ -7,7 +7,7 @@ position: 30
 
 **Contacts** is the list of everyone the business deals with: leads, customers, students and patients. Every message, booking, deal, order and form submission is tied to a contact. Open it from **Contacts** in the sidebar.
 
-The buttons at the top of the page lead to everything else in this module: **Tasks**, **Manual actions** (when there are any), **Companies**, **Objects**, **Duplicates**, **Tags**, **Custom fields**, **Import**, **Export** and **Add contact**. Companies and Objects have their own article: [Companies and custom objects](/help/companies-and-custom-objects).
+At the top of the page are **Manual actions** (when there are any), **Import** and **Add contact**. **More** holds everything else in this module: **Companies**, **Objects** and **Tasks**, then **Duplicates**, **Tags** and **Custom fields**, and **Export**. Companies and Objects have their own article: [Companies and custom objects](/help/companies-and-custom-objects).
 
 ## Who can use it
 
@@ -124,7 +124,7 @@ Admins see **Fix phone number formats** on the Import page. Numbers saved withou
 
 ## Export contacts
 
-Click **Export** at the top of the page to download every contact the list currently shows (with your search and filters) as a CSV. Columns: First name, Last name, Email, Phone, Company, Tags, Source, every custom field, and the date added (in the account's time zone). The file opens correctly in Excel and Google Sheets. To export only some contacts, tick them and use **Export** in the selection bar.
+Open **More** › **Export** at the top of the page to download every contact the list currently shows (with your search and filters) as a CSV. Columns: First name, Last name, Email, Phone, Company, Tags, Source, every custom field, and the date added (in the account's time zone). The file opens correctly in Excel and Google Sheets. To export only some contacts, tick them and use **Export** in the selection bar.
 
 ## A contact's page
 
@@ -164,7 +164,7 @@ When an automation has a **Manual action** step, the calls, WhatsApp messages an
 
 ## Tags
 
-Admins can open **Tags** to see every tag with how many contacts have it. Pick a tag to see what uses it (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars), then:
+Admins can open **More** › **Tags** to see every tag with how many contacts have it. Pick a tag to see what uses it (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars), then:
 
 - **Rename**: changes it on every contact and everywhere it's used. Use the name of another tag to merge the two.
 - **Delete tag**: removes it from every contact. Things that use it keep the tag until you change them.
