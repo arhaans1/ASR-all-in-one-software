@@ -68,7 +68,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
             {canEdit ? (
               <div className="flex flex-1 flex-col gap-3">
                 <ActionForm action={uploadBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose a logo or drag it here" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
+                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose a logo or drag it here" inputLabel="Logo file" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
                   <SubmitButton>Upload</SubmitButton>
                 </ActionForm>
                 {profile.logoUrl ? (
@@ -91,7 +91,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
                 </p>
                 {canEdit ? (
                 <><ActionForm action={uploadDarkBusinessLogoAction.bind(null, subAccountId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose the dark-mode logo or drag it here" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
+                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose the dark-mode logo or drag it here" inputLabel="Dark-mode logo image" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
                   <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
                 </ActionForm>
                 {profile.logoUrlDark ? (
