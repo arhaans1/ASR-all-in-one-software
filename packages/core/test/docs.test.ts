@@ -91,11 +91,11 @@ describe("docs", () => {
 
   it("view-only people can't save; only docs.delete bins and deletes", async () => {
     const { id } = await as((tx) => createDoc(tx, scope(), { title: "Private" }));
-    await expect(as((tx) => setDocBinned(tx, scope(member), id, true), member)).rejects.toThrow("Only people who can delete docs can move them to the bin.");
-    await expect(as((tx) => deleteDocForever(tx, subAccountId, id))).rejects.toThrow("Move the doc to the bin first.");
+    await expect(as((tx) => setDocBinned(tx, scope(member), id, true), member)).rejects.toThrow("Only people who can delete docs and sheets can delete or restore them.");
+    await expect(as((tx) => deleteDocForever(tx, subAccountId, id))).rejects.toThrow("Delete the doc first (it moves to Archived), then delete it forever.");
     await as((tx) => setDocBinned(tx, scope(), id, true));
     expect((await as((tx) => listDocs(tx, subAccountId, { bin: true }))).map((d) => d.id)).toEqual([id]);
-    await expect(as((tx) => saveDoc(tx, scope(), id, { html: "<p>x</p>" }))).rejects.toThrow("This doc is in the bin.");
+    await expect(as((tx) => saveDoc(tx, scope(), id, { html: "<p>x</p>" }))).rejects.toThrow("This doc is archived.");
     expect(await as((tx) => deleteDocForever(tx, subAccountId, id))).toEqual({ originalPath: null });
     expect(await as((tx) => getDoc(tx, subAccountId, id))).toBeNull();
     // A member without Docs sees nothing and can't create.

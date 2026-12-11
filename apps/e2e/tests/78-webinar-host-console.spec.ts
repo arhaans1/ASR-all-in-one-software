@@ -138,8 +138,8 @@ test("live webinar host console: go live, chat and Q&A with an attendee, banner,
   await expect(v.getByText("Can I bring my mother?")).toHaveCount(0, ROOM);
 
   // End: the room turns into the replay; the console offers an evergreen copy, which opens as its own webinar.
-  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "End webinar" }).click();
+  await page.getByRole("dialog", { name: "End the webinar for everyone?" }).getByRole("button", { name: "End webinar" }).click();
   await expect(page.getByText("Ended", { exact: true })).toBeVisible();
   await expect(v.getByText("REPLAY", { exact: true })).toBeVisible(ROOM);
   await page.getByRole("button", { name: "Make an evergreen copy of this session" }).click();

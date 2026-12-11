@@ -1,6 +1,6 @@
 ---
 title: Sheets
-summary: Spreadsheets inside the account, Google Sheets style, with tabs, formulas, formatting, sort and filter, find and replace, Excel and CSV import and download, autosave that merges other people's changes, version history and a bin.
+summary: Spreadsheets inside the account, Google Sheets style, with tabs, formulas, formatting, sort and filter, find and replace, Excel and CSV import and download, autosave that merges other people's changes, version history and an Archived list for deleted sheets.
 area: docs
 position: 285
 ---
@@ -22,7 +22,7 @@ Sheets uses the same permissions as [Docs](/help/docs). The **Docs** module must
 | --- | --- | --- |
 | Open docs and sheets (`docs.view`) | Open sheets and see version history | Every agency role, account owners and admins, and team members given Docs |
 | Write and edit docs and sheets (`docs.edit`) | Create, edit, copy, name and restore versions | Same as above |
-| Delete docs and sheets (`docs.delete`, sensitive) | Move sheets to the bin, restore them, delete forever | Agency owners, admins and managers, account owners and admins; others only if given it |
+| Delete docs and sheets (`docs.delete`, sensitive) | Delete sheets (they move to Archived), restore them, delete forever | Agency owners, admins and managers, account owners and admins; others only if given it |
 
 People who can only view see the sheet marked **View only**: they can select, copy and scroll, but not change it.
 
@@ -89,7 +89,7 @@ Anyone who can open a sheet can comment on it, even with view only.
    all tabs, resolved or not, and comments that concern you.
 
 Comments stay on their cell when rows or columns are added or removed above them. Other people's new comments show up
-on your screen within a few seconds. Comments aren't part of the sheet's version history, and a sheet in the bin can't
+on your screen within a few seconds. Comments aren't part of the sheet's version history, and an archived sheet can't
 get new comments.
 
 ## Autosave and editing together
@@ -157,8 +157,8 @@ same permissions apply as in the app.
   sheet.
 - **"The spreadsheet couldn't load. Reload the page to try again."** Reload the page; if it keeps happening, try
   another browser.
-- **"Only people who can delete docs and sheets can move them to the bin."** Ask an account admin.
-- **"Move the sheet to the bin first."** Sheets must be in the bin before they can be deleted forever.
+- **"Only people who can delete docs and sheets can delete or restore them."** Ask an account admin.
+- **"Delete the sheet first (it moves to Archived), then delete it forever."** Only archived sheets can be deleted forever.
 - **"That's an old Excel file (.xls)."** Open it in Excel or Google Sheets, save it as .xlsx, and import that.
 - **"That Excel file couldn't be read. Is it damaged, or protected with a password?"** Remove the password in Excel
   (File, Info, Protect Workbook) and save it again.

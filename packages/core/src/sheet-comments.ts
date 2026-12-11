@@ -142,7 +142,7 @@ export async function addSheetComment(tx: UserTx, scope: SheetScope, sheetId: st
   const body = cleanBody(input.body);
   const sheet = await getSheet(tx, scope.subAccountId, sheetId);
   if (!sheet) throw new UserFacingError("No sheet with that id in this client account.");
-  if (sheet.archivedAt) throw new UserFacingError("This sheet is in the bin. Restore it to comment.");
+  if (sheet.archivedAt) throw new UserFacingError("This sheet is archived. Restore it to comment.");
   let tabId: string | null = null;
   let cell: string | null = null;
   if (!input.parentId) {

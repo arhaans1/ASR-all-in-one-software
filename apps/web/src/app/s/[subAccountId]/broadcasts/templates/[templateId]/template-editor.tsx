@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { deleteEmailTemplateAction, duplicateEmailTemplateAction, saveEmailTemplateAction } from "@/app/email-template-actions";
+import { ConfirmButton } from "@/components/confirm-button";
 import { designIsEmpty, EmailDesigner } from "@/components/email-designer";
 import { Button, Card, CardBody, Input, Label } from "@/components/ui";
 
@@ -28,7 +29,7 @@ export function TemplateEditor({ subAccountId, initial, canEdit }: { subAccountI
     });
   const remove = () =>
     start(async () => {
-      if (!t.id || !window.confirm(`Delete the template "${t.name}"? Emails already made from it stay as they are.`)) return;
+      if (!t.id) return;
       const res = await deleteEmailTemplateAction(subAccountId, t.id);
       if (!res.ok) return void toast.error(res.error);
       toast.success("Template deleted.");
@@ -67,9 +68,9 @@ export function TemplateEditor({ subAccountId, initial, canEdit }: { subAccountI
         <div className="flex flex-wrap justify-between gap-2">
           {t.id ? (
             <div className="flex gap-2">
-              <Button type="button" variant="ghost" onClick={remove} disabled={pending}>
+              <ConfirmButton variant="ghost" size="md" title={`Delete “${t.name}”?`} description="Emails already made from this template stay as they are." confirmLabel="Delete template" onConfirm={remove} disabled={pending}>
                 <Trash2 /> Delete template
-              </Button>
+              </ConfirmButton>
               <Button type="button" variant="ghost" onClick={duplicate} disabled={pending}>
                 <Copy /> Duplicate
               </Button>

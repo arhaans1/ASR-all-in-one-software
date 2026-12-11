@@ -14,7 +14,7 @@ export default async function LibraryRoute({ params, searchParams }: { params: P
     <>
       <PageHeader
         title="Library"
-        description={`Files for ${ctx.subAccount.name}: brand assets, ads, funnel images, documents. Generated mockups, banners and ads are filed here too.`}
+        description="Files, docs and sheets in one place: brand assets, ads, funnel images and documents. Generated images are filed here too."
         actions={
           studio ? (
             <ButtonLink href={`/s/${subAccountId}/project-studio`} variant="secondary" size="sm">

@@ -14,7 +14,7 @@ import {
   type DocCommentView,
 } from "@/app/s/[subAccountId]/docs/actions";
 import { Avatar, Button, cn } from "@/components/ui";
-import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
+import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { MentionTextarea, type MentionPerson } from "./mention-textarea";
 
 export type CommentDraft = { quote: string };
@@ -289,6 +289,7 @@ function Comment({
 }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(c.body);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const mine = c.createdBy === p.me;
   const isRoot = c.id === root.id;
 
@@ -319,15 +320,29 @@ function Comment({
               {mine ? <DropdownItem onSelect={() => (setText(c.body), setEditing(true))}>Edit</DropdownItem> : null}
               <DropdownItem
                 danger
-                onSelect={() => {
-                  if (!window.confirm(isRoot ? "Delete this comment and its replies?" : "Delete this reply?")) return;
-                  void run(() => deleteDocCommentAction(p.subAccountId, p.docId, c.id));
-                }}
+                onSelect={() => setConfirmDelete(true)}
               >
                 Delete
               </DropdownItem>
             </DropdownMenu>
           ) : null}
+          <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title={isRoot ? "Delete this comment and its replies?" : "Delete this reply?"}>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  setConfirmDelete(false);
+                  void run(() => deleteDocCommentAction(p.subAccountId, p.docId, c.id));
+                }}
+              >
+                Delete
+              </Button>
+            </div>
+          </Dialog>
         </div>
       </div>
       <div className="mt-2">

@@ -8,6 +8,7 @@ import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { ConfirmButton } from "@/components/confirm-button";
 import type { WebinarForm } from "../actions";
 
 export type EditorWebinar = {
@@ -468,9 +469,9 @@ function Moments({ w, setItems }: { w: EditorWebinar; setItems: (items: Interact
         <FilterChip on={filter === "all"} onClick={() => setFilter("all")}>All ({items.length})</FilterChip>
         {(Object.keys(TYPE_META) as Interaction["type"][]).map((t) => (counts[t] ? <FilterChip key={t} on={filter === t} onClick={() => setFilter(t)}>{TYPE_META[t].label} ({counts[t]})</FilterChip> : null))}
         {filter === "chat" && counts.chat ? (
-          <button type="button" className="ml-auto text-danger hover:underline" onClick={() => confirm("Remove all chat messages?") && setItems(items.filter((i) => i.type !== "chat"))}>
+          <ConfirmButton className="ml-auto h-auto px-1 py-0 text-danger" title="Remove all chat messages?" description="Every scripted chat message is removed from this webinar when you save." confirmLabel="Remove all" onConfirm={() => setItems(items.filter((i) => i.type !== "chat"))}>
             Remove all chat
-          </button>
+          </ConfirmButton>
         ) : null}
       </div>
       {shown.length === 0 ? <p className="p-8 text-center text-sm text-muted">Nothing here yet. Add a moment above.</p> : null}

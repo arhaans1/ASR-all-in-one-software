@@ -17,7 +17,7 @@ export default async function EmailTemplatesPage({ params }: { params: Promise<{
   return (
     <>
       <PageHeader
-        eyebrow={<Link href={`/s/${subAccountId}/broadcasts`} className="hover:underline">Broadcasts</Link>}
+        back={{ href: `/s/${subAccountId}/broadcasts`, label: "Broadcasts" }}
         title="Email templates"
         description="Saved email designs to start broadcasts and automation emails from. Using a template copies it, so changing a template later doesn't change emails already set up."
         actions={create}
@@ -55,11 +55,15 @@ export default async function EmailTemplatesPage({ params }: { params: Promise<{
       <h2 className="mb-3 mt-8 text-sm font-semibold text-ink">Starter designs</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {STARTER_EMAIL_TEMPLATES.map((s) => (
-          <Card key={s.key}>
-            <CardBody className="space-y-2">
+          <Card key={s.key} className="flex flex-col">
+            <CardBody className="flex flex-1 flex-col gap-2">
               <p className="font-medium text-ink">{s.name}</p>
               <p className="line-clamp-2 text-xs text-muted">{s.subject}</p>
-              {canEdit ? <ButtonLink size="sm" variant="secondary" href={`${base}/new?starter=${s.key}`}>Customise</ButtonLink> : null}
+              {canEdit ? (
+                <ButtonLink size="sm" variant="secondary" className="mt-auto self-start" href={`${base}/new?starter=${s.key}`}>
+                  Customise
+                </ButtonLink>
+              ) : null}
             </CardBody>
           </Card>
         ))}

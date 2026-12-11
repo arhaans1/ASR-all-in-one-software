@@ -1,6 +1,6 @@
 ---
 title: Docs
-summary: Write and share documents inside the account, Google Docs style, with autosave, version history, comments and mentions, Word and Google Docs import, Word and PDF download, and a bin for deleted docs.
+summary: Write and share documents inside the account, Google Docs style, with autosave, version history, comments and mentions, Word and Google Docs import, Word and PDF download, and an Archived list for deleted docs.
 area: docs
 position: 280
 ---
@@ -21,7 +21,7 @@ The **Docs** module must be on the account's plan.
 | --- | --- | --- |
 | Open docs and sheets (`docs.view`) | Read docs, see version history, comment | Every agency role, account owners and admins, and team members given Docs |
 | Write and edit docs and sheets (`docs.edit`) | Create, import, edit, name and restore versions, turn comments on or off | Same as above |
-| Delete docs and sheets (`docs.delete`, sensitive) | Move docs to the bin, restore them, delete forever, delete anyone's comments | Agency owners, admins and managers, account owners and admins; others only if given it |
+| Delete docs and sheets (`docs.delete`, sensitive) | Delete docs (they move to Archived), restore them, delete forever, delete anyone's comments | Agency owners, admins and managers, account owners and admins; others only if given it |
 
 People who can only view see the doc without the formatting bar, marked **View only**. Clients use Docs in their own
 account with the same permissions.
@@ -111,8 +111,8 @@ Details:
 On a doc, click **Download** and choose **Word (.docx)** or **PDF** (A4). Formatting, lists, checklists, quotes, tables
 and images are included; comment highlights are not.
 
-For text in Indian scripts, **Print / PDF** in the editor (your browser's print, showing only the page) usually gives
-the best PDF.
+For text in Indian scripts, **Print** in the editor (your browser's print, showing only the page; choose **Save as
+PDF**) usually gives the best PDF.
 
 Markdown export is available to AI apps through the MCP connector (`export_doc`).
 
@@ -134,7 +134,7 @@ Markdown export is available to AI apps through the MCP connector (`export_doc`)
 
 ## Use it from AI apps (MCP)
 
-- `list_docs`: docs, newest first, with previews; search, or list the bin.
+- `list_docs`: docs, newest first, with previews; search, or list archived docs.
 - `get_doc`: a doc as Markdown, HTML or text, with its revision.
 - `create_doc`: a new doc from Markdown, HTML or text (a doc with exactly the same title is updated instead unless
   asked for a new one).
@@ -142,7 +142,7 @@ Markdown export is available to AI apps through the MCP connector (`export_doc`)
   (`folder_id`).
 - `import_docx`: import a Word file or Google Doc from a link or file, with its comments.
 - `export_doc`: Word, PDF, Markdown, HTML or text.
-- `delete_doc` and `restore_doc`: move to the bin (or delete forever), or restore.
+- `delete_doc` and `restore_doc`: delete (moves to Archived, or delete forever), or restore.
 - `list_doc_versions`, `save_doc_version`, `restore_doc_version`: version history.
 - `list_doc_comments`, `add_doc_comment`, `reply_doc_comment`, `edit_doc_comment`, `resolve_doc_comment`,
   `delete_doc_comment`: comments.
@@ -169,5 +169,5 @@ The same permissions apply as in the app.
 - **"Comments are off for this doc."** An editor can tick **Allow comments**.
 - **"Select the text you want to comment on first."** Highlight text before choosing Comment, or comment on the whole
   doc.
-- **"Only people who can delete docs can move them to the bin."** Ask an account admin.
-- **"Move the doc to the bin first."** Docs must be in the bin before they can be deleted forever.
+- **"Only people who can delete docs and sheets can delete or restore them."** Ask an account admin.
+- **"Delete the doc first (it moves to Archived), then delete it forever."** Only archived docs can be deleted forever.

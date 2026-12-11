@@ -514,8 +514,8 @@ export function DocEditor({
                 <MessageSquare /> Comments{openCount ? ` (${openCount})` : ""}
               </Button>
             ) : null}
-            <Button size="sm" variant="ghost" type="button" onClick={() => window.print()}>
-              <Printer /> Print / PDF
+            <Button size="sm" variant="ghost" type="button" title="Print, or save as PDF from the print window" onClick={() => window.print()}>
+              <Printer /> Print
             </Button>
           </div>
         </div>
