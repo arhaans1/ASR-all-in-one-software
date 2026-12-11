@@ -8,11 +8,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          P="9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9/other/12953750b5c4736a24bd34befa9afa15cea40732.w320.webp"
-          for u in "https://uizmnieoaojzckutudtt.storage.supabase.co/storage/v1/object/public/media/$P" "https://uizmnieoaojzckutudtt.supabase.co/storage/v1/object/public/media/$P"; do
-            for i in 1 2; do
-              echo "=== $u"
-              curl -sS -o /dev/null -D - -w "ttfb %{time_starttransfer}s\n" "$u" | grep -iE '^(HTTP|set-cookie|vary|cache-control|cf-cache-status|server|content-length|ttfb)' | sed -E 's/(set-cookie: [^=]+=)[^;]*/\1<value>/I'
-              sleep 2
-            done
+          P="9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9/other/1798912f8837e93a6f5d059ddbd3bf005e1e0570.w320.webp"
+          IMG="https://lp.getpaidclients.in/_img/media/$P"
+          for i in 1 2 3 4; do
+            echo "=== $IMG (try $i)"
+            curl -sS -o /dev/null -D - -w "ttfb %{time_starttransfer}s\n" "$IMG" | grep -viE '^(date|strict-transport-security|report-to|nel|alt-svc):' | sed -E 's/(set-cookie: [^=]+=)[^;]*/\1<value>/I'
+            sleep 2
+          done
+          FONT=$(curl -s --compressed https://lp.getpaidclients.in/ | grep -oE '/_font/[^")]+' | head -1)
+          for i in 1 2 3; do
+            echo "=== font (try $i)"
+            curl -sS -o /dev/null -D - -w "ttfb %{time_starttransfer}s\n" "https://lp.getpaidclients.in$FONT" | grep -iE '^(HTTP|x-vercel-cache|x-vercel-id|age|cache-control|vary|set-cookie|ttfb)' | sed -E 's/(set-cookie: [^=]+=)[^;]*/\1<value>/I'
+            sleep 2
           done
