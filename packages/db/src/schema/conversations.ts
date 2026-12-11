@@ -187,6 +187,8 @@ export const messages = pgTable(
     check("messages_scheduled_check", sql`(${t.status} = 'scheduled') <= (${t.scheduledFor} is not null)`),
     check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox', 'ai')`),
     index("messages_conversation_idx").on(t.conversationId, t.createdAt),
+    // Per-account counts by date (dashboard and reports: messages sent and received).
+    index("messages_sub_account_created_idx").on(t.subAccountId, t.createdAt),
     index("messages_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
     index("messages_pending_media_idx").on(t.createdAt).where(sql`${t.pendingMedia} is not null`),
     index("messages_chat_inbound_idx").on(t.subAccountId, t.createdAt).where(sql`${t.channel} = 'chat' and ${t.direction} = 'inbound'`),

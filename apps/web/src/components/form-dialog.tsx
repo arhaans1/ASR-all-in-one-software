@@ -25,7 +25,10 @@ export function FormDialog({
   triggerLabel,
   plusIcon = true,
   onSuccess,
+  open: openProp,
+  onOpenChange,
 }: {
+  /** The button that opens it; null when something else opens it (`open` / `onOpenChange`). */
   trigger: ReactNode;
   triggerVariant?: ButtonVariant;
   triggerSize?: ButtonSize;
@@ -46,8 +49,13 @@ export function FormDialog({
   submitVariant?: ButtonVariant;
   /** Runs after a successful submit (the dialog closes too, unless keepOpenOnSuccess). */
   onSuccess?: () => void;
+  /** Opened from outside (e.g. a menu item), with no trigger button of its own. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = openProp ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   return (
     <Dialog
       open={open}
@@ -56,10 +64,12 @@ export function FormDialog({
       description={description}
       wide={wide}
       trigger={
-        <button type="button" aria-label={triggerLabel} className={buttonClass(triggerVariant, triggerSize, triggerClassName)}>
-          {triggerVariant === "primary" && plusIcon ? <Plus /> : null}
-          {trigger}
-        </button>
+        trigger === null ? undefined : (
+          <button type="button" aria-label={triggerLabel} className={buttonClass(triggerVariant, triggerSize, triggerClassName)}>
+            {triggerVariant === "primary" && plusIcon ? <Plus /> : null}
+            {trigger}
+          </button>
+        )
       }
     >
       <ActionForm

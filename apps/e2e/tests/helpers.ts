@@ -154,3 +154,24 @@ export async function inviteTeammate(page: Page, browser: Browser, subAccountId:
   await ctx.close();
   return email;
 }
+
+/**
+ * "New file" → Document or Sheet on the Library's first view (docs/SHEETS.md "In the Library"); waits for its editor
+ * and returns the new doc's or sheet's id.
+ */
+export async function newLibraryFile(page: Page, subAccountId: string, kind: "Document" | "Sheet") {
+  await page.goto(`/s/${subAccountId}/media`);
+  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("menuitem", { name: kind, exact: true }).click();
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/${kind === "Document" ? "docs" : "sheets"}/[0-9a-f-]{36}$`));
+  return page.url().split("/").pop()!;
+}
+
+/** Deletes the one doc or sheet under the Library's Archived for good (its menu → Delete forever → confirm). */
+export async function deleteForeverFromArchived(page: Page, subAccountId: string) {
+  await page.goto(`/s/${subAccountId}/media?archived=1`);
+  await page.getByRole("button", { name: /^Actions for / }).first().click();
+  await page.getByRole("menuitem", { name: "Delete forever" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();
+  await page.getByText("Nothing archived").waitFor();
+}

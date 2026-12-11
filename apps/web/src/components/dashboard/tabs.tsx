@@ -1,22 +1,21 @@
 "use client";
 
-import { ClipboardList, FileText, FolderOpen, LayoutDashboard, Lock, Rocket } from "lucide-react";
+import { ClipboardList, FolderOpen, LayoutDashboard, Lock, Rocket } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/components/ui/cn";
 
-export type DashboardTabKey = "dashboard" | "onboarding" | "project" | "library" | "docs";
+export type DashboardTabKey = "dashboard" | "onboarding" | "project" | "library";
 
 const TABS: Record<DashboardTabKey, { label: string; path: string; icon: typeof LayoutDashboard }> = {
   dashboard: { label: "Dashboard", path: "", icon: LayoutDashboard },
   onboarding: { label: "Onboarding", path: "/onboarding", icon: ClipboardList },
   project: { label: "Project overview", path: "/project", icon: Rocket },
   library: { label: "Library", path: "/library", icon: FolderOpen },
-  docs: { label: "Docs", path: "/docs", icon: FileText },
 };
 
 /**
- * The client account's top tabs (docs/ONBOARDING-REVAMP.md §2): Dashboard | Onboarding | Project overview | Library | Docs.
+ * The client account's top tabs (docs/ONBOARDING-REVAMP.md §2): Dashboard | Onboarding | Project overview | Library.
  * Which ones show follows the person's modules (worked out on the server). `badges` adds a small count or a lock.
  */
 export function DashboardTabs({ base, tabs, badges = {} }: { base: string; tabs: DashboardTabKey[]; badges?: Partial<Record<DashboardTabKey, string | "locked">> }) {

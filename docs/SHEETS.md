@@ -141,8 +141,19 @@ Docs and Sheets share the Docs module and its menu item: a "Docs | Sheets" switc
 Docs and sheets are files of the Library (docs/ONBOARDING-REVAMP.md §4), next to uploads, in the folder their
 `folder_id` names (null: Unfiled).
 
-- **New file**: next to "New folder" in every folder, for people with `docs.edit`: **Document** or **Sheet** makes a
-  blank one in that folder (`createNativeAction`, `apps/web/src/app/library-native-actions.ts`) and opens its editor.
+- **New file**: next to "New folder" in every folder (and Unfiled), for people with `docs.edit`: **Document** or
+  **Sheet** makes a blank one in that folder (`createNativeAction`, `apps/web/src/app/library-native-actions.ts`) and
+  opens its editor; **Import a document…** / **Import a spreadsheet…** open the Word / Google Docs and Excel / CSV /
+  Google Sheets import, and the result lands in that folder (the forms' `folderId`, also for Drive picks).
+- **One place**: the left menu has no Docs item for people who have the Library (`canUseLibrary`), and the old lists
+  redirect there: `/s/<id>/docs` and `/sheets` → `/s/<id>/media` (`?q=` kept, `?bin=1` → `?archived=1`;
+  `libraryListRedirect`). The lists stay only for someone with Docs but no Library. Each doc's and sheet's own address
+  (`/docs/<id>`, `/sheets/<id>`, history, export) is unchanged, so old links to them keep working. The Dashboard's
+  unused "docs" tab key is gone.
+- **Search**: the box in the Library's top bar (`?q=`) looks in every folder: file names (`searchLibraryFiles`, live
+  files, up to 100) and docs' and sheets' titles and text (`listLibraryNatives` with `query` and no folder), through
+  `/api/library/<id>/search` as the person. Items in folders hidden from the client are left out for them, as in the
+  tree.
 - **Listing**: `listLibraryNatives(tx, sub, { folderId, archived })` (`@asr/core` `library-natives.ts`) reads the folder's
   docs and sheets as the person, so people without Docs see none. They come with the first page of a folder's files
   (the Library page and `/api/library/<id>/files`); Archived shows binned ones of the whole account. `countUnfiled`
@@ -156,8 +167,9 @@ Docs and sheets are files of the Library (docs/ONBOARDING-REVAMP.md §4), next t
   first"); binned ones fall back to no folder. The migration moved existing docs and sheets with no folder into a new
   top-level folder per account, **Docs and sheets** (a doc's old `library_folder` key went to that fixed folder when it
   existed). Moving isn't an edit: `updated_at` stayed as it was.
-- **MCP**: `list_library` with a path returns `docsAndSheets` (type, id, title, folder, url) beside `files`, and
-  `archived: true` lists binned ones; make one in a folder with `create_doc` / `create_sheet` and `folder_id` (ids from
+- **MCP**: `list_library` with a path returns `docsAndSheets` (type, id, title, folder, url) beside `files`,
+  `archived: true` lists binned ones, and `search` finds files, docs and sheets in every folder (the search box);
+  `import_docx` / `import_sheet` take `folder_id` like the import menu; make one in a folder with `create_doc` / `create_sheet` and `folder_id` (ids from
   `list_library`); move with `update_doc` / `update_sheet` `folder_id` (null: Unfiled). A folder of another account is
   refused ("That Library folder doesn't exist in this client account.").
 

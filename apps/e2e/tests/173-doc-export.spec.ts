@@ -1,13 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newLibraryFile, newWorkspace } from "./helpers";
 
 // Downloading a doc as a Word file or a PDF (docs/DOCS.md "Import and export"), from the doc's Download menu.
 test("Doc export: download as Word and as PDF", async ({ page }) => {
   const { subAccountId: sub } = await newWorkspace(page, "Docexport");
-  await page.goto(`/s/${sub}/docs`);
-  await page.getByRole("button", { name: "New doc" }).first().click();
-  await page.waitForURL(new RegExp(`/s/${sub}/docs/[0-9a-f-]{36}$`));
-  const docId = page.url().split("/").pop()!;
+  const docId = await newLibraryFile(page, sub, "Document");
   await page.getByLabel("Title").fill("Calm Kids: offer");
   await page.locator(".ProseMirror").click();
   await page.keyboard.type("Join for ₹699 today.");

@@ -114,6 +114,19 @@ export async function listLibraryFiles(tx: UserTx, subAccountId: string, opts: {
   return (await listLibraryFilesPage(tx, subAccountId, { ...opts, limit: 1000 })).files;
 }
 
+/** Live files whose name contains `query` (the Library's search), newest first, up to 100. */
+export async function searchLibraryFiles(tx: UserTx, subAccountId: string, query: string): Promise<LibraryFile[]> {
+  const q = query.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`);
+  if (!q) return [];
+  const rows = await tx
+    .select()
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt), sql`${mediaAssets.name} ilike ${`%${q}%`}`))
+    .orderBy(desc(mediaAssets.createdAt), desc(mediaAssets.id))
+    .limit(100);
+  return rows.map(toLibraryFile);
+}
+
 /**
  * How many live files, docs and sheets sit in no folder (the Unfiled tab shows only while there are some). One query;
  * row-level security leaves out docs and sheets for people without Docs.

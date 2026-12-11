@@ -6,10 +6,20 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Input } from "@/components/ui";
 
 /**
- * The contacts search box: filters as you type (300 ms after the last key), keeping the open list, filters
- * and tag (`hidden`) in the address. Enter still searches straight away.
+ * A search box that filters as you type (300 ms after the last key), keeping the rest of the address (`hidden`, e.g.
+ * the open list, filters and tag on Contacts) and going back to the first page. Enter still searches straight away.
  */
-export function LiveSearch({ q, hidden }: { q: string; hidden: Record<string, string> }) {
+export function LiveSearch({
+  q,
+  hidden,
+  placeholder = "Search name, email, phone or company",
+  label = "Search contacts",
+}: {
+  q: string;
+  hidden: Record<string, string>;
+  placeholder?: string;
+  label?: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [value, setValue] = useState(q);
@@ -57,9 +67,9 @@ export function LiveSearch({ q, hidden }: { q: string; hidden: Record<string, st
           if (timer.current) clearTimeout(timer.current);
           timer.current = setTimeout(() => go(text), 300);
         }}
-        placeholder="Search name, email, phone or company"
+        placeholder={placeholder}
         className="pl-9"
-        aria-label="Search contacts"
+        aria-label={label}
       />
     </form>
   );

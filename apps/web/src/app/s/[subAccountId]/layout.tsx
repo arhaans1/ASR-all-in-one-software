@@ -77,9 +77,10 @@ export default async function SubAccountLayout({
               },
             ]
           : []),
-        // Client onboarding and Projects are tabs of the Dashboard (docs/ONBOARDING-REVAMP.md §2), not sidebar items.
+        // Client onboarding and Projects are tabs of the Dashboard (docs/ONBOARDING-REVAMP.md §2), not sidebar items;
+        // docs and sheets live in the Library (docs/SHEETS.md "In the Library") for everyone who has it.
         ...visible.flatMap((m) => [
-          ...(m.key === "onboarding" || m.key === "projects" ? [] : [{
+          ...(m.key === "onboarding" || m.key === "projects" || (m.key === "docs" && library) ? [] : [{
             href: `${base}/${modulePath(m.key)}`,
             label: m.label,
             icon:

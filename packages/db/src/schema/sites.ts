@@ -426,6 +426,8 @@ export const formSubmissions = pgTable(
     }).onDelete("cascade"),
     foreignKey({ name: "form_submissions_form_fk", columns: [t.formId, t.subAccountId], foreignColumns: [forms.id, forms.subAccountId] }).onDelete("cascade"),
     index("form_submissions_form_idx").on(t.formId, t.createdAt.desc()),
+    // Per-account counts by date (dashboard and reports: form submissions).
+    index("form_submissions_sub_account_created_idx").on(t.subAccountId, t.createdAt),
     index("form_submissions_contact_idx").on(t.contactId),
   ],
 );

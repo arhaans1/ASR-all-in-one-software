@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, deleteForeverFromArchived, newLibraryFile, newWorkspace } from "./helpers";
 
 // Sheets (docs/SHEETS.md): type values and a formula into the Univer grid and see them autosave; an AI app reads and
 // writes over MCP while the sheet is open, and both edit at once (merged cell by cell); history; the bin.
@@ -42,12 +42,7 @@ const cell = async (id: string, row: number, col: number) => {
 test("Sheets: type and autosave, MCP reads and writes, simultaneous edits merged, history, bin", async ({ page, request }) => {
   test.setTimeout(180_000);
   const { subAccountId: sub } = await newWorkspace(page, "Sheets");
-  await page.goto(`/s/${sub}/docs`);
-  await page.getByRole("link", { name: "Sheets", exact: true }).click();
-  await expect(page.getByText("No sheets yet")).toBeVisible();
-  await page.getByRole("button", { name: "New sheet" }).first().click();
-  await page.waitForURL(new RegExp(`/s/${sub}/sheets/[0-9a-f-]{36}$`));
-  const sheetId = page.url().split("/").pop()!;
+  const sheetId = await newLibraryFile(page, sub, "Sheet");
   await page.getByLabel("Title").fill("Price list");
 
   // The grid starts on A1: type a header row, values and a formula.
@@ -101,16 +96,13 @@ test("Sheets: type and autosave, MCP reads and writes, simultaneous edits merged
   await page.getByRole("button", { name: "Save named version" }).click();
   await expect(page.getByRole("link", { name: /Prices v1/ })).toBeVisible();
 
-  // Bin, restore from the bin, and delete forever.
+  // Bin (the Library's Archived), and delete forever from there.
   await page.goto(`/s/${sub}/sheets/${sheetId}`);
   await page.getByRole("button", { name: "Move to bin" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
-  await page.waitForURL(new RegExp(`/s/${sub}/sheets$`));
-  await expect(page.getByText("No sheets yet")).toBeVisible();
-  await page.getByRole("link", { name: "Bin", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Price list" })).toBeVisible();
-  await page.getByRole("button", { name: "Delete forever" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();
-  await expect(page.getByText("The bin is empty")).toBeVisible();
+  await page.waitForURL(new RegExp(`/s/${sub}/media`));
+  await page.goto(`/s/${sub}/media?archived=1`);
+  await expect(page.getByRole("link", { name: "Price list", exact: true })).toBeVisible();
+  await deleteForeverFromArchived(page, sub);
   expect(await db`select 1 from sheets where id = ${sheetId}`).toHaveLength(0);
 });

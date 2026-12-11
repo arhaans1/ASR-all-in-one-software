@@ -53,7 +53,7 @@ export async function AppShell({
               home,
               accountOnly: level === "account",
               agencies: workspaces.agencies,
-              subAccounts: workspaces.subAccounts,
+              ...switcherAccounts(workspaces.subAccounts, currentHref),
             }}
           />
         }
@@ -70,4 +70,18 @@ export async function AppShell({
       </NavFeedback>
     </div>
   );
+}
+
+/**
+ * The switcher lists at most this many client accounts (the open one always among them); the rest are a search away
+ * on the "All workspaces" page. An agency with hundreds of clients doesn't send every name with every page.
+ */
+const SWITCHER_MAX = 30;
+
+function switcherAccounts<T extends { id: string }>(subs: T[], currentHref?: string): { subAccounts: T[]; moreAccounts: number } {
+  if (subs.length <= SWITCHER_MAX) return { subAccounts: subs, moreAccounts: 0 };
+  const open = subs.find((s) => currentHref === `/s/${s.id}`);
+  const keep = new Set(subs.filter((s) => s !== open).slice(0, open ? SWITCHER_MAX - 1 : SWITCHER_MAX));
+  if (open) keep.add(open);
+  return { subAccounts: subs.filter((s) => keep.has(s)), moreAccounts: subs.length - keep.size };
 }

@@ -22,6 +22,7 @@ import {
   listLibraryFilesPage,
   listLibraryFolders,
   listLibraryNatives,
+  searchLibraryFiles,
   libraryNativeHref,
   MEDIA_IMPORT_MAX_FILES,
   mediaImportPath,
@@ -104,13 +105,18 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "list_library",
-    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) with its id, and how many files, docs and sheets are Unfiled. With path: that folder's sub-folders, its docs and sheets (docsAndSheets: open them with get_doc / get_sheet; make one here with create_doc / create_sheet and folder_id; move with update_doc / update_sheet folder_id), and its files, newest first, 200 at a time (nextCursor: pass it as cursor for the next files). archived: true lists deleted (archived) files, docs and sheets instead. Images show pageCopies: the widths of the WebP copies published pages load (made automatically within a minute of upload), pending until then, or none.",
-    { ...subArg, path: pathArg.optional(), archived: z.boolean().optional(), cursor: z.string().max(200).optional().describe("nextCursor from the previous call, for the next files.") },
-    async ({ sub_account_id, path, archived, cursor }) => {
+    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) with its id, and how many files, docs and sheets are Unfiled. With path: that folder's sub-folders, its docs and sheets (docsAndSheets: open them with get_doc / get_sheet; make one here with create_doc / create_sheet and folder_id; move with update_doc / update_sheet folder_id), and its files, newest first, 200 at a time (nextCursor: pass it as cursor for the next files). archived: true lists deleted (archived) files, docs and sheets instead. search: finds files by name and docs and sheets by title or text, in every folder (live ones, up to 100 files). Images show pageCopies: the widths of the WebP copies published pages load (made automatically within a minute of upload), pending until then, or none.",
+    { ...subArg, path: pathArg.optional(), archived: z.boolean().optional(), search: z.string().max(100).optional().describe("Words to look for in every folder (the Library's search box)."), cursor: z.string().max(200).optional().describe("nextCursor from the previous call, for the next files.") },
+    async ({ sub_account_id, path, archived, search, cursor }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const folders = await ctx.as((tx) => listLibraryFolders(tx, sub));
       const paths = libraryPaths(folders);
+      if (search?.trim()) {
+        const q = search.trim();
+        const found = await ctx.as(async (tx) => ({ files: await searchLibraryFiles(tx, sub, q), natives: await listLibraryNatives(tx, sub, { query: q }) }));
+        return { search: q, docsAndSheets: found.natives.map((n) => nativeOut(n, paths, ctx.origin, sub)), files: found.files.map((f) => fileOut(f, paths)), url: `${ctx.origin}/s/${sub}/media?q=${encodeURIComponent(q)}` };
+      }
       if (archived) {
         const page = await ctx.as((tx) => listLibraryFilesPage(tx, sub, { folderId: null, archived: true, before: cursor, limit: MCP_PAGE }));
         const natives = cursor ? [] : await ctx.as((tx) => listLibraryNatives(tx, sub, { folderId: null, archived: true }));

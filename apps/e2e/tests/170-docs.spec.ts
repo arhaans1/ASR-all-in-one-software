@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newLibraryFile, newWorkspace } from "./helpers";
 
 // Docs (docs/DOCS.md): write a doc in the editor (formatting, checklist, autosave), paste rich text the way Google Docs
 // puts it on the clipboard, push a doc in over MCP and read it back as Markdown, version history and restore, the bin.
@@ -48,11 +48,11 @@ async function pasteHtml(page: Page, html: string, text: string) {
 
 test("Docs: write with formatting and autosave, paste from Google Docs, history and restore, bin", async ({ page }) => {
   const { subAccountId: sub } = await newWorkspace(page, "Docs");
-  await page.getByRole("link", { name: "Docs" }).first().click();
-  await expect(page.getByText("No docs yet")).toBeVisible();
-  await page.getByRole("button", { name: "New doc" }).first().click();
-  await page.waitForURL(new RegExp(`/s/${sub}/docs/[0-9a-f-]{36}$`));
-  const docId = page.url().split("/").pop()!;
+  // Docs and sheets live in the Library: no Docs item in the left menu, and the old list redirects there.
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Docs", exact: true })).toHaveCount(0);
+  await page.goto(`/s/${sub}/docs?q=plan`);
+  await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?q=plan$`));
+  const docId = await newLibraryFile(page, sub, "Document");
 
   await page.getByLabel("Title").fill("Launch plan");
   const body = page.locator(".ProseMirror");
@@ -113,19 +113,21 @@ test("Docs: write with formatting and autosave, paste from Google Docs, history 
   await page.waitForURL(new RegExp(`/docs/${docId}$`));
   await expect(page.getByLabel("Title")).toHaveValue("Launch plan");
 
-  // The bin: move it there, find it on the Bin tab, restore it.
+  // The bin: move it there (the Library's Archived; the old bin address redirects there), restore it.
   await page.getByRole("button", { name: "Move to bin" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
-  await page.waitForURL(new RegExp(`/s/${sub}/docs$`));
-  await expect(page.getByText("No docs yet")).toBeVisible();
-  const views = page.getByRole("navigation", { name: "Docs views" });
-  await views.getByRole("link", { name: "Bin" }).click();
-  await expect(page.getByRole("link", { name: "Launch plan" })).toBeVisible();
-  await page.getByRole("button", { name: "Restore" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("The bin is empty")).toBeVisible();
-  await views.getByRole("link", { name: "All docs" }).click();
-  await expect(page.getByRole("link", { name: "Launch plan" })).toBeVisible();
+  await page.waitForURL(new RegExp(`/s/${sub}/media`));
+  await page.goto(`/s/${sub}/docs?bin=1`);
+  await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?archived=1$`));
+  await page.getByRole("button", { name: "Actions for Launch plan" }).click();
+  await page.getByRole("menuitem", { name: "Restore" }).click();
+  await expect(page.getByText("Doc restored")).toBeVisible();
+  await expect(page.getByText("Nothing archived")).toBeVisible();
+
+  // Library search finds it by its text, in any folder.
+  await page.getByRole("searchbox", { name: "Search the Library" }).fill("Record videos");
+  await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?q=Record`));
+  await expect(page.getByRole("region", { name: "Search results" }).getByRole("link", { name: "Launch plan", exact: true })).toBeVisible();
 });
 
 test("Docs over MCP: landing page copy pushed in as an editable doc, edited in the app, read back as Markdown", async ({ page, request }) => {

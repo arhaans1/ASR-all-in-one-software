@@ -29,6 +29,7 @@ import {
 import { cookies } from "next/headers";
 import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, PhoneCall, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
+import { LiveSearch } from "@/components/live-search";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createContactAction } from "../actions";
@@ -37,7 +38,6 @@ import { ContactFields } from "../contact-fields";
 import { ColumnsPicker } from "./columns-picker";
 import { ContactsTable } from "./contacts-table";
 import { FilterBuilder } from "./filter-builder";
-import { LiveSearch } from "./live-search";
 import { contactsHref } from "./query";
 import { SmartListsBar } from "./smart-lists-bar";
 import { TagFilter } from "./tag-filter";

@@ -1,5 +1,5 @@
 {
-  "id": "6f786350-ff60-4238-84a4-c7a49e821f03",
+  "id": "f6310fa8-6bc3-4c1e-91f4-d779fb9a4b59",
   "prevId": "08a16ce5-c7b4-4f3a-abdd-9769d3f6b5f7",
   "version": "7",
   "dialect": "postgresql",
@@ -4205,6 +4205,27 @@
           "method": "btree",
           "with": {}
         },
+        "opportunities_sub_account_status_idx": {
+          "name": "opportunities_sub_account_status_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "opportunities_contact_idx": {
           "name": "opportunities_contact_idx",
           "columns": [
@@ -5172,6 +5193,27 @@
               "expression": "created_at",
               "isExpression": false,
               "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "form_submissions_sub_account_created_idx": {
+          "name": "form_submissions_sub_account_created_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
               "nulls": "last"
             }
           ],
@@ -10853,12 +10895,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "logo_url_dark": {
-          "name": "logo_url_dark",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -10919,10 +10955,6 @@
         "tax_profiles_logo_url_check": {
           "name": "tax_profiles_logo_url_check",
           "value": "\"tax_profiles\".\"logo_url\" is null or \"tax_profiles\".\"logo_url\" ~* '^https://'"
-        },
-        "tax_profiles_logo_url_dark_check": {
-          "name": "tax_profiles_logo_url_dark_check",
-          "value": "\"tax_profiles\".\"logo_url_dark\" is null or \"tax_profiles\".\"logo_url_dark\" ~* '^https://'"
         }
       },
       "isRLSEnabled": false
@@ -11669,6 +11701,27 @@
           "columns": [
             {
               "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "messages_sub_account_created_idx": {
+          "name": "messages_sub_account_created_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -13190,6 +13243,27 @@
               "expression": "created_at",
               "isExpression": false,
               "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workflow_events_sub_account_created_idx": {
+          "name": "workflow_events_sub_account_created_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
               "nulls": "last"
             }
           ],
@@ -19005,6 +19079,27 @@
           "columns": [
             {
               "expression": "session_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "webinar_registrations_sub_account_registered_idx": {
+          "name": "webinar_registrations_sub_account_registered_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "registered_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

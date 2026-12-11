@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { crc32, deflateSync } from "node:zlib";
 import { docx, image, para, run } from "../../../packages/core/test/docx-fixture";
-import { db, newWorkspace } from "./helpers";
+import { db, deleteForeverFromArchived, newLibraryFile, newWorkspace } from "./helpers";
 
 // Images in docs (docs/DOCS.md "Images"): uploaded from the toolbar or pasted, stored as WebP in the doc's folder of the
 // doc-images bucket (not inside the doc), shown by their link; "Delete forever" removes them. A Word file's images
@@ -25,10 +25,7 @@ function png(width: number, height: number, rgb: [number, number, number]): Buff
 }
 test("Doc images: upload and paste go to Storage as WebP; deleting the doc for good removes them", async ({ page }) => {
   const { subAccountId: sub } = await newWorkspace(page, "Docimages");
-  await page.goto(`/s/${sub}/docs`);
-  await page.getByRole("button", { name: "New doc" }).first().click();
-  await page.waitForURL(new RegExp(`/s/${sub}/docs/[0-9a-f-]{36}$`));
-  const docId = page.url().split("/").pop()!;
+  const docId = await newLibraryFile(page, sub, "Document");
   const body = page.locator(".ProseMirror");
   await body.click();
   await page.keyboard.type("Banner below.");
@@ -75,18 +72,16 @@ test("Doc images: upload and paste go to Storage as WebP; deleting the doc for g
   await page.getByRole("button", { name: "Move to bin" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
   await expect.poll(async () => (await db<{ archived_at: Date | null }[]>`select archived_at from docs where id = ${docId}`)[0]!.archived_at).not.toBeNull();
-  await page.goto(`/s/${sub}/docs?bin=1`);
-  await page.getByRole("button", { name: "Delete forever" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();
-  await expect(page.getByText("The bin is empty")).toBeVisible();
+  await deleteForeverFromArchived(page, sub);
   for (const link of links) expect((await page.request.get(link)).status()).toBe(404);
 });
 
 test("Doc images: a Word file's images are stored in the new doc's folder, not inside the doc", async ({ page }) => {
   const { subAccountId: sub } = await newWorkspace(page, "Docwordimg");
   const file = await docx({ body: para(run("Our logo:")) + para(image("rIdI")), png: png(600, 200, [200, 40, 40]) });
-  await page.goto(`/s/${sub}/docs`);
-  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.goto(`/s/${sub}/media`);
+  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("menuitem", { name: "Import a document…" }).click();
   const dialog = page.getByRole("dialog", { name: "Import a document" });
   await dialog.getByLabel("Word file (.docx)").setInputFiles({ name: "Logo.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: file });
   await dialog.getByRole("button", { name: "Import", exact: true }).click();

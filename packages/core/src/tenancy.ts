@@ -343,6 +343,40 @@ export async function listSubAccounts(tx: UserTx, agencyId: string) {
     .orderBy(asc(subAccounts.name));
 }
 
+/**
+ * One page of the agency's client accounts (the agency home), by name, with how many match: `q` matches part of the
+ * name. An agency with hundreds of clients gets a page at a time, not every card (and its menus) at once.
+ */
+export async function pageSubAccounts(tx: UserTx, agencyId: string, opts: { q?: string; limit: number; offset: number }) {
+  const q = opts.q?.trim();
+  const where = and(
+    eq(subAccounts.agencyId, agencyId),
+    isNull(subAccounts.deletedAt),
+    q ? sql`${subAccounts.name} ilike ${`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}` : undefined,
+  );
+  const [rows, [count]] = await Promise.all([
+    tx
+      .select({
+        id: subAccounts.id,
+        name: subAccounts.name,
+        kind: subAccounts.kind,
+        management: subAccounts.management,
+        timezone: subAccounts.timezone,
+        createdAt: subAccounts.createdAt,
+        billingPausedAt: subAccounts.billingPausedAt,
+        billingPauseReason: subAccounts.billingPauseReason,
+        billingSubscriptionId: subAccounts.billingSubscriptionId,
+      })
+      .from(subAccounts)
+      .where(where)
+      .orderBy(asc(subAccounts.name), asc(subAccounts.id))
+      .limit(opts.limit)
+      .offset(opts.offset),
+    tx.select({ n: sql<number>`count(*)::int` }).from(subAccounts).where(where),
+  ]);
+  return { rows, total: count?.n ?? 0 };
+}
+
 /** Platform admin: every agency with its size, archived ones last (with when they were deleted). */
 export async function listAllAgencies(tx: UserTx) {
   const rows = await tx.execute<{

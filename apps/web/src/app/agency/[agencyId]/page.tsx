@@ -1,10 +1,11 @@
-import { listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS, oneByOne } from "@asr/core";
-import { ArrowUpRight, Building2 } from "lucide-react";
+import { listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listUpgradeRequests, pageSubAccounts, PAUSE_REASONS, oneByOne } from "@asr/core";
+import { ArrowUpRight, Building2, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { AccountMenu } from "@/components/account-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
+import { LiveSearch } from "@/components/live-search";
+import { Badge, ButtonLink, Card, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, restoreSubAccountAction, updateSubAccountAction } from "../../account-actions";
 import { onboardClientAction } from "../../actions";
@@ -13,17 +14,30 @@ import { setClientPausedAction } from "./features/actions";
 
 export const metadata = { title: "Client accounts" };
 
-export default async function AgencyClientsPage({ params }: { params: Promise<{ agencyId: string }> }) {
-  const { agencyId } = await params;
+/** Client cards per page: an agency with hundreds of clients gets a page (and a search box), not every card at once. */
+const PAGE_SIZE = 60;
+
+export default async function AgencyClientsPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ q?: string; page?: string }> }) {
+  const [{ agencyId }, sp] = await Promise.all([params, searchParams]);
+  const q = (sp.q ?? "").trim().slice(0, 100);
+  const pageNum = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
   // The client list loads while the access check runs (RLS applies).
-  const main = startLoading(asUser((tx) => oneByOne(() => listSubAccounts(tx, agencyId), () => listOnboardings(tx, agencyId), () => listUpgradeRequests(tx, agencyId))));
+  const main = startLoading(
+    asUser((tx) =>
+      oneByOne(
+        () => pageSubAccounts(tx, agencyId, { q, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }),
+        () => listOnboardings(tx, agencyId),
+        () => listUpgradeRequests(tx, agencyId),
+      ),
+    ),
+  );
   const ctx = await requireAgency(agencyId);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
   const canPause = ctx.role === "platform_admin" || ctx.permissions.includes("saas_plans.manage");
   const canEdit = ctx.role !== "staff" || canCreate;
   const canDelete = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.delete");
   const now = new Date();
-  const [[subs, onboardings, requests], [archived, plans, snaps, funnelTypes]] = await Promise.all([
+  const [[{ rows: subs, total }, onboardings, requests], [archived, plans, snaps, funnelTypes]] = await Promise.all([
     main(),
     canDelete || canCreate
       ? asUser((tx) =>
@@ -37,6 +51,8 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
         )
       : ([[], [], [], []] as const),
   ]);
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageHref = (p: number) => `/agency/${agencyId}?${new URLSearchParams({ ...(q ? { q } : {}), ...(p > 1 ? { page: String(p) } : {}) })}`;
   const pendingOwner = new Map(onboardings.recent.filter((o) => o.invitation_id && !o.invitation_accepted && o.sub_account_id).map((o) => [o.sub_account_id!, o.owner_email]));
 
   const addButton = canCreate ? (
@@ -102,11 +118,24 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
     <>
       <PageHeader
         title="Client accounts"
-        description={`${subs.length} ${subs.length === 1 ? "client" : "clients"} · each has its own CRM, pipelines and team.`}
+        description={
+          q ? `${total} matching “${q}”` : `${total.toLocaleString("en-IN")} ${total === 1 ? "client" : "clients"} · each has its own CRM, pipelines and team.`
+        }
         actions={addButton}
       />
       <NeedsAttention agencyId={agencyId} flags={onboardings.attention} requests={requests} />
-      {subs.length === 0 ? (
+      {q || total > PAGE_SIZE ? (
+        <div className="mb-4">
+          <LiveSearch q={q} hidden={{}} placeholder="Search client accounts" label="Search client accounts" />
+        </div>
+      ) : null}
+      {subs.length === 0 && q ? (
+        <p className="py-10 text-center text-sm text-muted">No client account matches “{q}”.</p>
+      ) : subs.length === 0 && total > 0 ? (
+        <p className="py-10 text-center text-sm text-muted">
+          Nothing on this page. <Link href={pageHref(1)} className="font-medium text-brand hover:underline">Back to the first page</Link>
+        </p>
+      ) : subs.length === 0 ? (
         <EmptyState icon={Building2} title="No client accounts yet" action={addButton}>
           Add your first client business to start managing its contacts and deals.
         </EmptyState>
@@ -156,6 +185,21 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
           })}
         </div>
       )}
+      {lastPage > 1 ? (
+        <div className="mt-4 flex items-center justify-between text-sm text-muted">
+          <span>
+            {(pageNum - 1) * PAGE_SIZE + 1}–{Math.min(pageNum * PAGE_SIZE, total)} of {total.toLocaleString("en-IN")}
+          </span>
+          <div className="flex gap-2">
+            <ButtonLink href={pageHref(pageNum - 1)} variant="secondary" size="sm" aria-disabled={pageNum <= 1} className={pageNum <= 1 ? "pointer-events-none opacity-50" : ""}>
+              <ChevronLeft /> Previous
+            </ButtonLink>
+            <ButtonLink href={pageHref(pageNum + 1)} variant="secondary" size="sm" aria-disabled={pageNum >= lastPage} className={pageNum >= lastPage ? "pointer-events-none opacity-50" : ""}>
+              Next <ChevronRight />
+            </ButtonLink>
+          </div>
+        </div>
+      ) : null}
       {archived.length ? (
         <Card className="mt-8">
           <div className="border-b border-line px-5 py-3">
