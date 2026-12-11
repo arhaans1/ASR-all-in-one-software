@@ -4,9 +4,9 @@ import { cn } from "./cn";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 /** A card; `data-*` attributes pass through (tests find cards by them). */
-export function Card({ children, className, ...rest }: { children: ReactNode; className?: string; [data: `data-${string}`]: string | undefined }) {
+export function Card({ children, className, id, ...rest }: { children: ReactNode; className?: string; id?: string; [data: `data-${string}`]: string | undefined }) {
   return (
-    <div className={cn("rounded-xl border border-line bg-surface shadow-xs", className)} {...rest}>
+    <div id={id} className={cn("rounded-xl border border-line bg-surface shadow-xs", id && "scroll-mt-24", className)} {...rest}>
       {children}
     </div>
   );
@@ -158,4 +158,27 @@ const dateFormats = {
 
 export function formatDate(d: Date, style: "medium" | "short" = "medium") {
   return dateFormats[style].format(d);
+}
+
+/**
+ * A settings page with a side list of its sections (jump links) on wide screens and a scrolling chip row on phones.
+ * Give each section's Card the matching `id`.
+ */
+export function SettingsLayout({ sections, children }: { sections: { id: string; label: string }[]; children: ReactNode }) {
+  return (
+    <div className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
+      <nav aria-label="On this page" className="no-scrollbar -mx-1 mb-5 flex gap-1 overflow-x-auto px-1 lg:sticky lg:top-6 lg:mx-0 lg:mb-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0">
+        {sections.map((s) => (
+          <a
+            key={s.id}
+            href={`#${s.id}`}
+            className="shrink-0 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-muted transition-colors hover:text-ink lg:border-0 lg:bg-transparent lg:px-2.5 lg:hover:bg-surface-muted"
+          >
+            {s.label}
+          </a>
+        ))}
+      </nav>
+      <div className="min-w-0 space-y-6">{children}</div>
+    </div>
+  );
 }
