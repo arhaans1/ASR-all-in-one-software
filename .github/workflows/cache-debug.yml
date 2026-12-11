@@ -1,0 +1,25 @@
+name: Cache debug
+# One-off: full response headers of /_img and /_font on a client domain, fetched several times. Not for main.
+on:
+  push:
+    branches: ["claude/live-speed-debug"]
+jobs:
+  headers:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          P="9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9/other/12953750b5c4736a24bd34befa9afa15cea40732.w320.webp"
+          IMG="https://lp.getpaidclients.in/_img/media/$P"
+          SUPA="https://uizmnieoaojzckutudtt.supabase.co/storage/v1/object/public/media/$P"
+          FONT=$(curl -s --compressed https://lp.getpaidclients.in/ | grep -oE '/_font/[^")]+' | head -1)
+          FONT="https://lp.getpaidclients.in$FONT"
+          ACC='image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
+          for u in "$IMG" "$FONT" "$SUPA"; do
+            for i in 1 2 3 4; do
+              echo "=== $u (try $i)"
+              curl -sS -o /dev/null -D - -H "accept: $ACC" -w "ttfb %{time_starttransfer}s\n" "$u" | grep -viE '^(date|x-vercel-id|cf-ray|set-cookie|report-to|nel|alt-svc):'
+              sleep 3
+            done
+          done
+          echo "=== same image without accept header, twice"
+          for i in 1 2; do curl -sS -o /dev/null -D - -w "ttfb %{time_starttransfer}s\n" "$IMG" | grep -iE '^(HTTP|x-vercel-cache|age|cache-control|cdn-cache-control|vary|ttfb)'; sleep 3; done
