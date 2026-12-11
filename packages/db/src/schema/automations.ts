@@ -128,6 +128,8 @@ export const workflowEvents = pgTable(
     foreignKey({ name: "workflow_events_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "workflow_events_workflow_fk", columns: [t.workflowId, t.subAccountId], foreignColumns: [workflows.id, workflows.subAccountId] }).onDelete("cascade"),
     index("workflow_events_workflow_idx").on(t.workflowId, t.createdAt.desc()),
+    // Per-account counts by date (dashboard and reports: "automations completed").
+    index("workflow_events_sub_account_created_idx").on(t.subAccountId, t.createdAt),
     index("workflow_events_contact_idx").on(t.contactId, t.createdAt.desc()),
   ],
 );

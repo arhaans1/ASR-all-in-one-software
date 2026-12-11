@@ -101,6 +101,10 @@ all (`/workspaces` sends them back into it). With several, `/workspaces` is a pl
 and client accounts grouped by agency. The wording comes from `homeLevel` / `homeLink`, worked out once in `AppShell`
 (`sections="home"` for pages outside a workspace).
 
+Agencies with hundreds of clients: the switcher lists 30 client accounts (the open one always among them) and then
+"Search all accounts (N more)", which opens `/workspaces` and its search. The agency home (`/agency/<id>`) shows 60
+client cards a page, with Previous / Next and a search box (`pageSubAccounts`). Every page doesn't carry every name.
+
 ## Memberships
 
 `memberships(user_id, agency_id, sub_account_id, role_id, data_scope, status)`:

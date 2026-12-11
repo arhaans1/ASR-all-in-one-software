@@ -13,15 +13,19 @@ import { startFakeAuth } from "./fake-auth";
 import { startMocks } from "./mocks";
 
 const dbUrl = e2eDatabaseUrl();
-const admin = new URL(dbUrl);
-admin.pathname = "/postgres";
-const server = postgres(admin.toString(), { max: 1, onnotice: () => {} });
-await server.unsafe("DROP DATABASE IF EXISTS asr_e2e WITH (FORCE)");
-await server.unsafe("CREATE DATABASE asr_e2e");
-await server.end();
-const setup = postgres(dbUrl, { max: 1, onnotice: () => {} });
-await setup.unsafe(await readFile(new URL("../../../packages/db/test/supabase-stub.sql", import.meta.url), "utf8"));
-await setup.end();
+// E2E_KEEP_DB=1 keeps the database from the last run (e.g. the large synthetic data of perf/scale.perf.ts) and only
+// applies new migrations; locally only, never in CI.
+if (!process.env.E2E_KEEP_DB) {
+  const admin = new URL(dbUrl);
+  admin.pathname = "/postgres";
+  const server = postgres(admin.toString(), { max: 1, onnotice: () => {} });
+  await server.unsafe("DROP DATABASE IF EXISTS asr_e2e WITH (FORCE)");
+  await server.unsafe("CREATE DATABASE asr_e2e");
+  await server.end();
+  const setup = postgres(dbUrl, { max: 1, onnotice: () => {} });
+  await setup.unsafe(await readFile(new URL("../../../packages/db/test/supabase-stub.sql", import.meta.url), "utf8"));
+  await setup.end();
+}
 await runMigrations(dbUrl);
 console.log("[e2e] database ready");
 
