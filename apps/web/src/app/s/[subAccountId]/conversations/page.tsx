@@ -26,6 +26,7 @@ const FILTERS = [
 const FILTER_ICON: Record<string, LucideIcon> = { email: Mail, whatsapp: MessageCircle, chat: Globe, social: Share2 };
 /** Short chip text so every channel fits on one line (the full name stays the link's accessible name). */
 const FILTER_SHORT: Record<string, string> = { "": "All", email: "Email", whatsapp: "WhatsApp", chat: "Chat", social: "Social" };
+// The 360px list fits all five chips on one line.
 const qrUsable = (ch: { address: string; settings: unknown }) => {
   const status = (ch.settings as { status?: string } | null)?.status;
   return status === "connected" || (status === "connecting" && ch.address.startsWith("+"));
@@ -98,7 +99,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         actions={<div className="flex flex-wrap gap-2"><ButtonLink href={`${base}/snippets`} variant="secondary" size="sm"><TextQuote /> Snippets</ButtonLink><ButtonLink href={`${base}/templates`} variant="secondary" size="sm"><MessageSquareText /> Templates</ButtonLink><ButtonLink href={`${base}/channels`} variant="secondary" size="sm"><Settings2 /> Channels</ButtonLink></div>}
       />
       {/* A fixed-height inbox on large screens: the list and the thread scroll on their own and the reply box stays in view. */}
-      <div className="grid min-h-[70vh] overflow-hidden rounded-xl border border-line bg-surface shadow-xs lg:h-[calc(100dvh-12rem)] lg:min-h-[540px] lg:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="grid min-h-[70vh] overflow-hidden rounded-xl border border-line bg-surface shadow-xs lg:h-[calc(100dvh-12rem)] lg:min-h-[540px] lg:grid-cols-[360px_minmax(0,1fr)]">
         <aside className={cn("flex min-h-0 flex-col border-line lg:border-r", thread && "hidden lg:flex")}>
           <div className="space-y-2.5 border-b border-line p-3">
             <form action={base} className="relative">
@@ -113,7 +114,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
                 const Icon = FILTER_ICON[k];
                 const on = (ch ?? "") === k;
                 return (
-                  <Link key={k || "all"} href={href({ ch: k || undefined, c: undefined })} aria-label={label} title={label} aria-current={on ? "true" : undefined} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 whitespace-nowrap transition-colors", on ? "border-brand/30 bg-brand/10 font-medium text-brand" : "border-line text-muted hover:border-ink/20 hover:text-ink")}>
+                  <Link key={k || "all"} href={href({ ch: k || undefined, c: undefined })} aria-label={label} title={label} aria-current={on ? "true" : undefined} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 whitespace-nowrap transition-colors", on ? "border-brand/30 bg-brand/10 font-medium text-brand" : "border-line text-muted hover:border-ink/20 hover:text-ink")}>
                     {Icon ? <Icon className="size-3" aria-hidden /> : null}
                     {FILTER_SHORT[k] ?? label}
                   </Link>
