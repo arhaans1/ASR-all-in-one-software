@@ -133,10 +133,13 @@ describe("Lead generation funnel", () => {
     expect(lead.steps.some((s) => s.startsWith("send_email"))).toBe(false);
   });
 
-  it("publishes straight away: the delivery email has no placeholder copy", async () => {
+  it("its delivery email has no placeholder copy: only the template's pages are listed before publishing", async () => {
     const f = await funnel(id);
     await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, sendResourceEmail: true }));
-    await as((tx) => publishFunnel(tx, subAccountId, id));
+    const refused = await as((tx) => publishFunnel(tx, subAccountId, id)).then(() => "", (e: Error) => e.message);
+    expect(refused).toMatch(/^Placeholder text is still in this funnel: Page “Opt-in page”: \[/);
+    expect(refused).not.toMatch(/Automation “/);
+    await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
     const g = await funnel(id);
     expect(g.status).toBe("published");
     await expect(as((tx) => saveFunnelSettings(tx, scope(), id, { ...g.settings, sendResourceEmail: false }))).rejects.toThrow(/Unpublish/);

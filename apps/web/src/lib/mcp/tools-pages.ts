@@ -733,7 +733,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "publish_funnel",
-    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while messages still have placeholder copy marked [EDIT] unless allow_placeholders (messages still marked [EDIT] are skipped, never sent, until edited), or while a webinar funnel has no future date or room link. Returns warning when the funnel's checkout uses a payment gateway that isn't connected (payments fail until it is). published: false takes it offline (pages unpublished, forms and automations paused).",
+    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while its pages or automation messages still have placeholder text ([EDIT] or the templates' [bracket placeholders]; the error lists each page and automation) unless allow_placeholders (ask the user first: pages would show it to visitors; messages with it are skipped, never sent), or while a webinar funnel has no future date or room link. Returns warning when the funnel's checkout uses a payment gateway that isn't connected (payments fail until it is). published: false takes it offline (pages unpublished, forms and automations paused).",
     { ...subArg, funnel_id: z.uuid(), published: z.boolean().default(true), allow_placeholders: z.boolean().optional() },
     async ({ sub_account_id, funnel_id, published, allow_placeholders }) => {
       const a = await ctx.account(sub_account_id);
