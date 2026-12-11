@@ -81,9 +81,13 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 
 ### Email logos in dark mode
 - Every app email (`renderAppEmail` in `packages/core/src/email-layout.ts` and the marketing footer in
-  `email-footer.ts`) draws the logo with `emailLogoHtml`: on a white rounded panel (`bgcolor` plus a white
-  `linear-gradient` background image, which Gmail's dark mode doesn't invert), so dark logos stay visible on dark
-  backgrounds.
+  `email-footer.ts`) draws the logo with `emailLogoHtml`. A logo stored in the project's public Storage (`branding` or
+  `media`) is shown as its badge, `GET /api/email/logo?p=<bucket>/<path>&v=1` (`email-logo-image.ts`): the logo
+  flattened with sharp onto an opaque white rounded rectangle inside the PNG. Gmail on Android darkens every colour in
+  the HTML, white panels and background images included, but never an image's pixels, so dark logos stay readable.
+  The route reads only files in those buckets of `NEXT_PUBLIC_SUPABASE_URL`, needs no session, and is cached for a
+  year (paths are unique per upload; bump `EMAIL_LOGO_BADGE.version` when the look changes). Other logos, or sends
+  without `APP_URL`, keep a white rounded panel in the HTML (`bgcolor` plus a white `linear-gradient`).
 - An optional dark-mode logo (a client account's `tax_profiles.logo_url_dark`, an agency's `branding.logoUrlDark`; https
   only) is placed next to it, hidden by default, and `@media (prefers-color-scheme: dark)` (`EMAIL_LOGO_DARK_CSS`)
   hides the light logo and panel and shows it. Mail apps without that media query keep the panel.

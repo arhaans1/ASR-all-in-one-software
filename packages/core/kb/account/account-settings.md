@@ -38,7 +38,8 @@ To take it off, click **Remove logo**.
 ### Logos in dark mode
 
 Phones and mail apps in dark mode show emails on a dark background, where a logo with dark text can disappear. So emails
-always show your logo on a small white panel, which keeps it readable in light and dark mode.
+always show your logo on a small white rounded badge, part of the image itself, which keeps it readable in light and
+dark mode, Gmail included.
 
 If you have a version of your logo with light (white) text, add it under **Dark-mode logo**: choose the file and click
 **Upload dark-mode logo** ("Dark-mode logo updated."). Mail apps that support dark mode (Apple Mail, iPhone Mail,
