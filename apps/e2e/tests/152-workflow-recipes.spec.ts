@@ -14,7 +14,7 @@ test("automation recipes: a new workflow starts from a recipe, as an editable dr
   await dialog.getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
 
-  await expect(page.getByLabel("Trigger")).toHaveValue("checkout_abandoned");
+  await expect(page.getByLabel("Trigger", { exact: true })).toHaveAttribute("data-trigger", "checkout_abandoned");
   await expect(page.getByText("You left something behind, {{contact.first_name | there}}").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
   const [w] = await db<{ status: string; steps: { type: string }[]; exit_on: { type: string }[] }[]>`

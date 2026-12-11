@@ -4,11 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 // A closed dialog shows only its button, so FormDialog is replaced by one that shows everything it was given: its
-// button, title, description, submit label and form.
+// title, description, submit label and form. How it opens is left out: the dialogs used to have a button each on the
+// row and now open from the row's Settings menu (`trigger={null}`, `open`, `onOpenChange`).
 vi.mock("@/components/form-dialog", () => ({
-  FormDialog: ({ children, action, ...props }: { children: ReactNode; action: { tag: string } } & Record<string, unknown>) =>
+  FormDialog: ({ children, action, trigger: _t, triggerVariant: _v, open: _o, onOpenChange: _c, ...props }: { children: ReactNode; action: { tag: string } } & Record<string, unknown>) =>
     createElement("section", { "data-props": JSON.stringify(props), "data-action": action.tag }, children),
 }));
+/** Only the dialogs, in order (not the row's buttons or menu around them). */
+const dialogsOf = (out: string) => (out.match(/<section data-props="[^"]*" data-action="[^"]*">.*?<\/section>/gs) ?? []).join("");
 
 const { LegacyProductDialogs, LegacyRefundDialog } = await import("./payments-dialogs-legacy");
 const { ProductDialogs, RefundDialog } = await import("../src/app/s/[subAccountId]/payments/row-dialogs");
@@ -88,8 +91,9 @@ describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
           expect(after).toMatch(re);
           rest = rest.replace(re, "");
         }
-        expect(rest, p.name).toBe(before);
+        expect(dialogsOf(rest), p.name).toBe(dialogsOf(before));
         expect(after).toContain(`data-action="gst:${p.id}"`);
+        expect(after).toContain(`aria-label="Settings for ${p.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")}"`);
       }
     });
   }

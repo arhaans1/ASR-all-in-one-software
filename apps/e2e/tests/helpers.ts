@@ -175,3 +175,10 @@ export async function deleteForeverFromArchived(page: Page, subAccountId: string
   await page.getByRole("dialog").getByRole("button", { name: "Delete forever" }).click();
   await page.getByText("Nothing archived").waitFor();
 }
+
+/** Automation builder: picks the trigger in the "Choose a trigger" pane by its exact name. */
+export async function chooseTrigger(page: Page, label: string) {
+  await page.getByLabel("Trigger", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Choose a trigger" }).getByRole("menuitem", { name: label, exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Choose a trigger" })).toBeHidden();
+}

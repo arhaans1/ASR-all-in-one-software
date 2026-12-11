@@ -103,7 +103,7 @@ describe("automations", () => {
     progress = await as(owner, (tx) => workflowProgress(tx, wfId));
     expect(progress.totals).toEqual({ completed: 1 });
     expect(progress.recent.map((r) => r.kind)).toEqual(["completed", "step", "step", "waiting", "step", "step", "enrolled"]);
-    expect((await as(owner, (tx) => listWorkflows(tx, subAccountId)))[0]).toMatchObject({ active: 0, completed: 1 });
+    expect((await as(owner, (tx) => listWorkflows(tx, subAccountId))).find((w) => w.id === wfId)).toMatchObject({ active: 0, completed: 1 });
   });
 
   it("skips sends without contact details; email through the own mailbox is not limited", async () => {

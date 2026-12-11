@@ -1,10 +1,10 @@
 import { cache } from "react";
 import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelGateway, listFunnelCopyTargets, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
-import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";
+import { Badge, buttonClass, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";
 import { RangeTabs } from "@/components/range-tabs";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
@@ -113,15 +113,15 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
           </span>
         }
         actions={
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-2">
             {f.type === "cam" ? (
-              <Link href={`${base}/project-studio?funnel=${f.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">
-                Generate pages with AI
+              <Link href={`${base}/project-studio?funnel=${f.id}`} className={buttonClass("secondary")}>
+                <Sparkles /> Generate pages with AI
               </Link>
             ) : null}
             {admin && watchPageId ? (
-              <a href={`/preview/${subAccountId}/${watchPageId}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">
-                Preview watch page
+              <a href={`/preview/${subAccountId}/${watchPageId}`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+                <Eye /> Preview watch page
               </a>
             ) : null}
             {admin ? <DuplicateButton action={duplicateFunnelAction.bind(null, subAccountId, f.id)} /> : null}

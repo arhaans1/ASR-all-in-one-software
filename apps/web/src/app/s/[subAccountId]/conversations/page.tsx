@@ -1,6 +1,7 @@
 import { canManage, canRequestPayment, canSendEmail, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listChannels, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
-import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
+import { Globe, Mail, MessageCircle, MessageSquareText, MessagesSquare, Search, Settings2, Share2, Star, TextQuote, type LucideIcon } from "lucide-react";
+import { Avatar } from "./avatar";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -22,6 +23,10 @@ const FILTERS = [
   { key: "closed", label: "Closed" },
 ] as const;
 
+const FILTER_ICON: Record<string, LucideIcon> = { email: Mail, whatsapp: MessageCircle, chat: Globe, social: Share2 };
+/** Short chip text so every channel fits on one line (the full name stays the link's accessible name). */
+const FILTER_SHORT: Record<string, string> = { "": "All", email: "Email", whatsapp: "WhatsApp", chat: "Chat", social: "Social" };
+// The 360px list fits all five chips on one line.
 const qrUsable = (ch: { address: string; settings: unknown }) => {
   const status = (ch.settings as { status?: string } | null)?.status;
   return status === "connected" || (status === "connecting" && ch.address.startsWith("+"));
@@ -93,53 +98,65 @@ export default async function ConversationsPage({ params, searchParams }: { para
         description="Every email, WhatsApp message and team note with a contact, in one thread."
         actions={<div className="flex flex-wrap gap-2"><ButtonLink href={`${base}/snippets`} variant="secondary" size="sm"><TextQuote /> Snippets</ButtonLink><ButtonLink href={`${base}/templates`} variant="secondary" size="sm"><MessageSquareText /> Templates</ButtonLink><ButtonLink href={`${base}/channels`} variant="secondary" size="sm"><Settings2 /> Channels</ButtonLink></div>}
       />
-      <div className="grid min-h-[70vh] overflow-hidden rounded-xl border border-line bg-surface lg:grid-cols-[340px_minmax(0,1fr)]">
-        <aside className={cn("flex flex-col border-line lg:border-r", thread && "hidden lg:flex")}>
-          <form action={base} className="border-b border-line p-3">
-            <input type="hidden" name="f" value={filter} />
-            {ch ? <input type="hidden" name="ch" value={ch} /> : null}
-            <input name="q" defaultValue={q} placeholder="Search name, phone, message…" aria-label="Search conversations" className="h-9 w-full rounded-lg border border-line bg-surface-muted px-3 text-sm outline-none focus:border-brand" />
-          </form>
-          <nav className="flex flex-wrap gap-0.5 border-b border-line px-2 py-2 text-sm">
+      {/* A fixed-height inbox on large screens: the list and the thread scroll on their own and the reply box stays in view. */}
+      <div className="grid min-h-[70vh] overflow-hidden rounded-xl border border-line bg-surface shadow-xs lg:h-[calc(100dvh-12rem)] lg:min-h-[540px] lg:grid-cols-[360px_minmax(0,1fr)]">
+        <aside className={cn("flex min-h-0 flex-col border-line lg:border-r", thread && "hidden lg:flex")}>
+          <div className="space-y-2.5 border-b border-line p-3">
+            <form action={base} className="relative">
+              <input type="hidden" name="f" value={filter} />
+              {ch ? <input type="hidden" name="ch" value={ch} /> : null}
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
+              <input name="q" defaultValue={q} placeholder="Search name, phone, message…" aria-label="Search conversations" className="h-9 w-full rounded-lg border border-line bg-surface-muted pr-3 pl-8 text-sm outline-none focus:border-brand focus:bg-surface" />
+            </form>
+            {/* docs/CONVERSATIONS.md "Filter by channel": combines with the filters below and the search. */}
+            <nav className="-mx-1 flex gap-1 overflow-x-auto px-1 text-xs" aria-label="Channel" data-channel-filter="">
+              {([["", "All channels"], ...Object.entries(CONVERSATION_CHANNELS).map(([k, v]) => [k, v.label])] as [string, string][]).map(([k, label]) => {
+                const Icon = FILTER_ICON[k];
+                const on = (ch ?? "") === k;
+                return (
+                  <Link key={k || "all"} href={href({ ch: k || undefined, c: undefined })} aria-label={label} title={label} aria-current={on ? "true" : undefined} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 whitespace-nowrap transition-colors", on ? "border-brand/30 bg-brand/10 font-medium text-brand" : "border-line text-muted hover:border-ink/20 hover:text-ink")}>
+                    {Icon ? <Icon className="size-3" aria-hidden /> : null}
+                    {FILTER_SHORT[k] ?? label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+          <nav className="flex justify-between gap-2 overflow-x-auto border-b border-line px-3 text-[13px]" aria-label="Status">
             {FILTERS.map((x) => (
-              <Link key={x.key} href={href({ f: x.key, c: undefined })} className={cn("rounded-md px-2 py-1", filter === x.key ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>
+              <Link key={x.key} href={href({ f: x.key, c: undefined })} aria-current={filter === x.key ? "page" : undefined} className={cn("-mb-px shrink-0 border-b-2 py-2 whitespace-nowrap transition-colors", filter === x.key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
                 {x.label}
               </Link>
             ))}
           </nav>
-          {/* docs/CONVERSATIONS.md "Filter by channel": combines with the filters above and the search. */}
-          <nav className="flex flex-wrap gap-0.5 border-b border-line px-2 py-1.5 text-xs" aria-label="Channel" data-channel-filter="">
-            {([["", "All channels"], ...Object.entries(CONVERSATION_CHANNELS).map(([k, v]) => [k, v.label])] as [string, string][]).map(([k, label]) => (
-              <Link key={k || "all"} href={href({ ch: k || undefined, c: undefined })} className={cn("rounded-md px-2 py-1", (ch ?? "") === k ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>
-                {label}
-              </Link>
-            ))}
-          </nav>
           {list.length ? <ConversationBulkBar subAccountId={subAccountId} team={people} meId={ctx.userId} /> : null}
-          <ul className="flex-1 overflow-y-auto">
-            {list.length === 0 ? <li className="p-6 text-center text-sm text-muted">Nothing here.</li> : null}
+          <ul className="min-h-0 flex-1 overflow-y-auto">
+            {list.length === 0 ? <li className="p-8 text-center text-sm text-muted">{q ? `No conversations match “${q}”.` : "Nothing here."}</li> : null}
             {list.map((row) => (
-              <li key={row.id} className={cn("flex items-start border-b border-line hover:bg-surface-muted", row.id === thread?.id && "bg-brand/5")}>
-                <input type="checkbox" name="ids" value={row.id} form={BULK_FORM_ID} aria-label={`Select ${row.name}`} className="mt-4 ml-4 shrink-0" />
-                <Link href={href({ c: row.id })} className="block min-w-0 flex-1 py-3 pr-4 pl-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className={cn("flex min-w-0 items-center gap-1 text-sm text-ink", row.unreadCount > 0 && "font-semibold")}>
-                      <span className="truncate">{row.name}</span>
-                      {row.starred ? <Star className="size-3 shrink-0 fill-amber-400 text-amber-400" aria-label="Starred" /> : null}
+              <li key={row.id} className={cn("group relative flex items-start border-b border-line/70 transition-colors hover:bg-surface-muted", row.id === thread?.id && "bg-brand/5 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-brand")}>
+                <input type="checkbox" name="ids" value={row.id} form={BULK_FORM_ID} aria-label={`Select ${row.name}`} className="mt-5 ml-3 shrink-0" />
+                <Link href={href({ c: row.id })} className="flex min-w-0 flex-1 gap-3 py-3 pr-4 pl-2.5">
+                  <Avatar name={row.name} channel={row.lastChannel} className="mt-0.5" />
+                  <span className="block min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className={cn("flex min-w-0 items-center gap-1 text-sm text-ink", row.unreadCount > 0 && "font-semibold")}>
+                        <span className="truncate">{row.name}</span>
+                        {row.starred ? <Star className="size-3 shrink-0 fill-amber-400 text-amber-400" aria-label="Starred" /> : null}
+                      </span>
+                      <span className={cn("shrink-0 text-[11px]", row.unreadCount > 0 ? "font-medium text-brand" : "text-muted")}>{listTime(row.lastMessageAt, timezone)}</span>
                     </span>
-                    <span className="shrink-0 text-xs text-muted">{listTime(row.lastMessageAt, timezone)}</span>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2">
-                    <span className="truncate text-xs text-muted">{row.lastMessagePreview ?? "No messages yet"}</span>
-                    {row.unreadCount > 0 ? <span className="ml-auto rounded-full bg-brand px-1.5 text-[11px] font-semibold text-white">{row.unreadCount}</span> : null}
-                  </div>
-                  {row.assignedName ? <p className="mt-0.5 truncate text-[11px] text-muted">{row.assignedUserId === ctx.userId ? "Assigned to you" : `Assigned to ${row.assignedName}`}</p> : null}
+                    <span className="mt-0.5 flex items-center gap-2">
+                      <span className={cn("truncate text-xs", row.unreadCount > 0 ? "text-ink" : "text-muted")}>{row.lastMessagePreview ?? "No messages yet"}</span>
+                      {row.unreadCount > 0 ? <span className="ml-auto min-w-5 rounded-full bg-brand px-1.5 text-center text-[11px] font-semibold text-white">{row.unreadCount}</span> : null}
+                    </span>
+                    {row.assignedName ? <span className="mt-1 block truncate text-[11px] text-muted">{row.assignedUserId === ctx.userId ? "Assigned to you" : `Assigned to ${row.assignedName}`}</span> : null}
+                  </span>
                 </Link>
               </li>
             ))}
           </ul>
         </aside>
-        <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
+        <section className={cn("flex min-h-0 min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
             <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinksForContact(shareLinks, thread.contactId).map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} signature={signature} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} canRequestPayment={payable} backHref={href({ c: undefined })} />
           ) : (

@@ -30,7 +30,9 @@ test("Pipeline report: per-stage reached, moved on and conversion from the stage
   await page.goto(`/s/${subAccountId}/reporting`);
   await page.locator("[data-pipeline-report-link]").click();
   await expect(page).toHaveURL(/\/reporting\/pipeline/);
-  // The account's first pipeline opens first; the tabs switch.
+  // The first pipeline that has deals opens first (the default Sales pipeline is empty); the tabs switch.
+  await expect(page.getByRole("link", { name: "IVF leads" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Sales pipeline" }).click();
   await expect(page.getByRole("link", { name: "Sales pipeline" })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "IVF leads" }).click();
   await expect(page).toHaveURL(new RegExp(`pipeline=${p!.id}`));

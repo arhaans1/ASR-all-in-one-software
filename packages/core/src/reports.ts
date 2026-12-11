@@ -84,7 +84,8 @@ function reportSql(subAccountId: string, days: ReportDays) {
         from (select coalesce(nullif(trim(source), ''), 'Added by the team') as source, count(*) as count from c
           where created_at >= ${since} group by 1 order by 2 desc, 1 limit 8) s) as sources,
       (select coalesce(json_agg(json_build_object('pipeline', p.name, 'stage', st.name, 'deals', v.deals, 'value', v.value) order by st.position), '[]')
-        from (select id, name from pipelines where sub_account_id = ${subAccountId} order by created_at limit 1) p
+        from (select pl.id, pl.name from pipelines pl where pl.sub_account_id = ${subAccountId}
+          order by exists (select 1 from opportunities op where op.pipeline_id = pl.id and op.status = 'open') desc, pl.created_at limit 1) p
         join pipeline_stages st on st.pipeline_id = p.id
         cross join lateral (select count(*) as deals, coalesce(sum(op.value), 0) as value from opportunities op
           where op.stage_id = st.id and op.status = 'open') v) as stages`;

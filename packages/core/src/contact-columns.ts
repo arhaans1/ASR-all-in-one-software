@@ -83,7 +83,7 @@ export type ColumnContact = {
 export function contactCells(
   c: ColumnContact,
   columns: string[],
-  fmt: { date: (d: Date) => string; owner: (userId: string) => string; custom: (fieldKey: string, value: unknown) => string },
+  fmt: { date: (d: Date) => string; owner: (userId: string) => string; custom: (fieldKey: string, value: unknown) => string; phone?: (e164: string) => string },
 ): Record<string, string | string[]> {
   const cells: Record<string, string | string[]> = {};
   for (const key of columns) {
@@ -97,7 +97,7 @@ export function contactCells(
         cells[key] = c.email ?? "";
         break;
       case "phone":
-        cells[key] = c.phone ?? "";
+        cells[key] = c.phone ? (fmt.phone?.(c.phone) ?? c.phone) : "";
         break;
       case "tags":
         cells[key] = c.tags;

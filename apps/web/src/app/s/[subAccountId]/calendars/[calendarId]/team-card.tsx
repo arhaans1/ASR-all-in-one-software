@@ -347,7 +347,7 @@ export function TeamCard({
                                   type="time"
                                   value={r.start}
                                   aria-label={`${m.name} ${DAY[d]} from`}
-                                  className="h-8 w-24 px-1.5 text-xs"
+                                  className="h-8 w-28 shrink-0 px-1.5 text-xs"
                                   onChange={(e) =>
                                     update(m.userId, {
                                       weeklyHours: {
@@ -361,7 +361,7 @@ export function TeamCard({
                                   type="time"
                                   value={r.end}
                                   aria-label={`${m.name} ${DAY[d]} until`}
-                                  className="h-8 w-24 px-1.5 text-xs"
+                                  className="h-8 w-28 shrink-0 px-1.5 text-xs"
                                   onChange={(e) =>
                                     update(m.userId, {
                                       weeklyHours: {

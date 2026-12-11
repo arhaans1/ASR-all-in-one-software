@@ -27,8 +27,18 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
       <div className={cn("mx-auto w-full", !embed && "max-w-xl rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8")}>
         {!embed ? (
           <div className="mb-4">
-            <p className="text-sm text-black/50">{cal.businessName}</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight">{cal.name}</h1>
+            <div className="flex items-center gap-3">
+              {cal.branding.logoUrl ? (
+                // The business's own logo (Settings › Business profile); its name sits beside it.
+                <img src={cal.branding.logoUrl} alt="" className="h-10 w-auto max-w-40 object-contain" decoding="async" />
+              ) : (
+                <span aria-hidden className="grid size-10 place-items-center rounded-xl text-base font-semibold text-white" style={{ background: color }}>
+                  {cal.businessName.trim().charAt(0).toUpperCase() || "•"}
+                </span>
+              )}
+              <p className="text-sm font-medium text-black/60">{cal.businessName}</p>
+            </div>
+            <h1 className="mt-4 text-2xl font-bold tracking-tight">{cal.name}</h1>
             {cal.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-black/70">{cal.description}</p> : null}
           </div>
         ) : null}
