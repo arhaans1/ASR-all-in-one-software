@@ -3641,6 +3641,20 @@
       "when": 1796998634520,
       "tag": "0880_email_logo_dark_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 520,
+      "version": "7",
+      "when": 1797010348989,
+      "tag": "0889_brand_kit_legal_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 521,
+      "version": "7",
+      "when": 1797010349989,
+      "tag": "0890_portal_brand",
+      "breakpoints": true
     }
   ]
 }

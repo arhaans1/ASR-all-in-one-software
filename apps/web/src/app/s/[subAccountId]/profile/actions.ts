@@ -32,6 +32,8 @@ export async function saveBrandKitAction(subAccountId: string, _: ActionState, f
         font: formText(form, "font") === "serif" ? "serif" : "sans",
         tagline: formText(form, "tagline"),
         voice: formText(form, "voice"),
+        privacyUrl: formText(form, "privacyUrl"),
+        termsUrl: formText(form, "termsUrl"),
       }),
     );
     revalidatePath(`/s/${subAccountId}`, "layout");

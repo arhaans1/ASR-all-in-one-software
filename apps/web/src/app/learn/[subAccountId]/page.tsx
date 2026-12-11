@@ -1,23 +1,25 @@
 import { communityFeed } from "@asr/core";
 import type { Metadata } from "next";
-import { GraduationCap, Users } from "lucide-react";
+import type { CSSProperties } from "react";
+import { Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { Feed } from "./_ui/feed";
-import { portalFor } from "./_ui/load";
-import { PaidBanner, PortalShell } from "./_ui/shell";
+import { brandFor, portalFor } from "./_ui/load";
+import { brandColor, LegalLinks, PaidBanner, PortalShell } from "./_ui/shell";
 import { requestLinkAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 // The layout's "%s · business" template doesn't reach a page in its own segment (Next.js), so the home page sets its
-// whole title: the business's name, never the platform's (signed out, just "Community").
+// whole title: the business's own name, signed in or not, never the platform's (docs/COURSES.md "Portal branding").
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }): Promise<Metadata> {
   const { subAccountId } = await params;
   const viewer = /^[0-9a-f-]{36}$/i.test(subAccountId) ? await portalViewer(subAccountId) : null;
-  const name = viewer ? ((await portalFor(subAccountId, viewer.contactId, viewer.preview).catch(() => null))?.home.business_name ?? null) : null;
-  return { title: { absolute: name ? `Community · ${name}` : "Community" }, robots: { index: false } };
+  const name = (await brandFor(subAccountId))?.businessName ?? null;
+  const page = viewer ? "Community" : "Sign in";
+  return { title: { absolute: name ? `${page} · ${name}` : page }, robots: { index: false } };
 }
 
 const GOOGLE_MESSAGES: Record<string, string> = {
@@ -36,15 +38,27 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const sp = await searchParams;
 
   if (!portal) {
+    const brand = await brandFor(subAccountId);
+    if (!brand) notFound();
+    const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
+      <main className="flex min-h-screen flex-col items-center justify-center bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]" style={{ "--brand": color } as CSSProperties}>
         <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-sm ring-1 ring-black/5">
-          <GraduationCap className="size-10 text-[#4f46e5]" />
-          <h1 className="mt-4 text-2xl font-bold">Sign in to your courses</h1>
-          <p className="mt-1 text-sm text-black/60">Use the Google account or email address you signed up with.</p>
-          {sp.expired ? <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">That link has expired. Request a new one below.</p> : null}
+          <div className="flex flex-col items-center text-center">
+            {brand.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={brand.logoUrl} alt={brand.businessName} className="h-14 max-w-[200px] object-contain" />
+            ) : (
+              <span className="flex size-14 items-center justify-center rounded-2xl text-xl font-bold text-white" style={{ backgroundColor: color }}>
+                {brand.businessName.trim().charAt(0).toUpperCase() || "?"}
+              </span>
+            )}
+            <h1 className="mt-5 text-xl font-bold tracking-tight">Sign in to {brand.businessName}</h1>
+            <p className="mt-1 text-sm text-black/55">Use the Google account or email address you signed up with.</p>
+          </div>
+          {sp.expired ? <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">That link has expired. Request a new one below.</p> : null}
           {sp.google && GOOGLE_MESSAGES[sp.google] ? (
-            <p role="alert" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
               {sp.google === "noaccess" ? `${sp.email && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(sp.email) ? sp.email : "That Google account"} ${GOOGLE_MESSAGES.noaccess}` : GOOGLE_MESSAGES[sp.google]}
             </p>
           ) : null}
@@ -59,13 +73,11 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           </a>
           <div className="mt-5 flex items-center gap-3 text-xs text-black/40"><span className="h-px flex-1 bg-black/10" /> or get an email link <span className="h-px flex-1 bg-black/10" /></div>
           <ActionForm action={requestLinkAction.bind(null, subAccountId)} className="mt-5 space-y-3">
-            <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-[#4f46e5]" /></label>
+            <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-black/40" /></label>
             <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
           </ActionForm>
-          <p className="mt-6 text-center text-xs text-black/40">
-            <a href="/privacy" className="hover:underline">Privacy</a> · <a href="/terms" className="hover:underline">Terms</a>
-          </p>
         </div>
+        <LegalLinks legal={brand} className="mt-6" />
       </main>
     );
   }

@@ -1,22 +1,24 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { portalViewer, previewStudent } from "@/lib/learn";
-import { portalFor } from "./_ui/load";
+import { previewStudent } from "@/lib/learn";
+import { brandFor } from "./_ui/load";
 import { exitPreviewAction } from "./actions";
 
 /**
- * The student portal installs as its own app that opens on this client's course page. Its tab shows the business's
- * name, never the platform's (the portal is often on the client's own domain); signed out, just the page's own title.
+ * The student portal installs as its own app that opens on this client's course page. Its tab and icon are the
+ * business's own (name and logo, signed in or not), never the platform's: the portal is often on the client's own
+ * domain (docs/COURSES.md "Portal branding").
  */
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }): Promise<Metadata> {
   const { subAccountId } = await params;
-  const viewer = /^[0-9a-f-]{36}$/i.test(subAccountId) ? await portalViewer(subAccountId) : null;
-  const name = viewer ? ((await portalFor(subAccountId, viewer.contactId, viewer.preview).catch(() => null))?.home.business_name ?? null) : null;
+  const brand = await brandFor(subAccountId);
+  const name = brand?.businessName ?? null;
+  const logo = brand?.logoUrl ?? null;
   return {
     title: name ? { default: name, template: `%s · ${name}` } : { default: "Courses", template: "%s" },
     manifest: `/learn/${subAccountId}/app.webmanifest`,
-    icons: { icon: "/learn-192.png", apple: "/learn-apple-touch-icon.png" },
-    appleWebApp: { capable: true, title: "Courses", statusBarStyle: "default" },
+    icons: logo ? { icon: logo, apple: logo } : { icon: "/learn-192.png", apple: "/learn-apple-touch-icon.png" },
+    appleWebApp: { capable: true, title: name ?? "Courses", statusBarStyle: "default" },
   };
 }
 

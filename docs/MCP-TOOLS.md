@@ -383,9 +383,9 @@ Agency owners (`agency_id`; changes need the White-label branding and domains pe
 
 | Tool | What it does |
 |---|---|
-| `get_brand_kit` | Business name, `brandColor` (the main colour: the kit's first, else the agency's), `colors`, `font` (`sans` / `serif`), `tagline`, `voice` (tone of voice: write like this), `logoUrl`, `logoUrlDark` (the optional dark-mode logo for emails), `emailLogo` (the logo pictures emails show: `lightMode`, `gmailDarkMode`, `appleMailDarkMode`) and the facts from custom values. Read-only; old page-only keys keep it. |
+| `get_brand_kit` | Business name, `brandColor` (the main colour: the kit's first, else the agency's), `colors`, `font` (`sans` / `serif`), `tagline`, `voice` (tone of voice: write like this), `logoUrl`, `logoUrlDark` (the optional dark-mode logo for emails), `emailLogo` (the logo pictures emails show: `lightMode`, `gmailDarkMode`, `appleMailDarkMode`), `privacyUrl` / `termsUrl` (the business's own legal links, shown in its student portal) and the facts from custom values. Read-only; old page-only keys keep it. |
 | `set_email_logo` | Sets or removes (`url: null`) the client account's logo on emails (`variant: "light"`, the default) or its dark-mode logo (`variant: "dark"`), from an https image link. Needs the account's settings permission. Returns `logoUrl`, `logoUrlDark` and the settings link. |
-| `update_brand_kit` | Optional `colors` (up to 8 `#rrggbb`, main first; replaces the list), `font`, `tagline`, `voice` (null clears). Only what's passed changes. Needs permission to change the account's settings. |
+| `update_brand_kit` | Optional `colors` (up to 8 `#rrggbb`, main first; replaces the list), `font`, `tagline`, `voice`, `privacy_url`, `terms_url` (full https links; null clears). Only what's passed changes. Needs permission to change the account's settings. |
 
 See docs/BRAND-KIT.md.
 

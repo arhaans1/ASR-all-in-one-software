@@ -9,7 +9,8 @@ Each client account has its own brand kit (GHL's "Brand boards"), in **Settings 
 | Page font | Modern (sans) or Classic (serif) | New blank pages and AI-written pages |
 | Tagline | Up to 200 characters | The AI writers and MCP `get_brand_kit` |
 | Tone of voice | Up to 1000 characters ("warm, simple English, no jargon") | The AI page writer (pages, sections, rewrites) and MCP `get_brand_kit`, which tells AI apps to write in it |
-| Logo | The logo in Settings → Logo (unchanged) | Emails (as before) and MCP `get_brand_kit` |
+| Logo | The logo in Settings → Logo (unchanged) | Emails (as before), the student portal (header, sign-in page, browser tab icon) and MCP `get_brand_kit` |
+| Privacy policy and terms links | The business's own https pages (up to 500 characters each) | The bottom of the student portal and its sign-in page (no links when empty); MCP `get_brand_kit` / `update_brand_kit` (`privacy_url`, `terms_url`) |
 
 - Without a kit, or without colours, the agency's colour is the main colour, as before. Saving a kit changes nothing
   that already exists: pages and forms keep the colours they have.
@@ -21,6 +22,6 @@ Each client account has its own brand kit (GHL's "Brand boards"), in **Settings 
 ## Later
 
 - The email designer's colour picker and new emails' brand colour (they still start at the default colour).
-- Public pages that use the agency's colour today (booking pages, webinar pages, checkout, the student portal) could
+- Public pages that use the agency's colour today (booking pages, webinar pages, checkout) could
   use the kit's main colour; they read the agency's branding through their public database functions.
 - Templates (snapshots) don't copy the kit yet.

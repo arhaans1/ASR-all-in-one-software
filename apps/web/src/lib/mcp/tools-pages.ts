@@ -94,7 +94,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_brand_kit",
-    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, logo and optional dark-mode logo for emails, and emailLogo: the logo pictures emails show in light mode, Gmail's dark mode and mail apps that follow dark mode) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
+    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, its own privacy policy and terms links (privacyUrl, termsUrl: shown in the student portal), logo and optional dark-mode logo for emails, and emailLogo: the logo pictures emails show in light mode, Gmail's dark mode and mail apps that follow dark mode) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -109,6 +109,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         logoUrl: kit.logoUrl ?? null,
         logoUrlDark: kit.logoUrlDark ?? null,
         emailLogo: emailLogoPreview(kit.logoUrl, kit.logoUrlDark ?? null, ctx.origin),
+        privacyUrl: kit.privacyUrl ?? null,
+        termsUrl: kit.termsUrl ?? null,
         facts: kit.facts,
       };
     },
@@ -117,15 +119,17 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_brand_kit",
-    "Change the client account's brand kit (Settings → Brand kit). Only the fields given change. colors: up to 8 '#rrggbb', the main colour first (replaces the list). Needs permission to change the account's settings.",
+    "Change the client account's brand kit (Settings → Brand kit). Only the fields given change. colors: up to 8 '#rrggbb', the main colour first (replaces the list). privacy_url / terms_url: the business's own https links, shown at the bottom of its student portal and sign-in page (null removes). Needs permission to change the account's settings.",
     {
       ...subArg,
       colors: z.array(z.string()).max(8).optional(),
       font: z.enum(["sans", "serif"]).optional(),
       tagline: z.string().max(200).nullable().optional(),
       voice: z.string().max(1000).nullable().optional(),
+      privacy_url: z.string().max(500).nullable().optional(),
+      terms_url: z.string().max(500).nullable().optional(),
     },
-    async ({ sub_account_id, colors, font, tagline, voice }) => {
+    async ({ sub_account_id, colors, font, tagline, voice, privacy_url, terms_url }) => {
       const a = await ctx.account(sub_account_id);
       return ctx.as(async (tx) => {
         const cur = await getAccountBrandKit(tx, a.scope.subAccountId);
@@ -134,9 +138,11 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           font: font ?? cur.font,
           tagline: tagline === undefined ? cur.tagline : tagline,
           voice: voice === undefined ? cur.voice : voice,
+          ...(privacy_url !== undefined ? { privacyUrl: privacy_url } : {}),
+          ...(terms_url !== undefined ? { termsUrl: terms_url } : {}),
         });
         const kit = await getAccountBrandKit(tx, a.scope.subAccountId);
-        return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
+        return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, privacyUrl: kit.privacyUrl, termsUrl: kit.termsUrl, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
       });
     },
   );

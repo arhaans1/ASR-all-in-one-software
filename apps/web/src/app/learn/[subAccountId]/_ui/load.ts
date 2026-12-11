@@ -1,11 +1,29 @@
 import "server-only";
-import { ensurePortalCommunity, studentChatUnread, studentHome, studentNotifications, studentSpace, type StudentHome, type StudentSpace } from "@asr/core";
+import { ensurePortalCommunity, portalBrand, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalBrand, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { getDatabase, withService } from "@asr/db";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { brandColor } from "./shell";
 
-export type Portal = { contactId: string; /** A team member's read-only preview (docs/COURSES.md "Preview as member"). */ preview: boolean; home: StudentHome & { student: NonNullable<StudentHome["student"]> }; space: StudentSpace; color: string };
+/**
+ * The client account's own brand (name, logo, main colour, its privacy and terms links), signed in or not: the sign-in
+ * page, the browser tab and icon, and the portal's header and footer (docs/COURSES.md "Portal branding"). Once per
+ * request; a read-only app_service call (app.portal_brand), never the agency's or the platform's brand.
+ */
+export const brandFor = cache(async function brandFor(sub: string): Promise<PortalBrand | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(sub)) return null;
+  return withService(getDatabase(), (tx) => portalBrand(tx, sub)).catch(() => null);
+});
+
+export type Portal = {
+  contactId: string;
+  /** A team member's read-only preview (docs/COURSES.md "Preview as member"). */
+  preview: boolean;
+  home: StudentHome & { student: NonNullable<StudentHome["student"]> };
+  space: StudentSpace;
+  color: string;
+};
 
 /**
  * The signed-in member's home and space (main community, every group and course, locked or not). Once per request: the
@@ -27,7 +45,13 @@ export const portalFor = cache(async function portalFor(sub: string, contactId: 
     const unreadChats = await studentChatUnread(tx, sub, contactId).catch(() => null);
     return { home: { ...home, unread_notifications: unread, unread_chats: unreadChats } as Portal["home"], space };
   });
-  return data ? { contactId, preview, ...data, color: brandColor(data.home) } : null;
+  if (!data) return null;
+  // The account's own name, logo and colour, over the agency's (student_home's branding).
+  const brand = await brandFor(sub);
+  const home = brand
+    ? { ...data.home, business_name: brand.businessName, branding: { logoUrl: brand.logoUrl ?? undefined, primaryColor: brand.primaryColor ?? undefined }, legal: { privacyUrl: brand.privacyUrl, termsUrl: brand.termsUrl } }
+    : data.home;
+  return { contactId, preview, home, space: data.space, color: brandColor(home) };
 });
 
 /** Like portalFor, for pages that need a signed-in member: otherwise back to the sign-in page. */

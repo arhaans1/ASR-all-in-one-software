@@ -1,8 +1,8 @@
-import { agencies, withUser, type UserTx } from "@asr/db";
+import { agencies, taxProfiles, withService, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, getAccountBrandKit, getBrandKit, parseColorList, saveBrandKit } from "../src";
+import { createAgency, createSubAccount, getAccountBrandKit, getBrandKit, parseColorList, portalBrand, saveBrandKit } from "../src";
 
 /** docs/BRAND-KIT.md */
 let t: TestDb;
@@ -50,5 +50,39 @@ describe("brand kit", () => {
     await expect(as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: ["blue"], font: "sans" }))).rejects.toThrow("Colours are written like #1f6feb.");
     const nine = Array.from({ length: 9 }, (_, i) => `#00000${i}`);
     await expect(as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: nine, font: "sans" }))).rejects.toThrow("Up to 8 colours.");
+  });
+
+  it("keeps the business's own privacy and terms links (https only); leaving them out changes nothing", async () => {
+    await as((tx) =>
+      saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", privacyUrl: " https://smile.example/privacy ", termsUrl: "https://smile.example/terms" }),
+    );
+    expect(await as((tx) => getAccountBrandKit(tx, subAccountId))).toMatchObject({ privacyUrl: "https://smile.example/privacy", termsUrl: "https://smile.example/terms" });
+    await as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", tagline: "Hi" }));
+    expect(await as((tx) => getBrandKit(tx, subAccountId))).toMatchObject({ privacyUrl: "https://smile.example/privacy", termsUrl: "https://smile.example/terms" });
+    await expect(as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", privacyUrl: "http://smile.example/privacy" }))).rejects.toThrow(
+      "The privacy policy link must be a full https:// address.",
+    );
+    await expect(as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", termsUrl: "terms" }))).rejects.toThrow("The terms link must be a full https:// address.");
+    // Empty removes.
+    await as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", termsUrl: "" }));
+    expect(await as((tx) => getAccountBrandKit(tx, subAccountId))).toMatchObject({ privacyUrl: "https://smile.example/privacy", termsUrl: null });
+  });
+
+  it("gives the student portal the account's own name, logo, colour and legal links (app_service only)", async () => {
+    // Before the account has a logo or colours: the agency's colour, no logo.
+    expect(await withService(t.admin, (tx) => portalBrand(tx, subAccountId))).toEqual({
+      businessName: "Smile Dental",
+      logoUrl: null,
+      primaryColor: "#0f766e",
+      privacyUrl: "https://smile.example/privacy",
+      termsUrl: null,
+    });
+    await t.admin.insert(taxProfiles).values({ agencyId, subAccountId, invoicePrefix: "SD", logoUrl: "https://cdn.example/smile.png" }).onConflictDoUpdate({ target: taxProfiles.subAccountId, set: { logoUrl: "https://cdn.example/smile.png" } });
+    await as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: ["#E11D48"], font: "sans" }));
+    expect(await withService(t.admin, (tx) => portalBrand(tx, subAccountId))).toMatchObject({ logoUrl: "https://cdn.example/smile.png", primaryColor: "#e11d48" });
+    expect(await withService(t.admin, (tx) => portalBrand(tx, "00000000-0000-0000-0000-000000000000"))).toBeNull();
+    expect(await withService(t.admin, (tx) => portalBrand(tx, "not-an-id"))).toBeNull();
+    // Not for signed-in people: only the server's own role.
+    await expect(as((tx) => portalBrand(tx, subAccountId))).rejects.toMatchObject({ cause: { code: "42501" } });
   });
 });
