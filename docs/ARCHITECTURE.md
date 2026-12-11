@@ -18,6 +18,14 @@ JSON route plus a client cache, loaded ahead on hover, never a full page request
 100 files, keyset cursor). `apps/e2e/perf/pages.perf.ts` measures pages with the database made far away by
 `scripts/perf/latency-proxy.py`; run it before and after a speed change.
 
+**No loading screens in the app.** The sub-account, agency, admin and account areas have no `loading.tsx`. React keeps
+a Suspense fallback up for at least 300 ms before it shows the content, so a loading screen made every menu switch take
+~360 ms however fast the server was. Without one, a page shows as soon as it arrives, usually in about 100 ms.
+`components/nav-feedback.tsx` gives the instant feedback instead: the clicked item lights up at once, and a centred
+spinner shows over the old page after 150 ms (a cold start). Don't add a `loading.tsx` there, and don't wrap a whole
+page in `<Suspense>`. `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
+grows to hundreds of client accounts (synthetic data, local).
+
 ## Who's who
 
 ```
