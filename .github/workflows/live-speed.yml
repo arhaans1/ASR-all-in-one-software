@@ -28,10 +28,10 @@ jobs:
         run: |
           for u in $URLS; do
             for i in 1 2; do
-              curl -s -o /tmp/page.html -D /tmp/h.txt -w "$u try $i: HTTP %{http_code} ttfb %{time_starttransfer}s total %{time_total}s size %{size_download}B\n" -H 'accept-encoding: gzip, br' "$u"
+              curl -s -o /tmp/page.html -D /tmp/h.txt -w "$u try $i: HTTP %{http_code} ttfb %{time_starttransfer}s total %{time_total}s size %{size_download}B\n" --compressed "$u"
               grep -iE '^(x-vercel-cache|age|cache-control|server-timing|content-encoding):' /tmp/h.txt | tr -d '\r' | sed 's/^/    /'
             done
-            grep -oE '(src|href)="[^"]+"' /tmp/page.html | grep -E 'api/thumb|supabase|_asr|\.woff2|\.js' | sed -E 's/^(src|href)="//; s/"$//; s/&amp;/\&/g' | sort -u | head -12 | while read -r a; do
+            grep -oE '(src|href|srcset)="[^"]+"' /tmp/page.html | sed -E 's/^(src|href|srcset)="//; s/"$//; s/&amp;/\&/g' | tr ',' '\n' | awk '{print $1}' | grep -E 'api/thumb|api/font|supabase|_asr|\.js' | sort -u | head -16 | while read -r a; do
               case "$a" in http*) full="$a";; /*) full="$(echo "$u" | grep -oE '^https://[^/]+')$a";; *) continue;; esac
               curl -s -o /dev/null -D /tmp/a.txt -w "    asset ttfb %{time_starttransfer}s size %{size_download}B $(echo "$full" | cut -c1-110)\n" "$full"
               grep -iE '^x-vercel-cache:' /tmp/a.txt | tr -d '\r' | sed 's/^/      /'

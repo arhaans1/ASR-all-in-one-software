@@ -45,3 +45,19 @@ for (const [k, xs] of Object.entries(groups)) {
   console.log(`  - LCP element: \`${xs[0].lcpEl.replace(/`/g, "'")}\``);
   console.log(`  - biggest: ${xs[0].top.join(" · ")}`);
 }
+
+// Detail for the median mobile run of each page: where LCP time goes and the request waterfall.
+console.log("\nDetail (median mobile run per page):");
+for (const [k, xs] of Object.entries(groups)) {
+  if (!k.endsWith("mobile")) continue;
+  const mid = [...xs].sort((p, q) => p.lcp - q.lcp)[Math.floor(xs.length / 2)];
+  const r = JSON.parse(readFileSync(mid.file, "utf8"));
+  const a = r.audits;
+  const phases = a["lcp-breakdown-insight"]?.details?.items?.[0]?.items ?? a["largest-contentful-paint-element"]?.details?.items?.[1]?.items ?? [];
+  console.log(`- ${k} (LCP ${mid.lcp} ms): ${phases.map((p) => `${p.subpart ?? p.phase ?? p.label} ${Math.round(p.duration ?? p.timing ?? 0)} ms`).join(", ")}`);
+  const blocking = a["render-blocking-insight"]?.details?.items ?? a["render-blocking-resources"]?.details?.items ?? [];
+  if (blocking.length) console.log(`  - render-blocking: ${blocking.map((b) => `${b.url} (${Math.round(b.wastedMs ?? 0)} ms)`).join(" · ")}`);
+  for (const x of a["network-requests"]?.details?.items ?? []) {
+    console.log(`  - ${Math.round(x.networkRequestTime ?? 0)}–${Math.round(x.networkEndTime ?? 0)} ms ${x.resourceType} ${kb(x.transferSize ?? 0)}KB ${x.priority ?? ""} ${x.url.slice(0, 120)}`);
+  }
+}
