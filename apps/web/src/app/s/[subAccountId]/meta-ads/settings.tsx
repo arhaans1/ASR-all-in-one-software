@@ -1,6 +1,7 @@
 "use client";
 
 import type { CustomConversion, PickableAdAccount } from "@asr/core";
+import { SetupSteps } from "@/components/setup-steps";
 import { ConnectButton } from "@/components/connect-button";
 import { RESULT_MODES, type ResultType } from "@asr/core/meta-ads-metrics";
 import { Loader2, Plus, RefreshCw } from "lucide-react";
@@ -159,9 +160,16 @@ export function MetaSettings({
               ) : null}
               <ActionForm action={saveClientTokenAction.bind(null, subAccountId)} className="space-y-2">
                 <Field label="System user access token" name="token" type="password" required autoComplete="off" hint="ads_read; ads_management to launch" />
-                <p className="text-xs text-muted">
-                  Meta Business Settings → System users → Add → Assign assets: your ad accounts and Page (full control to create campaigns, View performance for the dashboard only) → Generate new token with ads_read, plus ads_management, pages_show_list and pages_read_engagement to create campaigns. Free; nothing is billed through us.
-                </p>
+                <SetupSteps
+                  title="How to get a system user token"
+                  steps={[
+                    <>In Meta <strong className="text-ink">Business Settings</strong>, open <strong className="text-ink">System users</strong> and click <strong className="text-ink">Add</strong>.</>,
+                    <>Click <strong className="text-ink">Assign assets</strong>: your ad accounts and Page. Full control lets you create campaigns; View performance is enough for the dashboard.</>,
+                    <>Click <strong className="text-ink">Generate new token</strong> with ads_read. To create campaigns, also tick ads_management, pages_show_list and pages_read_engagement.</>,
+                    <>Paste the token above and click <strong className="text-ink">Check and connect</strong>.</>,
+                  ]}
+                  footer="Free; nothing is billed through us."
+                />
                 <SubmitButton size="sm">Check and connect</SubmitButton>
               </ActionForm>
             </>
