@@ -23,8 +23,9 @@ formatting bar ("View only"). Clients use Docs in their own client account with 
   plain text, for search and previews. `revision` goes up by one on every save. `updated_by` is set by the database
   (`app.docs_before_write`), so "last edited by" can't be faked; the same trigger keeps a doc in its account and only
   lets `docs.delete` move it to the bin and back.
-- `folder_id` / `library_folder`: where the doc sits in the Library. `folder_id` will point at `media_folders`
-  (the Library's table); the foreign key is added in a later migration once that table is in production.
+- `folder_id` / `library_folder`: where the doc sits in the Library. `folder_id` points at `media_folders` of the same
+  account (`docs_folder_fk`, `ON DELETE SET NULL (folder_id)`, migration 0876); null means Unfiled. `library_folder` is
+  the older fixed-folder key, kept for reading only. See docs/SHEETS.md "In the Library".
 - `original_path` / `original_name`: an imported Word file kept for download (private `docs` bucket, see "Import and
   export").
 - `doc_versions`: snapshots. A save updates the newest snapshot if the same person made it less than 10 minutes ago
@@ -168,4 +169,4 @@ highlighted text. Underline has no Markdown form and reads back as plain text.
 
 ## Coming next
 
-- Library folders by path (`folder_path`) once the Library's folders are in production.
+- The Library takes over the Docs list (docs/SHEETS.md "In the Library": the Docs tab goes, old list links redirect).

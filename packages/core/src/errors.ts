@@ -17,5 +17,11 @@ function pgCode(error: unknown): string | undefined {
 export const isUniqueViolation = (error: unknown) => pgCode(error) === "23505";
 export const isPermissionDenied = (error: unknown) => pgCode(error) === "42501";
 export const isForeignKeyViolation = (error: unknown) => pgCode(error) === "23503";
+/** A foreign key violation of this constraint (e.g. a doc pointed at a Library folder of another account). */
+export function isMissingFolder(error: unknown, constraint: string): boolean {
+  const e = error as { constraint_name?: string; message?: string; cause?: { constraint_name?: string; message?: string } } | null;
+  const name = e?.cause?.constraint_name ?? e?.constraint_name;
+  return pgCode(error) === "23503" && (name === constraint || String(e?.cause?.message ?? e?.message ?? "").includes(constraint));
+}
 /** True when the database error has this SQLSTATE (e.g. "22023" raised by a function's own check). */
 export const hasPgCode = (error: unknown, code: string) => pgCode(error) === code;

@@ -3,7 +3,7 @@ import { docs, docVersions, profiles } from "@asr/db/schema";
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { cleanDocTitle, DOC_MAX_HTML_BYTES, docHtmlToText, docSnippet, markdownToDocHtml, sanitizeDocHtml, stripCommentMarks, textToDocHtml, titleFromDoc } from "./doc-format";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { isMissingFolder, isPermissionDenied, UserFacingError } from "./errors";
 
 /**
  * Docs (docs/DOCS.md): native documents in a client account. Everything runs as the person (row-level security:
@@ -143,6 +143,7 @@ async function requireDoc(tx: UserTx, subAccountId: string, docId: string) {
 
 function denied(error: unknown, message: string): never {
   if (isPermissionDenied(error)) throw new UserFacingError(message);
+  if (isMissingFolder(error, "docs_folder_fk")) throw new UserFacingError("That Library folder doesn't exist in this client account.");
   throw error;
 }
 

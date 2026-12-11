@@ -120,6 +120,24 @@ export function templateKey(folderName: string, taken: Iterable<string>): string
 }
 
 /** What the Library's right side shows: a folder, the Unfiled files, the archived files, or the onboarding answers. */
+/**
+ * A doc or sheet shown as a file in a Library folder (docs/SHEETS.md "In the Library"). They live in their own tables
+ * (docs, sheets: docs.* permissions) and open in their own editors.
+ */
+export type LibraryNative = {
+  kind: "doc" | "sheet";
+  id: string;
+  title: string;
+  snippet: string;
+  folderId: string | null;
+  updatedAt: string;
+  updatedByName: string | null;
+  archivedAt: string | null;
+};
+
+/** Where a doc or sheet opens (the editor). */
+export const libraryNativeHref = (subAccountId: string, n: Pick<LibraryNative, "kind" | "id">) => `/s/${subAccountId}/${n.kind === "doc" ? "docs" : "sheets"}/${n.id}`;
+
 export type LibraryView = { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "archived" } | { kind: "responses" };
 
 /** The Library's address query (?f=<folder id> | ?f=unfiled | ?archived=1 | ?responses=1). */

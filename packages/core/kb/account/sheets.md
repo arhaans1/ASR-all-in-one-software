@@ -27,6 +27,9 @@ People who can only view see the sheet marked **View only**: they can select, co
 
 ## Create a sheet
 
+In the [Library](/help/library), open a folder, click **New file** and choose **Sheet**: the sheet is made in that
+folder and opens. Or:
+
 1. Go to **Docs**, switch to **Sheets** and click **New sheet**.
 2. Type a **Title** at the top (it starts as "Untitled spreadsheet").
 3. Click a cell and type, or paste a table from Excel, Google Sheets or a web page. Values, formulas and most
