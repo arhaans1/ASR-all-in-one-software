@@ -69,7 +69,7 @@ test("agency reports: every client account side by side, sortable, by date range
   await expect(page.getByRole("heading", { name: "Your SaaS income" })).toBeVisible();
   await expect(tile(page, "Client accounts")).toHaveText("2");
   await page.goto(`/agency/${agencyId}/usage`);
-  await expect(page.getByRole("meter", { name: "Client accounts" })).toHaveAttribute("aria-valuenow", "2");
+  await expect(page.getByRole("meter", { name: "Client accounts", exact: true })).toHaveAttribute("aria-valuenow", "2");
   const csv = await page.request.get(`/agency/${agencyId}/revenue/export?range=30d`);
   expect(csv.status()).toBe(200);
   expect(csv.headers()["content-type"]).toContain("text/csv");
@@ -91,5 +91,5 @@ test("agency reports: every client account side by side, sortable, by date range
   await expect(tile(page, "Client accounts")).toHaveText("1");
   // Plan & usage counted it out already; it still does.
   await page.goto(`/agency/${agencyId}/usage`);
-  await expect(page.getByRole("meter", { name: "Client accounts" })).toHaveAttribute("aria-valuenow", "1");
+  await expect(page.getByRole("meter", { name: "Client accounts", exact: true })).toHaveAttribute("aria-valuenow", "1");
 });

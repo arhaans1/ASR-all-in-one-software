@@ -98,6 +98,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                     maxBytes={1024 * 1024}
                     required
                     label="Choose your logo or drag it here"
+                    inputLabel="Logo file"
                     hint="PNG, JPG or WebP, up to 1 MB"
                     className="min-w-0 flex-1 basis-64"
                   />
@@ -121,7 +122,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                   Optional: a version of your logo for dark backgrounds (light text). Mail apps in dark mode (like Apple Mail) show it in emails instead of the automatic copy.
                 </p>
                 <ActionForm action={uploadDarkLogoAction.bind(null, agencyId)} className="flex flex-wrap items-center gap-2" resetOnSuccess>
-                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose the dark-mode logo or drag it here" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
+                  <FileDropzone name="logo" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose the dark-mode logo or drag it here" inputLabel="Dark-mode logo image" hint="PNG, JPG or WebP, up to 1 MB" className="min-w-0 flex-1 basis-64" />
                   <SubmitButton variant="secondary">Upload dark-mode logo</SubmitButton>
                 </ActionForm>
                 {brand.logoUrlDark ? (

@@ -20,7 +20,7 @@ test("Platform owner: create an agency with its owner's invite, change its plan 
   const agencyName = `Bright Studio ${unique("b").slice(-6)}`;
   const ownerEmail = `${unique("bright")}@e2e.test`;
   const before = (await sentTo("resend")).length;
-  await page.getByRole("button", { name: "New agency" }).click();
+  await page.getByRole("button", { name: "New agency", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Agency name").fill(agencyName);
   await dialog.getByLabel("Owner's email").fill(ownerEmail);
@@ -34,7 +34,9 @@ test("Platform owner: create an agency with its owner's invite, change its plan 
   await expect(row.getByText("Owner not joined yet")).toBeVisible();
 
   // Its plan and name.
-  await row.getByLabel(`Plan for ${agencyName}`).selectOption("starter");
+  await row.getByRole("button", { name: `Change plan for ${agencyName}` }).click();
+  await page.getByRole("dialog").getByLabel("Plan").selectOption("starter");
+  await page.getByRole("dialog").getByRole("button", { name: "Change plan" }).click();
   await expect.poll(async () => (await db`select plan from agencies where id = ${newAgency}`)[0]!.plan).toBe("starter");
   await row.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("dialog").getByLabel("Agency name").fill(`${agencyName} Co`);
