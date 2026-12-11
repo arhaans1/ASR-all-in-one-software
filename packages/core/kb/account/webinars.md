@@ -42,7 +42,7 @@ A webinar page has five tabs: **Setup**, **Moments**, **Questions**, **Analytics
 - **Live session** (live only): the date and time.
 - **Held on Zoom, Google Meet or another platform? Its link** (live only, optional): leave it empty to use the built-in webinar room. If you use it, share the tracked join link shown under it instead: people who come through it are marked as attended and then sent on to your Zoom or Meet link.
 - **Replay available for (hours)**: up to 720; 0 turns replays off.
-- **Pitch starts at (minutes in)**: optional; if empty, the first offer's time is used. Watch-time reports show who stayed to this point, and automations can start when someone stays to it or leaves before it.
+- **Pitch starts at (minute)**: optional; if empty, the first offer's time is used. Watch-time reports show who stayed to this point, and automations can start when someone stays to it or leaves before it.
 - **Tag registrants**: comma-separated tags (up to 20).
 - **Registration password**: optional, at least 4 characters. Registrants must enter it.
 
@@ -58,7 +58,7 @@ Sessions show in each visitor's own time zone. You need at least one way to offe
 - **Just in time**: a session that starts within minutes of registering (every 5, 10, 15, 20, 30 or 60 minutes).
 - **Watch now**: starts the moment they register (on demand).
 - **Sessions to offer**: how many upcoming scheduled times the registration page lists (1 to 20, default 6).
-- **Late joiners after (minutes) go to the next session**: 0 lets anyone join late.
+- **Late-join limit (minutes)**: anyone who arrives later than this goes to the next session. 0 lets anyone join late.
 
 A preview shows the next sessions.
 

@@ -449,10 +449,10 @@ export function LibraryBrowser({
         />
       </nav>
 
-      <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
-        {/* Left: the open tab's folder tree. */}
-        <aside aria-label="Folders in this tab" className="hidden md:block">
-          {tab ? (
+      <div className={cn("grid gap-6", tab ? "md:grid-cols-[14rem_1fr]" : null)}>
+        {/* Left: the open tab's folder tree (Unfiled, Archived and search have no tree). */}
+        {tab ? (
+          <aside aria-label="Folders in this tab" className="hidden md:block">
             <ul className="space-y-0.5 text-sm">
               <TreeNode key={tab.id} folder={tab} folders={folders} currentId={currentId} trail={trail.map((f) => f.id)} nav={nav} depth={0} />
               {responsesTabId && tab.id === responsesTabId ? (
@@ -463,10 +463,8 @@ export function LibraryBrowser({
                 </li>
               ) : null}
             </ul>
-          ) : (
-            <p className="text-sm text-muted">{view.kind === "archived" ? "Files you deleted. Bring them back any time." : "Files that aren't in a folder yet."}</p>
-          )}
-        </aside>
+          </aside>
+        ) : null}
 
         <section className="min-w-0 space-y-4" aria-label={title}>
           <div className="flex flex-wrap items-center gap-2">
@@ -522,6 +520,9 @@ export function LibraryBrowser({
             ) : null}
           </div>
 
+          {!tab && !query && (view.kind === "unfiled" || view.kind === "archived") ? (
+            <p className="-mt-2 text-sm text-muted">{view.kind === "archived" ? "Files you deleted. Restore them any time, or delete them forever." : "Files that aren't in a folder yet."}</p>
+          ) : null}
           {query ? (
             <SearchResults
               query={query}

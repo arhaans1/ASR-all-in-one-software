@@ -1,11 +1,12 @@
 import { getSocialPost, getSocialSettings, listSocialAccounts, SOCIAL_APPROVAL_LABELS, SOCIAL_PLATFORM_LABELS, SOCIAL_STATUS_LABELS } from "@asr/core";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { notFound } from "next/navigation";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SocialComposer } from "../composer";
 import { canScheduleSocial } from "../permissions";
 import { fmtCount, InsightStats } from "../insights-view";
+import { BackToPlanner } from "../social-header";
 import { ApprovalButtons, DeletePostButton, RefreshInsightsButton, RetryButton } from "../social-buttons";
 
 export const metadata = { title: "Social post" };
@@ -36,18 +37,14 @@ export default async function SocialPostPage({ params }: { params: Promise<{ sub
   const failed = post.targets.some((t) => t.status === "failed");
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Social post"
-        description={post.scheduledAt ? `${post.status === "posted" ? "Posted" : "For"} ${fmt.format(new Date(post.publishedAt ?? post.scheduledAt))} (${ctx.subAccount.timezone})` : "No date yet"}
-        actions={
-          <>
-            <ButtonLink href={`/s/${subAccountId}/social`} variant="secondary" size="sm">
-              <ArrowLeft /> Planner
-            </ButtonLink>
-            {can("social.create") && post.status !== "publishing" ? <DeletePostButton subAccountId={subAccountId} postId={post.id} /> : null}
-          </>
-        }
-      />
+      <div>
+        <BackToPlanner subAccountId={subAccountId} />
+        <PageHeader
+          title="Social post"
+          description={post.scheduledAt ? `${post.status === "posted" ? "Posted" : "For"} ${fmt.format(new Date(post.publishedAt ?? post.scheduledAt))} (${ctx.subAccount.timezone})` : "No date yet"}
+          actions={can("social.create") && post.status !== "publishing" ? <DeletePostButton subAccountId={subAccountId} postId={post.id} /> : null}
+        />
+      </div>
       <Card>
         <CardHeader
           title={

@@ -1,11 +1,12 @@
 import { getSocialSettings, listSocialAccounts, SOCIAL_PLATFORM_LABELS, socialMetaApp } from "@asr/core";
 import { ConnectButton } from "@/components/connect-button";
-import { ArrowLeft, BarChart3 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Checkbox, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { saveSocialSettingsAction } from "../actions";
 import { fmtCount } from "../insights-view";
+import { canCreateSocial } from "../permissions";
+import { SocialHeader } from "../social-header";
 import { RemoveAccountButton, TurnOnWebhooksButton } from "../social-buttons";
 
 export const metadata = { title: "Social accounts" };
@@ -17,23 +18,11 @@ export default async function SocialAccountsPage({ params, searchParams }: { par
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("social.manage");
   const { accounts, settings } = await asUser(async (tx) => ({ accounts: await listSocialAccounts(tx, subAccountId), settings: await getSocialSettings(tx, subAccountId) }));
   const ready = !!socialMetaApp();
-  const base = `/s/${subAccountId}/social`;
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Social accounts"
-        description="Facebook Pages and the Instagram accounts linked to them."
-        actions={
-          <>
-            <ButtonLink href={base} variant="secondary" size="sm">
-              <ArrowLeft /> Planner
-            </ButtonLink>
-            <ButtonLink href={`${base}/insights`} variant="secondary" size="sm">
-              <BarChart3 /> Insights
-            </ButtonLink>
-          </>
-        }
-      />
+      <SocialHeader subAccountId={subAccountId} active="accounts" canCreate={canCreateSocial(ctx)} accountCount={accounts.length}>
+        Facebook Pages and the Instagram accounts linked to them.
+      </SocialHeader>
       {sp.connect === "ok" ? (
         <p className="rounded-lg border border-success/30 bg-success/10 px-4 py-2 text-sm text-ink" role="status">
           Connected {sp.fb ?? 0} Facebook Page{sp.fb === "1" ? "" : "s"} and {sp.ig ?? 0} Instagram account{sp.ig === "1" ? "" : "s"}.
