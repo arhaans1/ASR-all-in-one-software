@@ -1,15 +1,14 @@
 import { canManage, formatWatchTime, getWebinarWithAnalytics, listQuestions, listRegistrations, parseReminderSettings, parseRoomSettings, webinarMoments, webinarWatchReport, youtubeConnection } from "@asr/core";
 import { cleanSchedule } from "@asr/core/webinar-schedule";
 import { formatClock } from "@asr/core/webinar-interactions";
-import { ArrowLeft, BarChart3, ExternalLink, Users } from "lucide-react";
+import { BarChart3, ExternalLink, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyLink } from "@/components/copy-link";
-import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, PageHeader, Textarea, table } from "@/components/ui";
-import { cn } from "@/components/ui/cn";
+import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, LinkTabs, PageHeader, Textarea, table } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
@@ -85,10 +84,8 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
 
   return (
     <>
-      <Link href={`/s/${subAccountId}/webinars`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Webinars
-      </Link>
       <PageHeader
+        back={{ href: `/s/${subAccountId}/webinars`, label: "Webinars" }}
         title={w.title}
         description={`${w.kind === "live" ? "Live" : "Evergreen"} · ${a.registrations} registered · ${a.attended} attended${a.showRate !== null ? ` (${a.showRate}%)` : ""} · ${a.offerClicks} offer clicks`}
         actions={
@@ -105,14 +102,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
           </>
         }
       />
-      <nav aria-label="Webinar sections" className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
-        {TABS.map((t) => (
-          <Link key={t.key} href={`${base}?tab=${t.key}`} aria-current={tab === t.key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === t.key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
-            {t.label}
-            {t.key === "questions" && a.openQuestions ? <span className="ml-1.5 rounded-full bg-danger px-1.5 text-xs font-semibold text-white">{a.openQuestions}</span> : null}
-          </Link>
-        ))}
-      </nav>
+      <LinkTabs label="Webinar sections" tabs={TABS.map((t) => ({ key: t.key, href: `${base}?tab=${t.key}`, label: t.label, on: tab === t.key, count: t.key === "questions" && a.openQuestions ? a.openQuestions : null }))} />
 
       {tab === "setup" || tab === "moments" ? (
         manager ? (

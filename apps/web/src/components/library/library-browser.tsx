@@ -523,7 +523,7 @@ export function LibraryBrowser({
           </div>
 
           {!tab && !query && (view.kind === "unfiled" || view.kind === "archived") ? (
-            <p className="-mt-2 text-sm text-muted">{view.kind === "archived" ? "Files you deleted. Restore them any time, or delete them forever." : "Files that aren't in a folder yet."}</p>
+            <p className="-mt-2 text-sm text-muted">{view.kind === "archived" ? "Files you deleted. Restore them any time, or delete them forever." : tabs.length ? "Files that aren't in a folder yet." : "Everything you upload or create. Add a tab to sort files into folders."}</p>
           ) : null}
           {query ? (
             <SearchResults
@@ -594,7 +594,7 @@ export function LibraryBrowser({
                   ) : null}
                   {files.length || natives.length ? (
                     <section aria-label="Files">
-                      <h3 className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Files</h3>
+                      {subfolders.length ? <h3 className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Files</h3> : null}
                       {layout === "grid" ? (
                         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                           {natives.map((n) => (
