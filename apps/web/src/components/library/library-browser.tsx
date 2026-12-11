@@ -101,7 +101,9 @@ const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const sizeLabel = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const kindLabel = (m: string) => (m.startsWith("image/") ? "Image" : m.startsWith("video/") ? "Video" : (LIBRARY_DOC_MIMES[m as keyof typeof LIBRARY_DOC_MIMES]?.label ?? "File"));
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+/** "11 Dec 2026", in India time like the rest of the app. */
+const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+const dateLabel = (iso: string) => DATE.format(new Date(iso));
 
 /**
  * The Library (docs/ONBOARDING-REVAMP.md §4), Google Drive style: top-level folders as tabs, the open tab's folders as
@@ -122,7 +124,7 @@ export function LibraryBrowser({
   children,
 }: {
   subAccountId: string;
-  /** The page's address ("/s/<id>/media" or "/s/<id>/dashboard/library"). */
+  /** The page's address ("/s/<id>/media"). */
   base: string;
   folders: LibraryFolder[];
   /** The view the server rendered, and the first page of its files. */
@@ -146,6 +148,7 @@ export function LibraryBrowser({
   const [preview, setPreview] = useState<LibraryFile | null>(null);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const input = useRef<HTMLInputElement>(null);
+  const tabStrip = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("library-layout");
@@ -298,14 +301,16 @@ export function LibraryBrowser({
   const loading = view.kind !== "responses" && !current;
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMore = async () => {
-    if (!current?.next) return;
-    const { gen } = store;
+    const cursor = current?.next;
+    if (!cursor) return;
     setLoadingMore(true);
     try {
-      const more = await fetchPage(view, current.next);
+      const more = await fetchPage(view, cursor);
+      // Added to the view's list if it still ends where this page starts, even when the server's render came in
+      // meanwhile and started a new cache with the same first page.
       setStore((s) => {
         const had = s.pages.get(viewKey);
-        return s.gen === gen && had ? { gen, pages: new Map(s.pages).set(viewKey, { ...had, files: [...had.files, ...more.files], next: more.next }) } : s;
+        return had?.next === cursor ? { gen: s.gen, pages: new Map(s.pages).set(viewKey, { ...had, files: [...had.files, ...more.files], next: more.next }) } : s;
       });
     } catch (error) {
       toast.error((error as Error).message);
@@ -366,73 +371,90 @@ export function LibraryBrowser({
     if (canUpload) upload(Array.from(e.dataTransfer.files));
   };
 
+  // Keep the open tab in view when the strip scrolls sideways (many tabs, or a narrow screen).
+  const activeTabKey = query ? "" : view.kind === "folder" ? (trail[0]?.id ?? "") : view.kind;
+  useEffect(() => {
+    tabStrip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeTabKey]);
+
   const title = view.kind === "archived" ? "Archived" : view.kind === "unfiled" ? (tabs.length ? "Unfiled" : "Files") : view.kind === "responses" ? "Onboarding responses" : (trail.at(-1)?.name ?? "");
 
   return (
     <div className="space-y-4">
-      {/* Top tabs: the top-level folders. */}
-      <nav className="-mx-1 flex items-center gap-1 overflow-x-auto border-b border-line px-1" aria-label="Library folders">
-        {tabs.map((f) => {
-          const active = !query && tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
-          return (
-            <ViewLink
-              key={f.id}
-              nav={nav}
-              to={{ kind: "folder", id: f.id }}
-              aria-current={active ? "page" : undefined}
-              className={cn("-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", active ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink", f.hidden && "opacity-60")}
-            >
-              {f.hidden ? <EyeOff className="size-3.5" aria-label="Hidden from the client" /> : null}
-              {f.name}
-            </ViewLink>
-          );
-        })}
-        {unfiled > 0 || !tabs.length ? (
-          <ViewLink nav={nav} to={{ kind: "unfiled" }} aria-current={!query && view.kind === "unfiled" ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", !query && view.kind === "unfiled" ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
-            {tabs.length ? `Unfiled (${unfiled})` : "Files"}
-          </ViewLink>
-        ) : null}
-        <NameDialog
-          title="New top-level folder"
-          label="Folder name"
-          submit="Create"
-          trigger={
-            <button type="button" className="ml-1 inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm text-muted hover:bg-surface-muted hover:text-ink" aria-label="New top-level folder">
-              <Plus className="size-4" /> Tab
-            </button>
-          }
-          onSave={(name) => createFolderAction(subAccountId, { parentId: null, name })}
-          onDone={() => router.refresh()}
-        />
+      {/* Search the whole Library, and the Archived view: always in view, above the tabs. */}
+      <div className="flex flex-wrap items-center gap-2">
         <form
           role="search"
-          className="relative ml-auto"
+          className="relative min-w-0 flex-1 sm:max-w-sm"
           onSubmit={(e) => {
             e.preventDefault();
             const next = typed.trim().slice(0, 100);
             if (next && next !== query) window.history.pushState(null, "", `${base}?q=${encodeURIComponent(next)}`);
           }}
         >
-          <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />
           <input
             type="search"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            placeholder="Search the Library"
+            placeholder="Search files, docs and sheets"
             aria-label="Search the Library"
             maxLength={100}
-            className="h-8 w-44 rounded-md border border-line bg-surface pr-2 pl-7 text-sm focus:w-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 sm:w-52"
+            className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8 text-sm placeholder:text-subtle focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
           />
         </form>
-        <ViewLink nav={nav} to={view.kind === "archived" ? null : { kind: "archived" }} className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted hover:bg-surface-muted hover:text-ink">
+        <ViewLink
+          nav={nav}
+          to={view.kind === "archived" ? null : { kind: "archived" }}
+          aria-current={view.kind === "archived" ? "page" : undefined}
+          className={cn("ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm whitespace-nowrap", view.kind === "archived" ? "border-brand bg-brand-soft font-medium text-brand" : "border-line text-muted hover:bg-surface-muted hover:text-ink")}
+        >
           <Archive className="size-4" /> {view.kind === "archived" ? "Back to the Library" : "Archived"}
         </ViewLink>
+      </div>
+
+      {/* Top tabs: the top-level folders. They scroll sideways when there are many; "+ Tab" stays in view. */}
+      <nav className="flex items-end gap-1 border-b border-line" aria-label="Library folders">
+        <div ref={tabStrip} className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {tabs.map((f) => {
+            const active = !query && tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
+            return (
+              <ViewLink
+                key={f.id}
+                nav={nav}
+                to={{ kind: "folder", id: f.id }}
+                aria-current={active ? "page" : undefined}
+                className={cn("inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", active ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink", f.hidden && "opacity-60")}
+              >
+                {f.hidden ? <EyeOff className="size-3.5" aria-label="Hidden from the client" /> : null}
+                {f.name}
+              </ViewLink>
+            );
+          })}
+          {unfiled > 0 || !tabs.length ? (
+            <ViewLink nav={nav} to={{ kind: "unfiled" }} aria-current={!query && view.kind === "unfiled" ? "page" : undefined} className={cn("shrink-0 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap", !query && view.kind === "unfiled" ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+              {tabs.length ? `Unfiled (${unfiled})` : "Files"}
+            </ViewLink>
+          ) : null}
+        </div>
+        <NameDialog
+          title="New top-level folder"
+          label="Folder name"
+          submit="Create"
+          trigger={
+            <button type="button" className="mb-1 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-sm text-muted hover:bg-surface-muted hover:text-ink" aria-label="New top-level folder">
+              <Plus className="size-4" /> Tab
+            </button>
+          }
+          onSave={(name) => createFolderAction(subAccountId, { parentId: null, name })}
+          onDone={() => router.refresh()}
+        />
       </nav>
 
-      <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
-        {/* Left: the open tab's folder tree. */}
-        <aside aria-label="Folders in this tab" className="hidden md:block">
-          {tab ? (
+      <div className={cn("grid gap-6", tab ? "md:grid-cols-[14rem_1fr]" : null)}>
+        {/* Left: the open tab's folder tree (Unfiled, Archived and search have no tree). */}
+        {tab ? (
+          <aside aria-label="Folders in this tab" className="hidden md:block">
             <ul className="space-y-0.5 text-sm">
               <TreeNode key={tab.id} folder={tab} folders={folders} currentId={currentId} trail={trail.map((f) => f.id)} nav={nav} depth={0} />
               {responsesTabId && tab.id === responsesTabId ? (
@@ -443,10 +465,8 @@ export function LibraryBrowser({
                 </li>
               ) : null}
             </ul>
-          ) : (
-            <p className="text-sm text-muted">{view.kind === "archived" ? "Files you deleted. Bring them back any time." : "Files that aren't in a folder yet."}</p>
-          )}
-        </aside>
+          </aside>
+        ) : null}
 
         <section className="min-w-0 space-y-4" aria-label={title}>
           <div className="flex flex-wrap items-center gap-2">
@@ -502,6 +522,9 @@ export function LibraryBrowser({
             ) : null}
           </div>
 
+          {!tab && !query && (view.kind === "unfiled" || view.kind === "archived") ? (
+            <p className="-mt-2 text-sm text-muted">{view.kind === "archived" ? "Files you deleted. Restore them any time, or delete them forever." : "Files that aren't in a folder yet."}</p>
+          ) : null}
           {query ? (
             <SearchResults
               query={query}

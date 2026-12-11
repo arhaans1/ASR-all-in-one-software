@@ -190,7 +190,7 @@ function Setup({
             <Input id="rh" type="number" min={0} max={720} value={w.replayHours} onChange={(e) => set({ replayHours: Number(e.target.value) })} />
           </div>
           <div>
-            <Label htmlFor="pitch" hint="Optional: empty uses the first offer's time">Pitch starts at (minutes in)</Label>
+            <Label htmlFor="pitch" hint="optional">Pitch starts at (minute)</Label>
             <Input
               id="pitch"
               type="number"
@@ -200,7 +200,7 @@ function Setup({
               value={w.pitchAtSeconds === null ? "" : Math.round(w.pitchAtSeconds / 60)}
               onChange={(e) => set({ pitchAtSeconds: e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) * 60)) })}
             />
-            <p className="mt-1 text-xs text-muted">Watch-time reports show who stayed to this point, and automations can start when someone stays to it or leaves before it.</p>
+            <p className="mt-1 text-xs text-muted">Empty uses the first offer&apos;s time. Watch-time reports show who stayed to this point, and automations can start when someone stays to it or leaves before it.</p>
           </div>
           <div>
             <Label htmlFor="tags" hint="comma-separated">Tag registrants</Label>
@@ -300,12 +300,13 @@ function Setup({
                   <Input id="ss" type="number" min={1} max={20} value={w.schedule.sessionsShown} onChange={(e) => setSchedule({ sessionsShown: Number(e.target.value) })} />
                 </div>
                 <div>
-                  <Label htmlFor="lj" hint="0: anyone can join late">Late joiners after (minutes) go to the next session</Label>
+                  <Label htmlFor="lj" hint="0: no limit">Late-join limit (minutes)</Label>
                   <Input id="lj" type="number" min={0} max={600} value={w.room.lateJoinMinutes} onChange={(e) => setRoom({ lateJoinMinutes: Number(e.target.value) })} />
+                  <p className="mt-1 text-xs text-muted">Anyone who arrives later than this goes to the next session.</p>
                 </div>
               </div>
             </div>
-            <div className="rounded-lg bg-surface-muted p-3 text-sm">
+            <div className="self-start rounded-lg bg-surface-muted p-3 text-sm">
               <p className="mb-2 font-medium text-ink">Next sessions ({w.timezone.replace(/_/g, " ")})</p>
               {preview.length === 0 ? <p className="text-muted">No sessions yet.</p> : null}
               <ul className="space-y-1">

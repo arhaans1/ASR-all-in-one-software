@@ -280,15 +280,17 @@ export async function moveDoc(tx: UserTx, scope: Scope, docId: string, to: { fol
 }
 
 /** Bin (archived) or restore. Needs docs.delete. */
-export async function setDocBinned(tx: UserTx, scope: Scope, docId: string, binned: boolean) {
+/** Moves a doc to the bin (the Library's Archived) or back. Returns the Library folder it sits in. */
+export async function setDocBinned(tx: UserTx, scope: Scope, docId: string, binned: boolean): Promise<{ folderId: string | null }> {
   await requireDoc(tx, scope.subAccountId, docId);
   const rows = await tx
     .update(docs)
     .set({ archivedAt: binned ? new Date() : null })
     .where(and(eq(docs.id, docId), eq(docs.subAccountId, scope.subAccountId)))
-    .returning({ id: docs.id })
+    .returning({ id: docs.id, folderId: docs.folderId })
     .catch((e) => denied(e, "Only people who can delete docs can move them to the bin."));
   if (!rows.length) throw new UserFacingError("Only people who can delete docs can move them to the bin.");
+  return { folderId: rows[0]!.folderId };
 }
 
 /** Deletes a binned doc for good (and its versions). Returns the original file's Storage path, if any, to remove. */

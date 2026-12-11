@@ -1,9 +1,10 @@
 import { getSocialSettings, listSocialAccounts, listSocialFeedItems, listSocialFeeds, SOCIAL_FEED_ACTIONS } from "@asr/core";
-import { ArrowLeft, Rss } from "lucide-react";
+import { Rss } from "lucide-react";
 import Link from "next/link";
-import { Badge, ButtonLink, Card, CardBody, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { canScheduleSocial } from "../permissions";
+import { SocialHeader } from "../social-header";
 import { FeedButtons, FeedForm } from "./feed-form";
 
 export const metadata = { title: "RSS feeds" };
@@ -32,15 +33,9 @@ export default async function SocialFeedsPage({ params }: { params: Promise<{ su
   const canSchedule = canScheduleSocial(perms, false);
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="RSS feeds"
-        description="Turn new items from a blog, YouTube channel or news feed into posts. Feeds are read about once an hour."
-        actions={
-          <ButtonLink href={base} variant="secondary" size="sm">
-            <ArrowLeft /> Planner
-          </ButtonLink>
-        }
-      />
+      <SocialHeader subAccountId={subAccountId} active="feeds" canCreate={canEdit}>
+        Turn new items from a blog, YouTube channel or news feed into posts. Feeds are read about once an hour.
+      </SocialHeader>
       {canEdit ? (
         <Card>
           <CardBody>

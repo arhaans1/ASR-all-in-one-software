@@ -84,7 +84,7 @@ export function sheetId(length = 10): string {
 
 export function cleanSheetTitle(title: string | null | undefined): string {
   const t = (title ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  return t || "Untitled spreadsheet";
+  return t || "Untitled sheet";
 }
 
 export function cleanTabName(name: unknown, fallback: string): string {

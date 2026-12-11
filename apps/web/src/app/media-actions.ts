@@ -11,7 +11,6 @@ const UPLOAD_MAX = 10 * 1024 * 1024;
 const libraryPath = (sub: string) => `/s/${sub}/media`;
 function revalidateLibrary(sub: string) {
   revalidatePath(libraryPath(sub));
-  revalidatePath(`/s/${sub}/dashboard/library`);
 }
 const uuidOrNull = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
 

@@ -1,9 +1,8 @@
 import { countSocialApprovals, listSocialAccounts, listSocialPosts } from "@asr/core";
-import { BarChart3, Plus, Rss, Settings2, Upload } from "lucide-react";
-import { ButtonLink, PageHeader } from "@/components/ui";
 import { plannerAnchor } from "@/lib/planner-anchor";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { PlannerCalendar, type PlannerView } from "./planner-calendar";
+import { SocialHeader } from "./social-header";
 
 export const metadata = { title: "Social planner" };
 
@@ -47,33 +46,7 @@ export default async function SocialPlannerPage({ params, searchParams }: { para
   const base = `/s/${subAccountId}/social`;
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Social planner"
-        description="Plan, approve and schedule Facebook and Instagram posts. Drag a post to another day to move it."
-        actions={
-          <>
-            <ButtonLink href={`${base}/insights`} variant="secondary" size="sm">
-              <BarChart3 /> Insights
-            </ButtonLink>
-            <ButtonLink href={`${base}/accounts`} variant="secondary" size="sm">
-              <Settings2 /> Accounts{accounts.length ? ` (${accounts.length})` : ""}
-            </ButtonLink>
-            {can("social.create") ? (
-              <ButtonLink href={`${base}/import`} variant="secondary" size="sm">
-                <Upload /> Bulk upload
-              </ButtonLink>
-            ) : null}
-            <ButtonLink href={`${base}/feeds`} variant="secondary" size="sm">
-              <Rss /> RSS feeds
-            </ButtonLink>
-            {can("social.create") ? (
-              <ButtonLink href={`${base}/new`} size="sm">
-                <Plus /> New post
-              </ButtonLink>
-            ) : null}
-          </>
-        }
-      />
+      <SocialHeader subAccountId={subAccountId} active="calendar" canCreate={can("social.create")} accountCount={accounts.length} />
       {!accounts.length ? (
         <p className="rounded-lg border border-dashed border-line bg-surface p-4 text-sm text-muted">
           No Facebook Page or Instagram account is connected yet. {can("social.manage") ? <a className="font-medium text-brand hover:underline" href={`${base}/accounts`}>Connect one</a> : "Ask an admin to connect one"} to start

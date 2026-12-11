@@ -29,7 +29,6 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 function refresh(sub: string) {
   revalidatePath(`/s/${sub}/media`);
-  revalidatePath(`/s/${sub}/dashboard/library`);
 }
 
 async function scope(sub: string) {

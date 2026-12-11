@@ -13,7 +13,8 @@ import { asUser, canUseLibrary, requireSubAccount, type SubAccountContext } from
 export function dashboardTabs(ctx: SubAccountContext): DashboardTabKey[] {
   const keys = visibleModules(ctx.level, ctx.modules).map((m) => m.key as string);
   const workspace = ctx.subAccount.management !== "self" && (keys.includes("onboarding") || keys.includes("projects"));
-  return ["dashboard", ...(workspace ? (["onboarding", "project"] as const) : []), ...(canUseLibrary(ctx) ? (["library"] as const) : [])];
+  // The Library is one page, /media, in the sidebar (no Dashboard tab of its own any more).
+  return ["dashboard", ...(workspace ? (["onboarding", "project"] as const) : [])];
 }
 
 /** Whether the Library's image picker can open (Docs uses it): the same rule as the Library itself. */

@@ -45,9 +45,9 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
       <PageHeader title="Reputation" description="Ask customers for a review. Each request has a private link where they rate you; everyone is then offered your review page, and unhappy customers can tell you privately first." />
 
       {!settings.reviewUrl ? (
-        <Card>
-          <CardBody className="text-sm text-muted">Add your review link below to start. Then send requests from a contact&apos;s page (the <strong>Reviews</strong> card).</CardBody>
-        </Card>
+        <p className="rounded-lg border border-dashed border-line bg-surface p-4 text-sm text-muted">
+          Add your review link in <strong className="font-medium text-ink">Settings</strong> to start. Then send requests from a contact&apos;s page (the <strong className="font-medium text-ink">Reviews</strong> card).
+        </p>
       ) : null}
 
       <section aria-label="Last 30 days" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -55,7 +55,7 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
         <StatTile label="Opened" value={String(stats.opened)} hint={pct(stats.opened)} />
         <StatTile label="Rated" value={String(stats.rated)} hint={pct(stats.rated)} />
         <StatTile label="Average rating" value={stats.average === null ? "–" : `${stats.average} ★`} />
-        <StatTile label="Went to your review page" value={String(stats.clicked)} hint={pct(stats.clicked)} />
+        <StatTile label="Clicked through" value={String(stats.clicked)} hint={stats.sent ? `${pct(stats.clicked)} went to your review page` : "–"} />
         <StatTile label="Private feedback" value={String(stats.feedback)} />
       </section>
 
@@ -75,7 +75,11 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
               <tbody>
                 {requests.length === 0 ? (
                   <tr>
-                    <td className={`${table.td} text-muted`} colSpan={4}>No requests yet.</td>
+                    <td colSpan={4} className="px-4 py-10 text-center">
+                      <Star className="mx-auto size-6 text-muted" aria-hidden />
+                      <p className="mt-2 text-sm font-medium text-ink">No review requests yet</p>
+                      <p className="mt-1 text-sm text-muted">Open a contact and use the Reviews card to send one.</p>
+                    </td>
                   </tr>
                 ) : null}
                 {requests.map((r) => (
@@ -114,36 +118,42 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
         </section>
 
         <div className="space-y-6">
-        <Card>
-          <CardHeader
-            title="Settings"
-            description="Where customers post a review, and the message they get."
-            actions={settings.reviewUrl ? <QrButton url={settings.reviewUrl} name="review link" /> : undefined}
-          />
-          <CardBody>
-            <ActionForm action={saveReviewSettingsAction.bind(null, subAccountId)} className="space-y-4">
-              <fieldset disabled={!can("reputation.manage")} className="space-y-4">
-                <Field label="Review link" name="reviewUrl" type="url" defaultValue={settings.reviewUrl} placeholder="https://g.page/r/…/review" hint={"In Google Business Profile, choose \"Ask for reviews\" and copy the link. Any review site works."} />
-                <div>
-                  <Label htmlFor="f-message" hint={<>{"{{first_name}}"}, {"{{business}}"} and {"{{link}}"} are filled in. Keep {"{{link}}"}: it&apos;s the rating link.</>}>Message</Label>
-                  <Textarea id="f-message" name="message" rows={4} defaultValue={settings.message} />
-                </div>
-                <Field label="Email subject" name="emailSubject" defaultValue={settings.emailSubject} />
-                {can("reputation.manage") ? <SubmitButton size="sm">Save</SubmitButton> : <p className="text-xs text-muted">Only people with &quot;Change review settings&quot; can edit these.</p>}
-              </fieldset>
-            </ActionForm>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader title="Reviews widget" description="Show your customers' reviews on your website." />
-          <CardBody className="space-y-3 text-sm">
-            <p className="text-muted">
-              After rating, customers can write a few words and allow you to show them with their first name. Choose <strong>Show on website</strong> on a review to add it. {shownCount ? `${shownCount} shown.` : "None shown yet."}
-            </p>
-            <CopyLink label="Reviews page link" url={`${origin}${reviewsWidgetPath(subAccountId)}`} />
-            <CopyLink label="Embed code" note="Paste into any website (or a page's custom code section):" url={reviewsEmbedCode(origin, subAccountId)} />
-          </CardBody>
-        </Card>
+          <Card>
+            <CardHeader
+              title="Settings"
+              description="Where customers post a review, and the message they get."
+              actions={settings.reviewUrl ? <QrButton url={settings.reviewUrl} name="review link" /> : undefined}
+            />
+            <CardBody>
+              <ActionForm action={saveReviewSettingsAction.bind(null, subAccountId)} className="space-y-4">
+                <fieldset disabled={!can("reputation.manage")} className="space-y-4">
+                  <div>
+                    <Field label="Review link" name="reviewUrl" type="url" defaultValue={settings.reviewUrl} placeholder="https://g.page/r/…/review" aria-describedby="f-reviewUrl-hint" />
+                    <p id="f-reviewUrl-hint" className="mt-1.5 text-xs text-muted">In Google Business Profile, choose &quot;Ask for reviews&quot; and copy the link. Any review site works.</p>
+                  </div>
+                  <div>
+                    <Label htmlFor="f-message">Message</Label>
+                    <Textarea id="f-message" name="message" rows={4} defaultValue={settings.message} aria-describedby="f-message-hint" />
+                    <p id="f-message-hint" className="mt-1.5 text-xs text-muted">
+                      {"{{first_name}}"}, {"{{business}}"} and {"{{link}}"} are filled in. Keep {"{{link}}"}: it&apos;s the rating link.
+                    </p>
+                  </div>
+                  <Field label="Email subject" name="emailSubject" defaultValue={settings.emailSubject} />
+                  {can("reputation.manage") ? <SubmitButton size="sm">Save</SubmitButton> : <p className="text-xs text-muted">Only people with &quot;Change review settings&quot; can edit these.</p>}
+                </fieldset>
+              </ActionForm>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Reviews widget" description="Show your customers' reviews on your website." />
+            <CardBody className="space-y-3 text-sm">
+              <p className="text-muted">
+                After rating, customers can write a few words and allow you to show them with their first name. Choose <strong>Show on website</strong> on a review to add it. {shownCount ? `${shownCount} shown.` : "None shown yet."}
+              </p>
+              <CopyLink label="Reviews page link" url={`${origin}${reviewsWidgetPath(subAccountId)}`} />
+              <CopyLink label="Embed code" note="Paste into any website (or a page's custom code section):" url={reviewsEmbedCode(origin, subAccountId)} />
+            </CardBody>
+          </Card>
         </div>
       </div>
     </div>

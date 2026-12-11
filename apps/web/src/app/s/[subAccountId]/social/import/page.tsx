@@ -1,7 +1,7 @@
 import { getSocialSettings, listSocialAccounts } from "@asr/core";
-import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
-import { ButtonLink, PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { backToPlanner } from "../social-header";
 import { asUser, requireModule } from "@/lib/session";
 import { canScheduleSocial } from "../permissions";
 import { SocialImport } from "./social-import";
@@ -17,13 +17,9 @@ export default async function SocialImportPage({ params }: { params: Promise<{ s
   return (
     <div className="space-y-4">
       <PageHeader
+        back={backToPlanner(subAccountId)}
         title="Bulk upload posts"
         description="Add many posts at once from a CSV file: one row per post, to the accounts you pick."
-        actions={
-          <ButtonLink href={`/s/${subAccountId}/social`} variant="secondary" size="sm">
-            <ArrowLeft /> Planner
-          </ButtonLink>
-        }
       />
       <SocialImport
         subAccountId={subAccountId}

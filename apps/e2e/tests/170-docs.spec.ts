@@ -114,8 +114,8 @@ test("Docs: write with formatting and autosave, paste from Google Docs, history 
   await expect(page.getByLabel("Title")).toHaveValue("Launch plan");
 
   // The bin: move it there (the Library's Archived; the old bin address redirects there), restore it.
-  await page.getByRole("button", { name: "Move to bin" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Move to bin" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await page.waitForURL(new RegExp(`/s/${sub}/media`));
   await page.goto(`/s/${sub}/docs?bin=1`);
   await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?archived=1$`));
