@@ -32,6 +32,7 @@ import {
   sendReplyNotice,
   setMemberStatus,
   setPostPinned,
+  portalOrigin,
   UserFacingError,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
@@ -301,7 +302,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         return addMemberByEmail(tx, a.scope, community_id, { email, name });
       });
       const invite = send_invite ? await emailPortalLink(ctx.as, sub, email, { communityId: community_id }, { invite: true, origin: ctx.origin }) : null;
-      return { contactId, invite, portalUrl: `${ctx.origin}/learn/${sub}`, url: `${adminUrl(sub, community_id)}?tab=members` };
+      const portalUrl = invite?.portalUrl ?? `${await ctx.as((tx) => portalOrigin(tx, sub, ctx.origin))}/learn/${sub}`;
+      return { contactId, invite, portalUrl, url: `${adminUrl(sub, community_id)}?tab=members` };
     },
   );
 

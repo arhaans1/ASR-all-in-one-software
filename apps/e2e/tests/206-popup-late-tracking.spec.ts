@@ -165,3 +165,69 @@ test("a pop-up preloaded while the page's tracker is still loading submits with 
   expect(again!.cf).toMatchObject({ visitor_id: runs[2]!.t.visitor_id, session_id: runs[2]!.t.session_id, fbp: runs[2]!.t.fbp, utm_campaign: "c3", fbclid: "PMTEST3" });
   await browser.close();
 });
+
+// The other kind of pop-up: a section page's own (popup-dialog, the form in the page, no frame), on the client's domain,
+// arriving from a Meta ad. The submission keeps the page's visitor and session ids, Meta's fbp and fbc, the UTMs and click
+// id, the landing page, and Facebook as the referrer (on the submission and as the visit's first referrer).
+test("a section page's pop-up on a client's domain submits with the visit's tracking and the real referrer", async ({ page, request, baseURL }) => {
+  test.setTimeout(150_000);
+  const { subAccountId: sub } = await newWorkspace(page, "SecPopTrk");
+  const mcp = await connect(page, request);
+  const funnel = await mcp<{ id: string }>("create_paid_vsl_funnel", { sub_account_id: sub, name: unique("Sec VSL"), price: "₹99", video_url: "https://cdn.e2e.test/vsl.mp4", book_after_minutes: 10, whatsapp_channel: "none" });
+  await mcp("update_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnel.id, landing: { heading: "Sections landing", cta_label: "Watch now" } });
+  await mcp("publish_funnel", { sub_account_id: sub, funnel_id: funnel.id, allow_placeholders: true });
+  const { landing } = await mcp<{ landing: { pageId: string; slug: string; kind: string } }>("get_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnel.id });
+  expect(landing.kind).toBe("sections");
+  const domain = `${unique("sp")}.getpaidclients.test`;
+  await mcp("add_domain", { sub_account_id: sub, hostname: domain });
+  const origin = `http://${domain}:${new URL(baseURL!).port}`;
+  const browser = await chromium.launch({
+    executablePath: process.env.PW_CHROMIUM_PATH || undefined,
+    args: [`--host-resolver-rules=MAP ${domain} 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=${origin}`],
+  });
+  const ctx = await browser.newContext({ baseURL: origin, viewport: { width: 390, height: 844 } });
+  await ctx.route("https://cdn.e2e.test/**", (r) => r.fulfill({ status: 404, body: "" }));
+  const visitor = await ctx.newPage();
+  const AD = `/${landing.slug}?utm_source=facebook&utm_medium=paid&utm_campaign=sec-pop&utm_content=v1&fbclid=SECPOP123`;
+  const FB = "https://l.facebook.com/";
+  await visitor.goto(AD, { referer: FB });
+  await expect(visitor.getByRole("heading", { name: "Sections landing" })).toBeVisible();
+  const UUID = /^[0-9a-f-]{36}$/;
+  await expect.poll(() => visitor.evaluate(() => (window as unknown as { asrTracking?: { data?: Record<string, string> } }).asrTracking?.data?.visitor_id ?? "")).toMatch(UUID);
+  const pageTrk = await visitor.evaluate(() => (window as unknown as { asrTracking: { data: Record<string, string> } }).asrTracking.data);
+
+  await visitor.getByRole("link", { name: "Watch now" }).or(visitor.getByRole("button", { name: "Watch now" })).first().click();
+  const sheet = visitor.locator("[data-asr-popup-shell]");
+  await expect(sheet).toBeVisible();
+  const email = `${unique("secpop")}@gmail.com`;
+  await sheet.getByRole("textbox", { name: /^Name/ }).fill("Section Visitor");
+  await sheet.getByRole("textbox", { name: /^WhatsApp number/ }).fill("98450 88888");
+  await sheet.getByRole("textbox", { name: /^Email/ }).fill(email);
+  await sheet.getByRole("checkbox").check();
+  await sheet.getByRole("button", { name: "Continue to payment" }).click();
+  const row = await eventually(async () => (await db`select s.tracking, s.meta from form_submissions s join contacts c on c.id = s.contact_id where c.sub_account_id = ${sub} and c.email = ${email}`)[0], "the submission");
+  const t = row.tracking as Record<string, string>;
+  const meta = row.meta as Record<string, string>;
+  expect(t).toMatchObject({
+    visitor_id: pageTrk.visitor_id,
+    session_id: pageTrk.session_id,
+    fbp: expect.stringMatching(/^fb\.1\.\d+\.\d+$/),
+    utm_source: "facebook",
+    utm_medium: "paid",
+    utm_campaign: "sec-pop",
+    utm_content: "v1",
+    fbclid: "SECPOP123",
+    initial_referrer: FB,
+  });
+  expect(t.visitor_id).toMatch(UUID);
+  expect(t.fbp).toBe(pageTrk.fbp);
+  expect(t.fbc).toMatch(/^fb\.1\.\d+\.SECPOP123$/);
+  expect(t.event_source_url).toContain(AD);
+  expect(t.landing_page_url).toContain("utm_campaign=sec-pop");
+  expect(meta.referrer).toBe(FB);
+  expect(meta.page).toContain(`${domain}:${new URL(baseURL!).port}/${landing.slug}`);
+  // The visitor id is the one the server gave this page load.
+  const [visit] = await db`select 1 as ok from page_visits where page_id = ${landing.pageId} and visitor_id = ${t.visitor_id!}`;
+  expect(visit, "the landing page's visit has the submission's visitor id").toBeTruthy();
+  await browser.close();
+});
