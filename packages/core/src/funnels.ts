@@ -4,6 +4,7 @@ import { z } from "zod";
 import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus, stepsWithPlaceholders } from "./automations";
 import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { copyName } from "./duplicates";
+import { funnelWorkflowFolder } from "./workflow-folders";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { createForm, deleteForm, setFormStatus } from "./forms";
 import { newInboundKey } from "./inbound-webhook";
@@ -282,13 +283,14 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       settings.offerLink = origin ? `${origin}/pay/${productId}` : "";
       await tx.update(funnels).set({ settings }).where(eq(funnels.id, funnelId));
     }
-    // Automations (drafts).
+    // Automations (drafts), in a folder named after the funnel.
     const wfIds: Record<string, string> = {};
+    const folderId = template.workflows.length ? await funnelWorkflowFolder(tx, scope, name) : null;
     for (const wf of template.workflows) {
       const built = wf.build(ctx);
       const [w] = await tx
         .insert(workflows)
-        .values({ ...base, name: `${name}: ${wf.name}`.slice(0, 120), trigger: built.trigger, steps: built.steps, exitOn: built.exitOn ?? [], createdBy: scope.userId })
+        .values({ ...base, name: `${name}: ${wf.name}`.slice(0, 120), trigger: built.trigger, steps: built.steps, exitOn: built.exitOn ?? [], folderId, createdBy: scope.userId })
         .returning({ id: workflows.id });
       wfIds[wf.key] = w!.id;
     }
@@ -823,11 +825,13 @@ async function cloneFunnel(tx: UserTx, scope: Scope, funnelId: string, targetSub
     // Automations (drafts); a copy with the inbound webhook trigger gets its own key.
     const wfRows = assets.workflowIds?.length ? await tx.select().from(workflows).where(and(eq(workflows.subAccountId, source), inArray(workflows.id, assets.workflowIds))) : [];
     const wfCopies: { id: string; trigger: unknown; steps: unknown; exitOn: unknown }[] = [];
+    // In a folder named after the copy.
+    const copyFolder = wfRows.length ? await funnelWorkflowFolder(tx, { ...base, userId: scope.userId }, name) : null;
     for (const wf of wfRows) {
       const inbound = (wf.trigger as { type?: unknown }).type === "inbound_webhook";
       const [w] = await tx
         .insert(workflows)
-        .values({ ...base, name: prefix(wf.name), status: "draft", trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn, folder: wf.folder, inboundKey: inbound ? newInboundKey() : null, createdBy: scope.userId })
+        .values({ ...base, name: prefix(wf.name), status: "draft", trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn, folderId: copyFolder, inboundKey: inbound ? newInboundKey() : null, createdBy: scope.userId })
         .returning({ id: workflows.id });
       ids.set(wf.id, w!.id);
       wfCopies.push({ id: w!.id, trigger: wf.trigger, steps: wf.steps, exitOn: wf.exitOn });

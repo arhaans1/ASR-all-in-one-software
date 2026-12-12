@@ -580,6 +580,27 @@ describe("calendars", () => {
     expect(await t.admin.select().from(teamMembers).where(eq(teamMembers.teamId, team!.id))).toEqual([]);
   });
 
+  it("workflow folders: readable with the automations module, written by account admins, never across accounts", async () => {
+    const { workflowFolders, workflows } = await import("../src/schema");
+    // The client user has only "contacts": no folders for them, and they can't add one.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(workflowFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Nope" })))).toBe("42501");
+    const [top] = await as(ids.clientAdmin, (tx) => tx.insert(workflowFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Clients" }).returning());
+    const [sub] = await as(ids.clientAdmin, (tx) => tx.insert(workflowFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, parentId: top!.id, name: "Onboarding" }).returning());
+    expect(await as(ids.clientUser, (tx) => tx.select().from(workflowFolders))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(workflowFolders))).toEqual([]);
+    expect((await as(ids.ownerA, (tx) => tx.select().from(workflowFolders))).map((f) => f.name).sort()).toEqual(["Clients", "Onboarding"]);
+    // Not inside itself (or its own subfolder), and never under another account's folder.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(workflowFolders).set({ parentId: sub!.id }).where(eq(workflowFolders.id, top!.id))))).toBe("22023");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(workflowFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, parentId: top!.id, name: "Elsewhere" })))).toBe("23503");
+    // A workflow's folder name follows its folder; a folder with automations in it can't simply be deleted.
+    const [wf] = await as(ids.clientAdmin, (tx) => tx.insert(workflows).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Folder check", folderId: sub!.id }).returning());
+    expect(wf!.folder).toBe("Onboarding");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(workflowFolders).where(eq(workflowFolders.id, sub!.id))))).toBe("23503");
+    await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
+    await t.admin.delete(workflowFolders).where(eq(workflowFolders.id, sub!.id));
+    await t.admin.delete(workflowFolders).where(eq(workflowFolders.id, top!.id));
+  });
+
   it("booking page brand: the client's own logo and brand colour, never the agency's logo", async () => {
     const { calendars } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

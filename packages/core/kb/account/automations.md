@@ -19,7 +19,7 @@ The Automations page lists every workflow with its **Trigger**, **Status** (**On
 ## Create a workflow
 
 1. Click **New workflow**.
-2. Enter a **Name** (for example "New lead follow-up") and, optionally, a **Folder**.
+2. Enter a **Name** (for example "New lead follow-up"). It goes in the folder you have open (open a folder first to create it there).
 3. Under **Start from**, keep **A blank workflow** or pick a recipe (see below).
 4. Click **Create**. The builder opens.
 5. In **When this happens**, choose the **Trigger** and its options (which form, calendar, product, tag and so on; leaving a list empty means "any").
@@ -48,7 +48,7 @@ A recipe fills in the trigger, steps and when to stop, and stays a draft. Pick t
 
 1. Click **Build with AI**.
 2. Under **What should it do?**, describe what starts it and what should happen, for example: "When someone fills in the free consultation form, send a WhatsApp welcome straight away, an email the next day, and if they haven't booked after 3 days, create a task to call them."
-3. Optionally pick a **Folder**, then click **Build it**.
+3. Click **Build it**. It goes in the folder you have open.
 
 Your AI writes it as a draft using your own forms, calendars, products, pages and pipelines. It opens with a "Built with AI as a draft" note: check the trigger and every message, fill in anything in [square brackets], then turn it on. It counts as one AI request (two if the first answer needed fixing). For safety, AI-built workflows never include steps that delete data, call outside services or need people or other workflows picked (delete contact, webhooks, Meta events, start / end another automation, assign owner, go to step), or the inbound webhook trigger. Add those yourself.
 
@@ -214,7 +214,13 @@ You can also add contacts to a workflow by hand: select contacts (or deals) in t
 
 ## Folders, duplicate and delete
 
-- **Folders**: set one when creating, or click **Move** on a row. Chips above the list show **All**, each folder and **No folder** with counts. A folder exists while a workflow is in it.
+- **Folders** work like folders on a computer: click **New folder** to make one, open it, and make more folders inside it (up to 5 levels, for example Clients › Onboarding › Week 1). The path above the list shows where you are; click any name in it to go back up. Each folder shows how many workflows it holds.
+- **New workflow** and **New folder** create inside the folder you have open.
+- To move a workflow, click **Move** on its row and pick a folder, or drag it onto a folder (or onto a name in the path). Folders can be dragged the same way.
+- To move several at once, tick their boxes (the box in the header selects every workflow in the folder), click **Move to…** in the bar that appears and pick any folder or subfolder. Dragging a ticked workflow brings the other ticked ones with it.
+- A folder's **⋮** menu renames it, moves it into another folder, or deletes it. Deleting a folder never deletes workflows: what was inside moves up one level.
+- **Search all workflows** finds a workflow in any folder and shows which folder it's in.
+- When you create a funnel, its workflows go in a folder named after the funnel (for example "Webinar funnel"), so they don't sit loose at the top.
 - **Duplicate** in the builder makes a copy (in the same folder).
 - **Delete** (in the builder): contacts in it stop where they are; messages already sent stay.
 

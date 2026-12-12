@@ -1,6 +1,6 @@
 "use server";
 
-import { applyWorkflowRecipe, buildWorkflowWithAi, canManage, createAiClient, loadWorkflowCatalog, prepareAiRequest, recordAiUsage, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type SendWindow, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { applyWorkflowRecipe, buildWorkflowWithAi, canManage, createAiClient, loadWorkflowCatalog, prepareAiRequest, recordAiUsage, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, createWorkflowFolder, deleteWorkflowFolder, moveWorkflowFolder, moveWorkflowsIntoFolder, renameWorkflowFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type SendWindow, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -8,6 +8,8 @@ import { asUser, requireModule } from "@/lib/session";
 import { requestOrigin } from "@/lib/supabase/sign-in-link";
 
 const base = (sub: string) => `/s/${sub}/automations`;
+/** The folder a new automation goes in: the one the list is showing (a hidden field), or none. */
+const folderOf = (form: FormData) => ({ id: formText(form, "folderId") || null });
 
 export async function createWorkflowAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   let id = "";
@@ -15,7 +17,7 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
     const ctx = await requireModule(subAccountId, "automations");
     const recipe = formText(form, "recipe");
     id = await asUser(async (tx) => {
-      const created = await createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), formText(form, "folder"));
+      const created = await createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), folderOf(form));
       if (recipe) await applyWorkflowRecipe(tx, subAccountId, created, recipe);
       return created;
     });
@@ -41,7 +43,7 @@ export async function buildWorkflowWithAiAction(subAccountId: string, _: ActionS
     const { workflow, usage } = await buildWorkflowWithAi(ai, brand, catalog, description);
     const id = await asUser(async (tx) => {
       await recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "workflow_builder", ...usage });
-      const wid = await createWorkflow(tx, scope, workflow.name, formText(form, "folder"));
+      const wid = await createWorkflow(tx, scope, workflow.name, folderOf(form));
       await saveWorkflow(tx, subAccountId, wid, { name: workflow.name, trigger: workflow.trigger, steps: workflow.steps, exitOn: workflow.exitOn });
       return wid;
     });
@@ -51,12 +53,51 @@ export async function buildWorkflowWithAiAction(subAccountId: string, _: ActionS
   redirect(target);
 }
 
-/** "Move to folder" on the Automations page (an empty folder takes it out of its folder). */
-export async function moveWorkflowFolderAction(subAccountId: string, workflowId: string, _: ActionState, form: FormData): Promise<ActionState> {
+/** "New folder" on the Automations page: inside the folder being shown (null: at the top). */
+export async function createWorkflowFolderAction(subAccountId: string, parentId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
-    await requireModule(subAccountId, "automations");
-    await asUser((tx) => moveWorkflowsToFolder(tx, subAccountId, [workflowId], formText(form, "folder")));
+    const ctx = await requireModule(subAccountId, "automations");
+    await asUser((tx) => createWorkflowFolder(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), parentId));
     revalidatePath(base(subAccountId));
+  });
+}
+
+export async function renameWorkflowFolderAction(subAccountId: string, folderId: string, name: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    await asUser((tx) => renameWorkflowFolder(tx, subAccountId, folderId, name));
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+/** Puts a folder (and everything in it) inside another one, or at the top (null). */
+export async function moveWorkflowFolderAction(subAccountId: string, folderId: string, parentId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    await asUser((tx) => moveWorkflowFolder(tx, subAccountId, folderId, parentId));
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+/** Deletes a folder; what was in it moves up a level. Returns how many automations moved. */
+export async function deleteWorkflowFolderAction(subAccountId: string, folderId: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const moved = await asUser((tx) => deleteWorkflowFolder(tx, subAccountId, folderId));
+    revalidatePath(base(subAccountId));
+    return moved;
+  });
+}
+
+/** "Move to" and drag and drop: automations into a folder (null: out of any folder). */
+export async function moveWorkflowsAction(subAccountId: string, workflowIds: string[], folderId: string | null): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const moved = await asUser((tx) => moveWorkflowsIntoFolder(tx, subAccountId, workflowIds, folderId));
+    revalidatePath(base(subAccountId));
+    return moved;
   });
 }
 

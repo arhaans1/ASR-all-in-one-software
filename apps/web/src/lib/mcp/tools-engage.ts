@@ -43,7 +43,14 @@ import {
   listMetaEventLog,
   listSubmissions,
   listWorkflows,
-  moveWorkflowsToFolder,
+  createWorkflowFolder,
+  deleteWorkflowFolder,
+  listWorkflowFolders,
+  moveWorkflowFolder,
+  moveWorkflowsIntoFolder,
+  renameWorkflowFolder,
+  workflowFolderByPath,
+  workflowFolderLabel,
   listWorkflowVersions,
   restoreWorkflowVersion,
   testWorkflow,
@@ -384,9 +391,12 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   }, { readOnly: true });
 
   // ── Automations ──
-  tool("list_workflows", "Automations (workflows) with their trigger, status and how many contacts are in them.", { ...subArg }, async ({ sub_account_id }) => {
+  tool("list_workflows", "Automations (workflows) with their trigger, status, how many contacts are in them and their folder (folder_id, folder_path like \"Clients / Onboarding\"; null: not in a folder).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    return ctx.as((tx) => listWorkflows(tx, a.scope.subAccountId));
+    return ctx.as(async (tx) => {
+      const [list, folders] = await Promise.all([listWorkflows(tx, a.scope.subAccountId), listWorkflowFolders(tx, a.scope.subAccountId)]);
+      return list.map(({ folderId, ...w }) => ({ ...w, folder_id: folderId, folder_path: folderId ? workflowFolderLabel(folders, folderId) : null }));
+    });
   }, { readOnly: true });
 
   tool("get_workflow", "A workflow's trigger, steps and recent activity. Step types: wait, wait_event, send_email, send_whatsapp, add_tag, if_else, webhook, meta_event (Send Meta event: datasetId, event, actionSource, value, currency, customData, eventIdFrom, identity), and more (see step_types).", { ...subArg, workflow_id: z.uuid() }, async ({ sub_account_id, workflow_id }) => {
@@ -404,14 +414,71 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => setWorkflowStatus(tx, a.scope.subAccountId, workflow_id, status));
     return { ok: true };
   });
+  // ── Automation folders (docs/AUTOMATIONS-MCP.md "Folders"): they nest, like GHL's workflow folders ──
+  const folderPath = z.string().max(250).describe('A folder path, names separated by "/", e.g. "Clients / Onboarding" (names case ignored; "" = the top, no folder)');
+  tool(
+    "list_workflow_folders",
+    "The account's automation folders (they nest, 5 levels at most): id, name, parent_id, path (\"Clients / Onboarding\"), workflows directly in it and in it with its subfolders.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const folders = await ctx.as((tx) => listWorkflowFolders(tx, a.scope.subAccountId));
+      return folders
+        .map((f) => ({ id: f.id, name: f.name, parent_id: f.parentId, path: workflowFolderLabel(folders, f.id), workflows: f.count, workflows_with_subfolders: f.total }))
+        .sort((x, y) => x.path.localeCompare(y.path, "en", { numeric: true, sensitivity: "base" }));
+    },
+    { readOnly: true },
+  );
+  tool(
+    "create_workflow_folder",
+    "Makes an automation folder: name inside parent_id (omit for the top), or a whole path (\"Clients / Onboarding / Week 1\"), making the folders that are missing. Returns its id and path. Admins only.",
+    { ...subArg, name: z.string().max(40).optional().describe("Folder name (no /)"), parent_id: z.uuid().optional(), path: folderPath.optional() },
+    async ({ sub_account_id, name, parent_id, path }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!name === !path) throw new UserFacingError("Pass name (with parent_id for a subfolder) or path.");
+      return ctx.as(async (tx) => {
+        const id = path ? await workflowFolderByPath(tx, a.scope, path) : await createWorkflowFolder(tx, a.scope, name!, parent_id ?? null);
+        if (!id) throw new UserFacingError("Name the folder.");
+        return { id, path: workflowFolderLabel(await listWorkflowFolders(tx, a.scope.subAccountId), id) };
+      });
+    },
+  );
+  tool(
+    "update_workflow_folder",
+    "Renames an automation folder and/or moves it (with everything in it) inside another folder (parent_id; null = the top). A folder can't go inside itself. Admins only.",
+    { ...subArg, folder_id: z.uuid(), name: z.string().max(40).optional(), parent_id: z.uuid().nullable().optional() },
+    async ({ sub_account_id, folder_id, name, parent_id }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        if (name !== undefined) await renameWorkflowFolder(tx, a.scope.subAccountId, folder_id, name);
+        if (parent_id !== undefined) await moveWorkflowFolder(tx, a.scope.subAccountId, folder_id, parent_id);
+        return { ok: true, path: workflowFolderLabel(await listWorkflowFolders(tx, a.scope.subAccountId), folder_id) };
+      });
+    },
+  );
+  tool(
+    "delete_workflow_folder",
+    "Deletes an automation folder. No automation is deleted: its automations and subfolders move up into the folder it was in (or to the top). Admins only.",
+    { ...subArg, folder_id: z.uuid() },
+    async ({ sub_account_id, folder_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const moved = await ctx.as((tx) => deleteWorkflowFolder(tx, a.scope.subAccountId, folder_id));
+      return { ok: true, workflows_moved_up: moved };
+    },
+    { destructive: true },
+  );
   tool(
     "move_workflows_to_folder",
-    "Put automations in a folder on the Automations page (list_workflows shows each one's folder). An empty folder takes them out of their folder. Admins only.",
-    { ...subArg, workflow_ids: z.array(z.uuid()).min(1).max(200), folder: z.string().max(40).describe('Folder name, e.g. "Webinar"; "" for no folder') },
-    async ({ sub_account_id, workflow_ids, folder }) => {
+    "Puts automations in a folder: folder_id (from list_workflow_folders; null = out of any folder), or folder, a name or path like \"Clients / Onboarding\" (missing folders are made; \"\" = out of any folder). Admins only.",
+    { ...subArg, workflow_ids: z.array(z.uuid()).min(1).max(200), folder_id: z.uuid().nullable().optional(), folder: folderPath.optional() },
+    async ({ sub_account_id, workflow_ids, folder_id, folder }) => {
       const a = await ctx.account(sub_account_id);
-      const moved = await ctx.as((tx) => moveWorkflowsToFolder(tx, a.scope.subAccountId, workflow_ids, folder));
-      return { ok: true, moved };
+      if (folder_id === undefined && folder === undefined) throw new UserFacingError("Pass folder_id or folder.");
+      return ctx.as(async (tx) => {
+        const target = folder_id !== undefined ? folder_id : await workflowFolderByPath(tx, a.scope, folder!);
+        const moved = await moveWorkflowsIntoFolder(tx, a.scope.subAccountId, workflow_ids, target);
+        return { ok: true, moved, folder_id: target, folder_path: target ? workflowFolderLabel(await listWorkflowFolders(tx, a.scope.subAccountId), target) : null };
+      });
     },
   );
 

@@ -49,5 +49,6 @@ test("Lead scoring rules: add, edit, turn off and delete; a tag adds the points"
   await expect.poll(async () => (await db<{ lead_score: number }[]>`select lead_score from contacts where id = ${c!.id}`)[0]!.lead_score).toBe(20);
   // The automations list shows them in their folder.
   await page.goto(`/s/${subAccountId}/automations`);
+  await page.locator("[data-folder-row='Lead scoring']").getByRole("link").click();
   await expect(page.getByText("Gets a tag: hot (+20)")).toBeVisible();
 });

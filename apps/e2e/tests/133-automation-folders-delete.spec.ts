@@ -1,21 +1,40 @@
 import { expect, test, type Page } from "@playwright/test";
 import { db, newWorkspace, chooseTrigger } from "./helpers";
 
-async function newWorkflow(page: Page, subAccountId: string, name: string, folder: string) {
-  await page.goto(`/s/${subAccountId}/automations`);
+async function newFolder(page: Page, name: string) {
+  await page.getByRole("button", { name: "New folder" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Folder name").fill(name);
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+}
+
+async function newWorkflow(page: Page, name: string, folderPath?: string) {
   await page.getByRole("button", { name: "New workflow" }).first().click();
   const dialog = page.getByRole("dialog");
+  if (folderPath) await expect(dialog.getByText(`It goes in ${folderPath}.`)).toBeVisible();
   await dialog.getByLabel("Name").fill(name);
-  await dialog.getByLabel("Folder").fill(folder);
   await dialog.getByRole("button", { name: "Create" }).click();
   await page.waitForURL(/automations\/[0-9a-f-]{36}/);
   return page.url().split("/").pop()!;
 }
 
-test("Automations: folders (create in one, move, filter) and the Delete contact step must come last", async ({ page }) => {
+const pathNav = (page: Page) => page.getByRole("navigation", { name: "Folder path" });
+
+test("Automations: nested folders (GHL style) and the Delete contact step must come last", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Folders");
-  const webinar = await newWorkflow(page, subAccountId, "Webinar reminders", "Webinar");
-  await newWorkflow(page, subAccountId, "Spam clean-up", "");
+  const list = `/s/${subAccountId}/automations`;
+
+  // A folder, a subfolder inside it, and a workflow created inside the open folder.
+  await page.goto(list);
+  await newFolder(page, "Webinar");
+  await page.getByRole("link", { name: "Webinar", exact: true }).click();
+  await expect(page).toHaveURL(/folder=[0-9a-f-]{36}/);
+  await expect(pathNav(page).getByRole("link")).toHaveText(["All workflows"]);
+  await expect(pathNav(page).locator("[aria-current=page]")).toHaveText("Webinar");
+  await expect(page.getByText("This folder is empty.")).toBeVisible();
+  await newFolder(page, "Reminders");
+  const webinar = await newWorkflow(page, "Webinar reminders", "Webinar");
 
   // The Delete contact step: warned about, refused unless it's last.
   await chooseTrigger(page, "Tag added");
@@ -32,29 +51,72 @@ test("Automations: folders (create in one, move, filter) and the Delete contact 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Workflow saved.")).toBeVisible();
 
-  // Folders on the list.
-  await page.goto(`/s/${subAccountId}/automations`);
-  const folders = page.getByRole("navigation", { name: "Folders" });
-  await expect(folders.getByRole("link")).toHaveText(["All 2", "Webinar 1", "No folder 1"]);
-  await page.getByRole("button", { name: "Move Spam clean-up to a folder" }).click();
-  await page.getByRole("dialog").getByLabel("Folder").fill("Housekeeping");
-  await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
-  await expect(folders.getByRole("link")).toHaveText(["All 2", "Housekeeping 1", "Webinar 1"]);
+  // A workflow at the top; the folder row counts what's inside it, subfolders included.
+  await page.goto(list);
+  await newWorkflow(page, "Spam clean-up");
+  await page.goto(list);
+  await expect(page.locator("[data-folder-row=Webinar]")).toContainText("1 workflow · 1 folder");
+  await expect(page.getByRole("link", { name: "Webinar reminders" })).toHaveCount(0);
 
-  await folders.getByRole("link", { name: /Webinar/ }).click();
-  await expect(page).toHaveURL(/folder=Webinar/);
-  await expect(page.getByRole("link", { name: "Webinar reminders" })).toBeVisible();
+  // Move to a subfolder with "Move".
+  await page.getByRole("button", { name: "Move Spam clean-up to a folder" }).click();
+  await page.getByRole("dialog").getByLabel("Folder").selectOption({ label: "Webinar / Reminders" });
+  await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
+  await expect(page.getByText("Moved “Spam clean-up” to Reminders.")).toBeVisible();
+  await expect(page.locator("[data-folder-row=Webinar]")).toContainText("2 workflows · 1 folder");
   await expect(page.getByRole("link", { name: "Spam clean-up" })).toHaveCount(0);
 
-  // A new workflow from inside a folder starts in it.
-  await page.getByRole("button", { name: "New workflow" }).first().click();
-  await expect(page.getByRole("dialog").getByLabel("Folder")).toHaveValue("Webinar");
-  await page.keyboard.press("Escape");
+  // Into Webinar > Reminders, then drag the workflow onto "Webinar" in the path.
+  await page.getByRole("link", { name: "Webinar", exact: true }).click();
+  await page.getByRole("link", { name: "Reminders", exact: true }).click();
+  await expect(pathNav(page).getByRole("link")).toHaveText(["All workflows", "Webinar"]);
+  await expect(pathNav(page).locator("[aria-current=page]")).toHaveText("Reminders");
+  await page.getByRole("row", { name: /Spam clean-up/ }).dragTo(pathNav(page).getByRole("link", { name: "Webinar" }));
+  await expect(page.getByText("Moved “Spam clean-up” to Webinar.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Spam clean-up" })).toHaveCount(0);
+
+  // Rename the subfolder; then delete the parent: nothing inside is lost.
+  await pathNav(page).getByRole("link", { name: "Webinar" }).click();
+  await expect(page.getByRole("link", { name: "Spam clean-up" })).toBeVisible();
+  await page.getByRole("button", { name: "Actions for folder Reminders" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByLabel("Folder name").fill("Day before");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("link", { name: "Day before", exact: true })).toBeVisible();
+  await pathNav(page).getByRole("link", { name: "All workflows" }).click();
+  await page.getByRole("button", { name: "Actions for folder Webinar" }).click();
+  await page.getByRole("menuitem", { name: "Delete folder" }).click();
+  await expect(page.getByRole("dialog")).toContainText("No workflows are deleted. Its 2 workflows and 1 folder move up to All workflows.");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete folder" }).click();
+  await expect(page.getByText("Folder deleted. 2 workflows moved up.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Day before", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Webinar reminders" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Spam clean-up" })).toBeVisible();
+
+  // Tick several (or "select all") and move them together, like GHL's bulk Move to Folder.
+  const bulk = page.getByRole("region", { name: "Selected workflows" });
+  await page.getByRole("checkbox", { name: "Select Webinar reminders" }).check();
+  await expect(bulk).toContainText("1 workflow selected");
+  await page.getByRole("checkbox", { name: "Select all workflows here" }).check();
+  await expect(bulk).toContainText("2 workflows selected");
+  await bulk.getByRole("button", { name: "Move to…" }).click();
+  await page.getByRole("dialog").getByLabel("Folder").selectOption({ label: "Day before" });
+  await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
+  await expect(page.getByText("Moved 2 workflows to Day before.")).toBeVisible();
+  await expect(bulk).toHaveCount(0);
+  await expect(page.locator("[data-folder-row='Day before']")).toContainText("2 workflows");
+  await expect(page.getByRole("link", { name: "Webinar reminders" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Spam clean-up" })).toHaveCount(0);
+
+  // Search finds workflows in any folder and says where each is.
+  await page.getByRole("searchbox", { name: "Search all workflows" }).fill("webinar");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("row", { name: /Webinar reminders/ })).toContainText("Day before");
 
   const rows = await db<{ name: string; folder: string | null }[]>`select name, folder from workflows where sub_account_id = ${subAccountId} order by name`;
   expect(rows).toEqual([
-    { name: "Spam clean-up", folder: "Housekeeping" },
-    { name: "Webinar reminders", folder: "Webinar" },
+    { name: "Spam clean-up", folder: "Day before" },
+    { name: "Webinar reminders", folder: "Day before" },
   ]);
   expect(webinar).toMatch(/[0-9a-f-]{36}/);
 });
