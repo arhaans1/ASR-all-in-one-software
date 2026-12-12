@@ -283,6 +283,8 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: z
         ids ? sql`${contacts.id} = any(${uuidList(ids)}::uuid[])` : undefined,
         channel === "email" ? sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok'` : sql`length(regexp_replace(coalesce(${contacts.phone}, ''), '\D', '', 'g')) >= 8`,
         sql`not (${channel}::text = any(${contacts.dndChannels}))`,
+        // WhatsApp groups (no email or phone by constraint) are never in a broadcast.
+        sql`${contacts.waGroupJid} is null`,
         tags.length ? sql`exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(tags)}))` : undefined,
         exclude.length ? sql`not exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(exclude)}))` : undefined,
       ),
