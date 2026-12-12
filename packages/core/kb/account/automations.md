@@ -107,6 +107,7 @@ Choose one trigger per workflow. Available triggers:
 
 **Messages and email**
 - Customer replied (email or WhatsApp), optionally only messages containing a keyword, or that are exactly a keyword (for keyword auto-replies like "send YES")
+- Message in a WhatsApp group (QR): someone wrote in a group you turned on under Conversations → Channels → Groups. The group is the contact, so "Send WhatsApp message" steps (WhatsApp (QR)) post back in the group
 - Email event (opened, clicked, bounced, spam, unsubscribed), for emails sent with built-in email. You can narrow it to a broadcast, one automation (or one of its emails) or a template.
 
 **Webinars**

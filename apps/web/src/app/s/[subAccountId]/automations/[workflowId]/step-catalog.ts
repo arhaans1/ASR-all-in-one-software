@@ -246,6 +246,7 @@ export const TRIGGER_GROUPS: CatalogGroup<TriggerType>[] = [
     tone: "blue",
     items: [
       { key: "customer_replied", icon: MessageCircle },
+      { key: "whatsapp_group_message", icon: MessagesSquare },
       { key: "email_event", icon: Mail },
       { key: "social_comment", icon: MessageSquareReply },
       { key: "social_comment_keyword", icon: MessageSquareReply },

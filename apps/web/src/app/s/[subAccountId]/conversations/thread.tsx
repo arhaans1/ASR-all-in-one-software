@@ -105,8 +105,13 @@ export function Thread({
   const lastChannel = c.messages.filter((m) => m.channel !== "note").at(-1)?.channel;
   const dmOpen = c.social.identities.find((i) => i.windowOpen);
   const hasChat = channels.includes("chat") && c.messages.some((m) => m.channel === "chat");
-  const defaultChannel: Send =
-    (lastChannel === "facebook" || lastChannel === "instagram") && dmOpen
+  /** A WhatsApp group contact (docs/CONVERSATIONS.md "WhatsApp groups"): sent to only by WhatsApp (QR), from the number in the group. */
+  const group = !!c.waGroupJid;
+  const defaultChannel: Send = group
+    ? channels.includes("whatsapp_qr") && c.waGroupChannelId
+      ? "whatsapp_qr"
+      : "note"
+    : (lastChannel === "facebook" || lastChannel === "instagram") && dmOpen
       ? `dm:${dmOpen.accountId}`
       : lastChannel === "chat" && hasChat
       ? "chat"
@@ -291,7 +296,7 @@ export function Thread({
           <Avatar name={c.name} channel={lastChannel ?? null} className="hidden sm:block" />
           <div className="min-w-0">
             <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="block truncate font-semibold text-ink hover:underline">{c.name}</Link>
-            <p className="truncate text-xs text-muted">{[c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
+            <p className="truncate text-xs text-muted">{group ? (c.waGroupChannelId ? `WhatsApp group · from ${qrPhone(c.waGroupChannelId) ?? "its number"}` : "WhatsApp group (turned off)") : [c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
           </div>
         </div>
         <button
@@ -505,8 +510,8 @@ export function Thread({
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Select value={channel} disabled={!!reply} onChange={(e) => setChannel(e.target.value as Send)} aria-label="Send as" className="h-8 w-auto text-xs">
-            {channels.includes("whatsapp_qr") ? <option value="whatsapp_qr" disabled={!c.phone}>WhatsApp (QR){dndFor("whatsapp") ? " (Do not disturb)" : ""}</option> : null}
-            {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone}>WhatsApp{dndFor("whatsapp") ? " (Do not disturb)" : !whatsappOpen ? " (24h window closed)" : ""}</option> : null}
+            {channels.includes("whatsapp_qr") ? <option value="whatsapp_qr" disabled={group ? !c.waGroupChannelId : !c.phone}>WhatsApp (QR){group && !c.waGroupChannelId ? " (group turned off)" : dndFor("whatsapp") ? " (Do not disturb)" : ""}</option> : null}
+            {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone || group}>WhatsApp{dndFor("whatsapp") ? " (Do not disturb)" : !whatsappOpen ? " (24h window closed)" : ""}</option> : null}
             {channels.includes("email") ? <option value="email" disabled={!c.email}>Email{dndFor("email") ? " (Do not disturb)" : ""}</option> : null}
             {hasChat ? <option value="chat">Website chat</option> : null}
             {c.social.identities.map((i) => (
@@ -517,7 +522,7 @@ export function Thread({
             ))}
             <option value="note">Internal note</option>
           </Select>
-          {channel === "whatsapp_qr" && qrNumbers.length > 1 ? (
+          {channel === "whatsapp_qr" && qrNumbers.length > 1 && !group ? (
             <Select value={qrFrom} onChange={(e) => setQrFrom(e.target.value)} aria-label="Send from" className="h-8 w-auto text-xs">
               <option value="">From: automatic{stickyQr?.phone ? ` (${stickyQr.phone})` : ""}</option>
               {qrNumbers.map((n) => (

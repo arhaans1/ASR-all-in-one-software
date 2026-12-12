@@ -40,10 +40,10 @@ import { AddTaskButton, TaskList } from "@/components/contact-tasks";
 import { ActivityFeed } from "@/components/activity-feed";
 import { zoneTime } from "@/lib/zone-time";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
-import { openConversationAction } from "../../conversations/actions";
+import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conversations/actions";
 import { AppointmentList } from "@/components/appointment-list";
 import { BookAppointmentButton } from "../../calendars/book-appointment";
-import { ArrowLeft, Pin, PinOff, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Pin, PinOff, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -201,6 +201,26 @@ export default async function ContactPage({
                 </span>
               ) : null}
             </div>
+            {c.waGroupJid ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <Users className="size-3.5" /> WhatsApp group
+                </span>
+                {c.waGroupChannelId ? <Badge tone="success">On</Badge> : <Badge tone="neutral">Off</Badge>}
+                {c.waGroupChannelId ? (
+                  <ConfirmDialog
+                    trigger="Turn off"
+                    triggerClassName="h-7 px-2 text-xs"
+                    title="Turn this group off?"
+                    description="Nothing more is sent to the group or recorded from it, and its automations stop sending. The contact and its conversation stay. Turn it on again from the number's Groups."
+                    action={turnOffWhatsAppGroupAction.bind(null, subAccountId, contactId)}
+                    confirmLabel="Turn off"
+                  />
+                ) : (
+                  <span className="text-xs">Turn it on again under Conversations → Channels → Groups.</span>
+                )}
+              </div>
+            ) : null}
             {c.tags.length || c.dndChannels.length ? (
               <div className="mt-2 flex flex-wrap gap-1">
                 {c.dndChannels.map((ch) => (

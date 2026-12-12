@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { DisconnectReason, initAuthCreds } from "@whiskeysockets/baileys";
 import { describe, expect, it, vi } from "vitest";
 import { dbAuthState } from "../src/auth-state";
-import { fileContent, MAX_LINKED_RETRIES, MAX_UNLINKED_RETRIES, mediaRef, messageText, openMediaRef, phoneFromJid, SessionManager, type MediaDownloader, type SocketLike } from "../src/sessions";
+import { fileContent, GROUP_QUEUE_MAX, MAX_LINKED_RETRIES, recipientJid, MAX_UNLINKED_RETRIES, mediaRef, messageText, openMediaRef, phoneFromJid, SessionManager, type MediaDownloader, type SocketLike } from "../src/sessions";
 import { workerServer } from "../src/server";
 import type { WorkerStore } from "../src/store";
 
@@ -21,7 +21,7 @@ async function until(check: () => boolean, ms = 3000) {
 
 function memoryStore() {
   const kv = new Map<string, string>();
-  const calls = { states: [] as unknown[][], inbound: [] as unknown[][], receipts: [] as unknown[][], media: [] as unknown[][], cleared: 0 };
+  const calls = { states: [] as unknown[][], inbound: [] as unknown[][], receipts: [] as unknown[][], media: [] as unknown[][], groups: [] as unknown[][], cleared: 0 };
   const store: WorkerStore = {
     read: async (ch, keys) => Object.fromEntries(keys.filter((k) => kv.has(`${ch}:${k}`)).map((k) => [k, kv.get(`${ch}:${k}`)!])),
     write: async (ch, values) => {
@@ -36,6 +36,7 @@ function memoryStore() {
     inbound: async (...a) => void calls.inbound.push(a),
     receipt: async (...a) => void calls.receipts.push(a),
     inboundMedia: async (...a) => void calls.media.push(a),
+    groupInbound: async (...a) => void calls.groups.push(a),
   };
   return { store, kv, calls };
 }
@@ -75,7 +76,9 @@ describe("WhatsApp (QR) sessions", () => {
       type: "notify",
       messages: [
         { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: false, id: "IN1" }, pushName: "Priya", message: { conversation: "Hi, I filled the form" } },
-        { key: { remoteJid: "120363@g.us", fromMe: false, id: "G1" }, message: { conversation: "group chatter" } },
+        { key: { remoteJid: "120363@g.us", fromMe: false, id: "G1", participant: "919822233344@s.whatsapp.net" }, pushName: "Ravi", message: { conversation: "group chatter" } },
+        { key: { remoteJid: "120363@g.us", fromMe: false, id: "G2", participant: "1234567@lid" }, message: { conversation: "someone hidden" } },
+        { key: { remoteJid: "status@broadcast", fromMe: false, id: "S1" }, message: { conversation: "a status" } },
         { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: true, id: "OWN" }, message: { conversation: "sent from phone" } },
         { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: false, id: "IN2" }, message: { imageMessage: { caption: "my report" } } },
       ],
@@ -84,6 +87,11 @@ describe("WhatsApp (QR) sessions", () => {
     expect(calls.inbound).toEqual([
       [CH, "+919811122233", "Priya", "Hi, I filled the form", "IN1"],
       [CH, "+919811122233", null, "my report", "IN2"],
+    ]);
+    // Group messages go to the app with the sender (their number when WhatsApp shares it); status updates don't.
+    expect(calls.groups).toEqual([
+      [CH, "120363@g.us", "+919822233344", "Ravi", "group chatter", "G1"],
+      [CH, "120363@g.us", null, null, "someone hidden", "G2"],
     ]);
 
     expect(await m.send(CH, "+91 98111 22233", "Thank you for your enquiry")).toBe("MSG-919811122233");
@@ -323,6 +331,84 @@ describe("worker HTTP API", () => {
       expect([bad.status, await bad.json()]).toEqual([409, { error: "Couldn't read the file x.pdf." }]);
       expect(await (await call("POST", `/sessions/${CH}/logout`, {})).json()).toEqual({ ok: true });
       expect(await (await call("GET", `/sessions/${CH}`)).json()).toMatchObject({ status: "disconnected" });
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("WhatsApp groups", () => {
+  it("lists the number's groups, sends to a group one at a time with a pause, and caps the queue", async () => {
+    const { store } = memoryStore();
+    const gaps: boolean[] = [];
+    let sock!: ReturnType<typeof fakeSocket> & { groupFetchAllParticipating: () => Promise<unknown> };
+    const m = new SessionManager(
+      store,
+      () => {
+        const s = fakeSocket() as typeof sock;
+        s.user = { id: "919000000003@s.whatsapp.net" };
+        s.groupFetchAllParticipating = async () => ({
+          "120363000000000002@g.us": { id: "120363000000000002@g.us", subject: "Zumba batch", participants: [{}, {}, {}] },
+          "919000000003-1600000000@g.us": { id: "919000000003-1600000000@g.us", subject: "Alumni", size: 42 },
+          "status@broadcast": { id: "status@broadcast", subject: "x" },
+        });
+        sock = s;
+        setTimeout(() => s.emit("connection.update", { connection: "open" }), 5);
+        return s as unknown as SocketLike;
+      },
+      () => {},
+      () => 1,
+      (media) => (gaps.push(media), 40),
+    );
+    await expect(m.groups(CH)).rejects.toThrow("isn't linked");
+    await m.start(CH);
+    expect(await m.groups(CH)).toEqual([
+      { jid: "919000000003-1600000000@g.us", name: "Alumni", size: 42 },
+      { jid: "120363000000000002@g.us", name: "Zumba batch", size: 3 },
+    ]);
+
+    // Phones go to users; group ids as they are; anything else is refused.
+    expect(recipientJid("+91 98111 22233")).toBe("919811122233@s.whatsapp.net");
+    expect(recipientJid("120363000000000002@g.us")).toBe("120363000000000002@g.us");
+    expect(() => recipientJid("abc@g.us")).toThrow("country code");
+
+    const started = Date.now();
+    const times: number[] = [];
+    sock.sendMessage.mockImplementation(async (jid: string) => (times.push(Date.now() - started), { key: { id: `MSG-${times.length}`, remoteJid: jid, fromMe: true } }));
+    const ids = await Promise.all([m.send(CH, "120363000000000002@g.us", "Class at 6"), m.send(CH, "120363000000000002@g.us", "Bring water")]);
+    expect(ids).toEqual(["MSG-1", "MSG-2"]);
+    expect(sock.sendMessage.mock.calls.map((c) => c[0])).toEqual(["120363000000000002@g.us", "120363000000000002@g.us"]);
+    // The second waited for the pause after the first.
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(35);
+    expect(gaps.every((g) => g === false)).toBe(true);
+    // A direct message to a person isn't held up.
+    expect(await m.send(CH, "+919811122233", "Hi")).toBe("MSG-3");
+
+    // Too many group messages waiting at once: the rest are refused straight away.
+    const burst = Array.from({ length: GROUP_QUEUE_MAX + 2 }, (_, i) => m.send(CH, "120363000000000002@g.us", `n${i}`).then(() => "ok", (e: Error) => e.message));
+    const out = await Promise.all(burst);
+    expect(out.filter((x) => x === "ok")).toHaveLength(GROUP_QUEUE_MAX);
+    expect(out.filter((x) => x !== "ok")).toEqual(["Too many group messages at once from this number. Try again in a minute.", "Too many group messages at once from this number. Try again in a minute."]);
+  });
+
+  it("GET /sessions/:id/groups", async () => {
+    const { store } = memoryStore();
+    const m = new SessionManager(store, () => {
+      const s = fakeSocket() as ReturnType<typeof fakeSocket> & { groupFetchAllParticipating: () => Promise<unknown> };
+      s.user = { id: "919000000004@s.whatsapp.net" };
+      s.groupFetchAllParticipating = async () => ({ "120363000000000009@g.us": { id: "120363000000000009@g.us", subject: "Team", size: 5 } });
+      setTimeout(() => s.emit("connection.update", { connection: "open" }), 5);
+      return s as unknown as SocketLike;
+    }, () => {});
+    const secret = "g".repeat(32);
+    const server = workerServer(m, store, secret).listen(0);
+    const port = (server.address() as { port: number }).port;
+    const call = (method: string, path: string, auth = secret) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${auth}` } });
+    try {
+      expect((await call("GET", `/sessions/${CH}/groups`, "wrong")).status).toBe(401);
+      expect((await call("GET", `/sessions/${CH}/groups`)).status).toBe(409);
+      await m.start(CH);
+      expect(await (await call("GET", `/sessions/${CH}/groups`)).json()).toEqual({ groups: [{ jid: "120363000000000009@g.us", name: "Team", size: 5 }] });
     } finally {
       server.close();
     }

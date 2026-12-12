@@ -161,6 +161,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "portal_login" },
   { type: "review_rated", minRating: 1, maxRating: 3 },
   { type: "review_link_clicked" },
+  { type: "whatsapp_group_message" },
   { type: "order_paid", productIds: ["<product id>"] },
   { type: "webinar_registered", webinarIds: [] },
   { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },

@@ -248,6 +248,9 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       /** WhatsApp (QR): the number this thread sticks to. */
       whatsappQrChannelId: conversations.whatsappQrChannelId,
       contactOwnerId: contacts.ownerUserId,
+      /** A WhatsApp group contact (docs/CONVERSATIONS.md "WhatsApp groups"): its id, and the number in it (null when off). */
+      waGroupJid: contacts.waGroupJid,
+      waGroupChannelId: contacts.waGroupChannelId,
     })
     .from(conversations)
     .innerJoin(contacts, eq(contacts.id, conversations.contactId))
@@ -497,6 +500,12 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
     throw new UserFacingError(`Do not disturb is on for ${dndLabel(dnd)} for this contact. If they've asked to hear from you again, turn it off on their contact page.`);
   }
   if (d.channel === "email" && d.signature) d.body = withSignature(d.body, await getEmailSignature(tx));
+  // A WhatsApp group goes only from the number in it.
+  if (conv.waGroupJid && d.channel !== "note") {
+    if (d.channel !== "whatsapp_qr") throw new UserFacingError("WhatsApp groups are sent from your linked WhatsApp (QR) number. Pick WhatsApp (QR).");
+    if (!conv.waGroupChannelId) throw new UserFacingError("This group is turned off. Turn it on under Conversations → Channels → Groups.");
+    d.qrChannelId = conv.waGroupChannelId;
+  }
   const qrPick = d.channel === "whatsapp_qr" && d.qrChannelId ? d.qrChannelId : null;
   const cc = d.channel === "email" ? parseCopies(d.cc, "Cc") : [];
   const bcc = d.channel === "email" ? parseCopies(d.bcc, "Bcc").filter((a) => !cc.includes(a)) : [];
@@ -556,6 +565,8 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
     to = conv.email;
     if (cc.includes(to.toLowerCase()) || bcc.includes(to.toLowerCase())) throw new UserFacingError("The contact already gets this email. Take their address out of Cc / Bcc.");
     subject = d.subject?.trim() || "Message from us";
+  } else if (conv.waGroupJid) {
+    to = conv.waGroupJid;
   } else {
     if (!conv.phone || conv.phone.replace(/\D/g, "").length < 8) throw new UserFacingError("This contact has no phone number with a country code.");
     // The official API only allows free text within 24 hours of their last message; a linked (QR) WhatsApp has no such window.
@@ -714,12 +725,23 @@ type QrRoute = { channel_id: string | null; default_id: string | null; default_l
  */
 async function deliverWhatsAppQr(tx: UserTx, m: QueuedMessage, deps: { fetch?: typeof fetch }): Promise<"sent" | "failed"> {
   const status = (s: "sent" | "failed", providerId: string | null, error: string | null) => tx.execute(sql`select app.set_message_status(${m.messageId}, ${s}, ${providerId}, ${error})`);
-  const [r] = await tx.execute<QrRoute>(
-    sql`select * from app.whatsapp_qr_route(${m.messageId}::uuid, ${m.qr?.channelId || null}::uuid, ${m.qr?.userId || null}::uuid, ${m.qr?.ownerFirst ?? false})`,
-  );
+  // A WhatsApp group: only the number in the group can post there (no other number, no default).
+  const [group] = await tx.execute<{ jid: string; channel_id: string | null }>(sql`select * from app.wa_group_target(${m.messageId}::uuid)`);
+  if (group) {
+    if (!group.channel_id) {
+      await status("failed", null, "This WhatsApp group is turned off. Turn it on under Conversations → Channels → Groups.");
+      return "failed";
+    }
+    m = { ...m, to: group.jid };
+  }
+  const [r] = group
+    ? [null]
+    : await tx.execute<QrRoute>(
+        sql`select * from app.whatsapp_qr_route(${m.messageId}::uuid, ${m.qr?.channelId || null}::uuid, ${m.qr?.userId || null}::uuid, ${m.qr?.ownerFirst ?? false})`,
+      );
   // Nothing linked fits: the default still gets a try (its status may be out of date; the worker knows).
-  const first = r?.channel_id ?? r?.default_id ?? null;
-  const tries = [first, r?.default_linked && r.default_id !== first ? r.default_id : null].filter((id): id is string => !!id);
+  const first = group ? group.channel_id : (r?.channel_id ?? r?.default_id ?? null);
+  const tries = [first, !group && r?.default_linked && r.default_id !== first ? r.default_id : null].filter((id): id is string => !!id);
   if (!tries.length) {
     await status("failed", null, "No WhatsApp (QR) number is linked. Scan the QR code under Conversations → Channels.");
     return "failed";
@@ -836,7 +858,9 @@ export async function runScheduledMessages(
       await run((tx) => tx.execute(sql`select app.set_message_status(${m.id}, 'failed', null, ${error})`));
       out.failed += 1;
     };
-    const to = m.channel === "email" ? m.email : m.phone;
+    // A WhatsApp group contact has no phone: its group id (the number in the group is checked when it's sent).
+    const group = m.channel === "whatsapp_qr" && !m.phone ? (await run((tx) => tx.execute<{ jid: string }>(sql`select jid from app.wa_group_target(${m.id}::uuid)`)))[0]?.jid : null;
+    const to = m.channel === "email" ? m.email : (group ?? m.phone);
     if (!to || (m.channel !== "email" && to.replace(/\D/g, "").length < 8)) {
       await fail(m.channel === "email" ? "Not sent: the contact has no email address now." : "Not sent: the contact has no phone number with a country code now.");
       continue;

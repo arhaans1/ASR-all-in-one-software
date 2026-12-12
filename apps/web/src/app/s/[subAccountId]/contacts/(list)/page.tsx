@@ -327,7 +327,7 @@ export default async function ContactsPage({
               id: c.id,
               name: contactDisplayName(c),
               // Under the name: the first of company, email and phone that isn't already a column (no email twice).
-              subtitle: (!shownColumns.has("company") && c.companyName) || (!shownColumns.has("email") && c.email) || (!shownColumns.has("phone") && c.phone && formatPhone(c.phone)) || "",
+              subtitle: (c.waGroupJid && (c.waGroupChannelId ? "WhatsApp group" : "WhatsApp group (off)")) || (!shownColumns.has("company") && c.companyName) || (!shownColumns.has("email") && c.email) || (!shownColumns.has("phone") && c.phone && formatPhone(c.phone)) || "",
               email: c.email,
               phone: c.phone,
               tags: c.tags,

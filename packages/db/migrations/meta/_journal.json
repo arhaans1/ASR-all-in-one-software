@@ -3725,6 +3725,20 @@
       "when": 1797071011877,
       "tag": "0899_booking_next_step",
       "breakpoints": true
+    },
+    {
+      "idx": 532,
+      "version": "7",
+      "when": 1797071012877,
+      "tag": "0912_whatsapp_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 533,
+      "version": "7",
+      "when": 1797071013877,
+      "tag": "0913_whatsapp_groups_fns",
+      "breakpoints": true
     }
   ]
 }

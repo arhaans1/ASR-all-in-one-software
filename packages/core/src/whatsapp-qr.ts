@@ -48,7 +48,8 @@ export const workerClient = (f: Fetch = fetch, env?: Record<string, string | und
   start: (channelId: string) => worker<WorkerSession>("POST", `/sessions/${channelId}/start`, {}, f, env),
   status: (channelId: string) => worker<WorkerSession>("GET", `/sessions/${channelId}`, null, f, env),
   logout: (channelId: string) => worker<{ ok: true }>("POST", `/sessions/${channelId}/logout`, {}, f, env),
-  send: (channelId: string, to: string, text: string) => worker<{ id: string }>("POST", `/sessions/${channelId}/send`, { to, text }, f, env),
+  /** to: a phone with country code, or a group id (group messages wait their turn on the worker, so a longer timeout). */
+  send: (channelId: string, to: string, text: string) => worker<{ id: string }>("POST", `/sessions/${channelId}/send`, { to, text }, f, env, 60_000),
   /** Files by short-lived signed link; the worker downloads and sends each one (text = first file's caption). */
   sendFiles: async (channelId: string, to: string, text: string, files: { url: string; filename: string; contentType: string }[]) => {
     try {
@@ -59,7 +60,19 @@ export const workerClient = (f: Fetch = fetch, env?: Record<string, string | und
       throw error;
     }
   },
+  /** The groups the linked number is in (name and member count). */
+  groups: async (channelId: string) => {
+    try {
+      return await worker<{ groups: WorkerGroup[] }>("GET", `/sessions/${channelId}/groups`, null, f, env, 45_000);
+    } catch (error) {
+      // A worker from before groups answers "Not found".
+      if (error instanceof UserFacingError && error.message === "Not found") throw new UserFacingError("The WhatsApp worker needs an update before it can list groups (deploy/wa-worker/update.sh).");
+      throw error;
+    }
+  },
 });
+
+export type WorkerGroup = { jid: string; name: string; size: number };
 
 /** Downloads an incoming QR file through the worker (it alone can open the sealed media reference). */
 export async function workerMedia(channelId: string, media: { kind: string; raw: string }, maxBytes: number, f: Fetch = fetch, env?: Record<string, string | undefined>): Promise<Buffer | { tooBig: true } | { gone: true }> {
