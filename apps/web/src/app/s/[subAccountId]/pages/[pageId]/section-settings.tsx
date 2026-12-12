@@ -8,6 +8,7 @@ import { formatWatchDelay, parseWatchDelay, watchDelayInput } from "@asr/core/fu
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
+import { VideoLinkCheck } from "@/components/video/video-link-check";
 
 type Obj = Record<string, unknown>;
 
@@ -447,7 +448,8 @@ function SectionFields({
         <div>
           <Label>Video link</Label>
           <Input value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="https://youtu.be/…" />
-          <p className="mt-1 text-xs text-muted">YouTube (unlisted works and stays private to people with the page), Vimeo or Loom.</p>
+          <p className="mt-1 text-xs text-muted">YouTube (unlisted works and stays private to people with the page), Vimeo, Loom or Google Drive.</p>
+          <VideoLinkCheck url={section.videoUrl} />
         </div>
         <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
         {section.ctaLabel !== null ? (
@@ -467,7 +469,8 @@ function SectionFields({
         <div>
           <Label>Video link</Label>
           <Input value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="{{funnel.video_url}} or https://youtu.be/…" />
-          <p className="mt-1 text-xs text-muted">YouTube (unlisted), Vimeo or an .mp4 link. {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
+          <p className="mt-1 text-xs text-muted">YouTube (unlisted), Vimeo, Google Drive or an .mp4 link. {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
+          <VideoLinkCheck url={section.videoUrl} />
         </div>
         {bookDelay ? (
           <FunnelBookDelay delay={bookDelay} />

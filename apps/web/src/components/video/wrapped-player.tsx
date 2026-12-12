@@ -16,7 +16,8 @@ import { cn } from "@/components/ui/cn";
  * stays at `liveOffset()` seconds (evergreen webinars that should feel live). mode "locked" (paid VSL): play/pause only,
  * starting at `startAt`; no seek bar, no speed, jumps ahead are undone, and it pauses when the tab is hidden or the
  * window loses focus.
- * Other links (Vimeo, Loom, Bunny, Drive, mp4) fall back to their own players.
+ * Other links: video files and public Google Drive videos play in the browser's own player (a Drive file that won't
+ * stream switches to Drive's player); Vimeo, Loom and Bunny use their own players.
  */
 export type PlayerMode = "free" | "live" | "locked";
 
@@ -471,6 +472,8 @@ function FallbackPlayer({
   const embed = videoEmbed(url);
   const video = useRef<HTMLVideoElement>(null);
   const lastProgress = useRef(0);
+  // A Google Drive file that won't stream (not public, or Google's download limit): Drive's own player instead.
+  const [failed, setFailed] = useState(false);
   // Other providers' players can't tell us when they start; count the viewer as joined (and watching) on arrival.
   useEffect(() => {
     if (embed?.kind !== "video") {
@@ -494,11 +497,21 @@ function FallbackPlayer({
     };
   }, [mode, liveOffset]);
   if (!embed) return <div className={cn("flex aspect-video items-center justify-center bg-black text-sm text-white/60", className)}>Video not available</div>;
+  if (embed.kind === "video" && failed && embed.fallback)
+    return <iframe src={embed.fallback} title={title ?? "Video"} className={cn("aspect-video w-full bg-black", className)} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />;
   if (embed.kind === "video")
     return (
       <video
         ref={video}
         src={embed.src}
+        preload="metadata"
+        onError={() => {
+          if (!embed.fallback) return;
+          setFailed(true);
+          // Drive's player can't tell us when it plays: count the viewer as joined and watching, as for other embeds.
+          onStart?.();
+          onPlayingChange?.(true);
+        }}
         onPlay={() => {
           onStart?.();
           onPlayingChange?.(true);
