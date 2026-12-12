@@ -55,10 +55,12 @@ test("turn notifications on, send a test, remove the device", async ({ page, con
   expect(await db`select 1 from public.push_subscriptions where endpoint = ${fake.endpoint}`).toHaveLength(0);
 });
 
-test("the user menu links to Notifications", async ({ page }) => {
+test("My profile links to Notifications", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "PushMenu");
   await page.goto(`/s/${subAccountId}`);
   await page.getByRole("button", { name: /PushMenu Owner/ }).first().click();
-  await page.getByRole("menuitem", { name: "Notifications" }).click();
+  await page.getByRole("menuitem", { name: "My profile" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await page.getByRole("navigation", { name: "My profile" }).getByRole("link", { name: "Notifications" }).click();
   await expect(page).toHaveURL(/\/account\/notifications$/);
 });

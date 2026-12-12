@@ -152,7 +152,7 @@ When a visitor cancels or picks a new time through their link, it shows in your 
 
 There are two kinds of connection:
 
-- **Your own calendar** (account menu → **Your calendar**): each person connects their Google Calendar or Outlook once. It's used for every calendar they host, including round robin teams. Busy times there aren't offered to people booking you, and bookings you host are added, moved and removed there.
+- **Your own calendar** (your name at the bottom of the sidebar → **My profile** → **Calendar**): each person connects their Google Calendar or Outlook once. It's used for every calendar they host, including round robin teams. Busy times there aren't offered to people booking you, and bookings you host are added, moved and removed there.
   **Connect Google Calendar** there currently goes through Composio, the service also used for Zoom, so Google's approval screen names Composio. It works the same way: busy times, events and Meet links. If you later connect Google directly, that connection is used instead.
 - **A calendar's own connection** (calendar settings → **Sync with Google or Outlook**): click **Connect Google Calendar** or **Connect Outlook / Microsoft 365**. Busy times in that calendar block slots here, new bookings appear there, and cancelled bookings are removed. The card shows "Last synced ..." and a **Disconnect** button, or **Needs attention** if something went wrong.
 
@@ -162,8 +162,8 @@ If you see "Calendar sync isn't switched on yet", the sign-in apps haven't been 
 
 ## Google Meet and Zoom links
 
-- **Google Meet**: the link is made in the host's Google Calendar and added to the event, the confirmation page and messages (`{{meeting_link}}`). Every host must connect Google under **Your calendar** (or the calendar itself must be connected to Google). The settings page tells you who still needs to connect.
-- **Zoom**: each host clicks **Connect Zoom** under **Your calendar** (Zoom's approval screen names Composio, the service used to connect it). The meeting is made in the host's own Zoom account. The join link goes on the confirmation page, in messages and in the calendar event; only the host sees the start link (**Start Zoom** in the appointment details). Meetings over 40 minutes need a paid Zoom plan. Zoom meetings move and are deleted along with the booking.
+- **Google Meet**: the link is made in the host's Google Calendar and added to the event, the confirmation page and messages (`{{meeting_link}}`). Every host must connect Google under **My profile → Calendar** (or the calendar itself must be connected to Google). The settings page tells you who still needs to connect.
+- **Zoom**: each host clicks **Connect Zoom** under **My profile → Calendar** (Zoom's approval screen names Composio, the service used to connect it). The meeting is made in the host's own Zoom account. The join link goes on the confirmation page, in messages and in the calendar event; only the host sees the start link (**Start Zoom** in the appointment details). Meetings over 40 minutes need a paid Zoom plan. Zoom meetings move and are deleted along with the booking.
 
 ## Paid bookings
 
@@ -248,6 +248,6 @@ Booking hours, notice and the booking window don't apply here, and paused calend
 - **Visitors see "That time isn't available any more. Please pick another." or "Someone just booked that time."** Someone else took it a moment earlier.
 - **Visitors see "You've already booked this time."** On group calendars, the same person can't book two seats at one time.
 - **No times show on the booking page** ("No times are available right now"): check weekly hours, days off, minimum notice, **Bookable up to**, the host's connected calendar (busy times block slots) and, for collective calendars, that every member is free.
-- **No Meet or Zoom link**: the settings page names who still needs to connect Google or Zoom under **Your calendar**.
+- **No Meet or Zoom link**: the settings page names who still needs to connect Google or Zoom under **My profile → Calendar**.
 - **Reminders aren't going out**: turn on **Send by email** or WhatsApp in **Booking messages**, and make sure an email account or WhatsApp number is connected.
 - **Deleting a calendar** deletes its appointments too. Contacts stay.

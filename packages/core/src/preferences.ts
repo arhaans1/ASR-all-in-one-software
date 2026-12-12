@@ -15,6 +15,9 @@ export const preferencesPatch = z
     dashboard: dashboardLayout.optional(),
     /** Saved custom reports the person shows on their Dashboard, in order (docs/REPORTING.md "On your dashboard"). */
     dashboardReports: z.array(z.uuid()).max(DASHBOARD_REPORTS_MAX).optional(),
+    /** My profile: the person's phone and time zone (docs/ARCHITECTURE.md "My profile"); checked by `myProfileInput`. */
+    phone: z.string().max(24).optional(),
+    timeZone: z.string().max(64).optional(),
   })
   .strict();
 export type PreferencesPatch = z.infer<typeof preferencesPatch>;

@@ -56,7 +56,7 @@ describe("MCP settings tools", () => {
   });
 
   it("reads and sets the person's email signature", async () => {
-    expect(await setup()("get_email_signature")({})).toEqual({ signature: "Asha\nSmile Dental", url: "https://crm.example.test/account/signature" });
+    expect(await setup()("get_email_signature")({})).toEqual({ signature: "Asha\nSmile Dental", url: "https://crm.example.test/account/email" });
     expect(await setup()("set_email_signature")({ signature: "" })).toEqual({ signature: null });
     expect(calls).toEqual([["sig", ""]]);
   });

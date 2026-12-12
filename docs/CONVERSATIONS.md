@@ -112,7 +112,7 @@ the message.
 
 ## Email signature
 
-- Each person writes their own signature under **Your account → Email signature** (`/account/signature`): plain
+- Each person writes their own signature under **My profile → Email** (`/account/email`; the old `/account/signature` redirects there): plain
   text, up to 1000 characters, one for every client account they work in. Empty removes it.
 - In the composer, an email shows **Add my signature** (ticked); the signature goes under the message after a blank
   line when it's sent or scheduled, so the thread shows exactly what the contact got. Untick it for a quick reply.

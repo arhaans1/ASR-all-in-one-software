@@ -105,6 +105,7 @@ export function SubmitButton({
   size = "md",
   small = false,
   confirm,
+  disabled = false,
   "aria-label": ariaLabel,
 }: {
   children: ReactNode;
@@ -115,6 +116,8 @@ export function SubmitButton({
   small?: boolean;
   /** Asks this first (for something hard to undo); declining doesn't submit. */
   confirm?: string;
+  /** Can't be used right now (the form still shows). */
+  disabled?: boolean;
   /** For a button whose text alone doesn't say what it acts on (e.g. one "Remove" per row). */
   "aria-label"?: string;
 }) {
@@ -122,7 +125,7 @@ export function SubmitButton({
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || disabled}
       aria-label={ariaLabel}
       onClick={confirm ? (e) => void (window.confirm(confirm) || e.preventDefault()) : undefined}
       className={buttonClass(variant, small ? "sm" : size, className)}

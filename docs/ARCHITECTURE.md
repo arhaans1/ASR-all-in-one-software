@@ -138,8 +138,23 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   means no sign-in email, and Supabase shows the error to the person. Turning the hook off goes back to
   Supabase's own emails.
 
+### My profile
+- Everything that belongs to the person rather than to a business is one page, `/account` (`apps/web/src/app/account/`),
+  opened from **My profile** in the user menu at the bottom of the sidebar. Its layout draws the app frame once with a
+  section list (left on a computer, a sideways row on a phone): **Profile** (`/account`: name in `profiles.full_name`,
+  phone and time zone in the person's `user_preferences.prefs`; `packages/core/src/my-profile.ts`), **Email**
+  (`/account/email`: the email signature, and the email channels connected in the accounts whose Conversations they
+  can open, read under RLS, each linking to that account's Conversations → Channels), **Calendar**, **Notifications**,
+  **Sign-in & security** (password, two-step sign-in, "Sign out other devices" with Supabase's `signOut({ scope:
+  "others" })`; refused while viewing as someone else) and **Connected AI apps**.
+- The user menu itself is short: name and email, My profile, All workspaces / All accounts, Super admin, Help (the
+  current workspace's help, else their agency's or first account's), Install app, Theme, Sign out.
+- Business-wide setup (sending domains, mailboxes, WhatsApp, payments, team) stays in each account's Settings.
+- People who work for one agency see its white-label name and colours here too (`homeAgency()`,
+  `apps/web/src/lib/app-brand.ts`). The old `/account/signature` redirects to `/account/email`.
+
 ### Two-step sign-in
-- Opt-in per person: menu → **Two-step sign-in** (`/account/security`) adds an authenticator app
+- Opt-in per person: **My profile → Sign-in & security** (`/account/security`) adds an authenticator app
   (Supabase Auth MFA, TOTP: QR code or key, then a first code). Several devices can be added.
   Supabase keeps the secret; we never see or store it. Nothing changes for people who don't add one.
 - Every page, server action and API route that shows or changes account data checks it through `requireRealUser()`

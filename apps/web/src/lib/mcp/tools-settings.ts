@@ -32,7 +32,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
     "get_email_signature",
     "The connected person's email signature, added under the emails they send from the inbox (empty when none).",
     {},
-    async () => ({ signature: await ctx.as((tx) => getEmailSignature(tx)), url: `${ctx.origin}/account/signature` }),
+    async () => ({ signature: await ctx.as((tx) => getEmailSignature(tx)), url: `${ctx.origin}/account/email` }),
     { readOnly: true },
   );
 

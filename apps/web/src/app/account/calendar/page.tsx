@@ -1,14 +1,14 @@
 import { getMyCalendarConnections, getMyZoomConnection, oauthApp, SYNC_PROVIDERS, zoomConfigured, type SyncProvider } from "@asr/core";
 import { CalendarClock, CheckCircle2, Link2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { AppShell } from "@/components/shell/app-shell";
 import { CALENDAR_LOGOS, ZoomLogo } from "@/components/brand-logos";
 import { ConnectButton } from "@/components/connect-button";
-import { Badge, Card, CardBody, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody } from "@/components/ui";
 import { asUser, requireUser } from "@/lib/session";
+import { SectionHeader } from "../section-header";
 import { disconnectMyCalendarAction, disconnectMyComposioGoogleAction, disconnectMyZoomAction } from "./actions";
 
-export const metadata = { title: "Your calendar" };
+export const metadata = { title: "Calendar" };
 
 const ZOOM_NOTICES: Record<string, string> = {
   connected: "Zoom connected. Calendars you host that are set to Zoom now get a Zoom link for every booking.",
@@ -46,9 +46,9 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
   const ZoomNoticeTone = zoomNotice === "setup" || zoomNotice === "error" || zoomNotice === "failed" ? "alert" : "status";
   const gcalTone = gcal === "setup" || gcal === "error" || gcal === "failed" ? "alert" : "status";
   return (
-    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Your account" }}>
-      <PageHeader title="Your calendar" description="Connect your own calendar once. It's used for every booking calendar you host, including round-robin teams." />
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <>
+      <SectionHeader title="Calendar" description="Connect your own calendar once. It's used for every booking calendar you host, including round-robin teams." />
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-6">
           <Card data-testid="calendar-card">
             <IntegrationHeader
@@ -189,7 +189,7 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
           </CardBody>
         </Card>
       </div>
-    </AppShell>
+    </>
   );
 }
 
