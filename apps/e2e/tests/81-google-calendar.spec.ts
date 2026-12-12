@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { GOOGLE_ACCOUNT, MOCK_URL } from "../servers/env";
-import { db, newWorkspace, openBooking, sentTo, tick, unique } from "./helpers";
+import { db, newWorkspace, nextDay, openBooking, sentTo, tick, unique } from "./helpers";
 
 type GEvent = { id: string; status: string; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
 const google = async (body?: unknown) =>
@@ -60,8 +60,7 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
   const email = `${unique("kavya")}@gmail.com`;
   const secondDay = async () => {
     await openBooking(visitor, calendarId);
-    await visitor.locator("button[aria-pressed]").nth(1).click();
-    await expect(visitor.locator("button[aria-pressed]").nth(1)).toHaveAttribute("aria-pressed", "true");
+    await nextDay(visitor);
   };
   await secondDay();
   await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).first().click();

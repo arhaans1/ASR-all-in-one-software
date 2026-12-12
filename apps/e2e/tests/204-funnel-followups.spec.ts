@@ -174,28 +174,24 @@ test("MCP: Paid VSL follow-ups: gateway warning and themed checkout, +91 pop-up,
   expect(checkoutLink).toMatchObject({ kind: "checkout" });
   expect(new URL(checkoutLink.url).pathname).toBe(`/pay/${productId}`);
 
-  // The booking page: the day strip scrolls inside the card with arrows; the last day can be reached and picked.
+  // The booking page: the month calendar inside the card; the last open day can be reached (next months) and picked.
   const reachLastDay = async (p: Page) => {
-    const strip = p.getByRole("group", { name: "Days" });
-    const days = strip.getByRole("button", { name: DAY });
+    const grid = p.getByRole("group", { name: "Days" });
+    const days = grid.getByRole("button", { name: DAY });
     await expect(days.first()).toBeVisible();
-    const later = p.getByRole("button", { name: "Later days" });
-    await expect(later).toBeVisible();
-    await expect(p.getByRole("button", { name: "Earlier days" })).toBeDisabled();
-    for (let i = 0; i < 20 && (await later.isEnabled()); i++) {
-      await later.click();
-      await p.waitForTimeout(350);
-    }
-    await expect(later).toBeDisabled();
-    const s = (await strip.boundingBox())!;
+    await expect(p.getByRole("button", { name: "Previous month" })).toBeDisabled();
+    const next = p.getByRole("button", { name: "Next month" });
+    for (let i = 0; i < 24 && (await next.isEnabled()); i++) await next.click();
+    await expect(next).toBeDisabled();
+    const g = (await grid.boundingBox())!;
     const last = (await days.last().boundingBox())!;
-    expect(last.x).toBeGreaterThanOrEqual(s.x - 1);
-    expect(last.x + last.width).toBeLessThanOrEqual(s.x + s.width + 1);
+    expect(last.x).toBeGreaterThanOrEqual(g.x - 1);
+    expect(last.x + last.width).toBeLessThanOrEqual(g.x + g.width + 1);
     const card = (await p.locator(".page-card").first().boundingBox())!;
-    expect(s.x + s.width).toBeLessThanOrEqual(card.x + card.width + 1);
+    expect(g.x + g.width).toBeLessThanOrEqual(card.x + card.width + 1);
     await days.last().click();
     await expect(days.last()).toHaveAttribute("aria-pressed", "true");
-    await p.getByRole("button", { name: "Earlier days" }).click();
+    await expect(p.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).first()).toBeVisible();
   };
   await visitor.goto(bookPath);
   await reachLastDay(visitor);

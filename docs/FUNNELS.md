@@ -730,6 +730,15 @@ Code: `setFunnelLook` / `getFunnelLook` in `packages/core/src/funnel-look.ts` (r
 page shared by two steps is changed once). The AI connector uses `set_funnel_look` (`primary_color`, `style`, `font`,
 `heading_font`, `body_font`; omitted fields are kept, null or "" clears a font; with no fields it only reads the look).
 
+**Matching from the start.** A new funnel's pages start in the account's brand: the brand kit's main colour (else the
+agency's) and its font, light (`brandPageTheme` in `packages/core/src/brand-kit.ts`, used by
+`instantiateFunnelTemplate`). A step added later (`addFunnelStep`, blank or starter layout) starts in the funnel's own
+look: its first section page's colour, style, fonts and theme tokens, else the brand. The template forms use Match page
+and the booking calendar reads the page, so a funnel built in the app or by the AI connector (`create_funnel_from_template`,
+`create_paid_vsl_funnel`, `add_funnel_step`) matches from the opt-in and its pop-up to the booking step and the thank-you
+page without a separate `set_funnel_look`. That is still the way to change the whole funnel at once (e.g. to match the
+client's own landing page).
+
 ### Funnel theme (tokens)
 
 To make the whole funnel match a design, such as the client's own HTML landing page, the look also takes **theme

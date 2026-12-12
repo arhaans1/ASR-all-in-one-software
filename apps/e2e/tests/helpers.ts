@@ -105,15 +105,30 @@ export async function openBooking(page: Page, calendarId: string) {
  */
 export async function pickSlot(page: Page, n: number) {
   const slots = page.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
-  const days = page.getByRole("button", { name: /^\w{3}, \d{1,2} \w{3}$/ });
   await expect(slots.first()).toBeVisible();
-  for (let i = 1; (await slots.count()) <= n; i++) {
-    await days.nth(i).click();
-    await expect(days.nth(i)).toHaveAttribute("aria-pressed", "true");
-  }
+  while ((await slots.count()) <= n) await nextDay(page);
   const label = (await slots.nth(n).textContent())!.trim();
   await slots.nth(n).click();
   return label;
+}
+
+/**
+ * The booking widget's month calendar: picks the open day after the one picked now, going to the next month when this
+ * month has no later open day. Returns the day's name ("Fri, 12 Dec").
+ */
+export async function nextDay(page: Page) {
+  const days = page.getByRole("group", { name: "Days" }).getByRole("button");
+  await expect(days.first()).toBeVisible();
+  const labels = await days.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  const pressed = await days.evaluateAll((els) => els.findIndex((e) => e.getAttribute("aria-pressed") === "true"));
+  if (pressed + 1 < labels.length) {
+    await days.nth(pressed + 1).click();
+    await expect(days.nth(pressed + 1)).toHaveAttribute("aria-pressed", "true");
+    return labels[pressed + 1]!;
+  }
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(days.first()).toHaveAttribute("aria-pressed", "true");
+  return (await days.first().getAttribute("aria-label"))!;
 }
 
 /** The student asks for a sign-in link on the portal and opens it from the (mock) email. */
