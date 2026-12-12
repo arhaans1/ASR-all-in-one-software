@@ -72,7 +72,7 @@ export function seesClientSide(a: { level: string; agencyMember: boolean; subAcc
 /**
  * Project boards are the agency team's work: creating, launching, editing, notes, status and funnel type are refused
  * for the client side (seesClientSide), whatever their role. The database refuses the same writes
- * (app.project_team_side, migration 0914); this gives the clear message first. The client ticks their own steps with
+ * (app.project_team_side, migration 0915); this gives the clear message first. The client ticks their own steps with
  * setClientTaskDone.
  */
 export function assertTeamSide(a: Parameters<typeof seesClientSide>[0]): void {

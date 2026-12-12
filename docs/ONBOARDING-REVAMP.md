@@ -79,7 +79,7 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
   modules (owners and admins included); only the agency's team (agency-wide members) and platform staff are the team.
   The agency's own (internal) account has no client. While locked, the client's Dashboard updates cover
   onboarding only, and MCP `get_project` / `list_projects` return just the name (and onboarding steps) for them.
-- Changing a project is the team's only, in three places: the database (`app.project_team_side`, migration 0914: the
+- Changing a project is the team's only, in three places: the database (`app.project_team_side`, migration 0915: the
   write policies on projects, phases and tasks, team notes for reading too, and `app.set_funnel_type`), the server
   actions (`assertTeamSide` in the Project overview's and the intake Responses' actions) and the MCP tools
   (`launch_project`, `create_project`, `update_project`, `delete_project`, `set_project_status`, `edit_project_board`,

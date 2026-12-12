@@ -2199,7 +2199,7 @@ describe("projects", () => {
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.set_client_task(${clientTask!.id}, true)`)))).toBe("42501");
   });
 
-  it("the client's own admin holds Projects but is the client side: reads the board, can't change it or read the notes (0914)", async () => {
+  it("the client's own admin holds Projects but is the client side: reads the board, can't change it or read the notes (0915)", async () => {
     const { projects, projectNotes, projectPhases, projectTasks } = await import("../src/schema");
     const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
     const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Team side" }).returning());
