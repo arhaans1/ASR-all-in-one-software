@@ -62,11 +62,12 @@ On that date these hours replace the weekly hours. Up to 4 ranges per date and 2
 ### Details
 
 - **Description on the booking page** (optional, up to 1,000 characters).
+- **Host on the booking page** (optional): the name and photo of the person they'll meet (paste an https:// photo link or click **Library**). It shows as "Your host" beside the description.
 - **Location**: an address, phone number or a fixed video link.
 - **Video meeting**: **No automatic meeting link**, **Google Meet link for every booking** or **Zoom link for every booking** (see "Google Meet and Zoom links" below).
 - **Payment**: **Free: no payment**, or pick an active one-time product from Payments to charge for bookings (see "Paid bookings").
 - **Message after booking** (optional): shown on the confirmation, for example "Please arrive 10 minutes early."
-- **Page after booking** (optional): a full https:// link, such as your own thank-you page. Free bookings from the calendar's booking link go straight there instead of seeing the confirmation. Paid bookings ignore it (they go to the payment page, then the product's own page after paying). On a funnel page you don't need it: the booking goes on to the funnel's next step (see below).
+- **Page after booking** (optional): a full https:// link, such as your own thank-you page. Free bookings from the calendar's booking link go straight there instead of seeing the confirmation. Paid bookings from the booking link ignore it (they go to the payment page, then their booking's page). On a funnel page you don't need it: the booking goes on to the funnel's next step (see below).
 - **Tag contacts who book**: comma-separated tags added to everyone who books (up to 20).
 - **Don't allow online booking for contacts tagged**: for example "disqualified". Use the tag your forms add to leads who are not a fit. These contacts see "We can't take this booking online. Please contact us directly."
 
@@ -129,7 +130,7 @@ The **Share** card on the settings page has:
 - The booking page shows the account's logo (**Settings** › **Logo**) and business name at the top. Without a logo it shows the name's first letter in the brand kit's first colour.
 - You can also add a **Booking calendar** section to one of your pages (see [Funnels and websites](/help/funnels-and-websites)).
 
-Visitors pick a day on the month calendar and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. On a computer the meeting's details sit on the left, beside the month and the day's times; on a phone it's one column with large buttons, and **Confirm booking** stays at the bottom of the screen. They see "You're booked!" with the date and time, the meeting link, **Add to calendar** (Google, Outlook or an Apple Calendar file) and a link to change the booking. Inside a funnel, the booking calendar takes the funnel's look (colours, fonts, buttons and corners). If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
+Visitors pick a day on the month calendar and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. Their time zone is picked up from their device; they can click it to search for another (a city or "GMT+5:30"). On a computer your logo, the host and the meeting's details sit on the left, beside the month and the day's times; on a phone it's one column with large buttons, and **Confirm booking** stays at the bottom of the screen. They see "You're booked!" with the date and time, the meeting link, **Add to calendar** (Google, Outlook or an Apple Calendar file) and a link to change the booking. Inside a funnel, the booking calendar takes the funnel's look (colours, fonts, buttons and corners). If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
 
 ### Booking calendar inside a funnel
 
@@ -138,7 +139,8 @@ When the booking calendar is on a funnel's page, people who book go straight to 
 - The same calendar's own booking link still shows "You're booked!" (or its **Page after booking**, if set).
 - If there's no published step after the booking page, people see "You're booked!" as usual.
 - On your own domain, people stay on it.
-- Paid bookings go to the payment page first, as always. The confirmation email or WhatsApp has the booked time and the link to change it.
+- Paid bookings go to the payment page first, then to the funnel's next step once paid.
+- The next step shows the booked time at the top ("Your booking", with the date and time in their own time zone) and **Add to calendar** buttons (Google, Outlook, Apple). The same happens on your **Page after booking** if it's one of your pages. The confirmation email or WhatsApp has the link to change the booking.
 
 ## Booking messages and the manage link
 

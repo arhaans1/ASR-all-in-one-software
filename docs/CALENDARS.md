@@ -112,9 +112,15 @@ weekday's usual hours, which you then change. Untick **Open** to close the whole
 The public booking page (`/book/<calendar id>`, its `?embed=1` frame, and the booking section of a funnel page) is one
 widget (`components/booking/booking-widget.tsx`) laid out with container queries, so it fits whatever it is put in:
 
-- **Computer:** the meeting's details on the left (the business's logo and name on the standalone page, the meeting's
-  name, length, price, group size, place, the visitor's time zone and the description), the month calendar in the
-  middle and the chosen day's times on the right. With less room the times go under the month.
+- **Computer:** the meeting's details on the left (the business's logo on the standalone page, or its name when there's
+  no logo; the host's photo and name; the meeting's name, length, price, group size, place, the visitor's time zone and
+  the description), the month calendar in the middle and the chosen day's times on the right. With less room the times
+  go under the month. The standalone page's card sits in the middle of the screen.
+- **Host:** Calendar → Settings → Details → **Host on the booking page**: a name and a photo (an https link or one from
+  the Library), shown as "Your host" (`calendars.host_name`, `host_photo_url`, https only, migrations 0914/0915;
+  `host_name` / `host_photo_url` on the MCP calendar tools).
+- **Time zone:** detected from the visitor's browser and shown with its GMT offset; clicking it opens a searchable list
+  (city, region or "GMT+5:30"). The month, times and confirmation follow the chosen zone.
 - **Phone:** one column, days as 40–44 px circles and times as 44 px buttons; picking a day brings its times into view,
   and the Confirm button stays at the bottom of the screen while the questions scroll.
 - **Steps:** Date & time › Your details › Confirmed (on a funnel page, the funnel's next step instead: "Booking
@@ -122,8 +128,8 @@ widget (`components/booking/booking-widget.tsx`) laid out with container queries
   open times can be picked (each named like "Fri, 12 Dec" for screen readers), and times are in the visitor's own time
   zone (days are grouped by the visitor's date).
 - **Confirmed:** "You're booked!" with the date, time range and place, the Meet or Zoom button, Add to calendar
-  (Google, Outlook and an `.ics` file for Apple Calendar and others, with the meeting link) and the reschedule /
-  cancel link.
+  (Google, Outlook and an `.ics` file for Apple Calendar and others, with the meeting link; the file names no product,
+  `PRODID:-//Calendar//Booking//EN`, for white-label pages) and the reschedule / cancel link.
 - **Look:** in a funnel it takes the page's theme (docs/FUNNELS.md "Funnel theme": the brand colour, button gradient,
   text and corners, the card's surface, lines, muted text, dark inputs on dark pages). The standalone page is a clean
   white card in the business's brand colour. Moving a booking (the visitor's manage link) shows only the month and times.
@@ -131,7 +137,8 @@ widget (`components/booking/booking-widget.tsx`) laid out with container queries
 ## Booking page brand
 
 The booking page header shows the client account's logo (`tax_profiles.logo_url`, the Settings → Logo used on emails;
-only an `https://` address) and its business name. Without a logo it shows the name's first letter on a tile in the
+only an `https://` address; the logo already carries the name, so the name isn't repeated beside it, it's the image's
+alt text). Without a logo it shows the business name (wrapping, never cut off) and the name's first letter on a tile in the
 brand kit's first colour (`brand_kits.colors[1]`, only a `#rrggbb` value), falling back to the agency's colour.
 `app.get_public_calendar` returns both in `branding` (`logoUrl`, `primaryColor`) instead of the agency's own logo
 (migration 0896).
@@ -165,9 +172,17 @@ connector: reorder or add steps and the booking follows; publish the thank-you p
   booking link (`/book/<id>`, its embed) is unchanged: the page after booking if set, otherwise Confirmed.
 - No next step (the booking page is the last step, or the pages after it aren't published): Confirmed, as before.
 - On the client's own domain the visitor stays on it (`/<slug>`, `/pay/…`; `linkOnClientDomain`).
-- Paid bookings go to the payment page as before; moving a booking (the manage link) never redirects.
-- The booking's details aren't passed to the next page; the confirmation email or WhatsApp has the time and the
-  reschedule / cancel link.
+- Paid bookings go to the payment page, then **to the funnel's next step once paid** (with `?asr_ty=` for the Purchase
+  event). The booking API keeps the next step on the booking (`appointments.after_url`, only a link on the site they
+  booked on, checked against the booking's origin by `app.appointment_set_after_url`), and `/pay/return` reads it with
+  `app.appointment_after` (both `app_service`, migration 0915). Without one: the booking's manage page, as before.
+  Moving a booking (the manage link) never redirects.
+- **The booked time on the next page:** the link gets `?asr_booked=<start>-<end>` (Unix seconds) and `asr_bkn=<meeting
+  name>` (`withBookedTime`, `packages/core/src/booked-time.ts`), free or paid, and also for the calendar's own **Page
+  after booking**. Every published section page shows it at the top (`BookedTimeCard`, read in the browser so cached
+  pages show it too): "Your booking", the meeting name, the date and time in the visitor's time zone, and Add to
+  calendar (Google, Outlook, Apple .ics). Only the times are read from the link; the name is plain text, up to 100
+  characters. The confirmation email or WhatsApp still has the reschedule / cancel link.
 - How: `getPublishedPage` asks `app.published_page_values` (anon) for the steps after the page's step (published pages'
   addresses and checkout / link steps' links, migration 0899) only when the page has a booking section, works out the
   link with `firstNextStep` (`packages/core/src/funnel-next-step.ts`) and returns it as `afterBooking`; the page's

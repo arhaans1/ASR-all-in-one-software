@@ -1,13 +1,15 @@
 "use client";
 
 import { availableSlots, collectiveAvailableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
+import { addToCalendarLinks, withBookedTime } from "@asr/core/booked-time";
 import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
-import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Globe, Loader2, MapPin, Users, Video } from "lucide-react";
+import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Loader2, MapPin, Users, Video } from "lucide-react";
 import { useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { PhoneInput } from "../forms/phone-input";
 import { cn } from "../ui/cn";
+import { TimeZonePicker, zoneLabel } from "./time-zone-picker";
 import { useViewerTimeZone } from "./viewer-time-zone";
 import type { BookingQuestion } from "@asr/db";
 
@@ -35,6 +37,9 @@ export type BookingCalendarData = AvailabilitySettings & {
   bookingQuestions?: BookingQuestion[];
   /** Paid bookings: the price shown ("₹500"); the visitor pays on the provider's page before it's confirmed. */
   price?: string | null;
+  /** The person shown on the booking page: name and https photo. */
+  hostName?: string | null;
+  hostPhotoUrl?: string | null;
 };
 
 /**
@@ -51,30 +56,8 @@ const endOf = (cal: BookingCalendarData, start: Date) => new Date(start.getTime(
 
 /** Add to calendar links (Google, Outlook) and an .ics file (Apple Calendar and the rest). */
 function calendarLinks(cal: BookingCalendarData, start: Date, meetingUrl: string | null) {
-  const end = endOf(cal, start);
-  const where = meetingUrl ?? cal.location ?? "";
   const details = [cal.description ?? "", meetingUrl ? `Join: ${meetingUrl}` : ""].filter(Boolean).join("\n\n");
-  const f = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const google = `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: cal.name, dates: `${f(start)}/${f(end)}`, details, location: where })}`;
-  const outlook = `https://outlook.live.com/calendar/0/action/compose?${new URLSearchParams({ path: "/calendar/action/compose", rru: "addevent", subject: cal.name, startdt: start.toISOString(), enddt: end.toISOString(), body: details, location: where })}`;
-  const esc = (v: string) => v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
-  const ics = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//ASR//Booking//EN",
-    "BEGIN:VEVENT",
-    `UID:${cal.id}-${f(start)}@booking`,
-    `DTSTAMP:${f(new Date())}`,
-    `DTSTART:${f(start)}`,
-    `DTEND:${f(end)}`,
-    `SUMMARY:${esc(cal.name)}`,
-    ...(details ? [`DESCRIPTION:${esc(details)}`] : []),
-    ...(where ? [`LOCATION:${esc(where)}`] : []),
-    ...(meetingUrl ? [`URL:${meetingUrl}`] : []),
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ].join("\r\n");
-  return { google, outlook, ics: `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}` };
+  return addToCalendarLinks({ id: cal.id, name: cal.name, start, end: endOf(cal, start), details, location: meetingUrl ?? cal.location ?? "", url: meetingUrl });
 }
 
 /**
@@ -176,7 +159,10 @@ export function BookingWidget({
   /** On a dark page: translucent inputs instead of white ones. */
   dark?: boolean;
 }) {
-  const viewerTz = useViewerTimeZone(calendar.timezone);
+  const detectedTz = useViewerTimeZone(calendar.timezone);
+  // The visitor can pick another time zone (searchable); times, the month and the confirmation follow it.
+  const [chosenTz, setChosenTz] = useState<string | null>(null);
+  const viewerTz = chosenTz ?? detectedTz;
   // Open times grouped by the visitor's own date, so the month shows the days as they live them.
   const byDay = useMemo(() => {
     const toBusy = (list: [string, string][]) => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
@@ -211,7 +197,8 @@ export function BookingWidget({
   const dayLongFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: viewerTz });
   const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: viewerTz });
   const fullFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: viewerTz });
-  const tzLabel = viewerTz.replace("_", " ");
+  const tzLabel = zoneLabel(viewerTz);
+  const tzPicker = <TimeZonePicker value={viewerTz} onChange={setChosenTz} />;
   const style = { "--bp": color, "--brand": color, "--bk-input": dark ? "color-mix(in srgb, currentColor 6%, transparent)" : "#ffffff", "--bk-solid": surface ?? (dark ? "#0b0b10" : "#ffffff") } as CSSProperties;
   const Title = titleAs;
   const range = (start: Date) => `${timeFmt.format(start)} – ${timeFmt.format(endOf(calendar, start))}`;
@@ -261,6 +248,8 @@ export function BookingWidget({
     if (preview || !slot) return;
     const fd = new FormData(e.currentTarget);
     const answers = Object.fromEntries((calendar.bookingQuestions ?? []).map((q) => [q.id, String(fd.get(`q_${q.id}`) ?? "")]));
+    // On a funnel page: its next step on this address. Paid bookings go there once paid (kept on the booking).
+    const nextStep = !reschedule && calendar.nextStepUrl && /^https?:\/\//.test(calendar.nextStepUrl) ? onThisAddress(calendar.nextStepUrl) : null;
     setBusy(true);
     setError(null);
     try {
@@ -268,7 +257,7 @@ export function BookingWidget({
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking }),
+        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
       // A paid calendar: never show "You're booked!" before they've paid.
@@ -282,10 +271,11 @@ export function BookingWidget({
         return;
       }
       // A funnel's next step (e.g. its thank-you page), else the calendar's own page after booking.
-      const after = reschedule ? null : calendar.nextStepUrl && /^https?:\/\//.test(calendar.nextStepUrl) ? onThisAddress(calendar.nextStepUrl) : calendar.redirectUrl?.startsWith("https://") ? calendar.redirectUrl : null;
+      const after = reschedule ? null : (nextStep ?? (calendar.redirectUrl?.startsWith("https://") ? calendar.redirectUrl : null));
       if (res.ok && after) {
         firePixelEvent(autoEventName("Schedule"), tracking.event_id);
-        goTo(after);
+        // The page after shows the booked time with Add to calendar links (docs/CALENDARS.md "Booking calendar in a funnel").
+        goTo(withBookedTime(after, { start: slot, end: endOf(calendar, slot), name: calendar.name }));
         return;
       }
       if (res.ok) {
@@ -307,14 +297,28 @@ export function BookingWidget({
       {host ? (
         <div className="mb-4 flex items-center gap-2.5">
           {host.logoUrl ? (
-            // The business's own logo (Settings › Logo); its name sits beside it.
-            <img src={host.logoUrl} alt="" className="h-9 w-auto max-w-36 object-contain" decoding="async" />
+            // The business's own logo (Settings › Logo) already shows its name: the name is left out beside it.
+            <img src={host.logoUrl} alt={host.name} className="h-10 w-auto max-w-44 object-contain" decoding="async" />
           ) : (
-            <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white" style={{ background: color }}>
-              {host.name.trim().charAt(0).toUpperCase() || "•"}
-            </span>
+            <>
+              <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white" style={{ background: color }}>
+                {host.name.trim().charAt(0).toUpperCase() || "•"}
+              </span>
+              <p className={cn("min-w-0 text-sm font-medium break-words", muted)}>{host.name}</p>
+            </>
           )}
-          <p className={cn("min-w-0 truncate text-sm font-medium", muted)}>{host.name}</p>
+        </div>
+      ) : null}
+      {calendar.hostName || calendar.hostPhotoUrl ? (
+        // The person they'll meet (calendar settings › Host on the booking page).
+        <div className="mb-4 flex items-center gap-3" data-bk="host">
+          {calendar.hostPhotoUrl ? <img src={calendar.hostPhotoUrl} alt="" className="size-14 shrink-0 rounded-full object-cover ring-2 ring-white shadow-sm" decoding="async" /> : null}
+          {calendar.hostName ? (
+            <div className="min-w-0">
+              <p className={cn("text-xs", muted)}>Your host</p>
+              <p className="text-[15px] font-semibold break-words">{calendar.hostName}</p>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <Title className="text-xl font-bold tracking-tight @2xl:text-2xl">{calendar.name}</Title>
@@ -323,7 +327,7 @@ export function BookingWidget({
         {calendar.price ? <li className="inline-flex items-center gap-2 font-semibold">{calendar.price}</li> : null}
         {(calendar.seatsPerSlot ?? 1) > 1 ? <li className="inline-flex items-center gap-2"><Users className="size-4 shrink-0" /> Group: up to {calendar.seatsPerSlot} people</li> : null}
         {calendar.location ? <li className="inline-flex min-w-0 items-start gap-2"><MapPin className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0 break-words">{calendar.location}</span></li> : null}
-        <li className="inline-flex items-center gap-2"><Globe className="size-4 shrink-0" /> {tzLabel} time</li>
+        <li className="flex min-w-0 items-center">{tzPicker}</li>
       </ul>
       {calendar.description ? <p className={cn("mt-4 text-[15px] leading-relaxed whitespace-pre-line", muted)}>{calendar.description}</p> : null}
       {slot ? (
@@ -500,8 +504,9 @@ export function BookingWidget({
       </div>
       <div ref={timesRef} className="min-w-0 scroll-mt-4">
         <p className="mb-2.5 text-sm font-semibold">
-          {dayLongFmt.format(times[0]!)} <span className={cn("font-normal", muted)}>({tzLabel})</span>
+          {dayLongFmt.format(times[0]!)}
         </p>
+        {info ? null : <div className={cn("-mt-1 mb-2 text-sm", muted)}>{tzPicker}</div>}
         <div className="grid grid-cols-3 gap-2 @sm:grid-cols-4 @xl:max-h-[21rem] @xl:grid-cols-1 @xl:overflow-y-auto @xl:pr-1">
           {times.map((t) => (
             <button

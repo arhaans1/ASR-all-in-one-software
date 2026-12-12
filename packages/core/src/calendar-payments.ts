@@ -62,6 +62,20 @@ export async function syncPaidBooking(service: UserTx, orderId: string, f: typeo
   return id;
 }
 
+/**
+ * Paid bookings on a funnel page: keep the funnel's next step on the booking (the site they booked on only, checked by
+ * the database against its origin), for /pay/return once paid.
+ */
+export async function setAppointmentAfterUrl(service: UserTx, appointmentId: string, url: string): Promise<void> {
+  await service.execute(sql`select app.appointment_set_after_url(${appointmentId}::uuid, ${url})`);
+}
+
+/** Where a paid booking goes once paid, with its time and meeting name (null: none was kept). */
+export async function appointmentAfter(service: UserTx, appointmentId: string): Promise<{ url: string; start: Date; end: Date; name: string } | null> {
+  const [r] = await service.execute<{ after_url: string; starts_at: string | Date; ends_at: string | Date; calendar_name: string }>(sql`select * from app.appointment_after(${appointmentId}::uuid)`);
+  return r ? { url: r.after_url, start: new Date(r.starts_at), end: new Date(r.ends_at), name: r.calendar_name } : null;
+}
+
 /** The tick: frees held slots not paid within 30 minutes. */
 export async function runBookingHolds(run: Service): Promise<number> {
   const [r] = await run((tx) => tx.execute<{ n: number }>(sql`select app.release_booking_holds() as n`));

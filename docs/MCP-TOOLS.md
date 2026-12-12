@@ -62,7 +62,8 @@ Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_mi
 is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `confirmation_message` (shown after
 booking), `redirect_url` (free bookings: an https page visitors go to once booked, e.g. a funnel's thank-you page;
 `null` turns it off), `tags`, `blocked_tags`, `meeting_link` (none / google_meet / zoom), `product_id` (paid bookings: an
-active one-time product), `seats_per_slot`, `status` (active / paused), and:
+active one-time product), `seats_per_slot`, `host_name` and `host_photo_url` (the person and https photo shown as "Your
+host" on the booking page; `null` removes them), `status` (active / paused), and:
 
 - `team`: `kind` single (one `host`), round_robin or collective (everyone attends), with `members` given by user
   id or email (client or agency team), `priority` 1–3 and their own `weekly_hours`; `distribution`,
