@@ -176,7 +176,10 @@ Bcc).
 
 A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited WhatsApp" and number selection: each team member links their own phone, and the account keeps one **default** number. The line an account had before became its default (migration 0264). The official WhatsApp API channel is unchanged (one per account).
 
-- **Conversations → Channels:** everyone who may send messages sees the WhatsApp (QR) card. Each number shows its owner (or "Shared line"), phone, status, a star on the default, **Scan QR** / **Reconnect** and **Unlink**.
+- **Conversations → Channels:** everyone who may send messages sees the WhatsApp (QR) card. Each number is a card: phone with its flag, owner (or "Shared line"), connected / down since (`settings.connectedAt`, `downSince`), status, a star on the default, **Reconnect** / **Scan QR** and **Disconnect** (asks first).
+  - Above the cards: tiles for numbers, connected, need connecting and messages sent in the last 30 days (`sent30d`, from `messages.messaging_channel_id`).
+  - **Connect a number** opens a three-step window (`channels/whatsapp-qr.tsx`): **Country** (filled in from the person's location via `/api/geo` for a new number; and, for admins, whose number), **Scan QR** (polls the worker every 3 s), **Connected** (the number that linked). Reconnect opens it at the QR step.
+  - The country is saved on the line (`settings.country`; `wa_qr_set_state` keeps it). Sending from that line, a contact phone without a + code gets that country's code (`qrRecipient` in `deliverWhatsAppQr`); lines without a country send numbers as saved, as before. Only admins change an existing line's country (RLS on updates).
   - Team members link, reconnect and unlink only their own number. Non-admins see just this card ("Your WhatsApp").
   - Admins (people who manage the account) add numbers for anyone or a shared line, give a number to a team member (**Owner**), unlink any number and star the default.
   - V1: one owner per number, and one number per person.
