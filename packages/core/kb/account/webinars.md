@@ -36,7 +36,7 @@ A webinar page has five tabs: **Setup**, **Moments**, **Questions**, **Analytics
 - **Title** and **Description (registration page)**.
 - **Type**: **Evergreen (a recording that plays as if live)** or **Live (you stream at a set time)**.
 - **Registration**: **Closed (draft)** or **Open**.
-- **Video link**: for evergreen, a YouTube (unlisted is fine), Vimeo, Bunny or .mp4 link; for live, your YouTube Live link. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead.
+- **Video link**: for evergreen, a YouTube (unlisted is fine), Vimeo, Bunny, Google Drive (shared as "Anyone with the link") or .mp4 link; for live, your YouTube Live link. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead.
 - **Length (minutes)**: 5 to 600.
 - **Time zone**.
 - **Live session** (live only): the date and time.

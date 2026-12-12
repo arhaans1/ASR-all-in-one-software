@@ -124,11 +124,11 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
   let player: ReactNode;
   if (yt) player = <WrappedPlayer url={url} mode="locked" startAt={access.position} onPlayingChange={onPlaying} onProgress={onPosition} startLabel={access.firstName ? `Welcome, ${access.firstName}! Press play` : "Press play"} className="rounded-[var(--card-r,1rem)] shadow-xl" />;
   else if (embed?.kind === "iframe" && embed.provider === "Vimeo") player = <VimeoLocked src={embed.src} startAt={access.position} onPlaying={onPlaying} onPosition={onPosition} />;
-  else if (embed?.kind === "video") player = <FileLocked src={embed.src} startAt={access.position} onPlaying={onPlaying} onPosition={onPosition} />;
+  else if (embed?.kind === "video") player = <FileLocked src={embed.src} fallback={embed.fallback} startAt={access.position} onPlaying={onPlaying} onPosition={onPosition} />;
   else
     player = (
       <div className="flex aspect-video w-full items-center justify-center rounded-[var(--card-r,1rem)] bg-black p-6 text-center text-white/80">
-        <PlayCircle className="mr-2 size-6" /> {url ? "This video link can't be locked. Use a YouTube, Vimeo or .mp4 link." : "The video isn't added yet."}
+        <PlayCircle className="mr-2 size-6" /> {url ? "This video link can't be locked. Use a YouTube, Vimeo, Google Drive or .mp4 link." : "The video isn't added yet."}
       </div>
     );
 
@@ -236,13 +236,24 @@ function VimeoLocked({ src, startAt, onPlaying, onPosition }: LockedProps) {
   );
 }
 
-/** A plain video file (.mp4 / .webm) without the browser's controls. */
-function FileLocked({ src, startAt, onPlaying, onPosition }: LockedProps) {
+/**
+ * A plain video file (.mp4 / .webm, or a public Google Drive video) without the browser's controls. A Drive file that
+ * won't stream (not public, or Google's download limit for busy files) switches to Drive's own player, which can't be
+ * locked: time on the page then counts as watched, as for other players that don't report their time.
+ */
+function FileLocked({ src, fallback, startAt, onPlaying, onPosition }: LockedProps & { fallback?: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
+  const [failed, setFailed] = useState(false);
   const furthest = useRef(Math.max(0, startAt));
   useAutoPause(() => video.current?.pause());
+  if (failed && fallback)
+    return (
+      <div className="relative aspect-video w-full overflow-hidden rounded-[var(--card-r,1rem)] bg-black shadow-xl">
+        <iframe src={fallback} title="Video" className="absolute inset-0 size-full" allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
+      </div>
+    );
   const toggle = () => {
     const v = video.current;
     if (!v) return;
@@ -261,6 +272,11 @@ function FileLocked({ src, startAt, onPlaying, onPosition }: LockedProps) {
         disablePictureInPicture
         controlsList="nodownload noplaybackrate"
         className={cn("pointer-events-none absolute inset-0 size-full")}
+        onError={() => {
+          if (!fallback) return;
+          setFailed(true);
+          onPlaying(true);
+        }}
         onPlay={() => (setPlaying(true), onPlaying(true))}
         onPause={() => (setPlaying(false), onPlaying(false))}
         onRateChange={(e) => {

@@ -1,5 +1,39 @@
 /** Browser-safe: turns a lesson's video link into something we can embed safely. */
-export type VideoEmbed = { kind: "iframe"; src: string; provider: string } | { kind: "video"; src: string } | { kind: "link"; href: string };
+export type VideoEmbed =
+  | { kind: "iframe"; src: string; provider: string }
+  /** A video file the browser plays itself. `fallback`: a provider's own player to switch to if the file won't play. */
+  | { kind: "video"; src: string; provider?: string; fallback?: string }
+  | { kind: "link"; href: string };
+
+/**
+ * The file id of a Google Drive file link: drive.google.com/file/d/ID/view (or /preview, /edit, /u/0/…),
+ * drive.google.com/open?id=ID, drive.google.com/uc?id=ID, docs.google.com/file/d/ID and
+ * drive.usercontent.google.com/download?id=ID. Folders and Docs/Sheets links give null.
+ */
+export function driveFileId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  if (host !== "drive.google.com" && host !== "docs.google.com" && host !== "drive.usercontent.google.com") return null;
+  const fromPath = /^\/file\/(?:u\/\d+\/)?d\/([\w-]+)/.exec(u.pathname)?.[1];
+  const fromQuery = host === "docs.google.com" ? null : /^\/(?:open|uc|download)\/?$/.test(u.pathname) ? u.searchParams.get("id") : null;
+  const id = fromPath ?? fromQuery;
+  return id && /^[\w-]{10,100}$/.test(id) ? id : null;
+}
+
+/**
+ * A public Drive file streamed straight from Google into the browser's own video player (no Drive frame, no
+ * pop-out button, no outbound link). `confirm=t` skips Drive's "can't scan this large file for viruses" page.
+ * The file must be shared as "Anyone with the link".
+ */
+export const driveVideoSrc = (id: string) => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
+/** Drive's own embedded player, used when the file can't be streamed (not public, or Google's download limit). */
+export const drivePreviewSrc = (id: string) => `https://drive.google.com/file/d/${id}/preview`;
 
 export function videoEmbed(raw: string | null | undefined): VideoEmbed | null {
   if (!raw) return null;
@@ -33,10 +67,8 @@ export function videoEmbed(raw: string | null | undefined): VideoEmbed | null {
     const m = u.pathname.match(/^\/(?:embed|play)\/(\d+)\/([0-9a-f-]{36})/);
     if (m) return { kind: "iframe", provider: "Bunny", src: `https://iframe.mediadelivery.net/embed/${m[1]}/${m[2]}` };
   }
-  if (host === "drive.google.com") {
-    const v = id(/^\/file\/d\/([\w-]{10,})/, u.pathname);
-    if (v) return { kind: "iframe", provider: "Google Drive", src: `https://drive.google.com/file/d/${v}/preview` };
-  }
+  const drive = driveFileId(raw);
+  if (drive) return { kind: "video", provider: "Google Drive", src: driveVideoSrc(drive), fallback: drivePreviewSrc(drive) };
   if (/\.(mp4|webm|m3u8)$/i.test(u.pathname)) return { kind: "video", src: u.toString() };
   return { kind: "link", href: u.toString() };
 }

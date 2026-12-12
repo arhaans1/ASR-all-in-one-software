@@ -10,6 +10,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { cn } from "@/components/ui/cn";
 import { ConfirmButton } from "@/components/confirm-button";
 import type { WebinarForm } from "../actions";
+import { VideoLinkCheck } from "@/components/video/video-link-check";
 
 export type EditorWebinar = {
   title: string;
@@ -147,11 +148,12 @@ function Setup({
             </Select>
           </div>
           <div className="sm:col-span-2">
-            <Label htmlFor="v" hint={w.kind === "live" ? "Your YouTube Live link (unlisted is fine)" : "YouTube (unlisted is fine), Vimeo, Bunny or an .mp4"}>
+            <Label htmlFor="v" hint={w.kind === "live" ? "Your YouTube Live link (unlisted is fine)" : "YouTube (unlisted is fine), Vimeo, Bunny, Google Drive or an .mp4"}>
               Video link
             </Label>
             <Input id="v" value={w.videoUrl} placeholder="https://youtu.be/…" onChange={(e) => set({ videoUrl: e.target.value })} />
             {/youtu/.test(w.videoUrl) ? <p className="mt-1 text-xs text-muted">✓ Plays in your own player: no YouTube logo, links or suggested videos, and no skipping ahead.</p> : null}
+            <VideoLinkCheck url={w.videoUrl} />
           </div>
           <div>
             <Label htmlFor="len">Length (minutes)</Label>

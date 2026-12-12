@@ -1,6 +1,7 @@
 "use client";
 
 import { videoEmbed } from "@asr/core/course-video";
+import { FileVideo } from "@/components/video/file-video";
 import type { StepGuide } from "@asr/core/project-guides";
 import { Check, ChevronDown, ExternalLink, Loader2, MapPin, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -65,7 +66,7 @@ export function ClientSteps({ steps, done, onSet }: { steps: ClientStep[]; done:
               <div className="space-y-4 border-t border-line px-4 py-4 text-sm">
                 <p className="text-ink">{s.guide.summary}</p>
                 {embed?.kind === "iframe" ? <iframe src={embed.src} title={s.name} className="aspect-video w-full rounded-lg border border-line" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen /> : null}
-                {embed?.kind === "video" ? <video src={embed.src} controls className="aspect-video w-full rounded-lg border border-line bg-black" /> : null}
+                {embed?.kind === "video" ? <FileVideo src={embed.src} fallback={embed.fallback} title={s.name} className="aspect-video w-full rounded-lg border border-line bg-black" /> : null}
                 {s.guide.bullets?.length ? (
                   s.guide.numbered ? (
                     <ol className="list-decimal space-y-1 pl-5 text-ink">{s.guide.bullets.map((b) => <li key={b}>{b}</li>)}</ol>
