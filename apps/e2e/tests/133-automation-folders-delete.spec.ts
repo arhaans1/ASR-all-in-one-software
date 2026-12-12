@@ -62,7 +62,7 @@ test("Automations: nested folders (GHL style) and the Delete contact step must c
   await page.getByRole("button", { name: "Move Spam clean-up to a folder" }).click();
   await page.getByRole("dialog").getByLabel("Folder").selectOption({ label: "Webinar / Reminders" });
   await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
-  await expect(page.getByText("Moved to Reminders.")).toBeVisible();
+  await expect(page.getByText("Moved “Spam clean-up” to Reminders.")).toBeVisible();
   await expect(page.locator("[data-folder-row=Webinar]")).toContainText("2 workflows · 1 folder");
   await expect(page.getByRole("link", { name: "Spam clean-up" })).toHaveCount(0);
 
@@ -93,18 +93,29 @@ test("Automations: nested folders (GHL style) and the Delete contact step must c
   await expect(page.getByRole("link", { name: "Webinar reminders" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Spam clean-up" })).toBeVisible();
 
-  // Search finds workflows in any folder and says where each is.
-  await page.getByRole("button", { name: "Move Webinar reminders to a folder" }).click();
+  // Tick several (or "select all") and move them together, like GHL's bulk Move to Folder.
+  const bulk = page.getByRole("region", { name: "Selected workflows" });
+  await page.getByRole("checkbox", { name: "Select Webinar reminders" }).check();
+  await expect(bulk).toContainText("1 workflow selected");
+  await page.getByRole("checkbox", { name: "Select all workflows here" }).check();
+  await expect(bulk).toContainText("2 workflows selected");
+  await bulk.getByRole("button", { name: "Move to…" }).click();
   await page.getByRole("dialog").getByLabel("Folder").selectOption({ label: "Day before" });
   await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
+  await expect(page.getByText("Moved 2 workflows to Day before.")).toBeVisible();
+  await expect(bulk).toHaveCount(0);
+  await expect(page.locator("[data-folder-row='Day before']")).toContainText("2 workflows");
   await expect(page.getByRole("link", { name: "Webinar reminders" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Spam clean-up" })).toHaveCount(0);
+
+  // Search finds workflows in any folder and says where each is.
   await page.getByRole("searchbox", { name: "Search all workflows" }).fill("webinar");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("row", { name: /Webinar reminders/ })).toContainText("Day before");
 
   const rows = await db<{ name: string; folder: string | null }[]>`select name, folder from workflows where sub_account_id = ${subAccountId} order by name`;
   expect(rows).toEqual([
-    { name: "Spam clean-up", folder: null },
+    { name: "Spam clean-up", folder: "Day before" },
     { name: "Webinar reminders", folder: "Day before" },
   ]);
   expect(webinar).toMatch(/[0-9a-f-]{36}/);

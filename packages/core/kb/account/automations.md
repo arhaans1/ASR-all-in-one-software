@@ -217,6 +217,7 @@ You can also add contacts to a workflow by hand: select contacts (or deals) in t
 - **Folders** work like folders on a computer: click **New folder** to make one, open it, and make more folders inside it (up to 5 levels, for example Clients › Onboarding › Week 1). The path above the list shows where you are; click any name in it to go back up. Each folder shows how many workflows it holds.
 - **New workflow** and **New folder** create inside the folder you have open.
 - To move a workflow, click **Move** on its row and pick a folder, or drag it onto a folder (or onto a name in the path). Folders can be dragged the same way.
+- To move several at once, tick their boxes (the box in the header selects every workflow in the folder), click **Move to…** in the bar that appears and pick any folder or subfolder. Dragging a ticked workflow brings the other ticked ones with it.
 - A folder's **⋮** menu renames it, moves it into another folder, or deletes it. Deleting a folder never deletes workflows: what was inside moves up one level.
 - **Search all workflows** finds a workflow in any folder and shows which folder it's in.
 - When you create a funnel, its workflows go in a folder named after the funnel (for example "Webinar funnel"), so they don't sit loose at the top.
