@@ -72,6 +72,8 @@ export async function listProjects(tx: UserTx, where: { subAccountId: string } |
     const current = s.phases.find((p) => p.status === "active" || p.status === "awaiting") ?? null;
     return {
       ...r,
+      /** Locked for the client until onboarding is done (projectLocked): client logins get only lockedProjectView. */
+      locked: s.hasOnboarding && !s.onboardingComplete,
       /** Team members with open tasks on this project (the agency page's assignee filter). */
       assigneeIds: [...new Set(board.flatMap((p) => p.tasks).filter((t) => !t.done && t.assigneeId).map((t) => t.assigneeId!))],
       progress: {

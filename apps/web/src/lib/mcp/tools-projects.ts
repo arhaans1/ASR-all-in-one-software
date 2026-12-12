@@ -11,7 +11,8 @@ import {
   createTeamTask,
   getAgencyAccess,
   getProject,
-  isOnboardingTask,
+  assertTeamSide,
+  lockedProjectView,
   projectLocked,
   seesClientSide,
   deleteTeamTask,
@@ -58,7 +59,10 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
         return ctx.as((tx) => listProjects(tx, { agencyId: agency_id }));
       }
       const a = await ctx.account(sub_account_id);
-      return ctx.as((tx) => listProjects(tx, { subAccountId: a.scope.subAccountId }));
+      const list = await ctx.as((tx) => listProjects(tx, { subAccountId: a.scope.subAccountId }));
+      // The client's own people get the same locked answer as get_project until onboarding is done.
+      if (!seesClientSide(a)) return list;
+      return list.map((p) => (p.locked ? { id: p.id, name: p.name, locked: true, message: "The project overview unlocks once onboarding is complete.", url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` } : p));
     },
     { readOnly: true },
   );
@@ -68,17 +72,9 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     const p = await ctx.as((tx) => getProject(tx, a.scope.subAccountId, project_id));
     if (!p) throw new UserFacingError("No project with that id.");
     // The client's own people see what the app shows them: until onboarding is done, only the onboarding steps.
-    if (seesClientSide(a) && projectLocked(p.phases)) {
-      return {
-        id: p.id,
-        name: p.name,
-        locked: true,
-        message: "The project overview unlocks once onboarding is complete. These are the onboarding steps.",
-        onboarding: p.phases.flatMap((ph) => ph.tasks.filter(isOnboardingTask).map((t) => ({ id: t.id, name: t.name, done: t.done }))),
-        url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding`,
-      };
-    }
-    return { ...p, url: projectUrl(a.scope.subAccountId, project_id) };
+    if (seesClientSide(a) && projectLocked(p.phases)) return { ...lockedProjectView(p), url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` };
+    // Team notes are the team's only (the database returns none to the client side either).
+    return { ...p, notes: seesClientSide(a) ? null : p.notes, url: projectUrl(a.scope.subAccountId, project_id) };
   }, { readOnly: true });
 
   tool(
@@ -110,6 +106,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, funnel_id: z.uuid().optional() },
     async ({ sub_account_id, funnel_id }) => {
       const a = await ctx.account(sub_account_id);
+      assertTeamSide(a);
       return ctx.as((tx) => applyIntakeToCamInputs(tx, a.scope, funnel_id ?? null));
     },
   );
@@ -121,6 +118,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, funnel_type: funnelKey, project_id: z.uuid().optional() },
     async ({ sub_account_id, funnel_type, project_id }) => {
       const a = await ctx.account(sub_account_id);
+      assertTeamSide(a);
       const type = await ctx.as((tx) => changeFunnelType(tx, a.scope, funnel_type, project_id ?? null));
       return { ok: true, funnel_type: type };
     },
@@ -133,6 +131,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, funnel_type: funnelKey.optional() },
     async ({ sub_account_id, funnel_type }) => {
       const a = await ctx.account(sub_account_id);
+      assertTeamSide(a);
       const id = await ctx.as((tx) => launchProject(tx, a.scope, { funnelType: funnel_type ?? null, operatorId: ctx.userId }));
       return { id, url: projectUrl(a.scope.subAccountId, id) };
     },
@@ -144,6 +143,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, name: z.string().min(1).max(200), template: funnelKey.optional(), status: z.enum(PROJECT_STATUS_VALUES).default("onboarding") },
     async ({ sub_account_id, name, template, status }) => {
       const a = await ctx.account(sub_account_id);
+      assertTeamSide(a);
       const id = await ctx.as((tx) => createProject(tx, a.scope, { name, status, operatorId: null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: template ?? null }));
       return { id, url: projectUrl(a.scope.subAccountId, id) };
     },
@@ -155,6 +155,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, project_id: z.uuid(), status: z.enum(PROJECT_STATUS_VALUES) },
     async ({ sub_account_id, project_id, status }) => {
       const a = await ctx.account(sub_account_id);
+      assertTeamSide(a);
       await ctx.as((tx) => setProjectStatus(tx, a.scope.subAccountId, project_id, status));
       return { ok: true, status, url: projectUrl(a.scope.subAccountId, project_id) };
     },
@@ -166,6 +167,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, project_id: z.uuid(), change: boardOp },
     async ({ sub_account_id, project_id, change }) => {
       const a = await ctx.account(sub_account_id);
+      assertTeamSide(a);
       const id = await ctx.as((tx) => applyBoardOp(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, project_id, change));
       return { ok: true, id, url: projectUrl(a.scope.subAccountId, project_id) };
     },
@@ -173,6 +175,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool("save_project_notes", "Replace a project's team notes and links (the team-only notes box on the project).", { ...subArg, project_id: z.uuid(), notes: z.string().max(20_000), links: z.string().max(5000).default("") }, async ({ sub_account_id, project_id, notes, links }) => {
     const a = await ctx.account(sub_account_id);
+    assertTeamSide(a);
     await ctx.as((tx) => saveProjectNotes(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, project_id, { notes, links }));
     return { ok: true };
   });

@@ -3,8 +3,9 @@ import { and, desc, eq, notInArray } from "drizzle-orm";
 import { getClientIntake, listIntakeUploads } from "./client-intake";
 import { intakeStepsDone } from "./client-intake-form";
 import { accountIntakeForm, accountOnboardingSteps } from "./delivery";
+import { UserFacingError } from "./errors";
 import { stepWizardSection, type OnboardingStep } from "./onboarding-steps";
-import { summarizeProject } from "./project-progress";
+import { isOnboardingTask, summarizeProject, type ProjectTaskLike } from "./project-progress";
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { accountFunnelTypeName } from "./agency-funnel-types";
 import { getFunnelType, getProject } from "./projects";
@@ -66,6 +67,27 @@ export function onboardingChecklist(steps: readonly OnboardingStep[], intakeDone
  */
 export function seesClientSide(a: { level: string; agencyMember: boolean; subAccount: { kind: string } }): boolean {
   return !a.agencyMember && a.level !== "platform_admin" && a.subAccount.kind === "client";
+}
+
+/**
+ * Project boards are the agency team's work: creating, launching, editing, notes, status and funnel type are refused
+ * for the client side (seesClientSide), whatever their role. The database refuses the same writes
+ * (app.project_team_side, migration 0915); this gives the clear message first. The client ticks their own steps with
+ * setClientTaskDone.
+ */
+export function assertTeamSide(a: Parameters<typeof seesClientSide>[0]): void {
+  if (seesClientSide(a)) throw new UserFacingError("Only your agency's team can change the project.");
+}
+
+/** What a client login is shown of a project while it's locked: its name and onboarding steps, nothing else. */
+export function lockedProjectView<T extends ProjectTaskLike & { id: string; name: string }>(p: { id: string; name: string; phases: { tasks: T[] }[] }) {
+  return {
+    id: p.id,
+    name: p.name,
+    locked: true as const,
+    message: "The project overview unlocks once onboarding is complete. These are the onboarding steps.",
+    onboarding: p.phases.flatMap((ph) => ph.tasks.filter(isOnboardingTask).map((t) => ({ id: t.id, name: t.name, done: t.done }))),
+  };
 }
 
 /**
