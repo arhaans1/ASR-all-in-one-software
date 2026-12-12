@@ -120,7 +120,7 @@ widget (`components/booking/booking-widget.tsx`) laid out with container queries
   the description), the month calendar in the middle and the chosen day's times on the right. With less room the times
   go under the month. The standalone page's card sits in the middle of the screen.
 - **Host:** Calendar → Settings → Details → **Host on the booking page**: a name and a photo (an https link or one from
-  the Library), shown as "Your host" (`calendars.host_name`, `host_photo_url`, https only, migrations 0914/0915;
+  the Library), shown as "Your host" (`calendars.host_name`, `host_photo_url`, https only, migrations 0916/0917;
   `host_name` / `host_photo_url` on the MCP calendar tools).
 - **Time zone:** detected from the visitor's browser and shown with its GMT offset; clicking it opens a searchable list
   (city, region or "GMT+5:30"). The month, times and confirmation follow the chosen zone.
@@ -178,7 +178,7 @@ connector: reorder or add steps and the booking follows; publish the thank-you p
 - Paid bookings go to the payment page, then **to the funnel's next step once paid** (with `?asr_ty=` for the Purchase
   event). The booking API keeps the next step on the booking (`appointments.after_url`, only a link on the site they
   booked on, checked against the booking's origin by `app.appointment_set_after_url`), and `/pay/return` reads it with
-  `app.appointment_after` (both `app_service`, migration 0915). Without one: the booking's manage page, as before.
+  `app.appointment_after` (both `app_service`, migration 0917). Without one: the booking's manage page, as before.
   Moving a booking (the manage link) never redirects.
 - **The booked time on the next page:** the link gets `?asr_booked=<start>-<end>` (Unix seconds) and `asr_bkn=<meeting
   name>` (`withBookedTime`, `packages/core/src/booked-time.ts`), free or paid, and also for the calendar's own **Page
