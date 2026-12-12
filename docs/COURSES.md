@@ -67,7 +67,7 @@ after the server checks the signed student session.
 
 Courses → **Build with AI** (people who can manage courses) plans a whole course from a sentence, for example "Spoken
 English for job interviews: introductions, common questions, body language and mock interviews". It runs on the client
-account's own AI key (Pages → AI settings; one AI request from the plan, billed to their Claude, ChatGPT, Grok or
+account's own AI key (Settings → AI; one AI request from the plan, billed to their Claude, ChatGPT, Grok or
 OpenRouter account), so a teammate without Funnels & Websites (where the key lives) is asked to go to an admin.
 
 - The AI writes the title, a short description, modules in learning order and their lessons. Each lesson gets notes the

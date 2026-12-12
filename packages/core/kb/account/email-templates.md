@@ -81,7 +81,7 @@ The email is 600 px wide. Images about 1200 px wide and under 1 MB load fast in 
 
 ### Write with AI
 
-At the top of the block designer, **Write with AI** drafts the words for you using the account's own AI key (**Pages → AI settings**).
+At the top of the block designer, **Write with AI** drafts the words for you using the account's own AI key (**Settings → AI**).
 
 1. Describe the email, for example "Invite past students to the March batch, 20% off till Friday".
 2. Click **Write with AI**. The AI writes a subject, preview text, a heading, a few short paragraphs (starting "Hi {{contact.first_name | there}},") and a button label.
@@ -128,7 +128,7 @@ Switch to **Custom HTML** to paste a full HTML email (or a fragment), or click *
 
 **"AI writing uses the account's AI key, which needs access to Funnels & Websites. Ask an admin."** Ask an admin to run it, or give you access to Pages & websites.
 
-**"Add your AI key first (Pages → AI settings)."** An admin needs to add an AI key.
+**"Add your AI key first (Settings → AI)."** An admin needs to add an AI key.
 
 **A button or image is missing from the email.** It has no link or image address yet. Open the block and fill it in.
 

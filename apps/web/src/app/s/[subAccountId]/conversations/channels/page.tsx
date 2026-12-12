@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getConversationAi, listAiCredentials, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers, WEEKDAYS } from "@asr/core";
+import { AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getAiConnection, getConversationAi, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers, WEEKDAYS } from "@asr/core";
 import { ArrowLeft, Bot, Mail, MessageCircle, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
@@ -39,9 +39,9 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
       </>
     );
   }
-  const [ai, aiKeys, knowledgePages] = await asUser((tx) => Promise.all([getConversationAi(tx, subAccountId), listAiCredentials(tx, subAccountId).catch(() => []), listKnowledgePages(tx, subAccountId).catch(() => [])]));
-  // The AI uses the account's most recently saved key.
-  const aiKey = [...aiKeys].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))[0];
+  const [ai, aiConnection, knowledgePages] = await asUser((tx) => Promise.all([getConversationAi(tx, subAccountId), getAiConnection(tx, subAccountId).catch(() => null), listKnowledgePages(tx, subAccountId).catch(() => [])]));
+  // The AI uses the account's AI connection (Settings → AI): its own key, else its agency's.
+  const aiKey = aiConnection?.inUse ?? null;
   const email = channels.find((c) => c.kind === "email");
   const wa = channels.find((c) => c.kind === "whatsapp");
   const imap = channels.find((c) => c.kind === "imap");
@@ -318,22 +318,25 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
         <Card>
           <CardHeader
             title="AI replies"
-            description="The AI answers website chat and WhatsApp messages with your business details, and hands the conversation to your team when it can't help. It uses this account's own AI key."
+            description="The AI answers website chat and WhatsApp messages with your business details, and hands the conversation to your team when it can't help. It uses this account's AI connection (Settings → AI)."
             actions={<Badge tone={ai.enabled ? "success" : "neutral"}>{ai.enabled ? "On" : "Off"}</Badge>}
           />
           <CardBody className="space-y-3 text-sm">
             {aiKey ? (
               <p className="text-muted">
-                Uses {AI_PROVIDERS[aiKey!.provider as keyof typeof AI_PROVIDERS]?.label ?? aiKey!.provider} ({aiKey!.model}).{" "}
+                Using your AI connection: {aiKey.label} ({aiKey.model}, {aiKey.source === "agency" ? "your agency's key" : "your own key"}).{" "}
+                <Link href={`/s/${subAccountId}/settings/ai`} className="font-medium text-accent hover:underline">
+                  Settings → AI
+                </Link>{" "}
                 {ai.enabled ? `Answers ${ai.channels.map((c) => AI_REPLY_CHANNELS[c]).join(", ")}; hands off after ${ai.maxReplies} replies.` : null}
               </p>
             ) : (
               <p className="text-muted">
-                Add an AI key first under{" "}
-                <Link href={`/s/${subAccountId}/pages/ai-settings`} className="font-medium text-accent hover:underline">
-                  Pages → AI settings
+                Connect AI first under{" "}
+                <Link href={`/s/${subAccountId}/settings/ai`} className="font-medium text-accent hover:underline">
+                  Settings → AI
                 </Link>{" "}
-                (Claude, ChatGPT, Grok or OpenRouter). Without one, conversations go straight to your team.
+                (Claude, ChatGPT, Grok or OpenRouter), or ask your agency to add a key. Without one, conversations go straight to your team.
               </p>
             )}
             <p className="text-muted">A team member&apos;s reply stops the AI in that conversation. Email is never answered by the AI.</p>

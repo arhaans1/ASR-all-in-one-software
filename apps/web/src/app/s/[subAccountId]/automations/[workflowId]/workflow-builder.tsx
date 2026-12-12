@@ -1468,7 +1468,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
             ) : null}
           </div>
           <p className="text-xs text-muted">
-            Answered with this account&apos;s own AI key (Pages → AI settings), so the AI company bills the client; each answer counts as one AI request in the plan. Later steps can use the answer as {"{{ai.answer}}"}. If there&apos;s no key, the limit is reached or the AI fails, the step is skipped and the log says why. Ask for plain text and say how long.
+            Answered with this account&apos;s AI connection (Settings → AI: its own key, or its agency&apos;s), so the AI company bills the key&apos;s owner; each answer counts as one AI request in the plan. Later steps can use the answer as {"{{ai.answer}}"}. If there&apos;s no key, the limit is reached or the AI fails, the step is skipped and the log says why. Ask for plain text and say how long.
           </p>
         </div>
       );

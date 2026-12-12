@@ -33,7 +33,8 @@ agency owner gives them to the roles that should use them. Client roles never ge
 
 The **Client reviewer** role is made for clients: it can open Project Studio, comment, and approve or request changes.
 
-Generators run on your agency's own AI keys (set by your agency under AI settings), and each run is logged with its
+Generators run on your agency's own AI keys (set by your agency under AI settings), or on this account's own key for a
+provider if it added one in **Settings → AI**. Each run is logged with its
 cost. Your agency can set a monthly AI budget per client account.
 
 ## Drafts and reviews

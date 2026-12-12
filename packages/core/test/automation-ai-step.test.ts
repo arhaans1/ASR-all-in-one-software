@@ -11,7 +11,9 @@ import {
   createSubAccount,
   createWorkflow,
   runDueWorkflows,
+  saveAgencyAiKey,
   saveAiCredential,
+  setAgencyAiModel,
   saveWorkflow,
   setWorkflowStatus,
   UserFacingError,
@@ -20,6 +22,7 @@ import {
   type AiCredential,
   type WorkflowStep,
 } from "../src";
+import { AI_PROVIDERS } from "../src/ai-providers";
 
 // Automation step "Ask AI" (0328): the account's own AI key answers a prompt; {{ai.answer}}, saved to a field or value.
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -70,7 +73,7 @@ describe("Ask AI step", () => {
   it("is skipped without an AI key, and the run carries on", async () => {
     const c = (await as((tx) => createContact(tx, scope(), { firstName: "Asha", email: "asha-ai@example.com" }))).id;
     const events = await runSteps("No key", [{ id: "a", type: "ai_prompt", prompt: "Hi", saveTo: "none", target: "" }, { id: "n", type: "add_note", body: "after" }], c);
-    expect(details(events)[0]).toEqual(["skipped", "Ask AI: no AI key: add one under Pages → AI settings"]);
+    expect(details(events)[0]).toEqual(["skipped", "Ask AI: no AI key: add one under Settings → AI"]);
     expect(events.at(-1)!.kind).toBe("completed");
     expect(asked).toEqual([]);
   });
@@ -129,5 +132,29 @@ describe("Ask AI step", () => {
     const base = { name: "x", trigger: { type: "contact_created" } };
     expect(workflowInput.safeParse({ ...base, steps: [{ id: "a", type: "ai_prompt", prompt: "x", saveTo: "field" }] }).error?.issues[0]?.message).toBe("Choose the contact field for the “Ask AI” answer");
     expect(workflowInput.safeParse({ ...base, steps: [{ id: "a", type: "ai_prompt", prompt: "", saveTo: "none" }] }).success).toBe(false);
+  });
+
+  it("uses the agency's key when the account has none of its own, with the model the agency picked (Settings → AI)", async () => {
+    // A second agency and client account, so the plan and usage above don't matter.
+    const agency2 = await as((tx) => createAgency(tx, { name: "Second", slug: "second-ai" }));
+    const sub2 = await as((tx) => createSubAccount(tx, { agencyId: agency2, name: "Gym" }));
+    const scope2 = { agencyId: agency2, subAccountId: sub2, userId: owner };
+    const c = (await as((tx) => createContact(tx, scope2, { firstName: "Divya", email: "divya-ai@example.com" }))).id;
+    const runIn = async (name: string) => {
+      const wf = await as((tx) => createWorkflow(tx, scope2, name));
+      await as((tx) => saveWorkflow(tx, sub2, wf, { name, trigger: { type: "tag_added", tag: "never" }, steps: [{ id: "a", type: "ai_prompt", prompt: name, saveTo: "none", target: "" }] }));
+      await as((tx) => setWorkflowStatus(tx, sub2, wf, "active"));
+      await t.admin.execute(sql`insert into workflow_enrollments (agency_id, sub_account_id, workflow_id, contact_id) values (${agency2}, ${sub2}, ${wf}, ${c})`);
+      await runDueWorkflows(run, { ai });
+      return asked.find((a) => a.prompt === name)?.credential;
+    };
+    reply = () => "ok";
+    await as((tx) => saveAgencyAiKey(tx, agency2, { provider: "openai", apiKey: "sk-agency-test-key-1234567890" }));
+    expect(await runIn("agency default model")).toMatchObject({ provider: "openai", model: AI_PROVIDERS.openai.defaultModel, apiKey: "sk-agency-test-key-1234567890" });
+    await as((tx) => setAgencyAiModel(tx, agency2, "openai", "gpt-5-mini"));
+    expect(await runIn("agency picked model")).toMatchObject({ provider: "openai", model: "gpt-5-mini" });
+    // The account's own key takes over.
+    await as((tx) => saveAiCredential(tx, scope2, { provider: "anthropic", model: "claude-sonnet-5-5", apiKey: "sk-ant-own-test-key-1234567890" }));
+    expect(await runIn("own key")).toMatchObject({ provider: "anthropic", apiKey: "sk-ant-own-test-key-1234567890" });
   });
 });

@@ -55,7 +55,7 @@ export async function prepareAiRequest(
   await assertWithinMeter(tx, scope.agencyId, "ai_requests");
   const credential = await getAiCredential(tx, scope.subAccountId, provider);
   if (!credential) {
-    throw new UserFacingError("Add your AI key first (Pages → AI settings). AI usage is billed to your own Claude, OpenAI or Grok account.");
+    throw new UserFacingError("Add your AI key first (Settings → AI), or ask your agency to add one. AI usage is billed to whoever owns the key.");
   }
   return { credential, brand: await getBrandKit(tx, scope.subAccountId) };
 }

@@ -48,7 +48,7 @@ export default async function AutomationsPage({ params, searchParams }: { params
       </div>
       {folderField}
       {inFolder}
-      <p className="text-xs text-muted">Uses your AI key (Pages → AI settings) and counts as one AI request, or two if the first answer needs fixing.</p>
+      <p className="text-xs text-muted">Uses your AI connection (Settings → AI) and counts as one AI request, or two if the first answer needs fixing.</p>
     </FormDialog>
   ) : null;
   const create = manage ? (

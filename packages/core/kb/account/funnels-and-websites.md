@@ -7,7 +7,7 @@ position: 130
 
 **Pages & websites** is where you build what visitors see: single landing pages, full websites and complete sales funnels. In the left menu you'll find three items:
 
-- **Pages & websites**: every page in the account. From here you also reach **Domains**, **Tracking** and **AI settings** (admins).
+- **Pages & websites**: every page in the account. From here you also reach **Domains**, **Tracking** and the **AI connection** (admins).
 - **Funnels**: ready-made funnels that set up pages, forms, automations and a pipeline together.
 - **Forms**: lead forms used on your pages. See [Forms](/help/forms).
 
@@ -20,9 +20,9 @@ There are two kinds of page:
 
 - The account's plan must include the **Pages & websites** module.
 - You need access to Pages & websites ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
-- Creating and changing **funnels**, connecting **domains**, editing **Tracking** and **AI settings** are for admins: the account's owner and admins, and your agency's team.
+- Creating and changing **funnels**, connecting **domains**, editing **Tracking** and the AI connection are for admins: the account's owner and admins, and your agency's team.
 - Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom JS/CSS on pages" permission, which the platform switches on per agency.
-- Writing with AI uses the account's own AI key (see "AI settings" below).
+- Writing with AI uses the account's AI connection: its own key, else its agency's (see [AI connection](/help/ai-connection)).
 
 ## Pages
 
@@ -34,7 +34,7 @@ There are two kinds of page:
 4. Optionally set a **Page name** and **Web address** (made from the name if you leave it empty).
 5. Click **Create page**. It takes 20 to 60 seconds. Business details come from your [Custom values](/help/custom-values) and brand kit.
 
-If no AI key is set yet, you'll see "Connect your AI." Add a key in **AI settings** (an admin can do this), or choose **Start blank**.
+If neither the account nor its agency has an AI key yet, you'll see "Connect your AI." Add a key in **Settings → AI** (an admin can do this), or choose **Start blank**. Once one is set, the Pages list shows "Using your AI connection" and whose key it is.
 
 ### Start blank
 
@@ -241,9 +241,9 @@ Admins manage tracking under **Pages & websites → Tracking** (the whole site),
 
 Tracking runs on your own domain only: on the app's own page links the Pixel and code are left out of section pages. Also verify the domain in Meta Business Settings → Brand safety → Domains. Every public page still saves visitor tracking (UTMs, ad click ids, landing page) for forms, bookings and checkouts, with no setup.
 
-## AI settings (admins)
+## AI connection (admins)
 
-**Pages & websites → AI settings**: bring your own AI key so page writing (and other AI features such as Build with AI for forms and automations) bills your AI provider directly. Choose Claude (Anthropic), ChatGPT (OpenAI), Grok (xAI) or OpenRouter. Keys are encrypted and never shown again.
+Page writing uses the account's AI connection in **Settings → AI** (the **AI connection** button on the Pages list): the account's own Claude (Anthropic), ChatGPT (OpenAI), Grok (xAI) or OpenRouter key, else the key its agency added for all its client accounts. Keys are encrypted and never shown again. See [AI connection](/help/ai-connection).
 
 ## How it connects
 
