@@ -64,7 +64,7 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
     await page.getByRole("link", { name: subject }).click();
     await page.waitForURL(`**/agency/${agencyId}/help/clients/${ticket!.id}`);
     await page.getByLabel("Reply").fill("Reconnect Google in Calendars › Connections.");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Reconnect Google in Calendars › Connections.")).toBeVisible();
     await expect.poll(async () => (await db`select status, assigned_to from support_threads where id = ${ticket!.id}`)[0]).toEqual({ status: "pending", assigned_to: me!.id });
 
@@ -87,12 +87,12 @@ test("Help chat AI: staff see it, only an admin can change it", async ({ page })
     await page.getByRole("link", { name: "Help chat AI" }).click();
     await expect(page.getByRole("heading", { name: "Help chat AI" })).toBeVisible();
     await expect(page.getByText("Only the platform owner or an admin can change this.")).toBeVisible();
-    await expect(page.getByLabel("API key")).toHaveCount(0);
+    await expect(page.getByLabel("API key", { exact: true })).toHaveCount(0);
 
     await db`update platform_admins set role = 'admin' where user_id = ${me!.id}`;
     await page.reload();
-    await expect(page.getByLabel("Provider")).toBeVisible();
-    await expect(page.getByLabel("API key")).toHaveAttribute("type", "password");
+    await expect(page.getByLabel("Provider", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("API key", { exact: true })).toHaveAttribute("type", "password");
   } finally {
     await db`delete from platform_admins where user_id = ${me!.id}`;
   }
