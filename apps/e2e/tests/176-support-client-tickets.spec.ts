@@ -19,14 +19,18 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
     .toEqual({ support_email: "help@clientdesk-agency.e2e.test", client_chat: false });
 
   // The agency picks which client accounts get the client chat: all are ticked; unticking one leaves it out.
+  // While the chat itself is off the list is greyed out (no pointer clicks), but it is still saved, so tick it in code.
   const chatBox = page.locator(`[data-chat-clients] input[value="${subAccountId}"]`);
   await expect(chatBox).toBeChecked();
-  await chatBox.uncheck();
+  await expect(page.locator("[data-chat-clients]")).toHaveCSS("pointer-events", "none");
+  await chatBox.evaluate((el) => (el as HTMLInputElement).click());
+  await expect(chatBox).not.toBeChecked();
   await page.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await db`select count(*)::int as n from support_client_chat_off where sub_account_id = ${subAccountId}`)[0]!.n).toBe(1);
   await page.reload();
   await expect(chatBox).not.toBeChecked();
-  await chatBox.check();
+  await chatBox.evaluate((el) => (el as HTMLInputElement).click());
+  await expect(chatBox).toBeChecked();
   await page.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await db`select count(*)::int as n from support_client_chat_off where sub_account_id = ${subAccountId}`)[0]!.n).toBe(0);
 
