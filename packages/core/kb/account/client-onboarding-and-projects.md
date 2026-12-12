@@ -84,7 +84,7 @@ access), payment gateway (Razorpay connected, the Key Secret sent, or the gatewa
 ## For the client: the project overview
 
 - Until onboarding is complete, the **Project overview** tab shows a lock and "Your project overview unlocks after
-  onboarding", with the seven steps (**Onboarding form (worksheet)**, **Logo**, **Coach photos**, **Testimonials &
+  onboarding" for everyone on the client's side, the account's owner and admins included, with the seven steps (**Onboarding form (worksheet)**, **Logo**, **Coach photos**, **Testimonials &
   case studies**, **Meta (Facebook + Instagram) access**, **Razorpay keys or login**, **Domain / DNS access**) and a
   link to each.
 - If the team hasn't started a project yet, you see "Your project will appear here".
@@ -148,8 +148,11 @@ Need a different board? **New project** lets you name it, choose **Start from** 
 - **Delete project**: removes its phases, tasks and notes (the client's onboarding answers and files stay). It can't be
   undone.
 
-While onboarding isn't complete, the team sees a banner: "Locked for the client until onboarding is complete … still
-missing …". If a step was covered another way (for example access given on a call), tick it on the list.
+While onboarding isn't complete, the team still sees the whole project (it's your board), with a note: "Your client
+can't see this yet. It unlocks for them when onboarding is done (3/7)", the steps still missing, **See onboarding** and
+**Preview as client**, which shows the locked page exactly as the client sees it. The Project overview tab shows an
+eye-off icon for the team (a lock for the client). If a step was covered another way (for example access given on a
+call), tick it on the list.
 
 Several projects? A switcher at the top lets you move between them.
 
@@ -195,3 +198,5 @@ No AI tool emails the form link to the client.
 - **The client can't see the Onboarding tab.** Give them the Client onboarding module on the Team page.
 - **The client says the project is locked.** It unlocks when all seven onboarding steps are done. The team can tick a
   step by hand if it was handled another way.
+- **"It says locked, but I can open it."** You're on the agency's team: the lock is for the client only. Use
+  **Preview as client** to see what they see.
