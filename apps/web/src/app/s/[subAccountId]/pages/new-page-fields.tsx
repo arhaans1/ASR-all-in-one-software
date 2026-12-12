@@ -54,11 +54,11 @@ export function NewPageFields({ hasAiKey }: { hasAiKey: boolean }) {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted">Takes 20–60 seconds. Uses your own AI key; business details come from Custom values.</p>
+            <p className="mt-2 text-xs text-muted">Takes 20–60 seconds. Uses your AI connection (Settings → AI); business details come from Custom values.</p>
           </div>
         ) : (
           <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
-            Add an AI key in AI settings first (an admin can do this), or start blank.
+            Connect AI first in Settings → AI (an admin can do this), or start blank.
           </p>
         )
       ) : null}

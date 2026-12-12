@@ -1,4 +1,4 @@
-import { canManage, listAiCredentials, listPages } from "@asr/core";
+import { canManage, getAiConnection, listPages } from "@asr/core";
 import { Activity, ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -14,13 +14,15 @@ export const metadata = { title: "Pages" };
 export default async function PagesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
-  const { list, keys } = await asUser(async (tx) => ({
+  const { list, ai } = await asUser(async (tx) => ({
     list: await listPages(tx, subAccountId),
-    keys: canManage(ctx.level) ? await listAiCredentials(tx, subAccountId) : null,
+    // The account's AI connection (Settings → AI): its own key, else its agency's. Admins only.
+    ai: canManage(ctx.level) ? await getAiConnection(tx, subAccountId) : null,
   }));
   const origin = await requestOrigin();
-  // Non-admins can't list keys; they find out when they try AI.
-  const hasAiKey = keys === null ? true : keys.length > 0;
+  // Non-admins can't see the keys; they find out when they try AI.
+  const hasAiKey = ai === null ? true : ai.inUse !== null;
+  const aiHref = `/s/${subAccountId}/settings/ai`;
 
   const newPage = (
     <FormDialog
@@ -69,7 +71,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
         description="Landing pages and websites. Write them with AI, then click any text to edit it."
         actions={
           <div className="flex flex-wrap gap-2">
-            {keys !== null ? (
+            {ai !== null ? (
               <>
                 <ButtonLink href={`/s/${subAccountId}/pages/domains`} variant="secondary">
                   <Globe /> Domains
@@ -77,8 +79,8 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
                 <ButtonLink href={`/s/${subAccountId}/pages/tracking`} variant="secondary">
                   <Activity /> Tracking
                 </ButtonLink>
-                <ButtonLink href={`/s/${subAccountId}/pages/ai-settings`} variant="secondary">
-                  <KeyRound /> AI settings
+                <ButtonLink href={aiHref} variant="secondary">
+                  <KeyRound /> AI connection
                 </ButtonLink>
               </>
             ) : null}
@@ -87,12 +89,19 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
           </div>
         }
       />
-      {keys !== null && keys.length === 0 ? (
+      {ai?.inUse ? (
+        <p className="mb-6 text-sm text-muted">
+          Using your AI connection: {ai.inUse.label} ({ai.inUse.source === "agency" ? "your agency's key" : "your own key"}).{" "}
+          <Link href={aiHref} className="font-medium text-brand hover:underline">
+            Change in Settings → AI
+          </Link>
+        </p>
+      ) : ai ? (
         <div className="mb-6 rounded-xl border border-brand/20 bg-brand-soft px-4 py-3 text-sm text-ink">
-          <strong>Connect your AI.</strong> Add a Claude, ChatGPT or Grok API key so AI can write pages. Usage is billed by
-          your AI provider to your own account.{" "}
-          <Link href={`/s/${subAccountId}/pages/ai-settings`} className="font-medium text-brand hover:underline">
-            Add a key →
+          <strong>Connect your AI.</strong> Add a Claude, ChatGPT, Grok or OpenRouter key once in Settings → AI and every AI feature uses it.
+          Usage is billed by your AI provider to the key&apos;s owner.{" "}
+          <Link href={aiHref} className="font-medium text-brand hover:underline">
+            Connect AI →
           </Link>
         </div>
       ) : null}

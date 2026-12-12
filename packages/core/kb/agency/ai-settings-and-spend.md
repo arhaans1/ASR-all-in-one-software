@@ -10,8 +10,10 @@ on your agency's own AI provider keys, so the providers bill your agency directl
 in the agency menu (`/agency/<your agency>/ai`) and follow the costs under **AI spend** (`/agency/<your agency>/ai/spend`).
 The prompts behind each generator are on **AI skills** (`/agency/<your agency>/ai/skills`).
 
-These settings are for the Project Studio generators. Some client account features (such as AI replies on website chat
-and WhatsApp) use the client account's own AI key instead; see [Website chat and AI replies](/help/website-chat-and-ai-replies).
+Your provider keys are also every client account's default AI connection: page and funnel writing, AI replies on website
+chat and WhatsApp, the Ask AI automation step and the other "with AI" helpers use them in any client account that hasn't
+added its own key. A client account that adds its own key in **Settings → AI** uses that instead (and its provider bills
+the client). The client account's **Settings → AI** page shows which key is in use.
 
 ## Who can use it
 
@@ -33,7 +35,11 @@ People with Project Studio in a client account also see that account's own spend
 3. Paste the key in the box (**Paste key**) and click **Save**.
 
 The provider then shows a badge with the last characters of the key. Keys are encrypted when saved and nobody can read
-them back. Every client account in your agency uses these keys.
+them back. Every client account in your agency uses these keys unless it adds its own.
+
+Next to a saved key, the **model for client accounts** box picks the model client accounts use with it for single-call
+features (page writing, AI replies, Ask AI). It starts on the provider's default. The generators keep their own models
+(below).
 
 To change a key, paste the new one (**Replace key**) and save. To remove one, click the bin icon and confirm; AI jobs
 that use it stop until you add a key again.

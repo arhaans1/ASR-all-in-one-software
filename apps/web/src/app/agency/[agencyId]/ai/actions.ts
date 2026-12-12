@@ -1,6 +1,6 @@
 "use server";
 
-import { removeAgencyAiKey, saveAgencyAiKey, setBudget, setPrice, setRouting, type GenProvider, type JobType } from "@asr/core";
+import { removeAgencyAiKey, saveAgencyAiKey, setAgencyAiModel, setBudget, setPrice, setRouting, type GenProvider, type JobType } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, requireAgency } from "@/lib/session";
@@ -12,6 +12,15 @@ export async function saveAiKeyAction(agencyId: string, provider: GenProvider, a
   return runDataAction(async () => {
     await requireAgency(agencyId);
     await asUser((tx) => saveAgencyAiKey(tx, agencyId, { provider, apiKey }));
+    done(agencyId);
+    return null;
+  });
+}
+/** The model client accounts use with this key (Settings → AI there); null = the provider's default. */
+export async function setAiKeyModelAction(agencyId: string, provider: GenProvider, model: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setAgencyAiModel(tx, agencyId, provider, model));
     done(agencyId);
     return null;
   });

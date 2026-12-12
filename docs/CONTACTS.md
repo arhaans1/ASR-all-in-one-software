@@ -28,7 +28,7 @@ downloads exactly the contacts the list shows.
 
 At the top of **Filters** on the contacts list: describe who you want in plain words ("VIP leads from Instagram in the
 last 30 days without a deal", "patients whose renewal date is before 1 January", "contacts Asha owns with an open deal
-in Treatments") and click **Find with AI** (or press Enter). The account's own AI key (Pages → AI settings; one AI request
+in Treatments") and click **Find with AI** (or press Enter). The account's own AI key (Settings → AI; one AI request
 from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRouter account) turns it into the list's own filters,
 which fill the dialog for you to check, change and **Apply** (or save as a smart list).
 
@@ -138,7 +138,7 @@ The AI connector has `find_duplicate_contacts` and `merge_contacts` (docs/MCP-TO
 ## Summarise with AI
 
 The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the
-account's own AI key (Pages → AI settings; one AI request from the plan, billed to the client's Claude, ChatGPT, Grok or
+account's own AI key (Settings → AI; one AI request from the plan, billed to the client's Claude, ChatGPT, Grok or
 OpenRouter account) writes 3 to 6 short lines (who they are, what they bought or booked, where a deal stands, what they
 last asked and when, anything open) and one suggested next step.
 

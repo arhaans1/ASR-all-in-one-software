@@ -1,13 +1,13 @@
 /**
  * Conversation AI: replies to website chat and WhatsApp messages for the client account, with its own AI key
- * (Pages → AI settings: Claude, ChatGPT, Grok or OpenRouter, billed to the client), and hands the conversation to the
+ * (Settings → AI, the account's own or its agency's: Claude, ChatGPT, Grok or OpenRouter, billed to the client), and hands the conversation to the
  * team when it can't help, when the person asks for a human, or after a set number of replies. A team member's own
  * reply stops it for that conversation. See docs/CONVERSATIONS.md "AI replies".
  */
 import { conversationAi, conversations, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { createAiClient, decryptSecret, type AiClient, type AiCredential } from "./ai";
+import { createAiClient, decryptSecret, modelOrDefault, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
 import { deliverMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -151,8 +151,8 @@ export async function runConversationAi(run: Runner, deps: ConversationAiDeps = 
     const handoffText = c.settings.handoff_message || DEFAULT_HANDOFF;
     try {
       const plan = planOf(c.plan);
-      if (!c.encrypted_key || !c.provider || !c.model) {
-        await finish(handoffText, true, "No AI key: add one under Pages → AI settings");
+      if (!c.encrypted_key || !c.provider) {
+        await finish(handoffText, true, "No AI key: add one under Settings → AI");
         result.handedOff += 1;
         continue;
       }
@@ -166,7 +166,7 @@ export async function runConversationAi(run: Runner, deps: ConversationAiDeps = 
         result.handedOff += 1;
         continue;
       }
-      const credential: AiCredential = { provider: c.provider, model: c.model, apiKey: decryptSecret(c.encrypted_key) };
+      const credential: AiCredential = { provider: c.provider, model: modelOrDefault(c.provider, c.model), apiKey: decryptSecret(c.encrypted_key) };
       const ai = deps.ai ? deps.ai(credential) : createAiClient(credential);
       const { system, prompt } = conversationAiPrompt({ business: c.business, channel: c.channel, contactName: c.contact_name, settings: c.settings, history: c.history ?? [] });
       let out;

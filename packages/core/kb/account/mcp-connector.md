@@ -21,8 +21,7 @@ to connect:
 
 - **Sign in**: anyone with a login. The AI app can only do what your own role and permissions allow, in the accounts
   you can open. Nothing beyond your own access. Super admins reach everything on the platform.
-- **Access keys**: created by account admins (and agency people) from **Pages & websites → AI settings**. Needs the
-  Pages & websites module.
+- **Access keys**: created by account admins (and agency people) from **Settings → AI**.
 - AI usage is billed by your AI provider to you (for example your Claude or ChatGPT plan). Features that run AI inside
   this app (such as Project Studio generators) still use the account's or agency's own AI keys.
 
@@ -53,8 +52,8 @@ remove one at once. Disconnecting only affects you; teammates manage their own c
 
 Use this only for an app that can't sign in. An access key works in one client account and only on pages.
 
-1. Go to **Pages & websites** and open **AI settings**.
-2. In **Build pages from your own AI app (MCP)**, click **New connection**.
+1. Go to **Settings → AI** (**Manage** › **AI** in the sidebar).
+2. In **Connected AI apps (MCP)**, click **New connection**.
 3. Enter a **Name** (for example "Priya's Claude") and click **Create link**.
 4. Copy the link now ("Connection link created. Copy it now: it won't be shown again."). Anyone with the link can edit
    pages in this client account, so keep it secret.

@@ -35,7 +35,7 @@ next document, or a new one, instead.
 
 Under a proposal's or contract's text: describe it in a line (for example "3-month Meta ads plan to get more patient
 enquiries") and click **Write with AI**, or with text already in the box, **Improve with AI** (the line then says how
-to change it, or leave it empty for a general tidy-up). The account's own AI key writes it (Pages → AI settings; one AI
+to change it, or leave it empty for a general tidy-up). The account's own AI key writes it (Settings → AI; one AI
 request from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRouter account).
 
 - It reads the document as the person: its title, the client (name and company), the **saved** lines (names,

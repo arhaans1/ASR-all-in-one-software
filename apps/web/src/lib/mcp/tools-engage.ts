@@ -277,7 +277,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_conversation_ai",
-    "AI replies settings: whether the AI answers website chat / WhatsApp (API) / WhatsApp (QR) messages for this client account, its name, instructions, business details, hand-off message and reply limit. It uses the account's own AI key (Pages → AI settings).",
+    "AI replies settings: whether the AI answers website chat / WhatsApp (API) / WhatsApp (QR) messages for this client account, its name, instructions, business details, hand-off message and reply limit. It uses the account's AI connection (Settings → AI: its own key, or its agency's).",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);

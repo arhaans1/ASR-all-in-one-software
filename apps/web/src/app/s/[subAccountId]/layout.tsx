@@ -211,6 +211,7 @@ export default async function SubAccountLayout({
         { href: `${base}/team`, label: "Team", icon: "team" },
         { href: `${base}/profile`, label: "Settings", icon: "settings" },
         { href: `${base}/settings/email`, label: "Email sending", icon: "email" },
+        { href: `${base}/settings/ai`, label: "AI", icon: "ai" },
         {
           href: `${base}/custom-values`,
           label: "Custom values",

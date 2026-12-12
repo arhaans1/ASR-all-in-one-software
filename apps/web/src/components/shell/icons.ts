@@ -36,6 +36,7 @@ import {
   Star,
   Link2,
   NotebookText,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 
@@ -74,6 +75,7 @@ export const NAV_ICONS = {
   project_studio: PenTool,
   media: Images,
   email: AtSign,
+  ai: Sparkles,
   link: Link2,
   docs: NotebookText,
   help: LifeBuoy,

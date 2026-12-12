@@ -31,6 +31,7 @@ export * from "./plans";
 export * from "./audit";
 export * from "./ai";
 export * from "./ai-providers";
+export * from "./ai-connection";
 export * from "./page-ai";
 export * from "./brand-kit";
 export * from "./page-schema";

@@ -23,7 +23,7 @@ next to the template's own form, so a custom sales form also creates the deal. S
 
 Forms → **Build with AI** drafts a whole form from a sentence, for example "A free consultation request for a dental
 clinic: name, WhatsApp number, email, the treatment they want and the best time to call". It runs on the client
-account's own AI key (Pages → AI settings; one AI request from the plan, billed to their Claude, ChatGPT, Grok or
+account's own AI key (Settings → AI; one AI request from the plan, billed to their Claude, ChatGPT, Grok or
 OpenRouter account).
 
 - The AI is given the field kinds, the account's contact custom fields (key, type and choices, so a matching question

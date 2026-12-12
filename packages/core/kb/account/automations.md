@@ -14,7 +14,7 @@ The Automations page lists every workflow with its **Trigger**, **Status** (**On
 - The account's plan must include the **Automations** module, and you need access to it ("Open automations").
 - Building, editing, turning automations on or off, testing and deleting are for admins: the account's owner and admins, and your agency's team. Others can open a workflow and see its activity but can't change it.
 - The "Delete contact" step can only be saved by people who can delete contacts.
-- **Build with AI** and the "Ask AI" step use the account's own AI key (Pages & websites → AI settings).
+- **Build with AI** and the "Ask AI" step use the account's own AI key (Settings → AI).
 
 ## Create a workflow
 

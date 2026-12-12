@@ -6196,6 +6196,9 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
         { agencyId: ids.agencyA, provider: "openai", encryptedKey: "v1.agency-openai", keyHint: "bbbb" },
       ]);
       expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "anthropic", model: null, encrypted_key: "v1.agency-anthropic" }]);
+      // A model saved with the agency's key (Agency → AI) is used when its writing routing names none.
+      await t.admin.update(agencyAiKeys).set({ model: "claude-k" }).where(and(eq(agencyAiKeys.agencyId, ids.agencyA), eq(agencyAiKeys.provider, "anthropic")));
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "anthropic", model: "claude-k", encrypted_key: "v1.agency-anthropic" }]);
       await t.admin.insert(agencyAiRouting).values({ agencyId: ids.agencyA, jobType: "copy", provider: "openai", model: "gpt-x" });
       expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "openai", model: "gpt-x", encrypted_key: "v1.agency-openai" }]);
       // Turning the client chat off stops new chats and the key.
@@ -6536,5 +6539,42 @@ describe("sheets (docs/SHEETS.md)", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sheets).values({ ...base, title: "Bad", data, source: "pdf", createdBy: ids.clientAdmin })))).toBe("23514");
     expect((await as(ids.clientAdmin, (tx) => tx.delete(sheets).where(eq(sheets.id, sheet!.id)).returning())).length).toBe(1);
     expect(await t.admin.select().from(sheetVersions).where(eq(sheetVersions.sheetId, sheet!.id))).toEqual([]);
+  });
+});
+
+describe("One AI connection per client account (docs/AI-CONNECTION.md)", () => {
+  it("an account uses its own key, else its agency's; only the agency sets the model and only managers see the agency keys", async () => {
+    const { agencyAiKeys } = await import("../src/schema");
+    // Its own agency and client account, so earlier tests' plan and module changes don't matter.
+    const owner = await t.createUser("ai-connection-owner@example.com");
+    const agency = (await as(owner, (tx) => tx.execute<{ id: string }>(sql`select app.create_agency('AI Agency', 'ai-agency') as id`)))[0]!.id;
+    const sub = (await as(owner, (tx) => tx.insert(subAccounts).values({ agencyId: agency, name: "AI Client" }).returning()))[0]!.id;
+    const cred = (userId: string, provider: string | null) =>
+      as(userId, (tx) => tx.execute<{ provider: string; model: string | null; encrypted_key: string }>(sql`select * from app.get_ai_credential(${sub}, ${provider})`));
+    // No key anywhere: nothing to use.
+    expect(await cred(owner, null)).toEqual([]);
+    // The agency's key is used by its client accounts, with the provider's default model until the agency picks one.
+    await t.admin.insert(agencyAiKeys).values({ agencyId: agency, provider: "openai", encryptedKey: "v1.agency", keyHint: "agcy" });
+    expect(await cred(owner, null)).toEqual([{ provider: "openai", model: null, encrypted_key: "v1.agency" }]);
+    const listed = await as(owner, (tx) => tx.execute<{ provider: string; model: string | null; key_hint: string }>(sql`select provider, model, key_hint from app.agency_ai_keys_for(${sub})`));
+    expect([...listed]).toEqual([{ provider: "openai", model: null, key_hint: "agcy" }]);
+    // Another agency sees neither the keys nor the list; it can't set the model either.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.agency_ai_keys_for(${sub})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_ai_model(${agency}, 'openai', 'gpt-5')`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.get_ai_credential(${sub}, null)`)))).toBe("42501");
+    // The agency picks the model; bad names and keys it hasn't added are refused.
+    await as(owner, (tx) => tx.execute(sql`select app.set_agency_ai_model(${agency}, 'openai', 'gpt-5')`));
+    expect((await cred(owner, null))[0]!.model).toBe("gpt-5");
+    expect(await as(owner, (tx) => tx.select({ model: agencyAiKeys.model }).from(agencyAiKeys).where(eq(agencyAiKeys.agencyId, agency)))).toEqual([{ model: "gpt-5" }]);
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.set_agency_ai_model(${agency}, 'openai', 'bad model!')`)))).toBe("22023");
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.set_agency_ai_model(${agency}, 'xai', 'grok-4')`)))).toBe("P0002");
+    // The account's own key wins; the agency's is still used for a provider the account has no key for.
+    await as(owner, (tx) => tx.insert(aiCredentials).values({ agencyId: agency, subAccountId: sub, provider: "anthropic", model: "m", encryptedKey: "v1.own", keyHint: "ownk" }));
+    expect(await cred(owner, null)).toEqual([{ provider: "anthropic", model: "m", encrypted_key: "v1.own" }]);
+    expect((await cred(owner, "openai"))[0]!.encrypted_key).toBe("v1.agency");
+    expect((await as(owner, (tx) => tx.execute<{ k: string | null }>(sql`select app.get_agency_ai_key(${sub}, 'anthropic') as k`)))[0]!.k).toBe("v1.own");
+    expect((await as(owner, (tx) => tx.execute<{ k: string | null }>(sql`select app.get_agency_ai_key(${sub}, 'openai') as k`)))[0]!.k).toBe("v1.agency");
+    // The resolver itself is internal.
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select * from app.ai_key_resolve(${sub}, null)`)))).toBe("42501");
   });
 });

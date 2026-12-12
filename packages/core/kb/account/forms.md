@@ -11,7 +11,7 @@ Forms collect leads. Every submission creates or updates a contact, adds your ta
 
 - Forms are part of the **Pages & websites** module, so the account's plan must include it and you need access to it (the "Pages, funnels and forms" permissions: open, edit, and delete).
 - Anyone with that access can create and edit forms. A few things are for admins only, such as adding a new Number contact field for a score.
-- **Build with AI** uses the account's own AI key (set by an admin under **Pages & websites → AI settings**).
+- **Build with AI** uses the account's own AI key (set by an admin under **Settings → AI**).
 
 ## Create a form
 

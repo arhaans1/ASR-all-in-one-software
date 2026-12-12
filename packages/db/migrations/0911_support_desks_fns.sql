@@ -367,7 +367,7 @@ BEGIN
     RETURN QUERY SELECT 'agency'::text, s.provider, s.model, s.encrypted_key
       FROM (SELECT 1) one
       LEFT JOIN LATERAL (
-        SELECT k.provider, r.model, k.encrypted_key
+        SELECT k.provider, coalesce(r.model, k.model) AS model, k.encrypted_key
         FROM public.agency_ai_keys k
         JOIN public.agency_support_settings ss ON ss.agency_id = k.agency_id AND ss.client_chat
         LEFT JOIN public.agency_ai_routing r ON r.agency_id = k.agency_id AND r.job_type = 'copy' AND r.provider = k.provider

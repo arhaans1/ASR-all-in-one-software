@@ -4,7 +4,7 @@ import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
  * AI generators (docs/AI-GENERATORS.md). Provider keys live per agency (client accounts use their
- * agency's keys), encrypted by the app like ai_credentials; the encrypted column is never readable
+ * agency's keys unless they add their own in Settings → AI, docs/AI-CONNECTION.md), encrypted by the app like ai_credentials; the encrypted column is never readable
  * through the API roles. Usage is logged per call with its real cost from a versioned price book,
  * and each client account can have a monthly cap (warn at 80%, stop at 100%).
  */
@@ -18,6 +18,8 @@ export const agencyAiKeys = pgTable(
     provider: text("provider").notNull(),
     encryptedKey: text("encrypted_key").notNull(),
     keyHint: text("key_hint").notNull(),
+    /** The model client accounts use with this key for single-call features (page writing, AI replies...); null = the provider's default. */
+    model: text("model"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
