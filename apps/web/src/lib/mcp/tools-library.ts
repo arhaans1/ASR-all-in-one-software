@@ -16,7 +16,6 @@ import {
   getAgencyAccess,
   getAgencyDelivery,
   getLibraryFile,
-  LIBRARY_BUCKET,
   libraryImportPath,
   libraryPaths,
   listLibraryFilesPage,
@@ -26,7 +25,10 @@ import {
   libraryNativeHref,
   MEDIA_IMPORT_MAX_FILES,
   mediaImportPath,
-  mediaImportStore,
+  fileStore,
+  storedFileUrl,
+  storeStorage,
+  type FileStorage,
   moveLibraryFiles,
   registerLibraryDocument,
   registerMediaUpload,
@@ -46,7 +48,7 @@ import {
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-type Deps = { store?: (bucket: "media" | "library") => MediaImportStore; download?: typeof downloadPublicFile };
+type Deps = { store?: (bucket: "media" | "library", storage?: FileStorage) => MediaImportStore; download?: typeof downloadPublicFile };
 
 const pathArg = z.string().max(1000).describe('Folder path from the top tab, folders joined with "/", e.g. "05 Strategy and Copy/Landing page copy" (names compare case-insensitively)');
 
@@ -90,7 +92,8 @@ const folderOut = (f: LibraryFolder, paths: Map<string, string>) => ({ id: f.id,
 const MCP_PAGE = 200;
 
 export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
-  const store = deps.store ?? ((bucket) => mediaImportStore(process.env, fetch, bucket === "library" ? LIBRARY_BUCKET : "media"));
+  // Cloudflare R2 when it's set up, else Supabase Storage (docs/R2.md); reads use the store the file is in.
+  const store = deps.store ?? ((bucket, storage) => fileStore(bucket, storage));
   const download = deps.download ?? downloadPublicFile;
 
   /** The folder a path names (made when `create`), or a clear error. Empty path: no folder (Unfiled). */
@@ -227,7 +230,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
             const s = store("library");
             await s.put(path, got.data, doc);
             try {
-              const id = await ctx.as((tx) => registerLibraryDocument(tx, a.scope, { path, name: fileName, mime: doc, sizeBytes: got.data.length, folderId: folder?.id ?? null }));
+              const id = await ctx.as((tx) => registerLibraryDocument(tx, a.scope, { path, storage: storeStorage(s), name: fileName, mime: doc, sizeBytes: got.data.length, folderId: folder?.id ?? null }));
               results.push({ ok: true, existing: false, id, name: fileName, type: doc, sizeBytes: got.data.length, source });
             } catch (error) {
               await s.remove(path).catch(() => {});
@@ -240,13 +243,13 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
           const path = mediaImportPath(sub, category, got.data, kind.ext);
           const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
           if (found) {
-            results.push({ ok: true, existing: true, id: found.id, url: s.publicUrl(path), name: found.name, source });
+            results.push({ ok: true, existing: true, id: found.id, url: storedFileUrl(s, { path, storage: found.storage }), name: found.name, source });
             continue;
           }
           await s.put(path, got.data, kind.mime);
           try {
             const id = await ctx.as((tx) =>
-              registerMediaUpload(tx, a.scope, { path, name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: category as "other", folderId: folder?.id ?? null }),
+              registerMediaUpload(tx, a.scope, { path, storage: storeStorage(s), name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: category as "other", folderId: folder?.id ?? null }),
             );
             results.push({ ok: true, existing: false, id, url: s.publicUrl(path), name: fileName, type: kind.mime, sizeBytes: got.data.length, source });
           } catch (error) {
@@ -274,7 +277,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       const file = await ctx.as((tx) => getLibraryFile(tx, sub, file_id));
       if (!file) throw new UserFacingError("That file isn't in this Library.");
       const paths = libraryPaths(await ctx.as((tx) => listLibraryFolders(tx, sub)));
-      const link = file.bucket === "library" ? await store("library").signedUrl(file.path, 600) : file.url;
+      const link = file.bucket === "library" ? await store("library", file.storage).signedUrl(file.path, 600) : file.url;
       return { ...fileOut(file, paths), link };
     },
     { readOnly: true },

@@ -365,7 +365,7 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
         onOpenChange={setOpen}
         wide
         title="Library"
-        description="Click images or a video to add them. Videos can be MP4 or MOV up to 50 MB."
+        description="Click images or a video to add them. Videos can be MP4 or MOV."
         trigger={
           <Button size="sm" variant="secondary" disabled={disabled}>
             <Images /> Library

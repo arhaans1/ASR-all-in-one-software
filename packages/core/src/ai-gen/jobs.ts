@@ -34,6 +34,7 @@ import { assembleNurture, NURTURE_PART_LABELS, NURTURE_PARTS, NURTURE_SHAPES, nu
 import { ImageJobStop, isImageKind, MEDIA_FOLDER_LABELS, mediaPublicUrl, openAiBatchClient, runImageJob, serverMediaStorage, sizeFor, type BatchClient, type FunnelAsset, type ImageItem, type ImageKind, type MediaStorage } from "./images";
 import { generateImage, generateText, type ImageRequest, type ImageResult, type TextRequest, type TextResult, type Usage } from "./providers";
 import { loadOpenAI } from "../lazy-modules";
+import { mediaFileUrl } from "../file-storage";
 import { descNullsLast } from "../sql-order";
 
 export type JobKind = "sales_copy" | "ad_copy" | "page_build" | "nurture" | ImageKind;
@@ -217,7 +218,7 @@ async function runJob(run: Run, jobId: string, deps: RunnerDeps, deadline: numbe
       const formId = ctx.funnel.assets?.forms?.optin ?? null;
       const library = await funnelAssets(run, jobId);
       const images = library.length
-        ? `\n\nImages from the media library (use these exact URLs in hero, image, features and testimonial sections; never invent other image URLs):\n${library.map((a) => `- ${a.role ?? MEDIA_FOLDER_LABELS[a.folder as keyof typeof MEDIA_FOLDER_LABELS] ?? a.folder}: ${a.name}: ${(deps.storage ?? null)?.publicUrl(a.path) ?? mediaPublicUrl(a.path)}`).join("\n")}`
+        ? `\n\nImages from the media library (use these exact URLs in hero, image, features and testimonial sections; never invent other image URLs):\n${library.map((a) => `- ${a.role ?? MEDIA_FOLDER_LABELS[a.folder as keyof typeof MEDIA_FOLDER_LABELS] ?? a.folder}: ${a.name}: ${a.storage === "r2" ? mediaFileUrl(a) : ((deps.storage ?? null)?.publicUrl(a.path) ?? mediaPublicUrl(a.path))}`).join("\n")}`
         : "";
       const feedback = state.revising && ctx.job.feedback ? `\n\nApply this feedback: ${ctx.job.feedback}` : "";
       if (step === "sales") {

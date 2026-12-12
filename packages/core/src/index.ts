@@ -217,6 +217,8 @@ export * from "./permissions-catalog";
 export * from "./permissions";
 export * from "./media";
 export * from "./media-import";
+export * from "./file-storage";
+export * from "./r2";
 export * from "./library";
 export * from "./library-natives";
 export * from "./delivery";

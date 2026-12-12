@@ -108,7 +108,13 @@ const js = client.outputFiles[0].contents;
 const pageAliases = (server) => ({ ...aliases(server), "react-dom": reactDomShim });
 // NEXT_PUBLIC_* settings are written into the script at build time, as Next.js does (the server half too, so both match).
 const publicEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("NEXT_PUBLIC_")).map(([k, v]) => [`process.env.${k}`, JSON.stringify(v)]));
-const pageDefine = { ...common(false).define, ...publicEnv, "process.env.NEXT_PUBLIC_SUPABASE_URL": JSON.stringify(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "") };
+const pageDefine = {
+  ...common(false).define,
+  ...publicEnv,
+  "process.env.NEXT_PUBLIC_SUPABASE_URL": JSON.stringify(process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""),
+  // Library files in Cloudflare R2 (docs/R2.md; lib/thumb.ts): "" while it isn't set up.
+  "process.env.NEXT_PUBLIC_R2_PUBLIC_URL": JSON.stringify(process.env.NEXT_PUBLIC_R2_PUBLIC_URL ?? ""),
+};
 const [pageClient, pageServer] = await Promise.all([
   build({ ...common(false), define: pageDefine, alias: pageAliases(false), plugins: [plugin, pagePlugin], entryPoints: { "page-lite": path.join(src, "page-lite/entry.tsx") }, format: "esm", splitting: true, platform: "browser", outdir: path.join(outPublic, "page"), entryNames: "[name].[hash]", chunkNames: "c.[hash]" }),
   build({ ...common(true), define: pageDefine, alias: pageAliases(true), plugins: [plugin, pagePlugin], entryPoints: [path.join(src, "page-lite/server.tsx")], format: "esm", platform: "neutral", mainFields: ["module", "main"], minify: false }),
