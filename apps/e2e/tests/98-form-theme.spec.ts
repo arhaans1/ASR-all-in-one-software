@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, zoneLabel } from "./helpers";
 
 // Visitors on a dark-mode phone: forms, pop-ups and the booking embed must keep their own (light) look.
 test.use({ colorScheme: "dark" });
@@ -97,7 +97,7 @@ test("the booking embed is transparent and light on a dark-mode device", async (
   const visitor = await browser.newPage({ colorScheme: "dark" });
   await visitor.goto(`/book/${calendarId}?embed=1`);
   const tz = await visitor.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-  await expect(visitor.getByText(`(${tz.replace("_", " ")})`, { exact: true })).toBeVisible();
+  await expect(visitor.getByRole("button", { name: `Time zone: ${zoneLabel(tz)}. Change` })).toBeVisible();
   expect(await color(visitor, "body", "background-color")).toBe("rgba(0, 0, 0, 0)");
   expect(await color(visitor, "html", "background-color")).toBe("rgba(0, 0, 0, 0)");
   // Light tokens, not the app's dark ones.

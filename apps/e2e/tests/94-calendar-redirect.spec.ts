@@ -31,7 +31,8 @@ test("page after booking: a free booking goes to the calendar's page instead of 
   await visitor.getByLabel("Your name").fill("Asha Rao");
   await visitor.getByLabel("Email").fill(email);
   await visitor.getByRole("button", { name: "Confirm booking" }).click();
-  await visitor.waitForURL("https://coach.example.test/thank-you?from=call");
+  // The booked time rides along for the "Your booking" card (docs/CALENDARS.md).
+  await visitor.waitForURL(/^https:\/\/coach\.example\.test\/thank-you\?from=call&asr_booked=\d+-\d+&asr_bkn=Strategy\+call$/);
   await expect(visitor.getByRole("heading", { name: "Thanks for booking" })).toBeVisible();
   const [appt] = await db`select a.status from appointments a join contacts c on c.id = a.contact_id where a.calendar_id = ${calendarId} and c.email = ${email}`;
   expect(appt!.status).toBe("booked");
