@@ -5,7 +5,7 @@ import { NewTicketForm } from "@/components/support/tickets";
 import { Card, PageHeader } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 
-export const metadata = { title: "Contact support" };
+export const metadata = { title: "Contact ASR support" };
 
 export default async function NewAgencyTicketPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
@@ -19,7 +19,7 @@ export default async function NewAgencyTicketPage({ params }: { params: Promise<
           ← Support tickets
         </Link>
       </nav>
-      <PageHeader title="Contact support" description="Tell us what's wrong. We reply here and by email, and you can answer either way." />
+      <PageHeader title="Contact ASR support" description="Tell us what's wrong, about your agency or one of your client accounts. We reply here and by email, and you can answer either way." />
       <Card className="max-w-3xl p-5">
         <NewTicketForm action={openTicketAction.bind(null, base, agencyId, null)} accounts={accounts.map((a) => ({ id: a.id, name: a.name }))} />
       </Card>

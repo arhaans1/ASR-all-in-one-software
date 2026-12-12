@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handleResendInbound, htmlToPlain, parseSupportReplyAddress, runSupportEmails, supportCustomerEmail, supportReplyAddress, supportStaffEmail } from "../src/support-tickets";
+import { handleResendInbound, htmlToPlain, parseSupportReplyAddress, runSupportEmails, supportAgencyEmail, supportCustomerEmail, supportReplyAddress, supportStaffEmail } from "../src/support-tickets";
 
 const THREAD = "0f9c2a4e-1b2c-4d3e-8f00-123456789abc";
 const SECRET = Buffer.from("inbound-secret-for-tests").toString("base64");
@@ -48,6 +48,18 @@ describe("support emails", () => {
     const staff = supportStaffEmail({ notification_id: "n", kind: "customer_reply", thread_id: THREAD, number: 7, subject: "Hi", to_email: "s@example.com", to_name: "S", requester_name: "Asha", agency_name: "Agency", sub_account_name: null, last_body: "Still broken" });
     expect(staff.subject).toBe("The customer replied: #7 Hi");
     expect(staff.text).toContain(`https://app.example.com/admin/support/${THREAD}`);
+  });
+
+  it("a client account's ticket: the customer hears from the agency, never ASR; the agency gets the ticket with a link", () => {
+    const reply = supportCustomerEmail({ ...row, kind: "reply", desk: "agency", team_name: "Agency Support" }, null);
+    expect(reply.fromName).toBe("Agency Support");
+    expect(reply.text).toContain("Try again now\n\nRiya\nAgency Support");
+    expect(reply.text).not.toContain("ASR");
+    const toAgency = supportAgencyEmail({ message_id: "m2", thread_id: THREAD, number: 1043, subject: "Import fails", kind: "new", body: "CSV won't load", to_email: "help@agency.example", requester_name: "Asha", requester_email: "asha@example.com", agency_id: "ag-1", agency_name: "Agency", sub_account_name: "Client" });
+    expect(toAgency).toMatchObject({ to: "help@agency.example", fromName: "Agency Support", replyTo: supportReplyAddress(THREAD) });
+    expect(toAgency.subject).toBe("New client ticket: #1043 Import fails (Client)");
+    expect(toAgency.text).toContain("from Asha <asha@example.com> in Client.");
+    expect(toAgency.text).toContain(`https://app.example.com/agency/ag-1/help/clients/${THREAD}`);
   });
 
   it("the tick sends claimed messages with our Message-ID and records it", async () => {

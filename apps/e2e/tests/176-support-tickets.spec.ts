@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-// Support tickets (docs/SUPPORT.md): a client account raises a ticket from Help, support staff answer it from the
-// super admin panel's Support inbox (with a staff-only note), the customer reads the answer, replies and solves it.
+// Support tickets (docs/SUPPORT.md): an agency's owner raises a ticket from a client account's Help (it goes to ASR, as
+// they're on the agency's team), support staff answer it from the super admin panel's Support inbox (with a note the
+// customer never sees), the customer reads the answer, replies and solves it.
 test("Support tickets: raise from Help, answer from the support inbox, reply and solve", async ({ page }) => {
   const { email, agencyId, subAccountId } = await newWorkspace(page, "Ticketing");
   const [me] = await db`select id from profiles where email = lower(${email})`;
@@ -30,7 +31,7 @@ test("Support tickets: raise from Help, answer from the support inbox, reply and
     await page.getByLabel("Reply").fill("Looks like a bad row in the file.");
     await page.getByLabel("Note for staff only (not sent)").check();
     await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByText("Note: staff only")).toBeVisible();
+    await expect(page.getByText("Note: not sent to the customer")).toBeVisible();
     await page.getByLabel("Reply").fill("Row 201 has a broken email. Fix it and import again.");
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.getByText("Row 201 has a broken email. Fix it and import again.")).toBeVisible();
@@ -59,10 +60,12 @@ test("Support tickets: raise from Help, answer from the support inbox, reply and
   await page.getByRole("button", { name: "Mark as solved" }).click();
   await expect(page.getByText("Solved", { exact: true })).toBeVisible();
 
-  // The agency sees its client accounts' tickets, and can stop client accounts contacting ASR support.
+  // The agency sees its own tickets with ASR on its Support tickets page; its client accounts' own people write to it
+  // instead (Client tickets), where white-label managers choose whether clients can raise tickets.
   await page.goto(`/agency/${agencyId}/help/tickets`);
   await expect(page.getByRole("link", { name: subject })).toBeVisible();
-  await page.getByLabel("Client accounts can contact").selectOption("off");
+  await page.goto(`/agency/${agencyId}/help/clients`);
+  await page.getByLabel("Client accounts can").selectOption("off");
   await page.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await db`select client_support from agency_support_settings where agency_id = ${agencyId}`)[0]?.client_support).toBe("off");
 
