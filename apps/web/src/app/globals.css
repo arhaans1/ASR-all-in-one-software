@@ -7,6 +7,8 @@
 :root {
   /* The platform's own colour; an agency's saved colour replaces it (DEFAULT_BRAND_COLOR in @asr/core matches). */
   --brand: #2563eb;
+  /* Text on the brand colour (buttons, chips); an agency's colour sets its own (brandTones in @asr/core). */
+  --on-brand: #ffffff;
   --canvas: #f8f9fb;
   --surface: #ffffff;
   --surface-muted: #f3f4f6;
@@ -60,6 +62,49 @@
   }
 }
 
+/*
+ * An agency's colour (app-shell.tsx sets --brand-light / --brand-dark and the text on each on :root, from brandTones):
+ * the version for the mode, page-wide so dialogs get it too. A dark brand colour (e.g. #333333) would vanish on the dark sidebar, so dark mode uses a lighter one.
+ * The sidebar logo: the dark-mode logo in dark mode when there is one, else the logo on a white tile.
+ */
+:root:has([data-brand]) {
+  --brand: var(--brand-light);
+  --on-brand: var(--on-brand-light);
+}
+img[data-logo="dark"] {
+  display: none;
+}
+:root[data-theme="dark"]:not(:has([data-light-page])):has([data-brand]) {
+  --brand: var(--brand-dark);
+  --on-brand: var(--on-brand-dark);
+}
+:root[data-theme="dark"]:not(:has([data-light-page])) img[data-logo="light"] {
+  display: none;
+}
+:root[data-theme="dark"]:not(:has([data-light-page])) img[data-logo="dark"] {
+  display: block;
+}
+:root[data-theme="dark"]:not(:has([data-light-page])) img[data-logo="only"] {
+  background: #ffffff;
+  padding: 2px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has([data-light-page])):has([data-brand]) {
+    --brand: var(--brand-dark);
+    --on-brand: var(--on-brand-dark);
+  }
+  :root:not([data-theme="light"]):not(:has([data-light-page])) img[data-logo="light"] {
+    display: none;
+  }
+  :root:not([data-theme="light"]):not(:has([data-light-page])) img[data-logo="dark"] {
+    display: block;
+  }
+  :root:not([data-theme="light"]):not(:has([data-light-page])) img[data-logo="only"] {
+    background: #ffffff;
+    padding: 2px;
+  }
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
@@ -67,6 +112,7 @@
   --color-brand: var(--brand);
   --color-brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
   --color-brand-strong: color-mix(in srgb, var(--brand) 85%, black);
+  --color-on-brand: var(--on-brand);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);

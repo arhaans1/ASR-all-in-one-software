@@ -119,3 +119,42 @@ export function resolveBranding(branding: Record<string, unknown> | null | undef
   const logoUrlDark = typeof branding?.logoUrlDark === "string" && /^https?:\/\//.test(branding.logoUrlDark) ? branding.logoUrlDark : null;
   return { primaryColor: color, logoUrl, logoUrlDark };
 }
+
+const INK = "#111318";
+const DARK_SURFACE = "#121318";
+
+function channels(hex: string) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+function luminance(hex: string) {
+  const [r, g, b] = channels(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+/** WCAG contrast ratio of two #rrggbb colours (1 to 21). */
+export function contrastRatio(a: string, b: string) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+function mixWithWhite(hex: string, amount: number) {
+  return `#${channels(hex).map((v) => Math.round(v + (255 - v) * amount).toString(16).padStart(2, "0")).join("")}`;
+}
+/** White text on the colour when it reads well (4.5:1), else whichever of white and near-black reads better. */
+function textOn(hex: string) {
+  const white = contrastRatio("#ffffff", hex);
+  return white >= 4.5 || white >= contrastRatio(INK, hex) ? "#ffffff" : INK;
+}
+
+/**
+ * The brand colour and the text drawn on it, for light and dark mode. In dark mode a colour that almost disappears on
+ * the dark sidebar (under 3:1, e.g. #333333) is lightened, in steps towards white, until it reads (4.5:1); others stay.
+ */
+export function brandTones(hex: string) {
+  let dark = hex.toLowerCase();
+  if (contrastRatio(dark, DARK_SURFACE) < 3) {
+    for (let step = 1; contrastRatio(dark, DARK_SURFACE) < 4.5 && step <= 20; step++) dark = mixWithWhite(hex.toLowerCase(), step * 0.05);
+  }
+  return { light: hex.toLowerCase(), onLight: textOn(hex), dark, onDark: textOn(dark) };
+}
