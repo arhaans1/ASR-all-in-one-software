@@ -23,7 +23,7 @@ export default async function DashboardLayout({ children, params }: { children: 
       <DashboardTabs
         base={`/s/${subAccountId}`}
         tabs={tabs}
-        badges={ws ? { onboarding: ws.onboardingDone ? undefined : `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length}`, project: ws.locked && (client || !ws.project) ? "locked" : undefined } : {}}
+        badges={ws ? { onboarding: ws.onboardingDone ? undefined : `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length}`, project: ws.locked ? (client ? "locked" : "client-hidden") : undefined } : {}}
       />
       {children}
     </>

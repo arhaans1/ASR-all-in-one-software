@@ -59,6 +59,16 @@ export function onboardingChecklist(steps: readonly OnboardingStep[], intakeDone
 }
 
 /**
+ * Whether someone sees the client side of Onboarding and the Project overview (and so the lock): everyone who signs in
+ * at the client-account level is the client, whatever their role or modules there (owners and admins included). Only
+ * the agency's own team (agency-wide members) and platform staff see the team side. The agency's own (internal)
+ * account has no client.
+ */
+export function seesClientSide(a: { level: string; agencyMember: boolean; subAccount: { kind: string } }): boolean {
+  return !a.agencyMember && a.level !== "platform_admin" && a.subAccount.kind === "client";
+}
+
+/**
  * Whether the Project overview is locked: until every onboarding step of the project is done. Only the client is held
  * back; the team always sees the project (with a note that it's locked for the client).
  */

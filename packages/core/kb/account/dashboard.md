@@ -21,7 +21,7 @@ Depending on your access, the Dashboard has up to four tabs:
 | --- | --- | --- |
 | **Dashboard** | Everyone | The widgets described below |
 | **Onboarding** | People with the Client onboarding or Projects module | The onboarding form and its checklist. A small count (for example **3/7**) shows how many steps are done |
-| **Project overview** | People with the Client onboarding or Projects module | The project's phases and tasks as a list, board or timeline. A lock icon means it's locked for the client until onboarding is complete |
+| **Project overview** | People with the Client onboarding or Projects module | The project's phases and tasks as a list, board or timeline. A lock icon (for the client) or an eye-off icon (for the team) means the client can't open it until onboarding is complete |
 | **Library** | People who can use the Library | The same Library as the sidebar's, inside the Dashboard |
 
 If you only have the Dashboard tab, the tab bar isn't shown. The Onboarding and Project overview tabs are explained in [Client onboarding and projects](/help/client-onboarding-and-projects), and the Library in [Library](/help/library).

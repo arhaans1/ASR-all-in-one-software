@@ -1,6 +1,6 @@
 import { buildJourney, funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, PROJECT_STATUSES, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
-import { CalendarRange, Columns3, ListChecks, Lock, Sparkles } from "lucide-react";
+import { ArrowLeft, CalendarRange, Columns3, Eye, EyeOff, ListChecks, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -15,7 +15,7 @@ import { RoadToLaunch } from "@/components/projects/road";
 import { STAGE_TONE } from "@/components/projects/stage";
 import { StatusSelect } from "@/components/projects/status-select";
 import { ProjectTimeline } from "@/components/projects/timeline";
-import { Badge, Card, CardBody, CardHeader, EmptyState, Label, Textarea } from "@/components/ui";
+import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, Label, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { isClientView, loadWorkspace, requireWorkspace } from "@/lib/dashboard-tabs";
 import { asUser } from "@/lib/session";
@@ -33,9 +33,10 @@ type View = (typeof VIEWS)[number]["key"];
 
 /**
  * Project overview (docs/ONBOARDING-REVAMP.md §2): the project's tasks as a list, a board or a timeline. Locked for
- * the client until onboarding is complete; before there's a project the team picks the funnel type and launches it.
+ * the client until onboarding is complete (the team always sees it, with a note, and can preview the client's locked
+ * view with ?preview=client); before there's a project the team picks the funnel type and launches it.
  */
-export default async function ProjectOverviewPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ project?: string; view?: string }> }) {
+export default async function ProjectOverviewPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ project?: string; view?: string; preview?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   const ctx = await requireWorkspace(subAccountId);
@@ -64,7 +65,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
         <FunnelLaunchCard types={funnelTypes} funnelType={ws.funnelType} hasProject={false} onSave={setFunnelTypeAction.bind(null, subAccountId, null)} onLaunch={launchProjectAction.bind(null, subAccountId)} />
         {!ws.onboardingDone ? (
           <p className="text-sm text-muted">
-            The client can start onboarding now: {ws.checklist.filter((c) => c.done).length} of {ws.checklist.length} steps done. The project overview stays locked for them until onboarding is complete.
+            Your client can start onboarding now ({ws.checklist.filter((c) => c.done).length}/{ws.checklist.length} steps done). Once you launch the project, they can&apos;t see it until onboarding is done; you can, because you&apos;re on the team.
           </p>
         ) : null}
         <p className="flex flex-wrap items-center gap-3 text-sm text-muted">Need a different board? {newProject}</p>
@@ -77,8 +78,27 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   }
 
   if (client && ws.locked) return <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} onTick={setStepAction.bind(null, subAccountId)} />;
+  const projectHref = `${base}/dashboard/project${sp.project ? `?project=${encodeURIComponent(sp.project)}` : ""}`;
+  const previewHref = `${base}/dashboard/project?${new URLSearchParams({ ...(sp.project ? { project: sp.project } : {}), preview: "client" })}`;
+  // The team's look at what the client sees right now (read-only: no ticking from the preview).
+  if (!client && ws.locked && sp.preview === "client") {
+    return (
+      <>
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-brand/30 bg-brand-soft px-4 py-2 text-sm text-ink">
+          <Eye className="size-4 text-brand" aria-hidden />
+          <span className="min-w-0 flex-1">Preview: this is what your client sees on Project overview right now.</span>
+          <Link href={projectHref} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
+            <ArrowLeft className="size-4" aria-hidden /> Back to the team view
+          </Link>
+        </div>
+        <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} />
+      </>
+    );
+  }
 
   const summary = summarizeProject(project.phases);
+  // Required steps first: only they hold the lock.
+  const missing = ws.checklist.filter((c) => !c.done).sort((a, b) => Number(b.required) - Number(a.required));
   const journey = buildJourney(summary);
   const href = (v: View) => `${base}/dashboard/project?${new URLSearchParams({ ...(sp.project ? { project: sp.project } : {}), ...(v === "list" ? {} : { view: v }) })}`;
 
@@ -122,13 +142,38 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
 
   return (
     <>
-      {team && ws.locked ? (
-        <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-ink">
-          <Lock className="size-4 text-warning" />
-          <span className="min-w-0 flex-1">
-            Locked for the client until onboarding is complete ({ws.checklist.filter((c) => c.done).length}/{ws.checklist.length}): still missing {ws.checklist.filter((c) => !c.done).map((c) => c.label.toLowerCase()).join(", ")}. You can tick a step on the list if it was covered another way.
-          </span>
-          <Link href={onboardingHref} className="font-medium text-brand hover:underline">See onboarding</Link>
+      {!client && ws.locked ? (
+        <div role="status" data-testid="client-lock-note" className="mb-4 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-ink">
+          <div className="flex flex-wrap items-start gap-3">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
+              <EyeOff className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">
+                Your client can&apos;t see this yet. It unlocks for them when onboarding is done ({ws.checklist.filter((c) => c.done).length}/{ws.checklist.length}).
+              </p>
+              <p className="mt-0.5 text-muted">You can see it because you&apos;re on the team.{team ? " Tick a step on the list if it was covered another way." : ""}</p>
+              {missing.length ? (
+                <div className="mt-3">
+                  <p className="text-xs font-medium text-muted">Still missing</p>
+                  <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Still missing">
+                    {missing.map((c) => (
+                      <li key={c.key} className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-ink">
+                        {c.label}
+                        {c.required ? null : <span className="ml-1 text-subtle">(optional)</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href={onboardingHref} className={buttonClass("secondary", "sm")}>See onboarding</Link>
+              <Link href={previewHref} className={buttonClass("ghost", "sm")}>
+                <Eye className="size-4" aria-hidden /> Preview as client
+              </Link>
+            </div>
+          </div>
         </div>
       ) : null}
 

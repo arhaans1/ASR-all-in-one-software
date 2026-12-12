@@ -1,5 +1,5 @@
 import "server-only";
-import { getClientWorkspace, visibleModules } from "@asr/core";
+import { getClientWorkspace, seesClientSide, visibleModules } from "@asr/core";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import type { DashboardTabKey } from "@/components/dashboard/tabs";
@@ -20,8 +20,8 @@ export function dashboardTabs(ctx: SubAccountContext): DashboardTabKey[] {
 /** Whether the Library's image picker can open (Docs uses it): the same rule as the Library itself. */
 export const canOpenMedia = (ctx: SubAccountContext) => canUseLibrary(ctx);
 
-/** The client's own people see the client side (no Projects module); the agency team sees the team side. */
-export const isClientView = (ctx: SubAccountContext) => ctx.level === "user" && !ctx.modules.includes("projects");
+/** The client's own people (owners and admins too) see the client side; the agency team sees the team side. */
+export const isClientView = (ctx: SubAccountContext) => seesClientSide(ctx);
 
 /** The onboarding / project tabs: people with Client onboarding or Projects in this account; 404 otherwise. */
 export async function requireWorkspace(subAccountId: string) {

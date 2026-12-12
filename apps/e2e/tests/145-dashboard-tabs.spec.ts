@@ -26,7 +26,18 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await expect(page.getByText("Funnel type saved.")).toBeVisible();
   await card.getByRole("button", { name: "Launch VSL Call Booking Funnel" }).click();
   await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
-  await expect(page.getByRole("status").filter({ hasText: "Locked for the client until onboarding is complete (0/7)" })).toBeVisible();
+  // The team sees it (it's their board) with a note that the client can't yet, what's missing, and a preview.
+  const note = page.getByTestId("client-lock-note");
+  await expect(note).toContainText("Your client can't see this yet. It unlocks for them when onboarding is done (0/7).");
+  await expect(note).toContainText("You can see it because you're on the team.");
+  await expect(note.getByRole("list", { name: "Still missing" }).getByRole("listitem")).toHaveCount(7);
+  await expect(page.getByRole("navigation", { name: "Dashboard sections" }).getByLabel("Hidden from the client until onboarding is complete")).toBeVisible();
+  await note.getByRole("link", { name: "Preview as client" }).click();
+  await page.waitForURL(/preview=client/);
+  await expect(page.getByTestId("project-locked").getByRole("heading", { name: "Your project overview unlocks after onboarding" })).toBeVisible();
+  await expect(page.getByLabel(`Done: ${ONBOARDING[0]}`)).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to the team view" }).click();
+  await expect(page.getByLabel(`Done: ${ONBOARDING[0]}`)).toBeVisible();
 
   // The client joins with only "Client onboarding".
   const email = `${unique("tabs")}@e2e.test`;
@@ -60,9 +71,16 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await client.waitForURL(/dashboard\/onboarding/);
   await expect(client.getByRole("heading", { name: "Your details" }).first()).toBeVisible();
 
+  // The client's own Account owner holds every module, Projects too, and the lock still holds for them.
+  await db`update memberships set role_id = (select id from roles where key = 'sub_owner')
+    where sub_account_id = ${sub} and user_id = (select id from profiles where email = lower(${email}))`;
+  await client.goto(`/s/${sub}/dashboard/project`);
+  await expect(client.getByTestId("project-locked")).toBeVisible();
+  await expect(client.getByLabel(`Done: ${ONBOARDING[0]}`)).toHaveCount(0);
+
   // The team ticks the onboarding steps (covered another way); the lock lifts for the client.
   await page.goto(`/s/${sub}/dashboard/project`);
-  const banner = page.getByRole("status").filter({ hasText: "Locked for the client" });
+  const banner = page.getByTestId("client-lock-note");
   for (const [i, name] of ONBOARDING.entries()) {
     const box = page.getByLabel(`Done: ${name}`);
     await expect(box).toBeEnabled(); // the board waits for the previous tick to save
