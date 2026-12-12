@@ -1,5 +1,5 @@
 import { createAgency } from "@asr/core";
-import { platformAdmins, withService, withUser, type UserTx } from "@asr/db";
+import { platformAdmins, subAccountMembers, subAccounts, withService, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
 
@@ -13,6 +13,8 @@ let staff: string;
 let owner: string;
 let outsider: string;
 let agencyId: string;
+let client: string;
+let subId: string;
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -21,6 +23,12 @@ beforeAll(async () => {
   outsider = await t.createUser("outsider-mcp@example.com");
   await t.admin.insert(platformAdmins).values({ userId: staff, role: "support" });
   agencyId = await withUser(t.admin, { sub: owner }, (tx) => createAgency(tx, { name: "MCP Agency", slug: "mcp-agency" }));
+  client = await t.createUser("client-mcp@example.com");
+  subId = await withUser(t.admin, { sub: owner }, async (tx) => {
+    const [row] = await tx.insert(subAccounts).values({ agencyId, name: "MCP Client" }).returning({ id: subAccounts.id });
+    await tx.insert(subAccountMembers).values({ subAccountId: row!.id, agencyId, userId: client, role: "user" });
+    return row!.id;
+  });
 });
 afterAll(async () => {
   await t?.cleanup();
@@ -29,7 +37,7 @@ afterAll(async () => {
 function setup(userId: string) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
-  const ctx = { userId, origin: "https://crm.example.test", as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn), service: <T,>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn) };
+  const ctx = { userId, origin: "https://crm.example.test", as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn), service: <T,>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn), account: async () => ({ agency: { id: agencyId } }) };
   supportTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
 }
@@ -89,5 +97,29 @@ describe("MCP support tools", () => {
     expect(later.answer).toBeUndefined();
     expect(await c("request_human_support")({ conversation_id: asked.conversation_id, as_ticket: true })).toMatchObject({ kind: "ticket" });
     vi.unstubAllEnvs();
+  });
+
+  it("a client account's ticket goes to its agency's desk: the agency's team answers it, ASR's staff can't see it", async () => {
+    const c = setup(client);
+    const a = setup(owner);
+    const s = setup(staff);
+    const made = (await c("create_support_ticket")({ sub_account_id: subId, subject: "Import fails", message: "CSV won't load" })) as { id: string; number: number };
+    const asr = (await s("list_support_inbox")({})) as { threads: { id: string }[] };
+    expect(asr.threads.some((x) => x.id === made.id)).toBe(false);
+    await expect(s("reply_support_ticket")({ ticket: made.id, message: "x" })).rejects.toThrow();
+    await expect(c("list_support_inbox")({ agency_id: agencyId })).rejects.toThrow("Only the agency's team");
+
+    const desk = (await a("list_support_inbox")({ agency_id: agencyId })) as { threads: { id: string; desk: string }[]; counts: { open: number } };
+    expect(desk.threads.find((x) => x.id === made.id)).toMatchObject({ desk: "agency" });
+    expect(desk.counts.open).toBe(1);
+    await a("add_support_note")({ ticket: made.id, note: "Probably the date column" });
+    expect(await a("reply_support_ticket")({ ticket: made.id, message: "Fixed, try again" })).toMatchObject({ as: "agency" });
+    expect(await a("assign_support_ticket")({ ticket: made.id, to: "me" })).toMatchObject({ assignedTo: owner });
+    await expect(c("set_support_status")({ ticket: made.id, status: "solved" })).rejects.toThrow("Only the agency's team");
+    const seen = (await c("get_support_ticket")({ ticket: made.id })) as { status: string; messages: { body: string }[] };
+    expect(seen.status).toBe("pending");
+    expect(seen.messages.map((m) => m.body)).toEqual(["CSV won't load", "Fixed, try again"]);
+    expect(await c("reply_support_ticket")({ ticket: made.id, message: "Works now" })).toMatchObject({ as: "customer" });
+    expect(await a("set_support_status")({ ticket: made.id, status: "solved" })).toMatchObject({ status: "solved" });
   });
 });

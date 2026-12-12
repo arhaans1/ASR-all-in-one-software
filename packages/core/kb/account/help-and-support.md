@@ -1,6 +1,6 @@
 ---
 title: Help and support
-summary: Find step-by-step guides for every part of the app, ask the help assistant, and reach the support team in a chat or with a ticket.
+summary: Find step-by-step guides for every part of the app, ask the help assistant, and reach your support team (your agency, or ASR for agency teams) in a chat or with a ticket.
 area: support
 position: 350
 ---
@@ -12,6 +12,12 @@ Open it from **Help** at the bottom of the menu, in any client account or agency
 
 Everyone who can sign in. Inside a client account, you see the guides for client accounts. Your agency's team also
 sees the agency guides when they open **Help** from the agency menu.
+
+## Who answers you
+
+- **If you work in a client account** (your agency invited you to this account only), your **agency** answers your
+  tickets and chats. Their replies come from "&lt;Agency&gt; Support".
+- **If you're on an agency's team**, ASR's support team answers you, in the agency and in any of its client accounts.
 
 ## Find a guide
 
@@ -34,7 +40,8 @@ pages and websites, automations, payments and so on. Each card shows what the gu
 
 ## Ask the help assistant
 
-**Ask for help** at the bottom of the menu (above your name) opens a chat in the corner of the screen.
+**Ask for help** at the bottom of the menu (above your name) opens a chat in the corner of the screen. Agency teams
+always have it. In a client account, it's there when your agency has turned on the help chat for its clients.
 
 1. Type your question, for example `How do I add a team member?`, and press **Enter** (**Shift + Enter** starts a new
    line).
@@ -43,7 +50,7 @@ pages and websites, automations, payments and so on. Each card shows what the gu
 
 Under each answer:
 
-- **Talk to a person** passes the chat to the support team. They answer in the same chat (it checks for new replies
+- **Talk to a person** passes the chat to your support team (your agency, or ASR for agency teams). They answer in the same chat (it checks for new replies
   while it's open) and by email, so you can close it and come back: **Ask for help** opens the chat where you left it.
 - **Raise a ticket** turns the chat into a ticket, with the usual ticket emails. With a person, **Turn it into a
   ticket** does the same.
@@ -59,7 +66,8 @@ Chats handed to a person also show in **Help → Your tickets**, marked **Chat**
 
 ## Contact support
 
-When the guides don't answer your question, raise a ticket. A person on the support team answers it.
+When the guides don't answer your question, raise a ticket. A person answers it: your agency's team if you work in a
+client account, ASR's support team if you're on an agency's team.
 
 1. Click **Help** in the menu, then **Contact support**.
 2. Fill in **Subject** (a short line, up to 200 characters) and **Describe the problem**: what you were doing, what
@@ -69,7 +77,7 @@ When the guides don't answer your question, raise a ticket. A person on the supp
 
 You also get a copy by email. Reply to that email to add more: your reply is added to the ticket.
 
-If you don't see **Contact support**, your agency looks after support for this account itself. Contact them directly.
+If you don't see **Contact support**, your agency hasn't turned on tickets for client accounts. Contact them directly.
 You can raise up to 10 tickets an hour.
 
 ## Follow your tickets
@@ -83,14 +91,13 @@ You can raise up to 10 tickets an hour.
 Open a ticket to read the whole conversation. Write in **Reply** and click **Send reply**, or answer the email you got.
 When your problem is fixed, click **Mark as solved**. The support team can also mark it solved.
 
-**For agencies:** **Help → Support tickets** in the agency menu lists the agency's tickets and its client accounts'
-tickets (for people who manage the team). When you raise one there, **About** picks the agency or one of your client
-accounts. People who manage white-label settings also choose there whether **Client accounts can contact** ASR
-support, or **Nobody (we support our clients)**: then client accounts keep the guides but can't raise tickets, and your
-team raises them for them.
+**For agencies:** **Help → Support tickets** in the agency menu lists the agency's tickets with ASR (**Contact ASR
+support** raises one; **About** picks the agency or one of your client accounts). Your client accounts' own tickets go
+to you instead, under **Client tickets** in the agency menu (see [Client tickets](/help/agency-client-tickets)).
 
-Who sees a ticket: the person who raised it, the account's admins, and the agency's team managers. Support staff only see
-the ticket itself. Looking around the rest of your account needs support access that your agency gives.
+Who sees a ticket: the person who raised it, the account's admins, and the agency's team managers. A client account's
+tickets are answered by the agency's team; ASR never sees them. For tickets with ASR, ASR's support staff only see the
+ticket itself: looking around the rest of your account needs support access that your agency gives.
 
 ## Use it from AI apps (MCP)
 
@@ -116,8 +123,8 @@ permissions.
 **I can't find a guide for something.** Try other words (for example "deal" instead of "opportunity"), or ask the
 help assistant. If you still can't find it, use **Talk to a person** or **Contact support** (or ask your agency).
 
-**I don't see Ask for help.** Like **Contact support**, it's there only when you can contact ASR's support team. Your
-agency may look after support for this account itself.
+**I don't see Ask for help.** In a client account, the help chat is there only when your agency has turned it on for
+its clients. You can still use **Contact support** (unless your agency turned tickets off too).
 
 **I replied by email but nothing showed up.** Reply from the same email address you sign in with, to the support
 email itself (keep its reply address). Replies from other addresses aren't added, to keep tickets private.

@@ -6154,7 +6154,7 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
     const start = (user: string, sub: string | null, body: string) =>
       one<{ id: string }>(user, sql`select app.support_chat_start(${ids.agencyA}::uuid, ${sub}::uuid, ${body}, 'chat') as id`).then((r) => r.id);
     const aiKey = (thread: string) =>
-      withService(t.admin, (tx) => tx.execute<{ provider: string; model: string | null; encrypted_key: string }>(sql`select * from app.support_chat_ai_key(${thread}::uuid)`));
+      withService(t.admin, (tx) => tx.execute<{ desk: string; provider: string | null; model: string | null; encrypted_key: string | null }>(sql`select * from app.support_chat_ai_key(${thread}::uuid)`));
     try {
       // Off by default: a client account's people get no chat; the agency's people do.
       expect([await canChat(ids.clientUser, ids.subA1), await canChat(ids.ownerA, ids.subA1), await canChat(ids.ownerA, null)]).toEqual([false, true, true]);
@@ -6172,7 +6172,7 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       expect(await seen(ids.ownerA)).toEqual(expect.arrayContaining([clientChat, agencyChat]));
 
       // ASR's key: only the owner or an admin sets it; staff see the hint, nobody reads the row.
-      expect(await aiKey(agencyChat)).toEqual([]);
+      expect(await aiKey(agencyChat)).toEqual([{ desk: "asr", provider: null, model: null, encrypted_key: null }]);
       expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.platform_set_support_ai('anthropic', 'claude-x', 'v1.sealed-asr', 'wxyz')`)))).toBe("42501");
       expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.platform_set_support_ai('anthropic', 'claude-x', 'v1.sealed-asr', 'wxyz')`)))).toBe("42501");
       await as(owner, (tx) => tx.execute(sql`select app.platform_set_support_ai('anthropic', 'claude-x', 'v1.sealed-asr', 'wxyz')`));
@@ -6182,22 +6182,22 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       ]);
       expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.platform_support_ai_info()`)))).toBe("42501");
       expect(await pgError(as(owner, (tx) => tx.execute(sql`select * from app.support_chat_ai_key(${agencyChat}::uuid)`)))).toBe("42501");
-      expect(await aiKey(agencyChat)).toEqual([{ provider: "anthropic", model: "claude-x", encrypted_key: "v1.sealed-asr" }]);
+      expect(await aiKey(agencyChat)).toEqual([{ desk: "asr", provider: "anthropic", model: "claude-x", encrypted_key: "v1.sealed-asr" }]);
       await as(owner, (tx) => tx.execute(sql`select app.platform_set_support_ai_model('claude-y')`));
       expect((await aiKey(agencyChat))[0]!.model).toBe("claude-y");
 
       // The client chat never uses ASR's key: the agency's own, preferring the provider its writing routing uses.
-      expect(await aiKey(clientChat)).toEqual([]);
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: null, model: null, encrypted_key: null }]);
       await t.admin.insert(agencyAiKeys).values([
         { agencyId: ids.agencyA, provider: "anthropic", encryptedKey: "v1.agency-anthropic", keyHint: "aaaa" },
         { agencyId: ids.agencyA, provider: "openai", encryptedKey: "v1.agency-openai", keyHint: "bbbb" },
       ]);
-      expect(await aiKey(clientChat)).toEqual([{ provider: "anthropic", model: null, encrypted_key: "v1.agency-anthropic" }]);
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "anthropic", model: null, encrypted_key: "v1.agency-anthropic" }]);
       await t.admin.insert(agencyAiRouting).values({ agencyId: ids.agencyA, jobType: "copy", provider: "openai", model: "gpt-x" });
-      expect(await aiKey(clientChat)).toEqual([{ provider: "openai", model: "gpt-x", encrypted_key: "v1.agency-openai" }]);
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "openai", model: "gpt-x", encrypted_key: "v1.agency-openai" }]);
       // Turning the client chat off stops new chats and the key.
       await as(ids.ownerA, (tx) => tx.update(agencySupportSettings).set({ clientChat: false }).where(eq(agencySupportSettings.agencyId, ids.agencyA)));
-      expect(await aiKey(clientChat)).toEqual([]);
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: null, model: null, encrypted_key: null }]);
       expect(await pgError(start(ids.clientUser, ids.subA1, "Again"))).toBe("42501");
       await as(ids.ownerA, (tx) => tx.update(agencySupportSettings).set({ clientChat: true }).where(eq(agencySupportSettings.agencyId, ids.agencyA)));
 
@@ -6213,7 +6213,7 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       // Clearing ASR's key: owner or admin only.
       expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.platform_clear_support_ai()`)))).toBe("42501");
       await as(owner, (tx) => tx.execute(sql`select app.platform_clear_support_ai()`));
-      expect(await aiKey(agencyChat)).toEqual([]);
+      expect(await aiKey(agencyChat)).toEqual([{ desk: "asr", provider: null, model: null, encrypted_key: null }]);
     } finally {
       await t.admin.delete(supportThreads).where(eq(supportThreads.agencyId, ids.agencyA));
       await t.admin.delete(agencySupportSettings).where(eq(agencySupportSettings.agencyId, ids.agencyA));

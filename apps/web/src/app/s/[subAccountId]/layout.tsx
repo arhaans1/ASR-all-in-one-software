@@ -3,7 +3,7 @@ import {
   getAgencyBillingPause,
   isPaused,
   listTeamNotifications,
-  supportCanOpen,
+  supportCanChat,
   menuLinkUrl,
   MODULES,
   modulePath,
@@ -72,8 +72,9 @@ export default async function SubAccountLayout({
     ).catch(() => []),
   );
   const ctx = await requireSubAccount(subAccountId);
-  // The Help chat, for people who can contact ASR support from here (the agency may support its clients itself).
-  const supportLoad = startLoading(asUser((tx) => supportCanOpen(tx, ctx.agency.id, subAccountId)).catch(() => false));
+  // The Help chat: the agency's people (ASR's assistant), or the account's own people when their agency turned the
+  // client chat on (the agency's assistant, on the agency's own AI key). Tickets are on the Help page either way.
+  const supportLoad = startLoading(asUser((tx) => supportCanChat(tx, ctx.agency.id, subAccountId)).catch(() => false));
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
   // The Library follows Project Studio (or Pages & websites, Conversations or Automations, the first one shown), else

@@ -352,23 +352,29 @@ END $$;
 --> statement-breakpoint
 -- The key the assistant answers a chat with (the server decrypts it): ASR's (super admin → Support → Help chat AI) on
 -- ASR's desk, the agency's own AI key on its desk (its routing for writing picks the provider when it has that key).
-CREATE FUNCTION app.support_chat_ai_key(p_thread_id uuid) RETURNS TABLE (provider text, model text, encrypted_key text)
+-- One row per existing thread, with its desk; the key columns are null when there's no key (the server then falls back
+-- to its environment's key on ASR's desk only).
+CREATE FUNCTION app.support_chat_ai_key(p_thread_id uuid) RETURNS TABLE (desk text, provider text, model text, encrypted_key text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE t public.support_threads;
 BEGIN
   SELECT * INTO t FROM public.support_threads WHERE id = p_thread_id;
   IF NOT FOUND THEN RETURN; END IF;
   IF t.desk = 'asr' THEN
-    RETURN QUERY SELECT p.provider, p.model, p.encrypted_key FROM public.platform_support_ai p;
+    RETURN QUERY SELECT 'asr'::text, p.provider, p.model, p.encrypted_key
+      FROM (SELECT 1) one LEFT JOIN public.platform_support_ai p ON p.one_row;
   ELSE
-    RETURN QUERY
-      SELECT k.provider, r.model, k.encrypted_key
-      FROM public.agency_ai_keys k
-      JOIN public.agency_support_settings ss ON ss.agency_id = k.agency_id AND ss.client_chat
-      LEFT JOIN public.agency_ai_routing r ON r.agency_id = k.agency_id AND r.job_type = 'copy' AND r.provider = k.provider
-      WHERE k.agency_id = t.agency_id AND k.provider IN ('anthropic', 'openai', 'openrouter', 'xai')
-      ORDER BY (r.model IS NULL), array_position(ARRAY['anthropic', 'openai', 'openrouter', 'xai'], k.provider)
-      LIMIT 1;
+    RETURN QUERY SELECT 'agency'::text, s.provider, s.model, s.encrypted_key
+      FROM (SELECT 1) one
+      LEFT JOIN LATERAL (
+        SELECT k.provider, r.model, k.encrypted_key
+        FROM public.agency_ai_keys k
+        JOIN public.agency_support_settings ss ON ss.agency_id = k.agency_id AND ss.client_chat
+        LEFT JOIN public.agency_ai_routing r ON r.agency_id = k.agency_id AND r.job_type = 'copy' AND r.provider = k.provider
+        WHERE k.agency_id = t.agency_id AND k.provider IN ('anthropic', 'openai', 'openrouter', 'xai')
+        ORDER BY (r.model IS NULL), array_position(ARRAY['anthropic', 'openai', 'openrouter', 'xai'], k.provider)
+        LIMIT 1
+      ) s ON true;
   END IF;
 END $$;
 --> statement-breakpoint

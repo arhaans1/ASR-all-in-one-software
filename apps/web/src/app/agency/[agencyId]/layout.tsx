@@ -82,6 +82,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         ...(owner_ ? [{ href: `${base}/email`, label: "Email sending", icon: "email" as const }] : []),
         { href: `${base}/ai`, label: "AI settings", icon: "project_studio", exact: true },
         { href: `${base}/usage`, label: "Plan & usage", icon: "usage" },
+        { href: `${base}/help/clients`, label: "Client tickets", icon: "help" as const },
         { href: `${base}/help`, label: "Help", icon: "help" as const },
       ],
     },

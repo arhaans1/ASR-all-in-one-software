@@ -1,17 +1,21 @@
 import { platformAdmins, supportMessages, supportThreads, withService, withUser, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   articlesOnlyAnswer,
   chatHistory,
+  clearPlatformSupportAi,
   createAgency,
   createKbArticle,
   createSubAccount,
   getChatView,
+  getPlatformSupportAi,
   handOffSupportChat,
   replyAsStaff,
+  setPlatformSupportAi,
   supportChatTurn,
+  supportModelForThread,
   supportSystemPrompt,
   type SupportModel,
 } from "../src";
@@ -91,6 +95,35 @@ describe("support chat", () => {
     const view = (await as(owner, (tx) => getChatView(tx, chat.threadId)))!;
     expect(view.messages.map((m) => m.from)).toEqual(["you", "assistant", "update", "you", "support"]);
     expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat.threadId)))[0]!.kind).toBe("chat");
+  });
+
+  it("ASR's chat runs on the key the platform owner sets (else the environment's); a client account's chat never falls back to ASR's", async () => {
+    vi.stubEnv("APP_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+    const admin = await t.createUser("chat-admin@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: admin, role: "admin" });
+    const envModel = vi.fn<SupportModel>();
+    const { threadId } = await supportChatTurn(deps(owner, null), { scope: { agencyId, subAccountId: null }, message: "Where is billing?" });
+    expect(await supportModelForThread(service, threadId, () => envModel)).toBe(envModel);
+
+    await expect(as(staff, (tx) => setPlatformSupportAi(tx, { provider: "openai", model: "gpt-5", apiKey: "sk-test-123456789" }))).rejects.toThrow();
+    await as(admin, (tx) => setPlatformSupportAi(tx, { provider: "openai", model: "gpt-5", apiKey: "sk-test-123456789" }));
+    const info = await as(staff, (tx) => getPlatformSupportAi(tx));
+    expect(info).toMatchObject({ provider: "openai", model: "gpt-5" });
+    expect(JSON.stringify(info)).not.toContain("sk-test-123456789");
+    const fromKey = await supportModelForThread(service, threadId, () => envModel);
+    expect(fromKey).toBeTypeOf("function");
+    expect(fromKey).not.toBe(envModel);
+
+    // A client account's own person, with the agency's client chat off: no model at all (never ASR's key).
+    const member = await t.createUser("chat-client@example.com");
+    await t.admin.execute(sql`insert into sub_account_members (sub_account_id, agency_id, user_id, role) values (${subId}::uuid, ${agencyId}::uuid, ${member}::uuid, 'user')`);
+    await t.admin.execute(sql`insert into agency_support_settings (agency_id, client_chat) values (${agencyId}::uuid, true) on conflict (agency_id) do update set client_chat = true`);
+    const client = await supportChatTurn(deps(member, null), { scope: { agencyId, subAccountId: subId }, message: "How do I import?" });
+    expect(await supportModelForThread(service, client.threadId, () => envModel)).toBeNull();
+
+    await as(admin, (tx) => clearPlatformSupportAi(tx));
+    expect(await as(staff, (tx) => getPlatformSupportAi(tx))).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it("helpers: the history starts with the person, the prompt fences articles, the fallback offers a person", () => {

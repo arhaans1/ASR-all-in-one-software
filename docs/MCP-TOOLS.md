@@ -445,23 +445,22 @@ and agency articles; ASR support staff also see drafts and super admin articles,
 
 ## Support tickets
 
-Tickets to ASR's support team (docs/SUPPORT.md). Customers (an agency's team, a client account's people) raise and
-answer their tickets; ASR support staff work the inbox. `ticket` is the number (`1042` or `#1042`) or id. Every check is
+Support tickets (docs/SUPPORT.md "Who answers what"). An agency's team writes to ASR's support team; a client account's own people write to their agency. Customers raise and answer their tickets; whoever answers the ticket's desk (ASR's staff, or the agency's team on its client tickets) uses the "Staff" tools below. `ticket` is the number (`1042` or `#1042`) or id. Every check is
 in the database, as in the app.
 
 | Tool | What it does |
 |---|---|
-| `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. Support replies in the app and by email. |
-| `ask_support` | Ask ASR's help assistant (`question`; a new chat needs `sub_account_id` or `agency_id`, the next questions `conversation_id`). Answers from the help articles: `answer`, `articles`, `confident`, `suggest_human`. Once a person has the chat it returns its `status` only (they answer in the app and by email). |
-| `request_human_support` | Hand a chat (`conversation_id`) to ASR's support team; `as_ticket` turns it into a ticket. |
+| `create_support_ticket` | `sub_account_id` (a client account) or `agency_id`, `subject`, `message`, `urgent`. Returns `id`, `number`. They reply in the app and by email. |
+| `ask_support` | Ask the help assistant (`question`; a new chat needs `sub_account_id` or `agency_id`, the next questions `conversation_id`). Answers from the help articles: `answer`, `articles`, `confident`, `suggest_human`. Once a person has the chat it returns its `status` only (they answer in the app and by email). |
+| `request_human_support` | Hand a chat (`conversation_id`) to a person (ASR's support team, or the agency for its client accounts); `as_ticket` turns it into a ticket. |
 | `list_support_tickets` | Tickets you can see, and chats handed to a person (`sub_account_id`, `agency_id`, `status`: `open`, `pending` = support replied, `solved`, `active`). |
 | `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
 | `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
 | `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |
-| `list_support_inbox` | Staff: tickets and chats from every agency (`status`, default `open`; `assigned`: `me`, `none` or a user id; `query`), with counts. |
-| `add_support_note` | Staff: a note only staff see, never emailed. |
+| `list_support_inbox` | Staff: agencies' tickets and chats with ASR (`status`, default `open`; `assigned`: `me`, `none` or a user id; `query`), with counts. With `agency_id`: that agency's client tickets, for its team. |
+| `add_support_note` | Staff: a note the customer never sees, never emailed. |
 | `set_support_status` | Staff: `status` and / or `priority`. |
-| `assign_support_ticket` | Staff: `to` = `me`, `none` or a support staff member's user id. |
+| `assign_support_ticket` | Staff: `to` = `me`, `none` or a user id (a support staff member, or on a client ticket someone on the agency's team). |
 | `list_support_staff` | Staff: the support team. |
 | `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
 
