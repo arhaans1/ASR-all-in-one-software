@@ -3662,6 +3662,20 @@
       "when": 1797010695762,
       "tag": "0896_booking_page_brand",
       "breakpoints": true
+    },
+    {
+      "idx": 523,
+      "version": "7",
+      "when": 1797052833078,
+      "tag": "0885_workflow_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 524,
+      "version": "7",
+      "when": 1797052834078,
+      "tag": "0886_workflow_folders_fns",
+      "breakpoints": true
     }
   ]
 }

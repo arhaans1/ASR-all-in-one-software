@@ -12,12 +12,31 @@ with the Automations module; WhatsApp templates need an admin.
 | `update_workflow` | Change the name, trigger, steps (replaces all of them) or exit goals; only what's passed changes. |
 | `create_email_sequence`, `update_email_sequence` | The earlier names; they do exactly the same. |
 | `get_workflow`, `list_workflows`, `set_workflow_status` | Read a workflow (its stored JSON) and turn it on or pause it. |
-| `move_workflows_to_folder` | Put automations in a folder (`folder`, up to 40 characters; `""` = no folder). `list_workflows` shows each one's `folder`. |
+| `list_workflow_folders` | The account's folders (they nest): `id`, `name`, `parent_id`, `path` ("Clients / Onboarding") and how many automations each holds. |
+| `create_workflow_folder` | A folder: `name` inside `parent_id` (omit for the top), or a whole `path`, making the folders that are missing. |
+| `update_workflow_folder`, `delete_workflow_folder` | Rename a folder and/or move it inside another (`parent_id`, `null` = the top); delete one (its automations and subfolders move up a level, nothing is deleted). |
+| `move_workflows_to_folder` | Put automations in a folder: `folder_id` (`null` = out of any folder) or `folder`, a name or path (missing folders are made; `""` = out of any folder). `list_workflows` shows each one's `folder_id` and `folder_path`. |
 
-**Folders.** On the Automations page each automation can sit in a folder (GHL's workflow folders): the folder is
-picked when creating one or with **Move** on its row (existing folders are suggested), and chips above the list
-show **All**, each folder and **No folder** with their counts (`?folder=<name>` / `?folder=none`). A folder exists
-while an automation is in it; "Duplicate" keeps the folder. Stored in `workflows.folder` (migration 0380).
+**Folders.** The Automations page works like GHL's Automation > Workflows: folders hold workflows and other folders
+(folder > subfolder > ..., 5 levels at most). The list shows the open folder's subfolders (with how many workflows are
+in each, subfolders included) and its workflows, with the path above it (**All workflows › Clients › Onboarding**,
+each name a link; the address is `?folder=<id>`). **New folder**, **New workflow** and **Build with AI** create
+inside the open folder. A folder's menu renames it, moves it (with everything in it) or deletes it; deleting never
+deletes workflows: its workflows and subfolders move up into the folder it was in (a subfolder whose name is taken
+there gets " (2)"). Admins move a workflow with **Move** on its row or by dragging it (or a folder) onto a folder or
+onto a name in the path. **Search all workflows** finds them in any folder and shows where each is. Folder names are
+1–40 characters, without "/", and unique among siblings (case ignored). "Duplicate" keeps the folder.
+A new funnel's automations go in a folder named after the funnel ("Webinar funnel", "Paid VSL funnel"), made at
+the top if the account has none of that name; a copied funnel's automations go in a folder named after the copy.
+
+Stored in `workflow_folders` (`parent_id`, migration 0885; RLS like `workflows`: read with the Automations module,
+written by account admins) and `workflows.folder_id`. A database trigger keeps `workflows.folder` (the folder's
+name, the earlier flat folders) in step with `folder_id` (`app.workflow_folder_sync`, 0886), so anything that files
+an automation by name still works: lead scoring rules (the **Lead scoring** folder), funnel copies and templates.
+A copy from another account lands in the top-level folder of that name, made if the account has none (folder ids
+differ per account, so templates carry only the name; a template push never moves an account's copy by id). The
+folder names in use before nesting became top-level folders. `app.workflow_folder_check` refuses a folder inside
+itself or one of its own subfolders, and more than 5 levels.
 
 **Version history.** Each save that changes an automation's name, trigger, steps or exit goals keeps the version
 it replaced (GHL's workflow version history): **History** in the builder lists them newest first, with when each
