@@ -78,7 +78,13 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 - Who is "the client" (`seesClientSide`): everyone who signs in at the client-account level, whatever their role or
   modules (owners and admins included); only the agency's team (agency-wide members) and platform staff are the team.
   The agency's own (internal) account has no client. While locked, the client's Dashboard updates cover
-  onboarding only, and MCP `get_project` returns just the onboarding steps for them.
+  onboarding only, and MCP `get_project` / `list_projects` return just the name (and onboarding steps) for them.
+- Changing a project is the team's only, in three places: the database (`app.project_team_side`, migration 0914: the
+  write policies on projects, phases and tasks, team notes for reading too, and `app.set_funnel_type`), the server
+  actions (`assertTeamSide` in the Project overview's and the intake Responses' actions) and the MCP tools
+  (`launch_project`, `create_project`, `update_project`, `delete_project`, `set_project_status`, `edit_project_board`,
+  `save_project_notes`, `set_funnel_type`, `use_intake_for_cam_inputs`). The client ticks their own steps through
+  `app.set_client_task` as before.
 - Views: **List** (phases and tasks, the existing board component: tick, assign, edit), **Board** (columns To do /
   In progress / Waiting on client / Done), **Timeline** (phases as bars against due dates, with the road to launch).
   Status menu (Onboarding … Ready to launch … Launched) for the team; "Where it stands", team notes, delete.

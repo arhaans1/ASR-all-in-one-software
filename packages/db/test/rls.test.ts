@@ -2198,6 +2198,39 @@ describe("projects", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(projectTasks))).toEqual([]);
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.set_client_task(${clientTask!.id}, true)`)))).toBe("42501");
   });
+
+  it("the client's own admin holds Projects but is the client side: reads the board, can't change it or read the notes (0914)", async () => {
+    const { projects, projectNotes, projectPhases, projectTasks } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Team side" }).returning());
+    await as(ids.ownerA, (tx) => tx.insert(projectNotes).values({ ...base, projectId: project!.id, notes: "Team only" }));
+    const [phase] = await as(ids.ownerA, (tx) => tx.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Onboarding" }).returning());
+    const [step] = await as(ids.ownerA, (tx) => tx.insert(projectTasks).values({ ...base, projectId: project!.id, phaseId: phase!.id, name: "Logo", owner: "client", isOnboarding: true }).returning());
+    const mine = eq(projectTasks.projectId, project!.id);
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(projectTasks).where(mine))).toHaveLength(1);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(projectNotes).where(eq(projectNotes.projectId, project!.id)))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.update(projects).set({ status: "launched" }).where(eq(projects.id, project!.id)).returning())).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.update(projectTasks).set({ done: true }).where(mine).returning())).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(projectPhases).where(eq(projectPhases.projectId, project!.id)).returning())).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(projects).values({ ...base, name: "Mine" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.set_funnel_type(${ids.subA1}, null)`)))).toBe("42501");
+    // They still tick their own steps through the function.
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.set_client_task(${step!.id}, true)`));
+    expect((await t.admin.select().from(projectTasks).where(eq(projectTasks.id, step!.id)))[0]!.done).toBe(true);
+    // The agency team still runs it.
+    expect(await as(ids.ownerA, (tx) => tx.update(projects).set({ status: "in_progress" }).where(eq(projects.id, project!.id)).returning())).toHaveLength(1);
+
+    // The agency's own (internal) account has no client: its admin is the team.
+    await t.admin.execute(sql`update public.sub_accounts set kind = 'internal' where id = ${ids.subA1}`);
+    try {
+      expect(await as(ids.clientAdmin, (tx) => tx.update(projects).set({ status: "on_hold" }).where(eq(projects.id, project!.id)).returning())).toHaveLength(1);
+      expect(await as(ids.clientAdmin, (tx) => tx.select().from(projectNotes).where(eq(projectNotes.projectId, project!.id)))).toHaveLength(1);
+    } finally {
+      await t.admin.execute(sql`update public.sub_accounts set kind = 'client' where id = ${ids.subA1}`);
+    }
+    await t.admin.delete(projects).where(eq(projects.id, project!.id));
+  });
 });
 
 describe("project update reads", () => {
