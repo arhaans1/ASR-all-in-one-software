@@ -63,6 +63,11 @@ describe("duplicateFunnel", () => {
     expect(f.forms.map((x) => x.id)).not.toContain(original.forms[0]!.id);
     expect(f.workflows).toHaveLength(original.workflows.length);
     expect(f.workflows.every((w) => w.status === "draft" && w.name.startsWith("March class (copy): "))).toBe(true);
+    // Each funnel's automations sit in a folder named after it (not loose at the top of the Automations page).
+    const filed = async (ids: string[]) => (await t.admin.select({ folder: workflows.folder, folderId: workflows.folderId }).from(workflows).where(inArray(workflows.id, ids)));
+    const originalFolders = await filed(original.workflows.map((x) => x.id));
+    expect(originalFolders.every((r) => r.folder === "March class" && r.folderId)).toBe(true);
+    expect((await filed(f.workflows.map((x) => x.id))).every((r) => r.folder === "March class (copy)" && r.folderId && r.folderId !== originalFolders[0]!.folderId)).toBe(true);
     expect(f.pipeline!.id).not.toBe(original.pipeline!.id);
     const stages = async (pid: string) => (await t.admin.select({ name: pipelineStages.name }).from(pipelineStages).where(eq(pipelineStages.pipelineId, pid)).orderBy(asc(pipelineStages.position))).map((s) => s.name);
     expect(await stages(f.pipeline!.id)).toEqual(await stages(original.pipeline!.id));
@@ -136,6 +141,8 @@ describe("duplicateFunnel", () => {
     expect(rows.every((r) => r.sub === otherSubAccountId)).toBe(true);
     const wfRows = await t.admin.select({ sub: workflows.subAccountId, trigger: workflows.trigger }).from(workflows).where(inArray(workflows.id, f.workflows.map((w) => w.id)));
     expect(wfRows.every((r) => r.sub === otherSubAccountId)).toBe(true);
+    const copyFolders = await t.admin.select({ folder: workflows.folder }).from(workflows).where(inArray(workflows.id, f.workflows.map((w) => w.id)));
+    expect(copyFolders.every((r) => r.folder === "April class")).toBe(true);
     const formRows = await t.admin.select({ sub: forms.subAccountId, settings: forms.settings }).from(forms).where(inArray(forms.id, f.forms.map((x) => x.id)));
     expect(formRows.every((r) => r.sub === otherSubAccountId)).toBe(true);
     const copied = JSON.stringify([rows, wfRows, formRows]);

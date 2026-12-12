@@ -9,6 +9,31 @@ const tenantColumns = {
 };
 
 /**
+ * Folders on the Automations page (GHL's workflow folders): they nest (a folder's parent is another folder in the same
+ * account, null at the top). Names are unique among siblings, case ignored. The database refuses a folder inside itself.
+ */
+export const workflowFolders = pgTable(
+  "workflow_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "workflow_folders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("workflow_folders_id_sub_account_key").on(t.id, t.subAccountId),
+    foreignKey({ name: "workflow_folders_parent_fk", columns: [t.parentId, t.subAccountId], foreignColumns: [t.id, t.subAccountId] }),
+    check("workflow_folders_name_check", sql`char_length(${t.name}) between 1 and 40 and ${t.name} = btrim(${t.name})`),
+    check("workflow_folders_parent_check", sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
+    uniqueIndex("workflow_folders_name_key").on(t.subAccountId, sql`coalesce(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`, sql`lower(${t.name})`),
+  ],
+);
+
+/**
  * A workflow: a trigger and a list of steps (validated by the app, see packages/core
  * workflow-schema). Contacts are enrolled by database triggers when the event happens.
  */
@@ -30,8 +55,13 @@ export const workflows = pgTable(
     /** The last request the webhook received (its fields, for building the steps) and when. */
     inboundSample: jsonb("inbound_sample").$type<Record<string, string>>(),
     inboundAt: timestamp("inbound_at", { withTimezone: true }),
-    /** The folder it's listed under on the Automations page (null: none). */
+    /**
+     * The name of its folder (null: none), kept in step with folder_id by the database. Copies made elsewhere (templates,
+     * funnels) carry only this name: a copy lands in the top-level folder of that name, made if the account has none.
+     */
     folder: text("folder"),
+    /** The folder it's listed in on the Automations page (null: none). */
+    folderId: uuid("folder_id"),
     /** "Allow re-entry": false = a contact who went through it once (any outcome) isn't started again. */
     allowReentry: boolean("allow_reentry").notNull().default(true),
     /**
@@ -49,6 +79,8 @@ export const workflows = pgTable(
     check("workflows_status_check", sql`${t.status} in ('draft', 'active', 'paused')`),
     check("workflows_folder_check", sql`${t.folder} is null or char_length(${t.folder}) between 1 and 40`),
     index("workflows_trigger_idx").on(t.subAccountId, t.status),
+    foreignKey({ name: "workflows_folder_fk", columns: [t.folderId, t.subAccountId], foreignColumns: [workflowFolders.id, workflowFolders.subAccountId] }),
+    index("workflows_folder_idx").on(t.subAccountId, t.folderId),
     unique("workflows_inbound_key_key").on(t.inboundKey),
   ],
 );

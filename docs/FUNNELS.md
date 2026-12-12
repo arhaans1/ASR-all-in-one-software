@@ -26,7 +26,7 @@ transaction (as the signed-in admin, so RLS applies) and creates, in order:
 4. the forms (paused);
 5. the pages (drafts, with unique slugs: `<funnel>`, `<funnel>-thank-you`, …), wiring the popup form (lead validation is on for these forms, see docs/FORMS.md);
 6. the forms' redirect to their next step (e.g. the thank-you page);
-7. the automations (drafts);
+7. the automations (drafts), in a folder on the Automations page named after the funnel;
 8. the steps, in order;
 9. the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`, so `{{custom_values.*}}` tags work. The most recently saved funnel wins: these are per account, while `{{funnel.*}}` is per funnel.
 

@@ -102,6 +102,7 @@ export async function listWorkflows(tx: UserTx, subAccountId: string) {
       status: workflows.status,
       trigger: workflows.trigger,
       folder: workflows.folder,
+      folderId: workflows.folderId,
       updatedAt: workflows.updatedAt,
       active: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'active')`,
       completed: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'completed')`,
@@ -151,11 +152,19 @@ export const workflowFolder = z
   .nullish()
   .transform((v) => v || null);
 
-export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string, folder?: string | null) {
+/**
+ * A new draft automation. folder: a folder name (the top-level folder of that name, made if missing) or { id } of one of
+ * the account's folders (docs/AUTOMATIONS-MCP.md "Folders").
+ */
+export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string, folder?: string | null | { id: string | null }) {
+  const placed =
+    folder && typeof folder === "object"
+      ? { folderId: folder.id ? z.string().uuid("Folder not found.").parse(folder.id) : null }
+      : { folder: workflowFolder.parse(folder) };
   try {
     const [row] = await tx
       .insert(workflows)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: workflowInput.shape.name.parse(name), folder: workflowFolder.parse(folder), trigger: { type: "form_submitted", formId: null }, steps: [], createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: workflowInput.shape.name.parse(name), ...placed, trigger: { type: "form_submitted", formId: null }, steps: [], createdBy: scope.userId })
       .returning({ id: workflows.id });
     return row!.id;
   } catch (error) {
@@ -239,7 +248,7 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
   return { warning: await metaStepProblem(tx, subAccountId, workflowId, d.steps, true) };
 }
 
-/** Puts automations in a folder (null: no folder). Returns how many moved (RLS: admins). */
+/** Puts automations in the top-level folder of this name, made if missing (null: no folder). Returns how many moved (RLS: admins). */
 export async function moveWorkflowsToFolder(tx: UserTx, subAccountId: string, workflowIds: string[], folder: string | null | undefined): Promise<number> {
   const ids = z.array(z.string().uuid()).min(1, "Pick at least one automation").max(200).parse(workflowIds);
   const name = workflowFolder.parse(folder);
