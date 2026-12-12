@@ -1,6 +1,6 @@
 ---
 title: WhatsApp
-summary: Connect WhatsApp to message contacts from Conversations, automations and broadcasts. Use the official WhatsApp Business (Cloud) API, connected with Facebook or manually, and/or link phones by QR code. Create and submit message templates for Meta's review.
+summary: Connect WhatsApp to message contacts from Conversations, automations and broadcasts. Use the official WhatsApp Business (Cloud) API, connected with Facebook or manually, and/or link phones by QR code and message their WhatsApp groups. Create and submit message templates for Meta's review.
 area: conversations
 position: 80
 ---
@@ -142,6 +142,22 @@ The number's owner and the account's admins get an alert at the top of the app, 
 ### Keep it safe
 
 WhatsApp (QR) is unofficial. WhatsApp may restrict numbers that send bulk or unsolicited messages. Use it for replies and messages people expect, and use the official API with templates for bulk messaging.
+
+### WhatsApp groups
+
+A linked number can message the WhatsApp groups it's in. Each group you turn on becomes a contact, so you can message it from Conversations and send it automations.
+
+1. Go to **Conversations → Channels**. On a connected number's card, choose **Groups**.
+2. The window syncs the number's groups from WhatsApp. Tick the groups you want and **Save**.
+3. Each group appears in **Contacts**, named after the group and tagged **wa group**.
+
+- **Sending:** messages to a group go only from the number in the group, over WhatsApp (QR). If that number is down, the message fails; no other number sends instead.
+- **Automations:** use the "Send WhatsApp message" step with WhatsApp (QR). To send a sequence to several groups, start a workflow from the **wa group** tag, or add the group contacts to a workflow. Broadcasts don't send to groups.
+- **Replies:** what members write comes into the group's conversation, starting with the sender's name and number. The "Message in a WhatsApp group (QR)" trigger can start a workflow from it. Your number only needs to be a member, not an admin.
+- **Turn a group off:** untick it in **Groups**, or choose **Turn off** on its contact page. The contact and its conversation stay.
+- **Limits:** up to 50 groups per number. Messages to groups go out a few seconds apart.
+
+**Avoid a ban:** WhatsApp bans numbers that message groups too much. On a new number, wait 2 to 3 weeks before messaging groups, start with 5 to 10 messages a day, message only groups that expect it, and vary the wording.
 
 ## Files and media
 

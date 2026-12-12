@@ -34,6 +34,10 @@ import {
   setDefaultWhatsAppQr,
   setWhatsAppQrOwner,
   setWhatsAppQrCountry,
+  listWhatsAppGroups,
+  saveWhatsAppGroups,
+  turnOffWhatsAppGroup,
+  type WhatsAppGroup,
   isCountryCode,
   whatsappQrConfigured,
   workerClient,
@@ -335,6 +339,35 @@ export async function setWhatsAppQrOwnerAction(subAccountId: string, channelId: 
     await asUser((tx) => setWhatsAppQrOwner(tx, subAccountId, channelId, owner || null));
     revalidatePath(`${path(subAccountId)}/channels`);
     return { message: "Saved." };
+  });
+}
+
+/** "Groups" on a number card: the groups the linked number is in, fresh from WhatsApp, with which are on. */
+export async function listWhatsAppGroupsAction(subAccountId: string, channelId: string): Promise<DataResult<WhatsAppGroup[]>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    return asUser((tx) => listWhatsAppGroups(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, channelId));
+  });
+}
+
+/** Turns on exactly the ticked groups for the number (each is a contact tagged "wa group"); the rest are turned off. */
+export async function saveWhatsAppGroupsAction(subAccountId: string, channelId: string, picks: { jid: string; name: string }[]): Promise<DataResult<{ on: number; off: number }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    const result = await asUser((tx) => saveWhatsAppGroups(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, channelId, picks));
+    revalidatePath(`${path(subAccountId)}/channels`);
+    revalidatePath(`/s/${subAccountId}/contacts`);
+    return result;
+  });
+}
+
+/** "Turn off" on a group contact's page. */
+export async function turnOffWhatsAppGroupAction(subAccountId: string, contactId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    await asUser((tx) => turnOffWhatsAppGroup(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactId));
+    revalidatePath(`/s/${subAccountId}/contacts/${contactId}`);
+    return { message: "Group turned off. Nothing more is sent to it or recorded from it." };
   });
 }
 

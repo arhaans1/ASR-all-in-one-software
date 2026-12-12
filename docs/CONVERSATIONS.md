@@ -209,6 +209,20 @@ A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited
 - MCP connector: `list_whatsapp_numbers`; `send_message` takes `whatsapp_number_id`. Automations: the "Send WhatsApp (QR)" step's `qrFrom` is `"auto"` (the routing above), `"owner"` or a number's id.
 - **Worker:** unchanged. It already keeps one session per channel id and resumes every linked number after a restart.
 
+## WhatsApp groups
+
+A linked WhatsApp (QR) number can message the WhatsApp groups it's in. Each group turned on becomes a contact, so conversations, workflows and tag-based automations can send to it.
+
+- **Turn groups on:** Conversations → Channels → a connected number's card → **Groups**. The window syncs the number's groups from WhatsApp (name and member count; `GET /sessions/:channelId/groups` on the worker) and lists them with those already on first. Tick the groups and Save. The number's owner or an account admin can do this (`manageableNumber`), and the person needs to be able to create contacts (RLS).
+- **The contact:** named after the group, tagged `wa group`, source "WhatsApp group", owned by the number's owner. It has no phone or email: `contacts.wa_group_jid` holds the group's WhatsApp id (`…@g.us`) and `wa_group_channel_id` the number it is on (null = turned off). A group has one contact per account (unique on `(sub_account_id, wa_group_jid)`). Ticking a group on another number moves it there. Group contacts can't be merged, and duplicate checks skip them.
+- **Turning off:** unticking it in Groups, **Turn off** on the contact's page, or removing the number (the foreign key sets `wa_group_channel_id` to null). Nothing more is sent to the group or recorded from it; the contact and its conversation stay.
+- **Sending:** only WhatsApp (QR), and only from the group's number. There is no fallback to the default number, because other numbers aren't in the group. The composer picks WhatsApp (QR) and hides the "From" picker. `deliverWhatsAppQr` looks the group up with `app.wa_group_target(message_id)`. Workflows' "Send WhatsApp (QR)" step uses `app.contact_wa_group(contact_id)` and skips with "the WhatsApp group is turned off" when it is off. Send later works the same way.
+- **Pacing:** the worker queues messages to groups per number, 3 to 6 seconds apart for text and 7 to 10 seconds for files. At most 5 can wait at once; more fail with "Too many group messages at once from this number". Direct messages aren't held up.
+- **Incoming:** what members write is recorded on the group's conversation by `app.wa_group_inbound`, only while the group is on for that number. Each message starts with the sender's name and number ("Ravi (+919822233344): …"; WhatsApp hides the number in some groups). The number only needs to be a member, not an admin. Messages are deduplicated by WhatsApp's message id. They don't close "until replied" workflows, don't start "Customer replied", and get no AI replies.
+- **Trigger:** "Message in a WhatsApp group (QR)" (`whatsapp_group_message`). It starts for the group contact with the message text, including the sender prefix.
+- **Limits:** up to 50 groups per number. Broadcasts don't send to groups; use a workflow (for example, add the `wa group` tag as the trigger, or add the contacts to a workflow). WhatsApp bans numbers that message groups too much: on a new number, wait 2 to 3 weeks and start with 5 to 10 messages a day.
+- **Worker:** needs an update (`deploy/wa-worker/update.sh`). An older worker answers 404 to `/groups`, and Sync shows "The WhatsApp worker needs an update before it can list groups".
+
 ## Files over WhatsApp (QR)
 
 Files attached in the reply box (up to 5, 10 MB each, the same types as email) can go out over the WhatsApp (QR) channel too.

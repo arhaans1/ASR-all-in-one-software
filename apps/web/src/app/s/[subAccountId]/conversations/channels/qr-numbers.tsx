@@ -1,4 +1,4 @@
-import { canManageQrNumber, flag, formatPhone, phoneCountry, QR_NUMBER_LIMIT, whatsappQrConfigured, type CountryCode, type QrNumber } from "@asr/core";
+import { canManageQrNumber, flag, formatPhone, phoneCountry, QR_NUMBER_LIMIT, WA_GROUPS_PER_NUMBER, whatsappQrConfigured, type CountryCode, type QrNumber } from "@asr/core";
 import { MessageCircle, QrCode, ScanLine, Smartphone, Star } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -6,6 +6,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, cn, Label, Select } from "@/components/ui";
 import { zoneTime } from "@/lib/zone-time";
 import { setDefaultWhatsAppQrAction, setWhatsAppQrOwnerAction, unlinkWhatsAppQrAction } from "../actions";
+import { WhatsAppGroupsButton } from "./whatsapp-groups";
 import { ConnectWhatsAppQr } from "./whatsapp-qr";
 
 type Tone = "success" | "warning" | "neutral" | "danger";
@@ -155,6 +156,14 @@ export function QrNumbersCard({
                           variant={n.phone ? "primary" : "secondary"}
                         />
                       ) : null}
+                      {configured && mine && n.status === "connected" ? (
+                        <WhatsAppGroupsButton
+                          subAccountId={subAccountId}
+                          channelId={n.id}
+                          numberName={n.phone ? formatPhone(n.phone.startsWith("+") ? n.phone : `+${n.phone.replace(/\D/g, "")}`) : name}
+                          limit={WA_GROUPS_PER_NUMBER}
+                        />
+                      ) : null}
                       {me.admin ? (
                         <FormDialog
                           trigger="Owner"
@@ -228,6 +237,10 @@ export function QrNumbersCard({
           <p>
             Messages go from the number the conversation is on, then the contact owner&apos;s, then yours, then the default (the star). Booking messages go from the booked team member&apos;s number. If a number is down, the
             default sends instead. Keep each phone online at least every couple of weeks, or WhatsApp unlinks it.
+          </p>
+          <p>
+            Groups: on a linked number, choose Groups to turn the WhatsApp groups it&apos;s in into contacts (tagged &quot;wa group&quot;). Messages and automations to a group go from that number,
+            and what members write comes into the group&apos;s conversation.
           </p>
           <p>Unofficial: WhatsApp may restrict numbers that send bulk or unsolicited messages. Use it for replies and messages people expect.</p>
         </div>
