@@ -73,6 +73,8 @@ export const supportThreads = pgTable(
     customerReadAt: timestamp("customer_read_at", { withTimezone: true }),
     staffReadAt: timestamp("staff_read_at", { withTimezone: true }),
     solvedAt: timestamp("solved_at", { withTimezone: true }),
+    /** Who answers: ASR's support staff ('asr'), or the agency's own team ('agency': raised by a client account's own people). */
+    desk: text("desk").notNull().default("asr"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -83,6 +85,8 @@ export const supportThreads = pgTable(
     index("support_threads_agency_idx").on(t.agencyId, t.updatedAt.desc()),
     index("support_threads_requester_idx").on(t.requesterId, t.updatedAt.desc()),
     index("support_threads_assigned_idx").on(t.assignedTo, t.status),
+    index("support_threads_desk_idx").on(t.agencyId, t.desk, t.updatedAt.desc()),
+    check("support_threads_desk_check", sql`${t.desk} in ('asr', 'agency')`),
     check("support_threads_kind_check", sql`${t.kind} in ('chat', 'ticket')`),
     check("support_threads_status_check", sql`${t.status} in ('bot', 'open', 'pending', 'solved')`),
     check("support_threads_priority_check", sql`${t.priority} in ('normal', 'high')`),
@@ -109,10 +113,15 @@ export const supportMessages = pgTable(
     articleSlugs: text("article_slugs").array().notNull().default(sql`'{}'::text[]`),
     /** Staff replies: when the customer was emailed (null = still to send). */
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    /** The agency's desk: when the agency's support email was told about this customer message (null = still to send). */
+    agencyEmailedAt: timestamp("agency_emailed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("support_messages_thread_idx").on(t.threadId, t.createdAt),
+    index("support_messages_agency_email_idx")
+      .on(t.createdAt)
+      .where(sql`${t.agencyEmailedAt} is null and ${t.authorKind} = 'customer'`),
     unique("support_messages_email_key").on(t.emailMessageId),
     check("support_messages_author_check", sql`${t.authorKind} in ('customer', 'staff', 'ai', 'system')`),
     check("support_messages_via_check", sql`${t.via} in ('app', 'email', 'mcp', 'chat')`),
@@ -143,15 +152,52 @@ export const supportNotifications = pgTable(
   ],
 );
 
-/** An agency's choice for its client accounts: ASR support (default) or none (white-label). */
+/**
+ * An agency's support for its client accounts: their tickets come to the agency ('agency', default; 'asr' is the old
+ * value and means the same) or they can't raise any ('off'); where the agency is told (support_email, else its owners);
+ * and whether they get a help chat on the agency's own AI key (client_chat).
+ */
 export const agencySupportSettings = pgTable(
   "agency_support_settings",
   {
     agencyId: uuid("agency_id")
       .primaryKey()
       .references(() => agencies.id, { onDelete: "cascade" }),
-    clientSupport: text("client_support").notNull().default("asr"),
+    clientSupport: text("client_support").notNull().default("agency"),
+    supportEmail: text("support_email"),
+    clientChat: boolean("client_chat").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("agency_support_settings_client_check", sql`${t.clientSupport} in ('asr', 'off')`)],
+  (t) => [
+    check("agency_support_settings_client_check", sql`${t.clientSupport} in ('asr', 'agency', 'off')`),
+    check(
+      "agency_support_settings_email_check",
+      sql`${t.supportEmail} is null or (char_length(${t.supportEmail}) <= 254 and ${t.supportEmail} ~ '^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$')`,
+    ),
+  ],
+);
+
+/**
+ * ASR's help chat AI (one row): the provider, model and encrypted key the assistant answers agencies with, set by the
+ * platform owner or an admin in the super admin panel. Never readable by API roles; only the server reads the key.
+ */
+export const platformSupportAi = pgTable(
+  "platform_support_ai",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    oneRow: boolean("one_row").notNull().default(true),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    encryptedKey: text("encrypted_key").notNull(),
+    keyHint: text("key_hint").notNull(),
+    updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("platform_support_ai_one_row_key").on(t.oneRow),
+    check("platform_support_ai_one_row", sql`${t.oneRow}`),
+    check("platform_support_ai_provider_check", sql`${t.provider} in ('anthropic', 'openai', 'xai', 'openrouter')`),
+    check("platform_support_ai_model_check", sql`char_length(${t.model}) between 2 and 100`),
+  ],
 );
