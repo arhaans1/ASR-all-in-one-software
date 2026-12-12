@@ -1,4 +1,4 @@
-import { contactNotes, contacts, opportunities, pipelineStages, pipelines, profiles, type UserTx } from "@asr/db";
+import { contactNotes, contacts, opportunities, pipelineStages, pipelines, products, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { CustomFieldChanges } from "./contacts";
@@ -11,6 +11,8 @@ export const opportunityInput = z.object({
   title: z.string().trim().min(1, "Give the deal a name").max(200),
   value: z.coerce.number().min(0).max(1e12).default(0),
   currency: z.string().trim().length(3).toUpperCase().default("INR"),
+  /** The product the deal is for: a value of 0 takes its price (and currency). Not stored on the deal. */
+  productId: z.union([z.literal(""), z.uuid()]).optional(),
 });
 
 export const opportunityStatusInput = z.enum(["open", "won", "lost", "abandoned"]);
@@ -184,13 +186,69 @@ export async function loadBoard(
   return { pipelineId: id, board, openBoard };
 }
 
+/** Code of the error createOpportunity throws when the contact already has an open deal in the pipeline. */
+export const DUPLICATE_DEAL = "duplicate_deal";
+
+/** "Already has an open deal here": the newest one (to open it) and how many there are. */
+export class DuplicateDealError extends UserFacingError {
+  constructor(
+    readonly existing: { id: string; title: string; stageName: string },
+    readonly count: number,
+  ) {
+    super(
+      count > 1
+        ? `This contact already has ${count} open deals in this pipeline, the newest “${existing.title}” (${existing.stageName}). Open it, or add another anyway.`
+        : `This contact already has an open deal in this pipeline: “${existing.title}” (${existing.stageName}). Open it, or add another anyway.`,
+      DUPLICATE_DEAL,
+    );
+  }
+}
+
+/** The contact's open deals in a pipeline, newest first (at most 20), with their stage. Only deals the person can see (RLS). */
+export async function openDealsOfContact(tx: UserTx, subAccountId: string, pipelineId: string, contactId: string) {
+  return tx
+    .select({ id: opportunities.id, title: opportunities.title, stageName: pipelineStages.name })
+    .from(opportunities)
+    .innerJoin(pipelineStages, eq(pipelineStages.id, opportunities.stageId))
+    .where(
+      and(
+        eq(opportunities.subAccountId, subAccountId),
+        eq(opportunities.pipelineId, pipelineId),
+        eq(opportunities.contactId, contactId),
+        eq(opportunities.status, "open"),
+      ),
+    )
+    .orderBy(desc(opportunities.createdAt))
+    .limit(20);
+}
+
+/**
+ * Adds a deal as the person (RLS). When the contact already has an open deal in the pipeline it throws a
+ * DuplicateDealError (code "duplicate_deal": the form shows it with "Add anyway") unless `allowDuplicate`. A value of 0
+ * with a `productId` takes the product's price and currency (when the person can see the product).
+ */
 export async function createOpportunity(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
   input: z.input<typeof opportunityInput>,
   custom?: CustomFieldChanges,
+  opts: { allowDuplicate?: boolean } = {},
 ) {
-  const data = opportunityInput.parse(input);
+  const { productId, ...data } = opportunityInput.parse(input);
+  if (!opts.allowDuplicate) {
+    const open = await openDealsOfContact(tx, scope.subAccountId, data.pipelineId, data.contactId);
+    if (open.length) throw new DuplicateDealError(open[0]!, open.length);
+  }
+  if (productId && data.value <= 0) {
+    const [p] = await tx
+      .select({ amount: products.amount, currency: products.currency })
+      .from(products)
+      .where(and(eq(products.subAccountId, scope.subAccountId), eq(products.id, productId)));
+    if (p && p.amount > 0) {
+      data.value = p.amount / 100;
+      data.currency = p.currency.toUpperCase();
+    }
+  }
   try {
     const [row] = await tx
       .insert(opportunities)
@@ -208,6 +266,17 @@ export async function createOpportunity(
     if (isForeignKeyViolation(error)) throw new UserFacingError("That contact or stage doesn't exist here.");
     throw error;
   }
+}
+
+/** Products a deal can be for (the Add deal form's "Product" picker, which fills in the value): active ones the person can see (RLS: Payments). */
+export async function dealProductOptions(tx: UserTx, subAccountId: string, limit = 200) {
+  const rows = await tx
+    .select({ id: products.id, name: products.name, amount: products.amount, currency: products.currency })
+    .from(products)
+    .where(and(eq(products.subAccountId, subAccountId), eq(products.status, "active")))
+    .orderBy(asc(products.name))
+    .limit(limit);
+  return rows.map((r) => ({ id: r.id, name: r.name, value: r.amount / 100, currency: r.currency.toUpperCase() }));
 }
 
 export async function moveOpportunity(tx: UserTx, subAccountId: string, opportunityId: string, stageId: string) {

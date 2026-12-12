@@ -22,6 +22,7 @@ import {
   deleteOpportunity,
   deletePipeline,
   deleteStage,
+  DuplicateDealError,
   listCustomFields,
   moveOpportunity,
   parseCustomValues,
@@ -58,21 +59,31 @@ async function requirePipelineManager(subAccountId: string) {
 export async function createOpportunityAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "opportunities");
-    await asUser(async (tx) =>
-      createOpportunity(
-        tx,
-        { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId },
-        {
-          pipelineId: formText(form, "pipelineId"),
-          stageId: formText(form, "stageId"),
-          contactId: formText(form, "contactId"),
-          title: formText(form, "title"),
-          value: formText(form, "value") || 0,
-          currency: formText(form, "currency") || "INR",
-        },
-        await dealCustom(tx, subAccountId, form),
-      ),
-    );
+    try {
+      await asUser(async (tx) =>
+        createOpportunity(
+          tx,
+          { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId },
+          {
+            pipelineId: formText(form, "pipelineId"),
+            stageId: formText(form, "stageId"),
+            contactId: formText(form, "contactId"),
+            title: formText(form, "title"),
+            value: formText(form, "value") || 0,
+            currency: formText(form, "currency") || "INR",
+            productId: formText(form, "productId"),
+          },
+          await dealCustom(tx, subAccountId, form),
+          { allowDuplicate: formText(form, "allowDuplicate") === "1" },
+        ),
+      );
+    } catch (error) {
+      // The contact already has an open deal here: the board asks before adding another (with a link to that deal).
+      if (error instanceof DuplicateDealError) {
+        return { ok: false, error: error.message, code: error.code, link: `${boardPath(subAccountId)}?deal=${error.existing.id}` };
+      }
+      throw error;
+    }
     revalidatePath(boardPath(subAccountId));
     return { message: "Deal added." };
   });

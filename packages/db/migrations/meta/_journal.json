@@ -3753,6 +3753,13 @@
       "when": 1797100949444,
       "tag": "0915_calendar_host_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 536,
+      "version": "7",
+      "when": 1797100950444,
+      "tag": "0920_deal_value_from_product",
+      "breakpoints": true
     }
   ]
 }

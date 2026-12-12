@@ -44,7 +44,7 @@ beforeAll(async () => {
   renewals = ps.find((p) => p.name === "Renewals")!;
   const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Asha" }).returning({ id: contacts.id });
   for (const title of ["A", "B", "C"]) {
-    const d = await as(owner, (tx) => createOpportunity(tx, scope, { contactId: c!.id, pipelineId: sales.id, stageId: sales.stages[0]!.id, title }));
+    const d = await as(owner, (tx) => createOpportunity(tx, scope, { contactId: c!.id, pipelineId: sales.id, stageId: sales.stages[0]!.id, title }, undefined, { allowDuplicate: true }));
     deals[title] = d.id;
   }
   const r = await as(owner, (tx) => createOpportunity(tx, scope, { contactId: c!.id, pipelineId: renewals.id, stageId: renewals.stages[0]!.id, title: "R" }));
@@ -148,7 +148,7 @@ describe("deals: lost reasons", () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Lost" }).returning({ id: contacts.id });
     const ids: string[] = [];
-    for (const title of ["L1", "L2", "L3", "L4"]) ids.push((await as(owner, (tx) => createOpportunity(tx, scope, { contactId: c!.id, pipelineId: sales.id, stageId: sales.stages[0]!.id, title }))).id);
+    for (const title of ["L1", "L2", "L3", "L4"]) ids.push((await as(owner, (tx) => createOpportunity(tx, scope, { contactId: c!.id, pipelineId: sales.id, stageId: sales.stages[0]!.id, title }, undefined, { allowDuplicate: true }))).id);
     await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[0]!, ids[1]!], { status: "lost", lostReason: "Budget" }));
     await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[2]!], { status: "lost", lostReason: " budget " }));
     await as(owner, (tx) => bulkUpdateOpportunities(tx, subAccountId, [ids[3]!], { status: "lost", lostReason: "Timing" }));

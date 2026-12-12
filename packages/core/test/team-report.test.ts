@@ -64,7 +64,7 @@ beforeAll(async () => {
   const pipelineId = await as(owner, (tx) => createPipeline(tx, scope, { name: "Leads", stages: ["New"] }));
   const [stage] = await as(owner, (tx) => listStages(tx, subAccountId, pipelineId));
   const won = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: stage!.id, contactId: contact.id, title: "Implant", value: 5000 }));
-  const lost = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: stage!.id, contactId: contact.id, title: "Braces", value: 900 }));
+  const lost = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: stage!.id, contactId: contact.id, title: "Braces", value: 900 }, undefined, { allowDuplicate: true }));
   await t.admin.execute(sql`update opportunities set owner_user_id = ${staff}, status = 'won' where id = ${won.id}`);
   await t.admin.execute(sql`update opportunities set owner_user_id = ${owner}, status = 'lost' where id = ${lost.id}`);
 
