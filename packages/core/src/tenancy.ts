@@ -382,6 +382,27 @@ export async function pageSubAccounts(tx: UserTx, agencyId: string, opts: { q?: 
   return { rows, total: count?.n ?? 0 };
 }
 
+/**
+ * What the agency's client cards show besides the name: how many people sign in to each account and when something
+ * last changed in it (its newest audit_log row, read through the (sub_account_id, created_at) index). As the person
+ * (RLS): an account whose people or activity they can't see shows 0 people and no activity.
+ */
+export async function clientCardStats(tx: UserTx, subAccountIds: string[]): Promise<Map<string, { people: number; lastActivity: Date | null }>> {
+  const out = new Map<string, { people: number; lastActivity: Date | null }>();
+  if (!subAccountIds.length) return out;
+  const ids = sql.join(
+    subAccountIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  const rows = await tx.execute<{ id: string; people: number; last_activity: string | null }>(sql`
+    select s.id,
+           (select count(*)::int from public.sub_account_members m where m.sub_account_id = s.id) as people,
+           (select a.created_at from public.audit_log a where a.sub_account_id = s.id order by a.created_at desc nulls last limit 1) as last_activity
+    from unnest(array[${ids}]) as s(id)`);
+  for (const r of rows) out.set(r.id, { people: r.people, lastActivity: r.last_activity ? new Date(r.last_activity) : null });
+  return out;
+}
+
 /** Platform admin: every agency with its size, archived ones last (with when they were deleted). */
 export async function listAllAgencies(tx: UserTx) {
   const rows = await tx.execute<{

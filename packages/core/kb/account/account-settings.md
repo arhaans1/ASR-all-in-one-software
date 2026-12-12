@@ -5,7 +5,7 @@ area: settings
 position: 310
 ---
 
-The **Settings** page holds the client account's own settings and registered business details. Find it under **Manage** › **Settings** in the sidebar. It has five parts: **Account**, **Logo**, **Brand kit**, **GST and invoices**, and (for agency staff who may delete accounts) **Delete this account**.
+The **Settings** page holds the client account's own settings and registered business details. Find it under **Manage** › **Settings** in the sidebar. Its tabs are **Account**, **Brand**, **Email**, **AI**, **Custom values**, **Team** and **GST**: this page covers **Account** (the name, time zone and, for agency staff who may delete accounts, **Delete this account**), **Brand** (the logo and brand kit) and **GST** (GST and invoices). **Email** is your account's sending settings (see [Email channels](/help/email-channels)), **AI** is [AI connection](/help/ai-connection), and **Custom values** and **Team** have their own guides. You only see the tabs you can use.
 
 Your personal settings (your name, calendar, email signature, password and two-step sign-in) are not here; they're in **My profile** (click your name at the bottom of the sidebar). The theme is in that menu too. See [Getting started](/help/getting-started).
 

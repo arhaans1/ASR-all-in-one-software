@@ -5,7 +5,7 @@ area: team
 position: 300
 ---
 
-The **Team** page lists the people at this client account who can sign in, and lets admins decide exactly what each person can open. Find it under **Manage** › **Team** in the sidebar. Your agency's own team always has access to the account and doesn't need to be invited here.
+The **Team** page lists the people at this client account who can sign in, and lets admins decide exactly what each person can open. Find it under **Manage** › **Settings**, on the **Team** tab. Your agency's own team always has access to the account and doesn't need to be invited here.
 
 ## Who can use it
 

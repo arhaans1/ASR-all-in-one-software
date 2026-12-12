@@ -1,11 +1,11 @@
 ---
 title: Dashboard
-summary: The home page of a client account. See today's tasks, appointments, unread conversations, open deals, newest contacts and the last 30 days' numbers, arrange the widgets your way, and reach the Onboarding, Project overview and Library tabs.
+summary: The home page of a client account. See today's tasks, appointments, unread conversations, open deals, newest contacts and the last 30 days' numbers, arrange the widgets your way, and reach the Onboarding and Project overview tabs.
 area: dashboard
 position: 20
 ---
 
-The **Dashboard** is the first page you see when you open a client account. It shows today's work and the account's key numbers as a set of widgets you can show, hide and reorder. Find it at the top of the sidebar under **CRM**, or click the account name at the top of the page. Its heading is the account's name with "Today in [account]" under it.
+The **Dashboard** is the first page you see when you open a client account. It shows today's work and the account's key numbers as a set of widgets you can show, hide and reorder. Find it at the top of the menu, or click the account name at the top of the page. Its heading is the account's name with "Today in [account]" under it.
 
 ## Who can use it
 
@@ -15,16 +15,15 @@ The **Dashboard** is the first page you see when you open a client account. It s
 
 ## The tabs at the top
 
-Depending on your access, the Dashboard has up to four tabs:
+Depending on your access, the Dashboard has up to three tabs:
 
 | Tab | Who sees it | What it is |
 | --- | --- | --- |
 | **Dashboard** | Everyone | The widgets described below |
 | **Onboarding** | People with the Client onboarding or Projects module | The onboarding form and its checklist. A small count (for example **3/7**) shows how many steps are done |
 | **Project overview** | People with the Client onboarding or Projects module | The project's phases and tasks as a list, board or timeline. A lock icon (for the client) or an eye-off icon (for the team) means the client can't open it until onboarding is complete |
-| **Library** | People who can use the Library | The same Library as the sidebar's, inside the Dashboard |
 
-If you only have the Dashboard tab, the tab bar isn't shown. The Onboarding and Project overview tabs are explained in [Client onboarding and projects](/help/client-onboarding-and-projects), and the Library in [Library](/help/library).
+If you only have the Dashboard tab, the tab bar isn't shown. The Onboarding and Project overview tabs are explained in [Client onboarding and projects](/help/client-onboarding-and-projects). The Library has its own item in the menu, under **Workspace** (see [Library](/help/library)).
 
 When the account has a project, the page heading also shows the project's name, its status and its project manager.
 

@@ -11,7 +11,7 @@ test("Help center: staff write and publish an article; agencies and client accou
 
   // Super admin → Help articles → New article (a draft first).
   await page.goto("/admin/help");
-  await expect(page.getByRole("heading", { name: "Help" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "New article" }).click();
   await page.getByLabel("Title").fill("Refund an order");
   await page.getByLabel("Address").fill(slug);

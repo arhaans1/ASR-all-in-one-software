@@ -199,7 +199,7 @@ export function FolderBrowser({
         onMove={(target) => moveRows(picked.map((r) => r.id), target)}
       />
       <div className={table.wrap}>
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               {pick ? (
@@ -239,7 +239,7 @@ export function FolderBrowser({
             {subfolders.map((f) => (
               <tr key={f.id} data-folder-row={f.name} {...dragProps(FOLDER_TYPE, f.id)} {...dropProps(f.id)} className={cn(table.row, over === f.id && "bg-brand/5 outline-2 -outline-offset-2 outline-brand")}>
                 {pick ? <td className="w-10 pl-4" /> : null}
-                <td className={table.td}>
+                <td className={table.td} data-main="">
                   <Link href={href(f.id)} className="group inline-flex items-center gap-2 font-medium text-ink">
                     {manage ? <GripVertical className="size-3.5 shrink-0 cursor-grab text-subtle" aria-hidden /> : null}
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-500/10 text-amber-600" aria-hidden>
@@ -249,12 +249,12 @@ export function FolderBrowser({
                     <span className="group-hover:underline">{f.name}</span>
                   </Link>
                 </td>
-                <td colSpan={4} className={`${table.td} text-muted`}>
+                <td colSpan={4} className={`${table.td} text-muted`} data-label="Inside">
                   {plural(f.total, "workflow")}
                   {folders.some((c) => c.parentId === f.id) ? ` · ${plural(folders.filter((c) => c.parentId === f.id).length, "folder")}` : ""}
                 </td>
                 {manage ? (
-                  <td className={`${table.td} text-right`}>
+                  <td className={`${table.td} text-right`} data-actions="">
                     <FolderMenu subAccountId={subAccountId} folder={f} folders={folders} run={run} nameOf={nameOf} />
                   </td>
                 ) : null}
@@ -263,11 +263,11 @@ export function FolderBrowser({
             {rows.map((w) => (
               <tr key={w.id} {...dragProps(WORKFLOW_TYPE, w.id)} className={cn(table.row, selected.has(w.id) && "bg-brand-soft/60")}>
                 {pick ? (
-                  <td className="w-10 pl-4">
+                  <td className="w-10 pl-4" data-pick="">
                     <input type="checkbox" aria-label={`Select ${w.name}`} checked={selected.has(w.id)} onChange={() => toggle(w.id)} className="size-4 accent-[var(--brand)]" />
                   </td>
                 ) : null}
-                <td className={table.td}>
+                <td className={table.td} data-main="">
                   <span className="inline-flex items-center gap-2">
                     {manage ? <GripVertical className="size-3.5 shrink-0 cursor-grab text-subtle" aria-hidden /> : null}
                     <Link href={`${base}/${w.id}`} className="font-medium text-ink hover:underline">
@@ -280,12 +280,12 @@ export function FolderBrowser({
                     </span>
                   ) : null}
                 </td>
-                <td className={`${table.td} text-muted`}>{w.trigger}</td>
-                <td className={table.td}>{w.status}</td>
-                <td className={table.td}>{w.active}</td>
-                <td className={table.td}>{w.completed}</td>
+                <td className={`${table.td} text-muted`} data-label="Trigger">{w.trigger}</td>
+                <td className={table.td} data-label="Status">{w.status}</td>
+                <td className={table.td} data-label="In progress">{w.active}</td>
+                <td className={table.td} data-label="Completed">{w.completed}</td>
                 {manage ? (
-                  <td className={`${table.td} text-right`}>
+                  <td className={`${table.td} text-right`} data-actions="">
                     <MoveDialog
                       title="Move to folder"
                       description={w.name}
