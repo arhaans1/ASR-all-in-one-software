@@ -228,7 +228,11 @@ not on ASR's bill. Under the link field, the editor checks the file (`checkVideo
 the link", Viewer), isn't a video, or has hit Google's limit.
 
 When Google won't stream the file (not public, or its download limit), the player switches to Drive's own player
-(`/file/d/<id>/preview`), which shows Drive's buttons. Limits:
+(`/file/d/<id>/preview`), which shows Drive's buttons. Not in an evergreen webinar's live session: Drive's player
+can't be kept at the session's time or stopped from seeking (it starts at 0:00 with a seek bar), so there the app's
+player stays (`LiveFilePlayer` in `apps/web/src/components/video/wrapped-player.tsx`, kept in step by
+`liveVideoStep`) and a file that won't play shows "The video can't play right now" with **Try again**, which rejoins
+at the session's time. Replays keep Drive's player as the fallback. Limits:
 - Google limits how often one file can be downloaded ("Too many users have viewed or downloaded this file recently");
   it usually clears within a day. A busy VSL or webinar can hit it. YouTube unlisted or Bunny suits heavy traffic.
 - In Drive's fallback player a locked VSL can't stop skipping, and time on the page counts as watched.
