@@ -6187,6 +6187,9 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       expect((await aiKey(agencyChat))[0]!.model).toBe("claude-y");
 
       // The client chat never uses ASR's key: the agency's own, preferring the provider its writing routing uses.
+      // (Start from no agency keys: earlier tests leave one on agency A.)
+      await t.admin.delete(agencyAiRouting).where(eq(agencyAiRouting.agencyId, ids.agencyA));
+      await t.admin.delete(agencyAiKeys).where(eq(agencyAiKeys.agencyId, ids.agencyA));
       expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: null, model: null, encrypted_key: null }]);
       await t.admin.insert(agencyAiKeys).values([
         { agencyId: ids.agencyA, provider: "anthropic", encryptedKey: "v1.agency-anthropic", keyHint: "aaaa" },
@@ -6205,7 +6208,7 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${clientChat}::uuid, false)`));
       expect((await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, clientChat))).length).toBe(0);
       const system = (await t.admin.select().from(supportMessages).where(and(eq(supportMessages.threadId, clientChat), eq(supportMessages.authorKind, "system"))))[0]!;
-      expect(system.body).toContain("Agency A's support team");
+      expect(system.body).toContain(`${(await t.admin.select({ name: agencies.name }).from(agencies).where(eq(agencies.id, ids.agencyA)))[0]!.name}'s support team`);
       const claim = () => withService(t.admin, (tx) => tx.execute<{ thread_id: string; kind: string; to_email: string; requester_email: string }>(sql`select * from app.support_agency_email_claim(50)`));
       expect((await claim()).filter((c) => c.thread_id === clientChat).map((c) => [c.kind, c.to_email, c.requester_email])).toEqual([["handoff", "owner-a@example.com", "client-user@example.com"]]);
       expect((await claim()).length).toBe(0);
@@ -6384,14 +6387,16 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
       expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.support_agency_update(${ticket}::uuid, 'solved', null, false, null)`)))).toBe("42501");
       await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_agency_update(${ticket}::uuid, 'solved', 'high', false, null)`));
       expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket)))[0]).toMatchObject({ status: "solved", priority: "high" });
-      expect((await as(ids.ownerA, (tx) => tx.execute<{ email: string }>(sql`select * from app.support_agency_team(${ids.agencyA}::uuid)`))).map((p) => p.email)).toEqual(["owner-a@example.com"]);
+      expect((await as(ids.ownerA, (tx) => tx.execute<{ email: string }>(sql`select * from app.support_agency_team(${ids.agencyA}::uuid)`))).map((p) => p.email)).toEqual(expect.arrayContaining(["owner-a@example.com"]));
+      expect((await as(ids.ownerA, (tx) => tx.execute<{ email: string }>(sql`select * from app.support_agency_team(${ids.agencyA}::uuid)`))).map((p) => p.email)).not.toContain("client-admin@example.com");
       expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.support_agency_team(${ids.agencyA}::uuid)`)))).toBe("42501");
 
-      // Email to the client comes from the agency, not ASR.
+      // Email to the client comes from the agency, not ASR. (Earlier tests may rename agency A.)
+      const agencyName = (await t.admin.select({ name: agencies.name }).from(agencies).where(eq(agencies.id, ids.agencyA)))[0]!.name;
       const claimed = await withService(t.admin, (tx) => tx.execute<{ thread_id: string; kind: string; to_email: string; desk: string; team_name: string; author_name: string }>(sql`select * from app.support_email_claim(50)`));
       expect(claimed.filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.desk, c.team_name])).toEqual([
-        ["opened", "client-user@example.com", "agency", "Agency A Support"],
-        ["reply", "client-user@example.com", "agency", "Agency A Support"],
+        ["opened", "client-user@example.com", "agency", `${agencyName} Support`],
+        ["reply", "client-user@example.com", "agency", `${agencyName} Support`],
       ]);
       // The agency is told about the client's messages: its owners until it sets a support email.
       expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name])).toEqual([
