@@ -324,7 +324,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
           <CardBody className="space-y-3 text-sm">
             {aiKey ? (
               <p className="text-muted">
-                Using your AI connection: {aiKey.label} ({aiKey.model}, {aiKey.source === "agency" ? "your agency's key" : "your own key"}).{" "}
+                Using your AI connection: {aiKey.source === "agency" ? "your agency's AI" : `${aiKey.label} (${aiKey.model}, your own key)`}.{" "}
                 <Link href={`/s/${subAccountId}/settings/ai`} className="font-medium text-accent hover:underline">
                   Settings → AI
                 </Link>{" "}

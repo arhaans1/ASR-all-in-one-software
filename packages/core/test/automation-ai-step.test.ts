@@ -14,6 +14,8 @@ import {
   saveAgencyAiKey,
   saveAiCredential,
   setAgencyAiModel,
+  setSubAccountAgencyAi,
+  getAiConnection,
   saveWorkflow,
   setWorkflowStatus,
   UserFacingError,
@@ -153,6 +155,12 @@ describe("Ask AI step", () => {
     expect(await runIn("agency default model")).toMatchObject({ provider: "openai", model: AI_PROVIDERS.openai.defaultModel, apiKey: "sk-agency-test-key-1234567890" });
     await as((tx) => setAgencyAiModel(tx, agency2, "openai", "gpt-5-mini"));
     expect(await runIn("agency picked model")).toMatchObject({ provider: "openai", model: "gpt-5-mini" });
+    // The agency turns its AI off for this account: the step doesn't fall back to the agency's key.
+    await as((tx) => setSubAccountAgencyAi(tx, sub2, false));
+    expect(await as((tx) => getAiConnection(tx, sub2))).toMatchObject({ agency: "off", inUse: null });
+    expect(await runIn("agency off")).toBeUndefined();
+    await as((tx) => setSubAccountAgencyAi(tx, sub2, true));
+    expect((await as((tx) => getAiConnection(tx, sub2))).inUse).toEqual({ source: "agency", label: "Your agency's AI" });
     // The account's own key takes over.
     await as((tx) => saveAiCredential(tx, scope2, { provider: "anthropic", model: "claude-sonnet-5-5", apiKey: "sk-ant-own-test-key-1234567890" }));
     expect(await runIn("own key")).toMatchObject({ provider: "anthropic", apiKey: "sk-ant-own-test-key-1234567890" });

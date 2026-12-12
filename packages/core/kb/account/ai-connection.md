@@ -1,6 +1,6 @@
 ---
 title: AI connection (Settings → AI)
-summary: One place for the client account's AI. Every AI feature uses its own key, or the agency's key when it has none. Connect AI apps (MCP) from here too.
+summary: One place for the client account's AI. Every AI feature uses its own key, or the agency's AI when the agency includes it. Connect AI apps (MCP) from here too.
 area: settings
 position: 315
 ---
@@ -11,7 +11,6 @@ AI feature reads its key from here, so you add a key once:
 - Funnel, page and website writing (Build with AI, Rewrite, new sections)
 - Conversations: AI replies, Suggest a reply and Summarise
 - Automations: Build with AI and the **Ask AI** step
-- Project Studio generators
 - Forms, emails, documents, courses and contact helpers (Build with AI, Write with AI, Find with AI, AI summary)
 
 ## Who can use it
@@ -25,12 +24,13 @@ The **In use** card shows which key AI features use right now, and whose it is:
 
 1. **Your own key**: a Claude (Anthropic), ChatGPT (OpenAI), Grok (xAI) or OpenRouter key saved on this page. If you save
    more than one, the most recently saved one is used. AI usage is billed by that provider to you.
-2. **Your agency's key**: if this account has no key of its own, it uses the key your agency added once for all its client
-   accounts (Agency › **AI settings**). The model is the one your agency picked. AI usage is billed to your agency.
-3. **No AI connected yet**: add your own key, or ask your agency to add one. Until then, AI features ask for a key
-   (AI replies hand every conversation straight to your team).
+2. **Your agency's AI**: if this account has no key of its own and your agency includes its AI for this account, AI
+   features use your agency's key. You don't see its details (provider, model or key); AI usage is billed to your agency.
+   Below the list, the card says whether your agency's AI is included or not.
+3. **No AI connected yet**: add your own key. If your agency's AI isn't included, ask your agency, or use your own key.
+   Until then, AI features ask for a key (AI replies hand every conversation straight to your team).
 
-Your own key always comes first. Remove it and the account goes back to your agency's key.
+Your own key always comes first. Remove it and the account goes back to your agency's AI, if it is included.
 
 ## Add your own key
 
@@ -38,7 +38,7 @@ Your own key always comes first. Remove it and the account goes back to your age
 2. Either click **Connect AI with OpenRouter** (sign in to OpenRouter and approve; no key to copy), or, in a provider's
    card, choose the **Model**, paste the **API key** and click **Save key**.
 3. To change the model later, pick it and click **Save**: the key stays. Leave **Replace key** blank to keep the key.
-4. **Remove key** asks first: AI features that use it stop (or go back to your agency's key) until a key is added again.
+4. **Remove key** asks first: AI features that use it stop (or go back to your agency's AI, if included) until a key is added again.
 
 Keys are encrypted when saved and never shown again; only the last four characters are shown.
 
@@ -51,7 +51,7 @@ only. See [Connect AI apps (MCP connector)](/help/mcp-connector).
 
 ## Common problems
 
-- **"Add your AI key first (Settings → AI)"**: neither the account nor its agency has a key. Add one here.
+- **"Add your AI key first (Settings → AI)"**: the account has no key and your agency's AI isn't included. Add one here.
 - **"Check it in Settings → AI"**: the provider rejected the key (wrong, expired or out of credit). Replace it, or remove it
-  to use your agency's key.
+  to use your agency's AI (if included).
 - **The page isn't in the sidebar**: only account owners, account admins and agency staff see it.
