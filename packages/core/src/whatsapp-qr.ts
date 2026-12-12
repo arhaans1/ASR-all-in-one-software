@@ -111,7 +111,7 @@ export function qrRecipient(to: string, country: unknown): string {
   return normalizeStoredPhone(v, country) ?? to;
 }
 
-const sent30d = sql<number>`(select count(*)::int from ${messages} m where m.messaging_channel_id = ${messagingChannels.id} and m.direction = 'outbound' and m.status in ('sent', 'delivered', 'read') and m.created_at > now() - interval '30 days')`;
+const sent30d = sql<number>`(select count(*)::int from ${messages} m where m.messaging_channel_id = messaging_channels.id and m.direction = 'outbound' and m.status in ('sent', 'delivered', 'read') and m.created_at > now() - interval '30 days')`;
 
 const ownerName = sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${messagingChannels.ownerUserId})`;
 
