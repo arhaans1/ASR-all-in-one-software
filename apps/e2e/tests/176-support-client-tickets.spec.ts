@@ -100,7 +100,7 @@ test("Help chat AI: staff see it, only an admin can change it", async ({ page })
   try {
     await db`insert into platform_admins (user_id, role) values (${me!.id}, 'support') on conflict (user_id) do update set role = 'support'`;
     await page.goto("/admin/support");
-    await page.getByRole("link", { name: "Help chat AI" }).click();
+    await page.getByRole("main").getByRole("link", { name: "Help chat AI" }).click();
     await expect(page.getByRole("heading", { name: "Help chat AI" })).toBeVisible();
     await expect(page.getByText("Only the platform owner or an admin can change this.")).toBeVisible();
     await expect(page.locator('input[name="api_key"]')).toHaveCount(0);
