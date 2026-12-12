@@ -16,7 +16,7 @@ function Dot({ m }: { m: Milestone }) {
     <span
       className={cn(
         "relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border-2 bg-surface [&_svg]:size-3.5",
-        m.status === "done" && "border-brand bg-brand text-white",
+        m.status === "done" && "border-brand bg-brand text-on-brand",
         m.status === "current" && "border-brand text-brand ring-4 ring-brand/15",
         m.status === "upcoming" && "border-line text-muted",
       )}

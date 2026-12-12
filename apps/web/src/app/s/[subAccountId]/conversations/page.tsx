@@ -147,7 +147,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
                       <span className={cn("truncate text-xs", row.unreadCount > 0 ? "text-ink" : "text-muted")}>{row.lastMessagePreview ?? "No messages yet"}</span>
-                      {row.unreadCount > 0 ? <span className="ml-auto min-w-5 rounded-full bg-brand px-1.5 text-center text-[11px] font-semibold text-white">{row.unreadCount}</span> : null}
+                      {row.unreadCount > 0 ? <span className="ml-auto min-w-5 rounded-full bg-brand px-1.5 text-center text-[11px] font-semibold text-on-brand">{row.unreadCount}</span> : null}
                     </span>
                     {row.assignedName ? <span className="mt-1 block truncate text-[11px] text-muted">{row.assignedUserId === ctx.userId ? "Assigned to you" : `Assigned to ${row.assignedName}`}</span> : null}
                   </span>

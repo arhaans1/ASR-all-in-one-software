@@ -211,7 +211,7 @@ export function ProjectBoard({
               ["client", "Client", clientOpen],
             ] as const
           ).map(([k, label, n]) => (
-            <button key={k} role="tab" aria-selected={filter === k} type="button" onClick={() => setFilter(k)} className={cn("rounded-md px-3 py-1", filter === k ? "bg-brand text-white" : "text-muted hover:text-ink")}>
+            <button key={k} role="tab" aria-selected={filter === k} type="button" onClick={() => setFilter(k)} className={cn("rounded-md px-3 py-1", filter === k ? "bg-brand text-on-brand" : "text-muted hover:text-ink")}>
               {label}
               {n !== null ? <span className={cn("ml-1.5 text-xs", filter === k ? "text-white/80" : "text-subtle")}>{n}</span> : null}
             </button>

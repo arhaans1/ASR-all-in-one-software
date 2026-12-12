@@ -159,7 +159,7 @@ export function PlannerCalendar({ subAccountId, posts, view, anchor, canMove }: 
         </div>
         <div className="flex rounded-lg border border-line p-0.5 text-xs" role="tablist" aria-label="View">
           {(["month", "week", "list"] as const).map((v) => (
-            <Link key={v} role="tab" aria-selected={v === view} href={`${base}?view=${v}&date=${anchor}`} className={cn("rounded-md px-2.5 py-1 capitalize", v === view ? "bg-brand text-white" : "text-muted hover:text-ink")}>
+            <Link key={v} role="tab" aria-selected={v === view} href={`${base}?view=${v}&date=${anchor}`} className={cn("rounded-md px-2.5 py-1 capitalize", v === view ? "bg-brand text-on-brand" : "text-muted hover:text-ink")}>
               {v}
             </Link>
           ))}

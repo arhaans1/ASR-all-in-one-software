@@ -70,7 +70,7 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
           />
         </div>
         {canWhiteLabel ? (
-          <Card className="max-w-3xl p-5" data-client-support>
+          <Card className="p-5" data-client-support>
             <h2 className="mb-1 font-medium text-ink">Support for your client accounts</h2>
             <p className="mb-4 text-sm text-muted">
               Your clients always have the help articles. Their tickets come to this page and to your support email (your agency owners if you leave it
@@ -90,7 +90,8 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
                 placeholder="support@youragency.com"
                 hint="Where new client tickets and replies are emailed. Replying from it answers the client."
               />
-              <div>
+              {/* While the help chat is off, the per-account list is greyed out: it only applies once the chat is on. */}
+              <div className="[&:has([name=client\_chat]:not(:checked))_[data-chat-clients]]:pointer-events-none [&:has([name=client\_chat]:not(:checked))_[data-chat-clients]]:opacity-50 [&:has([name=client\_chat]:checked)_[data-chat-off]]:hidden">
                 <Checkbox
                   name="client_chat"
                   defaultChecked={data.settings.clientChat}
@@ -115,6 +116,7 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
                     <legend className="mb-1 text-sm font-medium text-ink">Client accounts with the chat</legend>
                     <p className="mb-2 text-xs text-muted">
                       Untick a client account to leave it out. It keeps the help articles and tickets. New client accounts get the chat.
+                      <span data-chat-off> Turn on the help chat above to use this list.</span>
                     </p>
                     <input type="hidden" name="chat_clients" value="1" />
                     <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-lg border border-line p-3">

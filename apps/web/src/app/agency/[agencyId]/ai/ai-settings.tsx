@@ -136,13 +136,13 @@ function KeyRow({ provider, label, hint, model, busy, onSave, onModel, onRemove 
       <span className="text-sm text-ink">
         {label} {hint ? <Badge tone="success">…{hint}</Badge> : <Badge tone="neutral">not set</Badge>}
       </span>
-      <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-        <Input type="password" aria-label={`${label} key`} value={key} onChange={(e) => setKey(e.target.value)} placeholder={hint ? "Replace key" : "Paste key"} className="h-8 w-56 max-w-full" />
-        <Button size="sm" disabled={busy || key.trim().length < 10} onClick={() => (onSave(key), setKey(""))}>
+      <span className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+        <Input type="password" aria-label={`${label} key`} value={key} onChange={(e) => setKey(e.target.value)} placeholder={hint ? "Replace key" : "Paste key"} className="h-8 min-w-0 flex-1 sm:w-56 sm:flex-none" />
+        <Button size="sm" variant="secondary" disabled={busy || key.trim().length < 10} onClick={() => (onSave(key), setKey(""))}>
           <KeyRound /> Save
         </Button>
         {hint ? (
-          <Select aria-label={`${label} model for client accounts`} value={current} disabled={busy} onChange={(e) => onModel(e.target.value === info.defaultModel ? null : e.target.value)} className="h-8 w-48 max-w-full py-0 text-xs">
+          <Select aria-label={`${label} model for client accounts`} value={current} disabled={busy} onChange={(e) => onModel(e.target.value === info.defaultModel ? null : e.target.value)} className="h-8 w-full py-0 text-xs sm:w-48">
             {info.models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -170,17 +170,17 @@ function RoutingRow({ label, value, fallback, busy, onSave }: { label: string; v
       <span className="text-sm text-ink">
         {label} {value.custom ? null : <span className="text-xs text-muted">(default: {fallback.model})</span>}
       </span>
-      <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-        <Select aria-label={`${label} provider`} className="h-8 w-40 py-0 text-xs" value={provider} onChange={(e) => setProvider(e.target.value as GenProvider)}>
+      <span className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+        <Select aria-label={`${label} provider`} className="h-8 w-32 py-0 text-xs sm:w-40" value={provider} onChange={(e) => setProvider(e.target.value as GenProvider)}>
           {GEN_PROVIDERS.map((p) => (
             <option key={p} value={p}>
               {PROVIDER_LABEL[p]}
             </option>
           ))}
         </Select>
-        <Input aria-label={`${label} model`} className="h-8 w-56 max-w-full" value={model} onChange={(e) => setModel(e.target.value)} />
-        <Button size="sm" variant="secondary" aria-label={`Save ${label} model`} disabled={busy} onClick={() => onSave(provider, model)}>
-          <Save />
+        <Input aria-label={`${label} model`} className="h-8 min-w-0 flex-1 sm:w-56 sm:flex-none" value={model} onChange={(e) => setModel(e.target.value)} />
+        <Button size="sm" variant="secondary" aria-label={`Save ${label} model`} disabled={busy || (provider === value.provider && model.trim() === value.model)} onClick={() => onSave(provider, model)}>
+          <Save /> Save
         </Button>
       </span>
     </li>
@@ -223,7 +223,7 @@ function BudgetRow({ account, busy, onSave }: { account: { id: string; name: str
         <span className="flex items-center gap-2">
           <Input aria-label={`Cap for ${account.name}`} type="number" min={0} step="1" className="h-8 w-28" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No cap" />
           <Button size="sm" variant="secondary" aria-label={`Save cap for ${account.name}`} disabled={busy} onClick={() => onSave(cap.trim() === "" ? null : Number(cap))}>
-            <Save />
+            <Save /> Save
           </Button>
         </span>
       </td>

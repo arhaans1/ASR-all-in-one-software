@@ -190,7 +190,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
         {ws.projects.length > 1 ? (
           <nav className="flex flex-wrap gap-1 text-sm" aria-label="Projects">
             {ws.projects.map((p) => (
-              <Link key={p.id} href={`${base}/dashboard/project?project=${p.id}`} className={cn("rounded-md px-2.5 py-1", p.id === project.id ? "bg-brand text-white" : "text-muted hover:bg-surface-muted")}>
+              <Link key={p.id} href={`${base}/dashboard/project?project=${p.id}`} className={cn("rounded-md px-2.5 py-1", p.id === project.id ? "bg-brand text-on-brand" : "text-muted hover:bg-surface-muted")}>
                 {p.name}
               </Link>
             ))}

@@ -3,7 +3,8 @@ import type { ButtonHTMLAttributes, ComponentProps } from "react";
 import { cn } from "./cn";
 
 const VARIANTS = {
-  primary: "bg-brand text-white shadow-xs hover:bg-brand-strong",
+  // Disabled: a flat grey, so it never looks like a filled button that should work.
+  primary: "bg-brand text-on-brand shadow-xs hover:bg-brand-strong disabled:bg-surface-muted disabled:text-subtle disabled:shadow-none disabled:ring-1 disabled:ring-line",
   secondary: "border border-line bg-surface text-ink shadow-xs hover:bg-surface-muted",
   ghost: "text-muted hover:bg-surface-muted hover:text-ink",
   danger: "border border-line bg-surface text-danger shadow-xs hover:bg-danger/10",

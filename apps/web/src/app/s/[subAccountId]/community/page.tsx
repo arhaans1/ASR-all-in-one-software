@@ -46,7 +46,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
               <Link key={c.id} href={`/s/${subAccountId}/community/${c.id}`} className="group">
                 <Card className="flex h-full flex-col p-5 transition hover:border-brand/40 hover:shadow-sm">
                   <div className="flex items-start gap-3">
-                    <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg", c.kind === "general" ? "bg-brand text-white" : "bg-brand/10 text-brand")}>
+                    <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg", c.kind === "general" ? "bg-brand text-on-brand" : "bg-brand/10 text-brand")}>
                       <Icon className="size-5" aria-hidden />
                     </span>
                     <div className="min-w-0 flex-1">

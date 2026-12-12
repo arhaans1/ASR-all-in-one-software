@@ -335,7 +335,7 @@ function Stepper({ step }: { step: Step }) {
           <span
             className={cn(
               "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1 ring-inset",
-              i < at ? "bg-success text-white ring-success" : i === at ? "bg-brand text-white ring-brand" : "bg-surface text-muted ring-line",
+              i < at ? "bg-success text-white ring-success" : i === at ? "bg-brand text-on-brand ring-brand" : "bg-surface text-muted ring-line",
             )}
           >
             {i < at ? <Check className="size-3.5" /> : i + 1}

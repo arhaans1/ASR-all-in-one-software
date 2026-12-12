@@ -1,6 +1,6 @@
-import { homeLevel, homeLink, resolveBranding } from "@asr/core";
+import { brandTones, homeLevel, homeLink, resolveBranding } from "@asr/core";
 import { parseTheme } from "@/lib/theme";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { getShellData } from "@/lib/session";
 import type { NavSection } from "./icons";
 import { UserMenu, WorkspaceSwitcher } from "./menus";
@@ -34,14 +34,18 @@ export async function AppShell({
   // Workspaces, super admin, profile and saved theme: one query in one transaction (cached per request).
   const { user, workspaces, superAdmin, profile, prefs } = await getShellData();
   const brand = resolveBranding(branding);
-  const style = brand.primaryColor ? ({ "--brand": brand.primaryColor } as CSSProperties) : undefined;
+  // The agency's colour in a light and a dark version, on the page root so dialogs and the help chat (rendered outside
+  // this frame) get it too; globals.css (:root:has([data-brand])) picks the one for the mode. Hex values only.
+  const tones = brand.primaryColor ? brandTones(brand.primaryColor) : null;
+  const brandCss = tones ? `:root{--brand-light:${tones.light};--on-brand-light:${tones.onLight};--brand-dark:${tones.dark};--on-brand-dark:${tones.onDark}}` : null;
   const name = profile?.fullName ?? "";
   const level = homeLevel(workspaces, superAdmin);
   const home = homeLink(workspaces, superAdmin);
   const helpHref = support?.helpBase ?? (currentHref && /^\/(s|agency)\/[^/]+$/.test(currentHref) ? `${currentHref}/help` : homeHelp(workspaces));
 
   return (
-    <div style={style} className="min-h-screen">
+    <div data-brand={tones ? "" : undefined} className="min-h-screen">
+      {brandCss ? <style>{brandCss}</style> : null}
       <NavFeedback>
       <ThemeSync saved={parseTheme(prefs.theme)} />
       <Sidebar
@@ -49,7 +53,7 @@ export async function AppShell({
         top={
           <WorkspaceSwitcher
             data={{
-              current: { ...current, logoUrl: brand.logoUrl },
+              current: { ...current, logoUrl: brand.logoUrl, logoUrlDark: brand.logoUrlDark },
               currentHref,
               home,
               accountOnly: level === "account",

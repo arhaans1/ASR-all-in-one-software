@@ -145,7 +145,7 @@ export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: st
                     <div
                       className={cn(
                         "max-w-[85%] rounded-xl px-3 py-2 whitespace-pre-wrap",
-                        m.from === "you" ? "bg-brand text-white" : m.from === "support" ? "border border-brand/30 bg-surface" : "bg-surface-muted text-ink",
+                        m.from === "you" ? "bg-brand text-on-brand" : m.from === "support" ? "border border-brand/30 bg-surface" : "bg-surface-muted text-ink",
                       )}
                     >
                       {m.from === "support" ? <p className="mb-1 text-xs font-medium text-muted">Support team</p> : null}

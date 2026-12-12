@@ -1008,7 +1008,7 @@ function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; 
           </div>
           <div className="flex justify-end">
             {downloadUrl ? (
-              <a href={downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-medium text-white hover:opacity-90">
+              <a href={downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-medium text-on-brand hover:opacity-90">
                 <Download className="size-4" /> Download
               </a>
             ) : null}
