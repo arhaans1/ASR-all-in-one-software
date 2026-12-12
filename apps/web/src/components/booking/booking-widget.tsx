@@ -1,6 +1,7 @@
 "use client";
 
 import { availableSlots, collectiveAvailableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
+import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
 import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Globe, Loader2, MapPin, Users, Video } from "lucide-react";
 import { useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
@@ -18,6 +19,11 @@ export type BookingCalendarData = AvailabilitySettings & {
   confirmationMessage: string | null;
   /** Free bookings: the https page the visitor goes to once booked, instead of the confirmation. */
   redirectUrl?: string | null;
+  /**
+   * On a funnel page: the funnel's next step, on the app's address (PublishedPage.afterBooking). Free bookings go there
+   * instead of the confirmation; it wins over `redirectUrl`, which still applies on the calendar's own booking page.
+   */
+  nextStepUrl?: string | null;
   status: string;
   /** Booked times as [startISO, endISO] (on a team calendar: times that block everyone). */
   busy: [string, string][];
@@ -69,6 +75,22 @@ function calendarLinks(cal: BookingCalendarData, start: Date, meetingUrl: string
     "END:VCALENDAR",
   ].join("\r\n");
   return { google, outlook, ics: `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}` };
+}
+
+/**
+ * The funnel's next step on the address the visitor is on: a client's own domain shows the account's pages at /<slug>
+ * and its checkout at /pay/…, so they stay on it. On the app's address (/p/<account>/<slug>) the link is kept.
+ */
+function onThisAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    const { origin, pathname } = window.location;
+    if (u.origin === origin || pathname.startsWith("/p/")) return url;
+    const account = /^\/p\/([0-9a-f-]{36})\//.exec(u.pathname)?.[1] ?? "";
+    return linkOnClientDomain(url, { appOrigin: u.origin, domainOrigin: origin, subAccountId: account });
+  } catch {
+    return url;
+  }
 }
 
 /** The page after booking: the whole window when the widget is embedded on another site (falls back to the frame). */
@@ -259,9 +281,11 @@ export function BookingWidget({
         window.location.href = body.checkoutUrl; // the slot is held while they pay
         return;
       }
-      if (res.ok && !reschedule && calendar.redirectUrl?.startsWith("https://")) {
+      // A funnel's next step (e.g. its thank-you page), else the calendar's own page after booking.
+      const after = reschedule ? null : calendar.nextStepUrl && /^https?:\/\//.test(calendar.nextStepUrl) ? onThisAddress(calendar.nextStepUrl) : calendar.redirectUrl?.startsWith("https://") ? calendar.redirectUrl : null;
+      if (res.ok && after) {
         firePixelEvent(autoEventName("Schedule"), tracking.event_id);
-        goTo(calendar.redirectUrl);
+        goTo(after);
         return;
       }
       if (res.ok) {
