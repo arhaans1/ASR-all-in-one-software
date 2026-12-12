@@ -166,6 +166,7 @@ describe("several WhatsApp (QR) numbers", () => {
     await t.admin.execute(sql`update contacts set phone = '+919812345678' where id = ${contactId}`);
     expect(await send(owner, conv, "Again", p)).toBe("sent");
     expect(lastSend().to).toBe("+919812345678");
+    expect((await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).find((n) => n.id === p)!.sent30d).toBe(2);
     // A line without a country sends it as saved, as before.
     expect(qrRecipient("98123 45678", null)).toBe("98123 45678");
     expect(qrRecipient("98123 45678", "IN")).toBe("+919812345678");

@@ -96,6 +96,25 @@ function Wizard({
   const router = useRouter();
   const [step, setStep] = useState<Step>(skipCountry ? "scan" : "country");
   const [country, setCountry] = useState<CountryCode>(defaultCountry);
+  // A new number: the country where this person is (the hosting's location header), unless they already picked one.
+  const [fromLocation, setFromLocation] = useState(false);
+  const picked = useRef(false);
+  useEffect(() => {
+    if (number) return;
+    let off = false;
+    fetch("/api/geo")
+      .then((r) => r.json())
+      .then((j: { country?: string }) => {
+        if (!off && !picked.current && isCountryCode(j.country)) {
+          setCountry(j.country);
+          setFromLocation(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [number]);
   const [owner, setOwner] = useState(hasOwn ? "shared" : "me");
   const [channelId, setChannelId] = useState<string | null>(number?.id ?? null);
   const [view, setView] = useState<QrView | null>(null);
@@ -165,7 +184,16 @@ function Wizard({
               <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-lg border border-line bg-surface-muted text-lg">
                 {flag(country)}
               </span>
-              <Select id="qr-country" value={country} onChange={(e) => isCountryCode(e.target.value) && setCountry(e.target.value)}>
+              <Select
+                id="qr-country"
+                value={country}
+                onChange={(e) => {
+                  if (!isCountryCode(e.target.value)) return;
+                  picked.current = true;
+                  setFromLocation(false);
+                  setCountry(e.target.value);
+                }}
+              >
                 {options.map((o) => (
                   <option key={o.code} value={o.code}>
                     {o.label} ({o.dial})
@@ -173,6 +201,7 @@ function Wizard({
                 ))}
               </Select>
             </div>
+            {fromLocation ? <p className="text-xs text-muted">Selected from your location. Change it if the number is from somewhere else.</p> : null}
             <p className="text-xs text-muted">Contacts saved without a country code get {dial} when messages go from this number.</p>
           </div>
           {canPickOwner && !number ? (

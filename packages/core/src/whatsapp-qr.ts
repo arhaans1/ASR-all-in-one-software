@@ -6,7 +6,7 @@
  * Not affiliated with WhatsApp: numbers used this way can be restricted by WhatsApp, especially
  * for bulk or unsolicited messages. The official Cloud API channel stays available.
  */
-import { messagingChannels, profiles, teamNotifications, type UserTx } from "@asr/db";
+import { messages, messagingChannels, profiles, teamNotifications, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -98,6 +98,8 @@ export type QrNumber = {
   /** When it last linked, and since when it has been down (from the worker's state; ISO strings). */
   connectedAt: string | null;
   downSince: string | null;
+  /** Messages sent from it in the last 30 days (those this person can see). */
+  sent30d: number;
 };
 
 const isoOrNull = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
@@ -108,6 +110,8 @@ export function qrRecipient(to: string, country: unknown): string {
   if (v.startsWith("+") || !isCountryCode(country)) return to;
   return normalizeStoredPhone(v, country) ?? to;
 }
+
+const sent30d = sql<number>`(select count(*)::int from ${messages} m where m.messaging_channel_id = ${messagingChannels.id} and m.direction = 'outbound' and m.status in ('sent', 'delivered', 'read') and m.created_at > now() - interval '30 days')`;
 
 const ownerName = sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${messagingChannels.ownerUserId})`;
 
@@ -123,6 +127,7 @@ export async function listWhatsAppQrNumbers(tx: UserTx, subAccountId: string): P
       isDefault: messagingChannels.isDefault,
       lastError: messagingChannels.lastError,
       createdAt: messagingChannels.createdAt,
+      sent30d,
     })
     .from(messagingChannels)
     .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr")))
@@ -141,6 +146,7 @@ export async function listWhatsAppQrNumbers(tx: UserTx, subAccountId: string): P
       country: isCountryCode(r.settings.country) ? (r.settings.country as CountryCode) : null,
       connectedAt: isoOrNull(r.settings.connectedAt),
       downSince: isoOrNull(r.settings.downSince),
+      sent30d: Number(r.sent30d) || 0,
     };
   });
 }

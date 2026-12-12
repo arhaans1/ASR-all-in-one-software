@@ -47,6 +47,13 @@ export function QrNumbersCard({
   const free = people.filter((p) => !taken.has(p.userId) && p.userId !== me.userId);
   const canAdd = configured && !full && (me.admin || !hasOwn);
   const connected = numbers.filter((n) => n.status === "connected" && !n.lastError).length;
+  const sent = numbers.reduce((sum, n) => sum + n.sent30d, 0);
+  const tiles = [
+    { label: "WhatsApp numbers", value: `${numbers.length}`, hint: `of ${QR_NUMBER_LIMIT}` },
+    { label: "Connected", value: `${connected}`, tone: connected ? "text-success" : undefined },
+    { label: "Need connecting", value: `${numbers.length - connected}`, tone: numbers.length - connected ? "text-warning" : undefined },
+    { label: "Messages sent", value: sent.toLocaleString("en-IN"), hint: "last 30 days" },
+  ];
   const connect = (label: string, variant: "primary" | "secondary" = "primary") => (
     <ConnectWhatsAppQr subAccountId={subAccountId} defaultCountry={defaultCountry} people={free} canPickOwner={me.admin} hasOwn={hasOwn} label={label} variant={variant} />
   );
@@ -57,18 +64,25 @@ export function QrNumbersCard({
         title="WhatsApp (QR)"
         description="Link WhatsApp or WhatsApp Business apps by scanning a QR code, like WhatsApp Web. Each team member can link their own number. No Meta account or per-message fees."
         actions={
-          <div className="flex items-center gap-2">
-            {numbers.length ? (
-              <Badge tone="neutral">
-                {connected} connected · {numbers.length} of {QR_NUMBER_LIMIT}
-              </Badge>
-            ) : null}
-            {canAdd && numbers.length ? connect(me.admin ? "Connect a number" : "Connect my WhatsApp") : null}
-          </div>
+          canAdd && numbers.length ? connect(me.admin ? "Connect a number" : "Connect my WhatsApp") : null
         }
       />
       <CardBody className="space-y-4 text-sm">
         {!configured ? <p className="rounded-lg bg-surface-muted p-3 text-muted">Not available yet: the WhatsApp worker server isn&apos;t set up for this app.</p> : null}
+
+        {numbers.length ? (
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {tiles.map((t) => (
+              <div key={t.label} className="rounded-xl border border-line bg-surface-muted/40 px-3 py-2.5">
+                <dt className="text-xs text-muted">{t.label}</dt>
+                <dd className={cn("mt-0.5 text-xl font-semibold text-ink tabular-nums", t.tone)}>
+                  {t.value}
+                  {t.hint ? <span className="ml-1 text-xs font-normal text-muted">{t.hint}</span> : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
 
         {numbers.length ? (
           <ul className="grid gap-3 md:grid-cols-2">
@@ -104,6 +118,7 @@ export function QrNumbersCard({
                       <p className="truncate text-xs text-muted">
                         {name} · {since}
                       </p>
+                      <p className="text-xs text-muted">{n.sent30d.toLocaleString("en-IN")} sent in the last 30 days</p>
                     </div>
                     {me.admin && !n.isDefault ? (
                       <ActionForm action={setDefaultWhatsAppQrAction.bind(null, subAccountId, n.id)}>
