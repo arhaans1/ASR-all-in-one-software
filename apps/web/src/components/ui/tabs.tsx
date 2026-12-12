@@ -3,6 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "./cn";
+import { useEdgeFade } from "./edge-fade";
 
 export type LinkTab = { href: string; label: ReactNode; on: boolean; count?: number | null; key?: string };
 
@@ -14,6 +15,7 @@ export function LinkTabs({ tabs, label, className, end }: { tabs: LinkTab[]; lab
   const [clicked, setClicked] = useState<string | null>(null);
   const current = tabs.find((t) => t.on)?.href ?? null;
   const row = useRef<HTMLDivElement>(null);
+  useEdgeFade(row);
   useEffect(() => setClicked(null), [current]);
   useEffect(() => {
     const el = row.current?.querySelector<HTMLElement>('[aria-current="page"]');

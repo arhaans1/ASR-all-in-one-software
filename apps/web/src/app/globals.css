@@ -234,6 +234,16 @@ body {
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+  /* ...with the edge faded while there's more that way (useEdgeFade sets data-fade). */
+  .no-scrollbar[data-fade="end"] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+  .no-scrollbar[data-fade="start"] {
+    mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
+  }
+  .no-scrollbar[data-fade="both"] {
+    mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+  }
 }
 
 /* Selects in the app (not visitors' pages, which keep their own look): one chevron everywhere instead of each

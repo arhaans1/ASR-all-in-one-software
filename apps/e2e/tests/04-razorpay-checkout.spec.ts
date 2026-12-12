@@ -5,7 +5,7 @@ test("checkout with Razorpay (test mode): order paid, tags, and a GST invoice fo
   const { subAccountId } = await newWorkspace(page, "Shop");
 
   // Business profile with a GSTIN, so paid orders get GST invoices.
-  await page.goto(`/s/${subAccountId}/profile`);
+  await page.goto(`/s/${subAccountId}/profile?tab=gst`);
   await page.getByLabel("GSTIN").fill("29ABCDE1234F1ZW");
   await page.getByLabel("Legal name").fill("Shop Clinic Private Limited");
   await page.locator("#gst-address").fill("12 MG Road, Bengaluru, Karnataka 560001");

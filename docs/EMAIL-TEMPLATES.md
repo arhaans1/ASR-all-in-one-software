@@ -51,8 +51,8 @@ top. It uses the account's own AI key (Settings → AI: Claude, ChatGPT, Grok or
   the email is sent. Archiving an image in the library hides it there; emails already sent still show it.
 - Uploads are written with the person's own session (Storage RLS). People with Conversations or Automations in the
   account can upload, alongside Project Studio and Pages & websites (`app.media_can`, migration
-  `0205_media_email_senders`; the Emails folder is `0204_media_emails_folder`). The media library shows in their
-  sidebar after Broadcasts or Automations when they have neither Project Studio nor Pages & websites.
+  `0205_media_email_senders`; the Emails folder is `0204_media_emails_folder`). The media library is the
+  sidebar's Library (Workspace group).
 - Keep images about 1200 px wide and under 1 MB; the email is 600 px wide.
 
 ## Video and social links

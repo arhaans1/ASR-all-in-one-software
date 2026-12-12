@@ -1,18 +1,22 @@
-import { canManage, getAccountBrandKit, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
+import { getAccountBrandKit, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
 import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, Field, FileDropzone, Label, PageHeader, Select, SettingsLayout, Textarea } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Checkbox, Field, FileDropzone, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
+import { AccountSettingsTabs } from "../account-settings-tabs";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
 import { removeBusinessLogoAction, removeDarkBusinessLogoAction, saveBrandKitAction, saveTaxProfileAction, uploadBusinessLogoAction, uploadDarkBusinessLogoAction } from "./actions";
 
 export const metadata = { title: "Settings" };
 
-export default async function BusinessProfilePage({ params }: { params: Promise<{ subAccountId: string }> }) {
+/** Settings → Account, Brand or GST (`?tab=`), the business profile's three views (account-settings-tabs.tsx). */
+export default async function BusinessProfilePage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId } = await params;
+  const asked = (await searchParams).tab;
+  const tab = asked === "brand" || asked === "gst" ? asked : "account";
   const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getAccountBrandKit(tx, subAccountId))));
   const ctx = await requireSubAccount(subAccountId);
   const [[profile, perms, kit], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
@@ -21,19 +25,13 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
   const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");
   const canDelete = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.delete");
 
-  const sections = [
-    { id: "account", label: "Account" },
-    ...(canManage(ctx.level) ? [{ id: "email", label: "Email sending" }] : []),
-    { id: "logo", label: "Logo" },
-    { id: "brand-kit", label: "Brand kit" },
-    { id: "gst", label: "GST and invoices" },
-    ...(canDelete ? [{ id: "delete", label: "Delete account" }] : []),
-  ];
 
   return (
     <div className="max-w-5xl">
       <PageHeader title="Settings" description={`${ctx.subAccount.name}'s account settings and registered business details. GST invoices are issued from these.`} />
-      <SettingsLayout sections={sections}>
+      <AccountSettingsTabs subAccountId={subAccountId} active={tab} ctx={ctx} />
+      <div className="space-y-6">
+      {tab === "account" ? (
       <Card id="account">
         <CardHeader title="Account" description="The account's name and the time zone its calendars, reports and scheduled sends use." />
         <CardBody>
@@ -49,15 +47,9 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           </ActionForm>
         </CardBody>
       </Card>
-      {canManage(ctx.level) ? (
-        <Card id="email">
-          <CardHeader
-            title="Email sending"
-            description="The address emails to your contacts come from (automations, funnels, booking messages, broadcasts), your own sending domain with its DNS records, sender name and reply-to."
-            actions={<ButtonLink href={`/s/${subAccountId}/settings/email`} variant="secondary">Open</ButtonLink>}
-          />
-        </Card>
       ) : null}
+      {tab === "brand" ? (
+      <>
       <Card id="logo">
         <CardHeader title="Logo" description="Shown on emails this account sends. PNG, JPG or WebP, up to 1 MB. If you don't add one, emails use the business name." />
         <CardBody>
@@ -170,6 +162,9 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           </ActionForm>
         </CardBody>
       </Card>
+      </>
+      ) : null}
+      {tab === "gst" ? (
       <Card id="gst">
         <CardHeader
           title="GST and invoices"
@@ -221,7 +216,8 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           </ActionForm>
         </CardBody>
       </Card>
-      {canDelete ? (
+      ) : null}
+      {canDelete && tab === "account" ? (
         <Card id="delete" className="border-danger/30">
           <CardHeader
             title="Delete this account"
@@ -240,7 +236,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           />
         </Card>
       ) : null}
-      </SettingsLayout>
+      </div>
     </div>
   );
 }

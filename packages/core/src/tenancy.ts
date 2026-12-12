@@ -190,18 +190,21 @@ export function homeLink(ws: Workspaces, superAdmin: boolean): { href: string; l
 export type ShellData = {
   workspaces: Workspaces;
   superAdmin: boolean;
+  /** The platform owner (app.is_platform_owner): revenue and GST pages in the super admin menu. */
+  platformOwner: boolean;
   profile: { fullName: string | null; email: string | null } | null;
   prefs: Record<string, unknown>;
 };
 
 /** What the app frame needs (workspace switcher, user menu, theme), in one query. */
 export async function loadShellData(tx: UserTx, userId: string): Promise<ShellData> {
-  const [row] = await tx.execute<WorkspaceRows & { super_admin: boolean; profile: ShellData["profile"]; prefs: Record<string, unknown> | null }>(sql`
+  const [row] = await tx.execute<WorkspaceRows & { super_admin: boolean; platform_owner: boolean; profile: ShellData["profile"]; prefs: Record<string, unknown> | null }>(sql`
     select ${workspaceColumns(userId)},
       app.is_platform_admin() as super_admin,
+      app.is_platform_owner() as platform_owner,
       (select json_build_object('fullName', p.full_name, 'email', p.email) from public.profiles p where p.id = ${userId}) as profile,
       (select u.prefs from public.user_preferences u where u.user_id = ${userId}) as prefs`);
-  return { workspaces: toWorkspaces(row!), superAdmin: row!.super_admin === true, profile: row!.profile ?? null, prefs: row!.prefs ?? {} };
+  return { workspaces: toWorkspaces(row!), superAdmin: row!.super_admin === true, platformOwner: row!.platform_owner === true, profile: row!.profile ?? null, prefs: row!.prefs ?? {} };
 }
 
 export type SubAccountAccess = {

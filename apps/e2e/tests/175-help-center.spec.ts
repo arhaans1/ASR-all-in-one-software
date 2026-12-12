@@ -40,8 +40,10 @@ test("Help center: staff write and publish an article; agencies and client accou
   await page.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await db`select published from kb_articles where slug = ${slug}`)[0]!.published).toBe(true);
 
-  await page.goto(`/s/${subAccountId}`);
-  await page.getByRole("link", { name: "Help", exact: true }).first().click();
+  // Help is in the user menu (and the help chat), not a sidebar item.
+  await page.goto(`/s/${subAccountId}/dashboard`);
+  await page.getByRole("button", { name: /Helpdesk Owner/ }).first().click();
+  await page.getByRole("menuitem", { name: "Help" }).click();
   await page.waitForURL(new RegExp(`/s/${subAccountId}/help$`));
   await page.getByRole("searchbox", { name: "Search help" }).fill("refun");
   await page.keyboard.press("Enter");
