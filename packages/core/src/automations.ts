@@ -1416,7 +1416,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
         case "send_whatsapp":
         case "send_whatsapp_template": {
           const channel = step.type === "send_email" ? "email" : step.type === "send_whatsapp" && step.channel === "qr" ? "whatsapp_qr" : "whatsapp";
-          const to = channel === "email" ? e.contact.email : e.contact.phone;
+          // A WhatsApp group contact (no phone): its group id, sent only from the number in the group.
+          const group =
+            channel === "whatsapp_qr" && !e.contact.phone
+              ? (await run((tx) => tx.execute<{ jid: string; channel_id: string | null }>(sql`select * from app.contact_wa_group(${e.contact_id}::uuid)`)))[0]
+              : undefined;
+          const to = channel === "email" ? e.contact.email : (group?.jid ?? e.contact.phone);
           if (skipMessages) {
             kind = "skipped";
             detail = `${describeStep(step)}: skipped (event time passed)`;
@@ -1448,6 +1453,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             detail = `${describeStep(step)}: Do not disturb is on for ${channel === "email" ? "email" : "WhatsApp"}`;
             break;
           }
+          if (group && !group.channel_id) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: the WhatsApp group is turned off`;
+            break;
+          }
           if (!to || (channel !== "email" && to.replace(/\D/g, "").length < 8)) {
             kind = "skipped";
             detail = `${describeStep(step)}: contact has no ${channel === "email" ? "email" : "phone number"}`;
@@ -1476,7 +1486,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           });
           // Automation emails are marketing: unsubscribe footer, postal address and one-click headers.
           const qrFrom = step.type === "send_whatsapp" && channel === "whatsapp_qr" ? step.qrFrom : "auto";
-          const qr = qrFrom === "owner" ? { ownerFirst: true } : qrFrom !== "auto" ? { channelId: qrFrom } : undefined;
+          const qr = group?.channel_id ? { channelId: group.channel_id } : qrFrom === "owner" ? { ownerFirst: true } : qrFrom !== "auto" ? { channelId: qrFrom } : undefined;
           const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin }, design } : {}), ...(qr ? { qr } : {}) };
           const result = await run((tx) => deliverMessage(tx, q, deps));
           if (result === "failed") {

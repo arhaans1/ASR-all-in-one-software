@@ -40,6 +40,7 @@ export const TRIGGER_TYPES = {
   opportunity_status_changed: "Deal won, lost or abandoned (status changed)",
   opportunity_stale: "Deal stuck in a stage (no changes for X days)",
   customer_replied: "Customer replied (email or WhatsApp)",
+  whatsapp_group_message: "Message in a WhatsApp group (QR)",
   email_event: "Email event (opened, clicked, bounced, spam, unsubscribed)",
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
   invoice_overdue: "Invoice overdue (unpaid X days after its due date)",
@@ -120,6 +121,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   }),
   /** The contact went on from a review request to the review site (Google…), once per request. */
   z.object({ type: z.literal("review_link_clicked") }),
+  /** Someone wrote in a WhatsApp group that's turned on (the group is the contact; the text starts with who wrote it). */
+  z.object({ type: z.literal("whatsapp_group_message") }),
   /** A student handed in a lesson quiz (result null = passed or failed). The run knows {{quiz.*}}. */
   z.object({ type: z.literal("quiz_submitted"), courseId: z.string().nullable(), result: z.enum(["passed", "failed"]).nullable().default(null) }),
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),

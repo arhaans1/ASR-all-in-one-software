@@ -223,6 +223,7 @@ GHL's Manual Actions: a step that asks the team to do something by hand and wait
 - `{"type":"community_access_granted","communityId":null}` / `{"type":"community_access_removed","communityId":null}`: the same for a community (list_communities; null = any community)
 - `{"type":"portal_login"}`: the student signed in to the student portal (each sign-in: the emailed link or Google)
 - `{"type":"review_rated","minRating":1,"maxRating":3}`: the contact rated you in a review request (request_review step or Reputation): they picked between minRating and maxRating stars (1–5) on the private rating page; once per request. Use 1–3 to tell the team about an unhappy customer, 4–5 to thank them
+- `{"type":"whatsapp_group_message"}`: someone wrote in a WhatsApp group that's turned on (Conversations → Channels → a WhatsApp (QR) number → Groups). The group is the contact (no phone or email; tagged `wa group`); the message text starts with who wrote it. Messages in a group don't stop the group's automations and don't count as "Customer replied"
 - `{"type":"review_link_clicked"}`: the contact went on from a review request to your review site (Google…), once per request
 - `{"type":"order_paid","productIds":["<product id>"]}`
 - `{"type":"webinar_registered","webinarIds":[]}`

@@ -4,7 +4,8 @@
  *   POST /sessions/:channelId/start    start linking: returns { status, qr, phone, error }
  *   GET  /sessions/:channelId          current status and QR
  *   POST /sessions/:channelId/logout   unlink and forget
- *   POST /sessions/:channelId/send     { to, text } → { id }
+ *   GET  /sessions/:channelId/groups   the groups the number is in → { groups: [{ jid, name, size }] }
+ *   POST /sessions/:channelId/send     { to, text } → { id }   (to: a phone with country code, or a group id …@g.us)
  *   POST /sessions/:channelId/send-files { to, text, files: [{ url, filename, contentType }] } → { id }
  *   POST /sessions/:channelId/media    { kind, raw, maxBytes } → the incoming file's bytes (413 too big, 410 gone)
  */
@@ -44,11 +45,18 @@ export function workerServer(manager: SessionManager, store: WorkerStore, secret
       const url = new URL(req.url ?? "/", "http://worker");
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
       if (!authorized(req, secret)) return send(res, 401, { error: "Unauthorized" });
-      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|send-files|media))?$/);
+      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|send-files|media|groups))?$/);
       if (!m || !UUID.test(m[1]!)) return send(res, 404, { error: "Not found" });
       const channelId = m[1]!.toLowerCase();
       const action = m[2];
       if (req.method === "GET" && !action) return send(res, 200, manager.snapshot(channelId));
+      if (req.method === "GET" && action === "groups") {
+        try {
+          return send(res, 200, { groups: await manager.groups(channelId) });
+        } catch (error) {
+          return send(res, 409, { error: (error as Error).message });
+        }
+      }
       if (req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
       if (action === "start") {
         // Only channels the app created (kind whatsapp_qr) can be started.

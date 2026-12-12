@@ -100,6 +100,13 @@ export const contacts = pgTable(
     /** Do not disturb: no messages at all on these channels ("email", "whatsapp" = API and QR), from anyone or anything. Set by the team or a STOP reply. */
     dndChannels: text("dnd_channels").array().notNull().default(sql`'{}'::text[]`),
     emailStatusAt: timestamp("email_status_at", { withTimezone: true }),
+    /**
+     * A WhatsApp group (docs/CONVERSATIONS.md "WhatsApp groups"): its id ("1203…@g.us"); the contact has no phone. Set when
+     * a group is turned on under a WhatsApp (QR) number's Groups.
+     */
+    waGroupJid: text("wa_group_jid"),
+    /** The WhatsApp (QR) number in the group: messages to the group go from it, and only its messages come in. Null: off. Foreign key in SQL. */
+    waGroupChannelId: uuid("wa_group_channel_id"),
     /** Full-text search over name, email, phone and company (Postgres first; a search engine later if needed). */
     search: tsvector("search").generatedAlwaysAs(
       (): SQL =>
@@ -115,6 +122,9 @@ export const contacts = pgTable(
     }).onDelete("cascade"),
     unique("contacts_id_sub_account_key").on(t.id, t.subAccountId),
     check("contacts_email_status_check", sql`${t.emailStatus} in ('ok', 'bounced', 'complained')`),
+    check("contacts_wa_group_check", sql`${t.waGroupJid} is null or (${t.waGroupJid} ~ '^[0-9]+(-[0-9]+)?@g\\.us$' and ${t.phone} is null and ${t.email} is null)`),
+    check("contacts_wa_group_channel_check", sql`${t.waGroupChannelId} is null or ${t.waGroupJid} is not null`),
+    uniqueIndex("contacts_wa_group_key").on(t.subAccountId, t.waGroupJid).where(sql`${t.waGroupJid} is not null`),
     check("contacts_dnd_channels_check", sql`${t.dndChannels} <@ array['email', 'whatsapp']::text[]`),
     index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
     index("contacts_search_idx").using("gin", t.search),

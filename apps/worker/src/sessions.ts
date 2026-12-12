@@ -9,7 +9,11 @@ import { dbAuthState } from "./auth-state";
 import type { QrStatus, WorkerStore } from "./store";
 
 /** The parts of a Baileys socket we use (so tests can pass a fake). */
-export type SocketLike = Pick<WASocket, "ev" | "sendMessage" | "logout" | "end"> & { user?: { id: string } | null };
+export type SocketLike = Pick<WASocket, "ev" | "sendMessage" | "logout" | "end"> & {
+  user?: { id: string } | null;
+  /** The groups the number is in (WhatsApp groups: docs/CONVERSATIONS.md). */
+  groupFetchAllParticipating?: () => Promise<Record<string, { id: string; subject?: string | null; size?: number | null; participants?: unknown[] | null }>>;
+};
 export type SocketFactory = (auth: AuthenticationState, version?: WAVersion) => SocketLike;
 
 /**
@@ -87,6 +91,21 @@ export const MAX_UNLINKED_RETRIES = 5;
 export const MAX_LINKED_RETRIES = 30;
 
 const RECEIPTS: Record<number, "sent" | "delivered" | "read"> = { 2: "sent", 3: "delivered", 4: "read", 5: "read" };
+
+/** A WhatsApp group's id: "120363012345678901@g.us" (older groups: "<creator>-<time>@g.us"). */
+export const GROUP_JID = /^[0-9]+(-[0-9]+)?@g\.us$/;
+
+/** Who a message goes to: a group as it is, a phone number (with country code) as a WhatsApp user. */
+export function recipientJid(to: string): string {
+  const v = to.trim();
+  if (GROUP_JID.test(v)) return v;
+  const digits = v.replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) throw new Error("That phone number needs a country code, e.g. +91…");
+  return `${digits}@s.whatsapp.net`;
+}
+
+/** Group messages waiting per number at most (each waits for the one before: see SessionManager.paced). */
+export const GROUP_QUEUE_MAX = 5;
 
 /** "919876543210:12@s.whatsapp.net" → "+919876543210" */
 export const phoneFromJid = (jid: string | undefined | null) => {
@@ -175,7 +194,45 @@ export class SessionManager {
     private log: (msg: string, extra?: unknown) => void = (msg, extra) => console.log(`[wa] ${msg}`, extra ?? ""),
     /** Pause before reconnect attempt n (tests pass a short one). */
     private backoff: (retries: number) => number = (retries) => Math.min(60_000, 1000 * 2 ** Math.min(retries, 6)),
+    /** Pause between a number's group messages: 3–6 s for text, 7–10 s with files (sending to groups fast gets numbers banned). */
+    private groupGap: (media: boolean) => number = (media) => (media ? 7000 : 3000) + Math.random() * 3000,
   ) {}
+
+  private groupQueue = new Map<string, { tail: Promise<unknown>; waiting: number; last: number }>();
+
+  /** Sends to a group after the pause since this number's last group message (one at a time per number). */
+  private paced<T>(channelId: string, media: boolean, fn: () => Promise<T>): Promise<T> {
+    const q = this.groupQueue.get(channelId) ?? { tail: Promise.resolve(), waiting: 0, last: 0 };
+    if (q.waiting >= GROUP_QUEUE_MAX) return Promise.reject(new Error("Too many group messages at once from this number. Try again in a minute."));
+    q.waiting += 1;
+    this.groupQueue.set(channelId, q);
+    const run = q.tail
+      .catch(() => undefined)
+      .then(async () => {
+        const wait = q.last + this.groupGap(media) - Date.now();
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        try {
+          return await fn();
+        } finally {
+          q.last = Date.now();
+          q.waiting -= 1;
+        }
+      });
+    q.tail = run;
+    return run;
+  }
+
+  /** The groups the linked number is in: id, name and member count. */
+  async groups(channelId: string): Promise<{ jid: string; name: string; size: number }[]> {
+    const s = this.sessions.get(channelId);
+    if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp isn't linked. Scan the QR under Conversations → Channels.");
+    if (!s.sock.groupFetchAllParticipating) throw new Error("This WhatsApp session can't list groups.");
+    const all = await s.sock.groupFetchAllParticipating();
+    return Object.values(all ?? {})
+      .filter((g) => GROUP_JID.test(g?.id ?? ""))
+      .map((g) => ({ jid: g.id, name: String(g.subject ?? "").slice(0, 100) || "WhatsApp group", size: Number(g.size ?? g.participants?.length ?? 0) || 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
 
   snapshot(channelId: string): Snapshot {
     const s = this.sessions.get(channelId);
@@ -278,11 +335,20 @@ export class SessionManager {
     if (u.type !== "notify") return;
     for (const m of u.messages) {
       const jid = m.key.remoteJid ?? "";
-      if (m.key.fromMe || !m.key.id || !jid.endsWith("@s.whatsapp.net")) continue; // skip own, groups, status updates
+      if (m.key.fromMe || !m.key.id) continue; // skip own messages
       const text = messageText(m as { message?: Record<string, unknown> | null });
-      const from = phoneFromJid(jid);
-      if (text === null || !from) continue;
-      await this.store.inbound(channelId, from, m.pushName ?? null, text, m.key.id);
+      if (text === null) continue;
+      if (GROUP_JID.test(jid)) {
+        // A group: kept by the app only when the group is turned on. The sender's phone, when WhatsApp shares it.
+        const key = m.key as { participant?: string | null; participantPn?: string | null; participantAlt?: string | null };
+        const pn = [key.participantPn, key.participantAlt, key.participant].find((p) => p?.endsWith("@s.whatsapp.net"));
+        await this.store.groupInbound(channelId, jid, pn ? phoneFromJid(pn) : null, m.pushName ?? null, text, m.key.id);
+      } else {
+        if (!jid.endsWith("@s.whatsapp.net")) continue; // status updates, broadcasts, channels
+        const from = phoneFromJid(jid);
+        if (!from) continue;
+        await this.store.inbound(channelId, from, m.pushName ?? null, text, m.key.id);
+      }
       // The file itself is fetched and saved by the app's every-minute job.
       const media = mediaRef(m as { message?: Record<string, unknown> | null });
       if (media) await this.store.inboundMedia(channelId, m.key.id, media);
@@ -293,9 +359,9 @@ export class SessionManager {
   async send(channelId: string, to: string, text: string): Promise<string> {
     const s = this.sessions.get(channelId);
     if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp isn't linked. Scan the QR under Conversations → Channels.");
-    const digits = to.replace(/\D/g, "");
-    if (digits.length < 8 || digits.length > 15) throw new Error("That phone number needs a country code, e.g. +91…");
-    const sent = await s.sock.sendMessage(`${digits}@s.whatsapp.net`, { text });
+    const jid = recipientJid(to);
+    const sock = s.sock;
+    const sent = GROUP_JID.test(jid) ? await this.paced(channelId, false, () => sock.sendMessage(jid, { text })) : await sock.sendMessage(jid, { text });
     const id = sent?.key?.id;
     if (!id) throw new Error("WhatsApp didn't accept the message.");
     return id;
@@ -309,9 +375,12 @@ export class SessionManager {
   async sendFiles(channelId: string, to: string, text: string, files: FileLink[], f: typeof fetch = fetch): Promise<string> {
     const s = this.sessions.get(channelId);
     if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp isn't linked. Scan the QR under Conversations → Channels.");
-    const digits = to.replace(/\D/g, "");
-    if (digits.length < 8 || digits.length > 15) throw new Error("That phone number needs a country code, e.g. +91…");
-    const jid = `${digits}@s.whatsapp.net`;
+    const jid = recipientJid(to);
+    if (GROUP_JID.test(jid)) return this.paced(channelId, true, () => this.sendFilesTo(s.sock!, jid, text, files, f));
+    return this.sendFilesTo(s.sock, jid, text, files, f);
+  }
+
+  private async sendFilesTo(sock: SocketLike, jid: string, text: string, files: FileLink[], f: typeof fetch): Promise<string> {
     // Download everything first, so a bad link doesn't leave the person with half the files.
     const loaded = [];
     for (const file of files) loaded.push({ ...file, data: await downloadFile(file, f) });
@@ -319,11 +388,11 @@ export class SessionManager {
     let caption = text.trim();
     // Voice notes and audio can't carry a caption: send the text on its own first.
     if (caption && loaded[0]!.contentType.startsWith("audio/")) {
-      id = (await s.sock.sendMessage(jid, { text: caption }))?.key?.id;
+      id = (await sock.sendMessage(jid, { text: caption }))?.key?.id;
       caption = "";
     }
     for (const file of loaded) {
-      id = (await s.sock.sendMessage(jid, fileContent(file, caption)))?.key?.id;
+      id = (await sock.sendMessage(jid, fileContent(file, caption)))?.key?.id;
       caption = "";
     }
     if (!id) throw new Error("WhatsApp didn't accept the message.");

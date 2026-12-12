@@ -1,5 +1,5 @@
 import { contacts, type UserTx } from "@asr/db";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { UserFacingError } from "./errors";
@@ -32,7 +32,7 @@ export async function findDuplicateGroups(tx: UserTx, subAccountId: string): Pro
       select id, created_at,
         right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) as p,
         lower(regexp_replace(btrim(concat_ws(' ', first_name, last_name)), '\\s+', ' ', 'g')) as n
-      from public.contacts where sub_account_id = ${subAccountId}
+      from public.contacts where sub_account_id = ${subAccountId} and wa_group_jid is null
     )
     (select 'phone' as reason, p as key, array_agg(id order by created_at, id) as ids from c where length(p) = 10 group by p having count(*) > 1)
     union all
@@ -78,6 +78,9 @@ const mergeInput = z.object({
  */
 export async function mergeContacts(tx: UserTx, keepId: string, mergeIds: string[]): Promise<number> {
   const { keep, merge } = mergeInput.parse({ keep: keepId, merge: [...new Set(mergeIds)].filter((id) => id !== keepId) });
+  // A WhatsApp group is one group, not a person: it isn't merged with anyone.
+  const groups = await tx.select({ id: contacts.id }).from(contacts).where(and(inArray(contacts.id, [keep, ...merge]), isNotNull(contacts.waGroupJid)));
+  if (groups.length) throw new UserFacingError("WhatsApp groups can't be merged with other contacts.");
   try {
     for (const id of merge) await tx.execute(sql`select app.merge_contacts(${keep}::uuid, ${id}::uuid)`);
   } catch (error) {
