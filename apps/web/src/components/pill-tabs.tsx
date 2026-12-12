@@ -1,7 +1,8 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useEdgeFade } from "./ui/edge-fade";
 import { cn } from "./ui/cn";
 
 export type PillTab = { href: string; label: string; on: boolean };
@@ -14,8 +15,10 @@ export function PillTabs({ tabs, label }: { tabs: PillTab[]; label: string }) {
   const [clicked, setClicked] = useState<string | null>(null);
   const current = tabs.find((t) => t.on)?.href ?? null;
   useEffect(() => setClicked(null), [current]);
+  const row = useRef<HTMLElement>(null);
+  useEdgeFade(row);
   return (
-    <nav className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label={label}>
+    <nav ref={row} className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label={label}>
       {tabs.map((t) => {
         const on = clicked ? clicked === t.href : t.on;
         return (

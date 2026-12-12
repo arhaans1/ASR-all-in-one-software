@@ -1,4 +1,4 @@
-import { getRouting, getSpend, listAgencyAiKeys, listBudgets, listPrices, listSubAccounts } from "@asr/core";
+import { getRouting, getSpend, isPlatformOwner, listAgencyAiKeys, listBudgets, listPrices, listSubAccounts } from "@asr/core";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
@@ -22,6 +22,9 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
   const ctx = await requireAgency(agencyId);
   if (!(ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage"))) notFound();
   const data = await load();
+  // The database lets the agency's people with this permission and the platform owner change these; other super admins
+  // (support) can look but not save, so the page says so instead of letting a save fail.
+  const canEdit = ctx.permissions.includes("ai_settings.manage") || (ctx.role === "platform_admin" && (await asUser((tx) => isPlatformOwner(tx))));
   return (
     <>
       <PageHeader
@@ -34,6 +37,12 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
         title="AI settings"
         description="Your agency's AI provider keys and which client accounts may use them (they can always add their own; providers bill you directly), which model each job uses, prices, and monthly caps per client account."
       />
+      {canEdit ? null : (
+        <p role="status" className="mb-4 rounded-lg border border-line bg-surface-muted px-3 py-2 text-sm text-muted">
+          View only: only the platform owner and this agency&apos;s people with the AI settings permission can change these.
+        </p>
+      )}
+      <fieldset disabled={!canEdit} className="min-w-0">
       <AiSettings
         agencyId={agencyId}
         keys={data.keys.map((k) => ({ provider: k.provider, keyHint: k.keyHint, model: k.model }))}
@@ -45,6 +54,7 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
           return { id: s.id, name: s.name, spend: row?.cost ?? 0, cap: data.caps.get(s.id) ?? null, agencyAi: s.agencyAi };
         })}
       />
+      </fieldset>
     </>
   );
 }

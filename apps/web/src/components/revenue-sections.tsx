@@ -94,11 +94,14 @@ export function RevenueProducts({ r, money, roleHint }: { r: Pick<SubAccountReve
   );
 }
 
-export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and instalments" }: { r: Pick<SubAccountRevenue, "plans">; money: Money; contactHref?: (contactId: string) => string; title?: string }) {
+/** `tiles={false}`: the page already shows MRR, expected revenue and lost MRR above (platform revenue), so only the lists. */
+export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and instalments", tiles = true }: { r: Pick<SubAccountRevenue, "plans">; money: Money; contactHref?: (contactId: string) => string; title?: string; tiles?: boolean }) {
   const p = r.plans;
   return (
     <>
   <h2 className="mt-8 mb-3 text-lg font-semibold text-ink">{title}</h2>
+  {tiles ? (
+  <>
   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
     <StatTile label="MRR now" value={money(p.mrr)} hint={`ARR ${money(p.arr)}`} />
     <StatTile label="Active subscriptions" value={num(p.activeSubscriptions)} hint="paying, renewing" />
@@ -110,8 +113,10 @@ export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and
     <StatTile label="Lost MRR (churn)" value={money(p.stopped.lostMrr)} hint={p.stopped.churnRate !== null ? `${p.stopped.churnRate}% of subscriptions cancelled in this period` : "cancelled in this period"} />
   </div>
   <p className="mt-2 text-xs text-muted">MRR counts subscriptions that will renew (not ones set to cancel at the period end). Expected revenue assumes every charge succeeds; it leaves out failing plans.</p>
+  </>
+  ) : null}
 
-  <div className="mt-6 grid gap-6 lg:grid-cols-2">
+  <div className={tiles ? "mt-6 grid gap-6 lg:grid-cols-2" : "grid gap-6 lg:grid-cols-2"}>
     <Card>
       <CardHeader title="Upcoming renewals" description="Charges due in the next 30 days." />
       <div className="overflow-x-auto">

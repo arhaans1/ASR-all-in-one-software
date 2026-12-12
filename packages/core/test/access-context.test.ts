@@ -2,7 +2,7 @@ import { agencies, agencyMembers, memberships, platformAdmins, roles, subAccount
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, getAgencyAccess, getMyProfile, getPreferences, getSubAccountAccess, getWorkspaces, isPlatformAdmin, loadShellData, MODULES, type Workspaces } from "../src";
+import { createAgency, createSubAccount, getAgencyAccess, getMyProfile, getPreferences, getSubAccountAccess, getWorkspaces, isPlatformAdmin, isPlatformOwner, loadShellData, MODULES, type Workspaces } from "../src";
 
 // The access helpers now load in one query each (faster page loads). These are the previous, query-by-query
 // versions, kept here to prove the new ones return exactly the same thing for every kind of person and place.
@@ -150,6 +150,7 @@ describe("one-query access helpers match the previous query-by-query ones", () =
       expect(await as(who, (tx) => loadShellData(tx, who))).toEqual({
         workspaces: before,
         superAdmin: await as(who, (tx) => isPlatformAdmin(tx)),
+        platformOwner: await as(who, (tx) => isPlatformOwner(tx)),
         profile: await as(who, (tx) => getMyProfile(tx, who)),
         prefs: await as(who, (tx) => getPreferences(tx, who)),
       });

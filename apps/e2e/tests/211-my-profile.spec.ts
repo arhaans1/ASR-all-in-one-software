@@ -14,6 +14,8 @@ test("My profile: short menu, profile details, email with mailboxes, password an
   for (const gone of ["Email signature", "Two-step sign-in", "Your calendar", "Connected AI apps"]) await expect(page.getByRole("menuitem", { name: gone })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "My profile" }).click();
   await expect(page).toHaveURL(/\/account$/);
+  // The client account they came from is first in the menu, to go back to.
+  await expect(page.getByRole("link", { name: /^Back to / }).first()).toHaveAttribute("href", `/s/${subAccountId}`);
   await expect(page.getByRole("heading", { name: "My profile", level: 1 })).toBeVisible();
   const sections = page.getByRole("navigation", { name: "My profile" });
   for (const s of ["Profile", "Email", "Calendar", "Notifications", "Sign-in & security", "Connected AI apps"]) await expect(sections.getByRole("link", { name: s })).toBeVisible();

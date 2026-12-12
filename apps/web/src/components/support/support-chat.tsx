@@ -6,14 +6,32 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { supportChatHandoffAction, supportChatLoadAction, supportChatSendAction } from "@/app/support/chat-actions";
 import { Button, cn, Textarea } from "@/components/ui";
+import { HELP_CHAT_EVENT } from "./help-chat-event";
+
+/** The sidebar's "Ask for help" button: opens (or closes) the help chat panel. */
+export function SupportChatButton() {
+  return (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new Event(HELP_CHAT_EVENT))}
+      aria-haspopup="dialog"
+      data-help-chat-button=""
+      className="mb-2 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-ink hover:bg-surface-muted"
+    >
+      <MessageCircleQuestionMark className="size-4 text-muted" aria-hidden />
+      Ask for help
+    </button>
+  );
+}
 
 /**
  * The Help chat (docs/SUPPORT.md "Support chat"): a sidebar button that opens a chat panel. The assistant answers from
  * the help articles; "Talk to a person" passes the chat to whoever answers it (ASR's support team for an agency's people, the agency
- * for its client accounts when it turned the client chat on), who answer in it, and "Raise a ticket"
- * turns it into a ticket. The open chat is remembered per workspace in this browser.
+ * for its client accounts when it turned the client chat on), named by `who`, who answer in it, and "Raise a ticket"
+ * turns it into a ticket. The open chat is remembered per workspace in this browser. Rendered once in the app frame;
+ * the sidebar's {@link SupportChatButton} opens it. Full screen on a phone.
  */
-export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: string; subAccountId: string | null; helpBase: string }) {
+export function SupportChat({ agencyId, subAccountId, helpBase, who }: { agencyId: string; subAccountId: string | null; helpBase: string; who: string }) {
   const storageKey = `asr-support-chat:${subAccountId ?? agencyId}`;
   const [open, setOpen] = useState(false);
   const [chat, setChat] = useState<ChatView | null>(null);
@@ -21,6 +39,12 @@ export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: st
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const toggle = () => setOpen((o) => !o);
+    window.addEventListener(HELP_CHAT_EVENT, toggle);
+    return () => window.removeEventListener(HELP_CHAT_EVENT, toggle);
+  }, []);
 
   const load = useCallback(
     async (id: string) => {
@@ -89,20 +113,11 @@ export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: st
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="mb-2 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-ink hover:bg-surface-muted"
-      >
-        <MessageCircleQuestionMark className="size-4 text-muted" aria-hidden />
-        Ask for help
-      </button>
       {open ? (
         <section
           role="dialog"
           aria-label="Help chat"
-          className="fixed right-4 bottom-4 z-50 flex max-h-[min(36rem,calc(100vh-2rem))] w-[min(24rem,calc(100vw-2rem))] flex-col rounded-xl border border-line bg-surface shadow-xl print:hidden"
+          className="fixed inset-0 z-50 flex flex-col bg-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:inset-auto sm:right-4 sm:bottom-4 sm:max-h-[min(36rem,calc(100vh-2rem))] sm:w-[min(24rem,calc(100vw-2rem))] sm:rounded-xl sm:border sm:border-line sm:p-0 sm:shadow-xl print:hidden"
         >
           <header className="flex items-center gap-2 border-b border-line px-4 py-3">
             <div className="min-w-0 flex-1">
@@ -110,9 +125,9 @@ export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: st
               <p className="truncate text-xs text-muted">
                 {withPerson
                   ? chat.kind === "ticket"
-                    ? `Ticket #${chat.number}: the support team will reply here and by email`
-                    : "With the support team: they'll reply here"
-                  : "Answers from the help articles"}
+                    ? `Ticket #${chat.number}: ${who} will reply here and by email`
+                    : `With ${who}: they'll reply here`
+                  : `Answers from the help articles · ${who} if you need a person`}
               </p>
             </div>
             {chat ? (
@@ -132,7 +147,7 @@ export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: st
                 <Link href={helpBase} className="text-brand underline">
                   help articles
                 </Link>
-                , and you can pass the chat to a person at any time.
+                . If you need a person, pass the chat to {who} at any time: they reply here, or by email for a ticket.
               </p>
             ) : (
               chat.messages.map((m) =>
@@ -148,7 +163,7 @@ export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: st
                         m.from === "you" ? "bg-brand text-on-brand" : m.from === "support" ? "border border-brand/30 bg-surface" : "bg-surface-muted text-ink",
                       )}
                     >
-                      {m.from === "support" ? <p className="mb-1 text-xs font-medium text-muted">Support team</p> : null}
+                      {m.from === "support" ? <p className="mb-1 text-xs font-medium text-muted">{who}</p> : null}
                       {m.body}
                       {m.articles.length ? (
                         <ul className="mt-2 space-y-1 border-t border-line pt-2 text-xs">

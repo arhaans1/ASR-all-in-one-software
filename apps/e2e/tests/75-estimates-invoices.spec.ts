@@ -20,7 +20,7 @@ const doc = async (id: string) =>
 test("Estimates and invoices: IGST for a client in another state, the client accepts, a recorded bank payment carries to the invoice, remove payment, void, delete a draft, a recurring estimate", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Brand");
   // The business is in Karnataka (GSTIN 29…).
-  await page.goto(`/s/${subAccountId}/profile`);
+  await page.goto(`/s/${subAccountId}/profile?tab=gst`);
   await page.getByLabel("GSTIN").fill("29ABCDE1234F1ZW");
   await page.getByLabel("Legal name").fill("Brand Studio Private Limited");
   await page.locator("#gst-address").fill("12 MG Road, Bengaluru, Karnataka 560001");

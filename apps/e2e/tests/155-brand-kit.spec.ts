@@ -4,7 +4,7 @@ import { db, newWorkspace } from "./helpers";
 // docs/BRAND-KIT.md: Settings → Brand kit; new pages and forms start from it and the page editor offers its colours.
 test("brand kit: saved in Settings, new pages and forms start from it, the page editor offers its colours", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "BrandKit");
-  await page.goto(`/s/${subAccountId}/profile`);
+  await page.goto(`/s/${subAccountId}/profile?tab=brand`);
   await page.getByRole("textbox", { name: /^Colours/ }).fill("#1F6FEB, f97316");
   await page.getByLabel("Page font").selectOption({ label: "Classic" });
   await page.getByLabel("Tagline").fill("Healthy smiles for the whole family");

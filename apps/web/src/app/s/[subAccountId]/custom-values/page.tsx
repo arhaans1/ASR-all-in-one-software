@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { CopyText } from "@/components/copy-text";
 import { FormDialog } from "@/components/form-dialog";
 import { Card, EmptyState, Field, Label, PageHeader, Textarea } from "@/components/ui";
+import { AccountSettingsTabs } from "../account-settings-tabs";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { createCustomValueAction, deleteCustomValueAction, updateCustomValueAction } from "./actions";
 import { TemplatePreview } from "./template-preview";
@@ -58,6 +59,7 @@ export default async function CustomValuesPage({ params }: { params: Promise<{ s
         description={`Reusable details for ${ctx.subAccount.name}, inserted into messages as {{custom_values.…}}.`}
         actions={addButton}
       />
+      <AccountSettingsTabs subAccountId={subAccountId} active="values" ctx={ctx} />
       {values.length === 0 ? (
         <EmptyState icon={Braces} title="No custom values yet" action={addButton}>
           Good first ones: booking link, support phone, address, office hours, current offer.

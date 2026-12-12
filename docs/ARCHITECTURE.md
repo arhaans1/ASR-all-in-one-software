@@ -152,6 +152,22 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - Business-wide setup (sending domains, mailboxes, WhatsApp, payments, team) stays in each account's Settings.
 - People who work for one agency see its white-label name and colours here too (`homeAgency()`,
   `apps/web/src/lib/app-brand.ts`). The old `/account/signature` redirects to `/account/email`.
+- The agency or client account last open in this browser (cookie `asr_last_ws`, its path only, written by
+  `RememberWorkspace` in `AppShell`) is first in My profile's menu as "Back to <name>", when it's still one of theirs.
+
+### Menus
+- **Client account sidebar** (`apps/web/src/app/s/[subAccountId]/layout.tsx`): Dashboard, then Customers, Sites,
+  Campaigns, Sell & teach and Workspace (Project Studio, Library, Reporting), each in one fixed order for every account
+  (`NAV_GROUPS`), then locked modules, the agency's custom links and Manage: one **Settings** item (lit on every
+  settings tab) and Activity. Settings has tabs (`account-settings-tabs.tsx`): Account, Brand and GST (views of
+  `/profile?tab=`), Email, AI, Custom values and Team. Help is in the help chat and the user menu.
+- **Agency sidebar**: day-to-day work, Sell & deliver, Insights, Team, Support (Client tickets, Support access, Help) and
+  Settings (with AI settings, only for people who can open it, next to AI spend).
+- **Super admin** (`home-sections.ts`): Agencies, Revenue and GST invoices (platform owner), then Support inbox,
+  Support team, Help chat AI and Help articles; the title stays "Super admin" on every page outside a workspace.
+- **Help chat**: one panel in the app frame (`SupportChat`), opened by the sidebar's "Ask for help" button (a window
+  event that also closes the phone menu); full screen on a phone, and it says who replies (ASR support for agency
+  people, "the <agency> team" for a client account's own people).
 
 ### Brand colour in light and dark mode
 - `AppShell` writes the agency's colour on `:root` as `--brand-light` / `--brand-dark` plus the text colour on each

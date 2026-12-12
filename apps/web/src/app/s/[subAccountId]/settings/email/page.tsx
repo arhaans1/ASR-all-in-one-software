@@ -1,10 +1,10 @@
 import { builtinEmailReady, canManage, emailSendingOverview, emailUsageByAccount, getEmailSettings, listChannels, listSendingDomains, rate } from "@asr/core";
-import { AlertTriangle, ArrowLeft, PauseCircle } from "lucide-react";
-import Link from "next/link";
+import { AlertTriangle, PauseCircle } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, SelectField, Textarea } from "@/components/ui";
+import { AccountSettingsTabs } from "../../account-settings-tabs";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { addDomainAction, removeDomainAction, saveEmailInboundAction, saveEmailSettingsAction, sendTestEmailAction, verifyDomainAction } from "./actions";
 
@@ -34,10 +34,8 @@ export default async function EmailSendingPage({ params }: { params: Promise<{ s
 
   return (
     <>
-      <Link href={`/s/${subAccountId}/profile`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Settings
-      </Link>
       <PageHeader title="Email sending" description={`Emails to your contacts go out from ${current}.`} actions={<Badge tone={settings.pausedAt ? "danger" : "brand"}>{builtin ? "Built-in email" : "Your own SMTP"}</Badge>} />
+      <AccountSettingsTabs subAccountId={subAccountId} active="email" ctx={ctx} />
 
       {settings.pausedAt ? (
         <div className="mb-6 flex gap-3 rounded-lg border border-danger/30 bg-danger/5 p-4 text-sm">

@@ -128,7 +128,7 @@ export default async function PlatformRevenuePage({ searchParams }: { searchPara
         </CardBody>
       </Card>
 
-      <RevenuePlans r={r} money={money} title="Renewals and stopped plans" />
+      <RevenuePlans r={r} money={money} title="Renewals and stopped plans" tiles={false} />
     </AppShell>
   );
 }

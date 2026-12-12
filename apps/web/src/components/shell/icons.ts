@@ -37,6 +37,11 @@ import {
   Link2,
   NotebookText,
   Sparkles,
+  ListTodo,
+  Ticket,
+  KeyRound,
+  Coins,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react";
 
@@ -80,10 +85,18 @@ export const NAV_ICONS = {
   docs: NotebookText,
   help: LifeBuoy,
   inbox: Inbox,
+  board: ListTodo,
+  tickets: Ticket,
+  roles: KeyRound,
+  spend: Coins,
+  income: TrendingUp,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
 
-/** `external`: opens in a new tab (an agency's custom menu link). */
-export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean; external?: boolean };
+/**
+ * `external`: opens in a new tab (an agency's custom menu link). `also`: other paths whose pages light this item (one
+ * Settings item for every settings tab).
+ */
+export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean; external?: boolean; also?: string[] };
 export type NavSection = { label?: string; items: NavItem[] };
