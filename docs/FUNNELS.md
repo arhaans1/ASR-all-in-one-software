@@ -79,7 +79,11 @@ the funnel, so only account admins can write):
   is set. While the funnel is live, draft pages are skipped. A form not shown on any step keeps the
   template's choice. `syncFunnelFormRedirects` runs after every step change and on every settings
   save, so the order is the single source of truth; template funnels that were never edited behave
-  exactly as before.
+  exactly as before. The templates' "Not a fit" page is never "the next step" (`NOT_A_NEXT_STEP` in
+  `funnel-next-step.ts`; disqualified answers still go there).
+- **A booking calendar on a step's page sends people to the next step too** once they've booked (usually the
+  thank-you page), instead of "You're booked!": the same rule, worked out when the page is shown (only published pages
+  count). The calendar's own booking link keeps its Confirmed step (docs/CALENDARS.md "Booking calendar in a funnel").
 - **Add a step**: a draft page (address `<funnel>-<name>`, made unique) or an outside link, after any
   step. A page has a **page type** (opt-in, sales, order / checkout, upsell, thank-you, booking, webinar
   registration, watch page or custom; `FUNNEL_PAGE_TYPES`, stored in the step key as `<type>_<8 hex>`

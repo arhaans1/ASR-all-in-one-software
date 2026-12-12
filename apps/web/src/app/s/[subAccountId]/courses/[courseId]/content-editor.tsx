@@ -12,6 +12,7 @@ import { Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction, writeQuizQuestionsAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
+import { VideoLinkCheck } from "@/components/video/video-link-check";
 
 type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
 /** A week from today (YYYY-MM-DD), the first date offered when a module switches to opening on a date. */
@@ -114,7 +115,8 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
       <div>
         <Label htmlFor="lv" hint="YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4">Video link</Label>
         <Input id="lv" value={l.videoUrl} disabled={!canEdit} placeholder="https://youtu.be/…" onChange={(e) => setL({ ...l, videoUrl: e.target.value })} />
-        {l.videoUrl ? <p className="mt-1 text-xs text-muted">{embed?.kind === "iframe" ? (embed.provider === "YouTube" ? "✓ Plays in your own player (no YouTube logo, links or suggestions). Unlisted videos work." : `✓ ${embed.provider} video will play in the lesson`) : embed?.kind === "video" ? "✓ Video file" : embed ? "Shown as a link (we can't embed this site)" : "Use a full https:// link"}</p> : null}
+        {l.videoUrl && !(embed?.kind === "video" && embed.provider === "Google Drive") ? <p className="mt-1 text-xs text-muted">{embed?.kind === "iframe" ? (embed.provider === "YouTube" ? "✓ Plays in your own player (no YouTube logo, links or suggestions). Unlisted videos work." : `✓ ${embed.provider} video will play in the lesson`) : embed?.kind === "video" ? "✓ Video file" : embed ? "Shown as a link (we can't embed this site)" : "Use a full https:// link"}</p> : null}
+        <VideoLinkCheck url={l.videoUrl} />
         {embed && embed.kind !== "link" ? <div className="mt-2 overflow-hidden rounded-lg border border-line"><WrappedPlayer url={l.videoUrl} title={l.title} /></div> : null}
       </div>
       <div><Label htmlFor="lb">Lesson notes</Label><Textarea id="lb" rows={6} value={l.body} disabled={!canEdit} onChange={(e) => setL({ ...l, body: e.target.value })} /></div>

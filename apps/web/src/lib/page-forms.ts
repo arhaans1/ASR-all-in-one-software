@@ -60,10 +60,11 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
 }
 
 /** Calendars a page shows (only the page's own client's). */
-export async function loadPageCalendars(subAccountId: string, content: PageContent, extraIds: string[] = []): Promise<Record<string, BookingCalendarData>> {
+export async function loadPageCalendars(subAccountId: string, content: PageContent, extraIds: string[] = [], nextStepUrl: string | null = null): Promise<Record<string, BookingCalendarData>> {
   const ids = new Set([...extraIds, ...content.sections.flatMap((s) => (s.type === "booking" && s.calendarId ? [s.calendarId] : []))]);
   const loaded = await Promise.all([...ids].map((id) => loadBookingCalendar(id)));
-  return Object.fromEntries(loaded.filter((c) => c !== null && c.subAccountId === subAccountId).map((c) => [c!.id, c!]));
+  // On a funnel page, a booking goes on to the funnel's next step (PublishedPage.afterBooking).
+  return Object.fromEntries(loaded.filter((c) => c !== null && c.subAccountId === subAccountId).map((c) => [c!.id, nextStepUrl ? { ...c!, nextStepUrl } : c!]));
 }
 
 /**

@@ -117,7 +117,8 @@ widget (`components/booking/booking-widget.tsx`) laid out with container queries
   middle and the chosen day's times on the right. With less room the times go under the month.
 - **Phone:** one column, days as 40–44 px circles and times as 44 px buttons; picking a day brings its times into view,
   and the Confirm button stays at the bottom of the screen while the questions scroll.
-- **Steps:** Date & time › Your details › Confirmed, shown above the widget. The month starts on Monday; only days with
+- **Steps:** Date & time › Your details › Confirmed (on a funnel page, the funnel's next step instead: "Booking
+  calendar in a funnel" below), shown above the widget. The month starts on Monday; only days with
   open times can be picked (each named like "Fri, 12 Dec" for screen readers), and times are in the visitor's own time
   zone (days are grouped by the visitor's date).
 - **Confirmed:** "You're booked!" with the date, time range and place, the Meet or Zoom button, Add to calendar
@@ -150,6 +151,27 @@ Calendar → Settings has two optional settings for what a visitor sees once boo
 - MCP connector: `redirect_url` on `create_calendar` / `update_calendar` (`null` turns it off).
 - Database: `calendars.redirect_url`, https only and up to 500 characters
   (`calendars_redirect_url_https`), returned to visitors by `app.get_public_calendar` (migration 0306).
+
+### Booking calendar in a funnel
+
+On a funnel page (a step's page with a Booking calendar section), a free booking goes on to **the funnel's next step**
+instead of showing Confirmed: the first step after the booking page, in the funnel's order, that can take a visitor (a
+published page, or a checkout or link step with a link), the same rule the funnel's forms use (docs/FUNNELS.md). The
+templates' "Not a fit" page is skipped, so a call-booking funnel's booking page goes to its confirmation page. The Meta
+Schedule event fires first, as with the page after booking. Nothing to set up, in the app or for funnels built by the AI
+connector: reorder or add steps and the booking follows; publish the thank-you page and it's used.
+
+- The funnel's next step wins over the calendar's own **Page after booking** on funnel pages. The same calendar's own
+  booking link (`/book/<id>`, its embed) is unchanged: the page after booking if set, otherwise Confirmed.
+- No next step (the booking page is the last step, or the pages after it aren't published): Confirmed, as before.
+- On the client's own domain the visitor stays on it (`/<slug>`, `/pay/…`; `linkOnClientDomain`).
+- Paid bookings go to the payment page as before; moving a booking (the manage link) never redirects.
+- The booking's details aren't passed to the next page; the confirmation email or WhatsApp has the time and the
+  reschedule / cancel link.
+- How: `getPublishedPage` asks `app.published_page_values` (anon) for the steps after the page's step (published pages'
+  addresses and checkout / link steps' links, migration 0899) only when the page has a booking section, works out the
+  link with `firstNextStep` (`packages/core/src/funnel-next-step.ts`) and returns it as `afterBooking`; the page's
+  calendars carry it as `nextStepUrl`. Step and page changes mark the account's edge cache, so cached pages follow.
 
 ## Paid bookings
 

@@ -71,7 +71,7 @@ describe("courses", () => {
     expect(videoEmbed("https://youtu.be/dQw4w9WgXcQ")).toMatchObject({ kind: "iframe", src: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0" });
     expect(videoEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10")).toMatchObject({ provider: "YouTube" });
     expect(videoEmbed("https://vimeo.com/123456789/abcdef1234")).toMatchObject({ src: "https://player.vimeo.com/video/123456789?h=abcdef1234" });
-    expect(videoEmbed("https://drive.google.com/file/d/1AbCdEfGhIjK/view")).toMatchObject({ src: "https://drive.google.com/file/d/1AbCdEfGhIjK/preview" });
+    expect(videoEmbed("https://drive.google.com/file/d/1AbCdEfGhIjK/view")).toEqual({ kind: "video", provider: "Google Drive", src: "https://drive.usercontent.google.com/download?id=1AbCdEfGhIjK&export=download&confirm=t", fallback: "https://drive.google.com/file/d/1AbCdEfGhIjK/preview" });
     expect(videoEmbed("https://cdn.example.com/v.mp4")).toEqual({ kind: "video", src: "https://cdn.example.com/v.mp4" });
     expect(videoEmbed("javascript:alert(1)")).toBeNull();
     expect(videoEmbed("http://insecure.example.com/x")).toBeNull();

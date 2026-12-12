@@ -12,6 +12,7 @@ import { Dialog } from "@/components/ui/overlay";
 import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction, setPaidVslGatewayAction } from "../actions";
 import { MediaPicker } from "@/components/media-picker";
 import { EventTimeField } from "../funnel-fields";
+import { VideoLinkCheck } from "@/components/video/video-link-check";
 
 type Option = { id: string; name: string };
 
@@ -110,7 +111,8 @@ export function FunnelSettingsForm({
       {text("hostName", "Host name", "e.g. Dr. Asha Mehta")}
       {paidVsl ? (
         <>
-          {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo or an .mp4 link. It plays on the watch page with no seeking or speed change.")}
+          {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo, Google Drive or an .mp4 link. It plays on the watch page with no seeking or speed change.")}
+          <VideoLinkCheck url={String(s.videoUrl ?? "")} className="-mt-3" />
           <div data-book-delay-summary>
             <p className="text-sm font-medium">&ldquo;Book your call&rdquo; button after (time watched)</p>
             <p className="mt-1 text-sm">{formatWatchDelay(initial.bookAfterMinutes)}</p>

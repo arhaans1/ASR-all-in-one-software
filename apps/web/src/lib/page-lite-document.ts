@@ -54,7 +54,7 @@ export async function litePageDocument(input: {
   const content = page.content;
   const [forms, calendars, reviews, tracking, images] = await Promise.all([
     loadPageForms(subAccountId, content),
-    loadPageCalendars(subAccountId, content),
+    loadPageCalendars(subAccountId, content, [], page.afterBooking ?? null),
     loadPageReviews(subAccountId, content),
     loadTracking(subAccountId, page.id, content, input.thankYou ?? null, input.clientDomain),
     input.images ?? loadPageImages(page.id),

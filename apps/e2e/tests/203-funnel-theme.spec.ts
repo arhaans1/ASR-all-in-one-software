@@ -7,7 +7,7 @@ import { newWorkspace, pickSlot, unique } from "./helpers";
 // would): create_website_page → update_funnel_step page_id (the page takes over the landing step's address) →
 // set_funnel_look with theme tokens. Then a visitor, on a computer and on a phone: the HTML page's button opens the
 // funnel's form as a pop-up in the page's look (box colour, corners, heading font, gradient button), the form hands
-// off to the ₹99 checkout as before, and the watch page, the booking calendar and its "You're booked!" screen take
+// off to the ₹99 checkout as before, and the watch page, the booking calendar and the thank-you page it goes on to take
 // the same colours, gradient buttons and corners. E2E_SHOTS=<dir> saves screenshots of each step.
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 const SHOTS = process.env.E2E_SHOTS;
@@ -171,19 +171,18 @@ test("MCP: a funnel themed from the client's HTML page: pop-up, checkout hand-of
   expect(await confirm.evaluate((b) => getComputedStyle(b).backgroundImage)).toContain("linear-gradient");
   expect(await confirm.evaluate((b) => getComputedStyle(b).borderRadius)).toBe("12px");
   expect(await confirm.evaluate((b) => getComputedStyle(b).color)).toBe(rgb(LOOK.buttonText));
+  const card = visitor.locator(".page-card").first();
+  expect(await card.evaluate((c) => getComputedStyle(c).backgroundColor)).toBe(rgb(LOOK.surface));
+  expect(await card.evaluate((c) => getComputedStyle(c).borderRadius)).toBe("18px");
   await shot(visitor, "desktop-4-booking");
   await visitor.getByLabel("Your name").fill("Asha Rao");
   await visitor.getByLabel("Email").fill(email);
   await visitor.getByLabel("Phone (WhatsApp)").fill("98450 66666");
   await confirm.click();
-  await expect(visitor.getByText("You're booked!")).toBeVisible();
-  const card = visitor.locator(".page-card").first();
-  expect(await card.evaluate((c) => getComputedStyle(c).backgroundColor)).toBe(rgb(LOOK.surface));
-  expect(await card.evaluate((c) => getComputedStyle(c).borderRadius)).toBe("18px");
-  await shot(visitor, "desktop-5-booked");
 
-  // The standard thank-you page after booking takes the look too.
-  await visitor.goto(confirmedPath);
+  // Booked: straight on to the funnel's next step, its thank-you page, which takes the look too.
+  await visitor.waitForURL(new RegExp(`${confirmedPath}$`));
+  await expect(visitor.getByText("You're booked!")).toHaveCount(0);
   const thanks = visitor.locator('[style*="--card-r"]').first();
   expect(await thanks.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(rgb(LOOK.background));
   expect(await visitor.getByRole("heading").first().evaluate((h) => getComputedStyle(h).color)).toBe(rgb(LOOK.heading));
