@@ -18,6 +18,18 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
     .poll(async () => (await db`select support_email, client_chat from agency_support_settings where agency_id = ${agencyId}`)[0])
     .toEqual({ support_email: "help@clientdesk-agency.e2e.test", client_chat: false });
 
+  // The agency picks which client accounts get the client chat: all are ticked; unticking one leaves it out.
+  const chatBox = page.locator(`[data-chat-clients] input[value="${subAccountId}"]`);
+  await expect(chatBox).toBeChecked();
+  await chatBox.uncheck();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db`select count(*)::int as n from support_client_chat_off where sub_account_id = ${subAccountId}`)[0]!.n).toBe(1);
+  await page.reload();
+  await expect(chatBox).not.toBeChecked();
+  await chatBox.check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db`select count(*)::int as n from support_client_chat_off where sub_account_id = ${subAccountId}`)[0]!.n).toBe(0);
+
   // A person from the client's business joins the client account (only that account, not the agency).
   const clientEmail = `${unique("client")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);

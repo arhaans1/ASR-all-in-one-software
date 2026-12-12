@@ -30,7 +30,9 @@ On **Client tickets**, in **Support for your client accounts**:
    billed for it, never ASR's. Add a key first on **AI** in the agency menu (see
    [AI settings and spend](/help/ai-settings-and-spend)). It uses the provider you chose for writing when you have that
    key, otherwise Anthropic, OpenAI, OpenRouter or xAI, in that order.
-4. Click **Save**.
+4. **Client accounts with the chat**: every client account is ticked. Untick any you want to leave out: they don't get
+   **Ask for help**, but they keep the help guides and can still raise tickets. New client accounts get the chat.
+5. Click **Save**.
 
 ## Answer a client ticket
 
@@ -66,8 +68,8 @@ client doesn't see it.
 
 ## FAQ
 
-**My clients don't see Ask for help.** Turn on **Give client accounts the help chat**, and make sure you have an AI key
-on **AI**.
+**My clients don't see Ask for help.** Turn on **Give client accounts the help chat**, make sure that client account is
+ticked under **Client accounts with the chat**, and that you have an AI key on **AI**.
 
 **Can ASR read my clients' tickets?** No. Only your agency's team, the person who raised it and the client account's
 admins can.

@@ -43,12 +43,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 --> statement-breakpoint
 -- Who gets the help chat: agency people (ASR's assistant), and a client account's people when their agency turned the
--- client chat on (the agency's assistant, on the agency's AI key).
+-- client chat on and didn't leave their account out (the agency's assistant, on the agency's AI key).
 CREATE FUNCTION app.support_can_chat(p_agency_id uuid, p_sub_account_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT app.support_can_open(p_agency_id, p_sub_account_id)
     AND (app.support_desk_for(p_agency_id, p_sub_account_id) = 'asr'
-      OR coalesce((SELECT ss.client_chat FROM public.agency_support_settings ss WHERE ss.agency_id = p_agency_id), false));
+      OR (coalesce((SELECT ss.client_chat FROM public.agency_support_settings ss WHERE ss.agency_id = p_agency_id), false)
+        AND NOT EXISTS (SELECT 1 FROM public.support_client_chat_off o WHERE o.sub_account_id = p_sub_account_id)));
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION app.support_can_chat(uuid, uuid) FROM public;
@@ -372,6 +373,7 @@ BEGIN
         JOIN public.agency_support_settings ss ON ss.agency_id = k.agency_id AND ss.client_chat
         LEFT JOIN public.agency_ai_routing r ON r.agency_id = k.agency_id AND r.job_type = 'copy' AND r.provider = k.provider
         WHERE k.agency_id = t.agency_id AND k.provider IN ('anthropic', 'openai', 'openrouter', 'xai')
+          AND NOT EXISTS (SELECT 1 FROM public.support_client_chat_off o WHERE o.sub_account_id = t.sub_account_id)
         ORDER BY (r.model IS NULL), array_position(ARRAY['anthropic', 'openai', 'openrouter', 'xai'], k.provider)
         LIMIT 1
       ) s ON true;
@@ -385,6 +387,22 @@ GRANT EXECUTE ON FUNCTION app.support_chat_ai_key(uuid) TO app_service;
 
 -- ── ASR's help chat key (super admin) ────────────────────────────────────────────────────────────────────────────
 -- Never readable through the API roles: only the server reads the key (app.support_chat_ai_key), already encrypted.
+-- Client accounts left out of the client chat: the agency's team reads the list; white-label managers change it.
+ALTER TABLE public.support_client_chat_off ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+REVOKE ALL ON public.support_client_chat_off FROM anon;
+--> statement-breakpoint
+CREATE POLICY support_client_chat_off_select ON public.support_client_chat_off FOR SELECT TO authenticated
+  USING (app.support_agency_desk(agency_id));
+--> statement-breakpoint
+CREATE POLICY support_client_chat_off_insert ON public.support_client_chat_off FOR INSERT TO authenticated
+  WITH CHECK (app.can_agency(agency_id, 'white_label.manage') AND created_by = (SELECT auth.uid()));
+--> statement-breakpoint
+CREATE POLICY support_client_chat_off_delete ON public.support_client_chat_off FOR DELETE TO authenticated
+  USING (app.can_agency(agency_id, 'white_label.manage'));
+--> statement-breakpoint
+CREATE TRIGGER audit AFTER INSERT OR UPDATE OR DELETE ON public.support_client_chat_off FOR EACH ROW EXECUTE FUNCTION app.audit_row();
+--> statement-breakpoint
 ALTER TABLE public.platform_support_ai ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 REVOKE ALL ON public.platform_support_ai FROM anon, authenticated;

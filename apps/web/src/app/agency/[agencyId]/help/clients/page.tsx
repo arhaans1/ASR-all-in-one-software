@@ -1,4 +1,4 @@
-import { getAgencySupportSettings, listAgencyAiKeys, listSupportThreads, supportInboxCounts, type SupportStatus } from "@asr/core";
+import { getAgencySupportSettings, listAgencyAiKeys, listClientChatAccounts, listSupportThreads, supportInboxCounts, type SupportStatus } from "@asr/core";
 import Link from "next/link";
 import { saveAgencySupportAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -32,6 +32,7 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
     counts: await supportInboxCounts(tx, user.sub, agencyId),
     settings: await getAgencySupportSettings(tx, agencyId),
     hasKey: canWhiteLabel ? (await listAgencyAiKeys(tx, agencyId)).length > 0 : false,
+    clients: canWhiteLabel ? await listClientChatAccounts(tx, agencyId) : [],
   }));
   const base = `/agency/${agencyId}/help/clients`;
   const count = (k: string) => (k === "open" ? data.counts.open : k === "pending" ? data.counts.pending : null);
@@ -109,6 +110,22 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
                     </>
                   )}
                 </p>
+                {data.clients.length ? (
+                  <fieldset className="mt-3" data-chat-clients>
+                    <legend className="mb-1 text-sm font-medium text-ink">Client accounts with the chat</legend>
+                    <p className="mb-2 text-xs text-muted">
+                      Untick a client account to leave it out. It keeps the help articles and tickets. New client accounts get the chat.
+                    </p>
+                    <input type="hidden" name="chat_clients" value="1" />
+                    <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-lg border border-line p-3">
+                      {data.clients.map((c) => (
+                        <div key={c.id}>
+                          <Checkbox name="chat_client" value={c.id} defaultChecked={c.chat} label={c.name} />
+                        </div>
+                      ))}
+                    </div>
+                  </fieldset>
+                ) : null}
               </div>
               <div className="flex justify-end">
                 <SubmitButton variant="secondary">Save</SubmitButton>

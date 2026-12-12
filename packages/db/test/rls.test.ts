@@ -6207,6 +6207,23 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       expect(await pgError(start(ids.clientUser, ids.subA1, "Again"))).toBe("42501");
       await as(ids.ownerA, (tx) => tx.update(agencySupportSettings).set({ clientChat: true }).where(eq(agencySupportSettings.agencyId, ids.agencyA)));
 
+      // The agency can leave single client accounts out: no new chats, no key; they still raise tickets.
+      const { supportClientChatOff } = await import("../src/schema");
+      const leaveOut = (u: string) => as(u, (tx) => tx.insert(supportClientChatOff).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, createdBy: u }));
+      expect(await pgError(leaveOut(ids.clientAdmin))).toBe("42501");
+      await leaveOut(ids.ownerA);
+      expect(await as(ids.clientAdmin, (tx) => tx.select().from(supportClientChatOff))).toEqual([]);
+      expect((await as(ids.ownerA, (tx) => tx.select().from(supportClientChatOff))).map((r) => r.subAccountId)).toEqual([ids.subA1]);
+      expect(await as(ids.clientUser, (tx) => tx.execute<{ ok: boolean }>(sql`select app.support_can_chat(${ids.agencyA}::uuid, ${ids.subA1}::uuid) as ok`))).toEqual([{ ok: false }]);
+      expect(await as(ids.clientUser, (tx) => tx.execute<{ ok: boolean }>(sql`select app.support_can_open(${ids.agencyA}::uuid, ${ids.subA1}::uuid) as ok`))).toEqual([{ ok: true }]);
+      expect(await pgError(start(ids.clientUser, ids.subA1, "Again"))).toBe("42501");
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: null, model: null, encrypted_key: null }]);
+      // Agency people still chat with ASR about that client account.
+      expect(await as(ids.ownerA, (tx) => tx.execute<{ ok: boolean }>(sql`select app.support_can_chat(${ids.agencyA}::uuid, ${ids.subA1}::uuid) as ok`))).toEqual([{ ok: true }]);
+      expect((await as(ids.clientAdmin, (tx) => tx.delete(supportClientChatOff).returning()))).toEqual([]);
+      await as(ids.ownerA, (tx) => tx.delete(supportClientChatOff).where(eq(supportClientChatOff.subAccountId, ids.subA1)));
+      expect((await aiKey(clientChat))[0]!.provider).toBe("openai");
+
       // "Talk to a person" on the agency's desk: ASR's staff aren't told; the agency is emailed (its owners, no support email set).
       await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${clientChat}::uuid, false)`));
       expect((await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, clientChat))).length).toBe(0);

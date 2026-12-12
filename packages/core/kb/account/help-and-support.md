@@ -41,7 +41,7 @@ pages and websites, automations, payments and so on. Each card shows what the gu
 ## Ask the help assistant
 
 **Ask for help** at the bottom of the menu (above your name) opens a chat in the corner of the screen. Agency teams
-always have it. In a client account, it's there when your agency has turned on the help chat for its clients.
+always have it. In a client account, it's there when your agency has turned on the help chat for your account.
 
 1. Type your question, for example `How do I add a team member?`, and press **Enter** (**Shift + Enter** starts a new
    line).
@@ -124,7 +124,7 @@ permissions.
 help assistant. If you still can't find it, use **Talk to a person** or **Contact support** (or ask your agency).
 
 **I don't see Ask for help.** In a client account, the help chat is there only when your agency has turned it on for
-its clients. You can still use **Contact support** (unless your agency turned tickets off too).
+your account. You can still use **Contact support** (unless your agency turned tickets off too).
 
 **I replied by email but nothing showed up.** Reply from the same email address you sign in with, to the support
 email itself (keep its reply address). Replies from other addresses aren't added, to keep tickets private.

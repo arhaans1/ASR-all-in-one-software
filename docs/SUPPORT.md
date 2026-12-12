@@ -30,7 +30,7 @@ Every thread has a **desk** (`support_threads.desk`), set when it's opened (`app
 | Who opens it | Desk | Who answers | AI for the chat |
 |---|---|---|---|
 | Someone on the agency's team (an active agency-level membership, `app.support_agency_desk`), for the agency or any of its client accounts | `asr` | ASR's support staff (super admin › Support inbox) | ASR's key (super admin › Support › **Help chat AI**), paid by ASR |
-| A client account's own people (no agency-level membership) | `agency` | The agency's team (Agency › **Client tickets**) | The agency's own AI key, only when it turned on the client chat; billed to the agency, never ASR |
+| A client account's own people (no agency-level membership) | `agency` | The agency's team (Agency › **Client tickets**) | The agency's own AI key, only when it turned on the client chat and didn't leave that account out; billed to the agency, never ASR |
 
 - **ASR never sees agency-desk threads**: the select policies, `support_thread_people`, the staff reply and update
   functions (`P0002` on the other desk) and the notices all check the desk. No `is_platform_admin()` was added anywhere.
@@ -46,7 +46,9 @@ Every thread has a **desk** (`support_threads.desk`), set when it's opened (`app
 - **Settings** (Agency › Client tickets, `white_label.manage`): whether client accounts can raise tickets
   (`client_support`: `agency`, the default, or `off`; the old value `asr` means the same as `agency`), the support
   email, and the **client chat** (`client_chat`, off by default; it can only be turned on once the agency has an AI key
-  on Agency › AI). The chat uses the provider the agency routes writing to when it has that key, else Anthropic,
+  on Agency › AI). With the chat on, every client account gets it except those the agency unticks
+  (`support_client_chat_off`, one row per left-out account; RLS: the agency's team reads, `white_label.manage` changes
+  it); a left-out account keeps the articles and tickets, and its open chats stop getting AI answers. The chat uses the provider the agency routes writing to when it has that key, else Anthropic,
   OpenAI, OpenRouter, xAI in that order (`app.support_chat_ai_key`).
 
 ## Who is who
@@ -62,7 +64,7 @@ Every thread has a **desk** (`support_threads.desk`), set when it's opened (`app
 - **Customers** are the signed-in people of an agency or client account (`app.support_can_open`):
   - anyone on the agency team raises tickets (to ASR) for the agency or any of its client accounts;
   - a client account's own people raise tickets (to their agency) for that account, unless the agency turned client
-    support off. They chat only when the agency turned on the client chat (`app.support_can_chat`).
+    support off. They chat only when the agency turned on the client chat and didn't leave their account out (`app.support_can_chat`).
 - **Who reads a ticket** (`app.support_customer_sees`): the person who raised it while they still work there, the
   agency's managers (`app.can_agency(agency, 'team.manage')`) for every thread of the agency and its client accounts,
   and a client account's admins (`app.is_sub_account_admin`) for that account's threads.

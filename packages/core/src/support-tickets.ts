@@ -1,4 +1,4 @@
-import { agencyAiKeys, agencySupportSettings, supportMessages, supportNotifications, supportThreads, type UserTx } from "@asr/db";
+import { agencyAiKeys, agencySupportSettings, subAccounts, supportClientChatOff, supportMessages, supportNotifications, supportThreads, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
@@ -417,6 +417,49 @@ export async function saveAgencySupportSettings(tx: UserTx, agencyId: string, in
     () => tx.insert(agencySupportSettings).values({ agencyId, ...values }).onConflictDoUpdate({ target: agencySupportSettings.agencyId, set: values }),
     "Only people who manage white-label settings can change this.",
   );
+}
+
+/** The agency's client accounts and whether each gets the client help chat (when the chat is on: all but those left out). */
+export async function listClientChatAccounts(tx: UserTx, agencyId: string): Promise<{ id: string; name: string; chat: boolean }[]> {
+  const [clients, off] = await Promise.all([
+    tx
+      .select({ id: subAccounts.id, name: subAccounts.name })
+      .from(subAccounts)
+      .where(and(eq(subAccounts.agencyId, agencyId), isNull(subAccounts.deletedAt)))
+      .orderBy(asc(subAccounts.name)),
+    tx.select({ id: supportClientChatOff.subAccountId }).from(supportClientChatOff).where(eq(supportClientChatOff.agencyId, agencyId)),
+  ]);
+  const left = new Set(off.map((o) => o.id));
+  return clients.map((c) => ({ ...c, chat: !left.has(c.id) }));
+}
+
+/** Which client accounts get the client help chat: every one in `withChat`; the agency's other client accounts are left out. */
+export async function setClientChatAccounts(tx: UserTx, agencyId: string, withChat: string[]): Promise<void> {
+  const denied = "Only people who manage white-label settings can change this.";
+  const [allowed] = await tx.execute<{ ok: boolean }>(sql`select app.can_agency(${agencyId}::uuid, 'white_label.manage') as ok`);
+  if (!allowed?.ok) throw new UserFacingError(denied);
+  const on = new Set(withChat);
+  const accounts = await listClientChatAccounts(tx, agencyId);
+  const turnOff = accounts.filter((a) => a.chat && !on.has(a.id)).map((a) => a.id);
+  const turnOn = accounts.filter((a) => !a.chat && on.has(a.id)).map((a) => a.id);
+  if (turnOn.length) {
+    const removed = await call(
+      () => tx.delete(supportClientChatOff).where(and(eq(supportClientChatOff.agencyId, agencyId), inArray(supportClientChatOff.subAccountId, turnOn))).returning({ id: supportClientChatOff.id }),
+      denied,
+    );
+    // RLS hides the rows from people who can't change this, so nothing is deleted rather than an error.
+    if (removed.length !== turnOn.length) throw new UserFacingError(denied);
+  }
+  if (turnOff.length) {
+    await call(
+      () =>
+        tx
+          .insert(supportClientChatOff)
+          .values(turnOff.map((subAccountId) => ({ agencyId, subAccountId, createdBy: sql`(select auth.uid())` })))
+          .onConflictDoNothing(),
+      denied,
+    );
+  }
 }
 
 // ── Email ────────────────────────────────────────────────────────────────────────────────────────────────────────

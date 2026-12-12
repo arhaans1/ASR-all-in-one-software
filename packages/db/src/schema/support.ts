@@ -178,6 +178,28 @@ export const agencySupportSettings = pgTable(
 );
 
 /**
+ * Client accounts an agency has left out of its client help chat (agency_support_settings.client_chat): with the chat on,
+ * every client account gets it except these. They keep the help articles and tickets.
+ */
+export const supportClientChatOff = pgTable(
+  "support_client_chat_off",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "support_client_chat_off_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("support_client_chat_off_sub_account_key").on(t.subAccountId),
+    index("support_client_chat_off_agency_idx").on(t.agencyId),
+  ],
+);
+
+/**
  * ASR's help chat AI (one row): the provider, model and encrypted key the assistant answers agencies with, set by the
  * platform owner or an admin in the super admin panel. Never readable by API roles; only the server reads the key.
  */

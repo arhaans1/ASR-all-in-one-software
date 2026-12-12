@@ -11,6 +11,7 @@ import {
   replyAsCustomer,
   replyAsStaff,
   saveAgencySupportSettings,
+  setClientChatAccounts,
   setPlatformSupportAi,
   setSupportStaff,
   solveAsCustomer,
@@ -118,13 +119,17 @@ export async function removeStaffAction(userId: string, _: ActionState, __: Form
 /** The agency's support for its client accounts: tickets on or off, where they're emailed, and the client chat. */
 export async function saveAgencySupportAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
-    await asUser((tx) =>
-      saveAgencySupportSettings(tx, agencyId, {
+    await asUser(async (tx) => {
+      await saveAgencySupportSettings(tx, agencyId, {
         clientSupport: formText(form, "client_support") === "off" ? "off" : "agency",
         supportEmail: formText(form, "support_email").trim() || null,
         clientChat: form.get("client_chat") === "on",
-      }),
-    );
+      });
+      // Which client accounts get the chat (the form lists them when there are any).
+      if (form.get("chat_clients") === "1") {
+        await setClientChatAccounts(tx, agencyId, form.getAll("chat_client").map(String));
+      }
+    });
     revalidatePath(`/agency/${agencyId}/help`, "layout");
     return { message: "Saved" };
   }, "supportSaveAgencySettings");

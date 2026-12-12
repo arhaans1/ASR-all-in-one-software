@@ -12,7 +12,9 @@ import {
   getChatView,
   getPlatformSupportAi,
   handOffSupportChat,
+  listClientChatAccounts,
   replyAsStaff,
+  setClientChatAccounts,
   setPlatformSupportAi,
   supportChatTurn,
   supportModelForThread,
@@ -124,6 +126,19 @@ describe("support chat", () => {
     await as(admin, (tx) => clearPlatformSupportAi(tx));
     expect(await as(staff, (tx) => getPlatformSupportAi(tx))).toBeNull();
     vi.unstubAllEnvs();
+  });
+
+  it("the agency picks which client accounts get the client chat; their people can't change it", async () => {
+    const other = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Another Client" }));
+    const list = () => as(owner, (tx) => listClientChatAccounts(tx, agencyId));
+    expect((await list()).every((c) => c.chat)).toBe(true);
+    await as(owner, (tx) => setClientChatAccounts(tx, agencyId, [other]));
+    expect(await list()).toEqual(expect.arrayContaining([{ id: subId, name: "Chat Client", chat: false }, { id: other, name: "Another Client", chat: true }]));
+    const member = await t.createUser("chat-picker@example.com");
+    await t.admin.execute(sql`insert into sub_account_members (sub_account_id, agency_id, user_id, role) values (${subId}::uuid, ${agencyId}::uuid, ${member}::uuid, 'admin')`);
+    await expect(as(member, (tx) => setClientChatAccounts(tx, agencyId, [subId, other]))).rejects.toThrow();
+    await as(owner, (tx) => setClientChatAccounts(tx, agencyId, [subId, other]));
+    expect((await list()).every((c) => c.chat)).toBe(true);
   });
 
   it("helpers: the history starts with the person, the prompt fences articles, the fallback offers a person", () => {

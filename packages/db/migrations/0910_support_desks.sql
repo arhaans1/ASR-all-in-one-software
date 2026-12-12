@@ -26,3 +26,17 @@ CREATE TABLE "platform_support_ai" (
 );
 --> statement-breakpoint
 ALTER TABLE "platform_support_ai" ADD CONSTRAINT "platform_support_ai_updated_by_profiles_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action;
+--> statement-breakpoint
+CREATE TABLE "support_client_chat_off" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agency_id" uuid NOT NULL,
+	"sub_account_id" uuid NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "support_client_chat_off_sub_account_key" UNIQUE("sub_account_id")
+);
+--> statement-breakpoint
+ALTER TABLE "support_client_chat_off" ADD CONSTRAINT "support_client_chat_off_agency_id_agencies_id_fk" FOREIGN KEY ("agency_id") REFERENCES "public"."agencies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "support_client_chat_off" ADD CONSTRAINT "support_client_chat_off_created_by_profiles_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "support_client_chat_off" ADD CONSTRAINT "support_client_chat_off_sub_account_fk" FOREIGN KEY ("sub_account_id","agency_id") REFERENCES "public"."sub_accounts"("id","agency_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "support_client_chat_off_agency_idx" ON "support_client_chat_off" USING btree ("agency_id");
