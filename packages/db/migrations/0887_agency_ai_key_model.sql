@@ -1,0 +1,1 @@
+ALTER TABLE "agency_ai_keys" ADD COLUMN "model" text;

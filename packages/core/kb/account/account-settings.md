@@ -93,7 +93,7 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
 - The **logo** appears on the account's emails.
 - **GST details** are used for tax invoices and credit notes on paid orders. See [Payments](/help/payments) and [Documents and invoices](/help/documents-and-invoices).
 - Facts like your booking link and support number belong in [Custom values](/help/custom-values).
-- Other account-wide settings live with their module, for example the AI key under **Pages & websites** › **AI settings**, email sending under [Email channels](/help/email-channels), and WhatsApp under [WhatsApp](/help/whatsapp).
+- Other account-wide settings live with their module, for example the AI keys under [AI connection](/help/ai-connection), email sending under [Email channels](/help/email-channels), and WhatsApp under [WhatsApp](/help/whatsapp).
 
 ## Use it from AI apps (MCP)
 

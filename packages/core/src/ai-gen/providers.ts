@@ -18,10 +18,23 @@ const ENV_KEY: Record<GenProvider, string> = { anthropic: "ANTHROPIC_API_KEY", o
 
 // ── Keys ──────────────────────────────────────────────────────────────────────────────────
 export const agencyKeyInput = z.object({ provider: z.enum(GEN_PROVIDERS), apiKey: z.string().trim().min(10, "Paste the full key").max(500) });
+const agencyModel = z
+  .string()
+  .trim()
+  .max(100, "That model name is too long")
+  .regex(/^[\w.:/-]*$/, "Model names use letters, numbers, dots and dashes")
+  .transform((m) => m || null);
 
-export async function saveAgencyAiKey(tx: UserTx, agencyId: string, input: z.input<typeof agencyKeyInput>) {
+/** Saves (or replaces) an agency key; `model` is what client accounts use it with (blank = the provider's default). */
+export async function saveAgencyAiKey(tx: UserTx, agencyId: string, input: z.input<typeof agencyKeyInput> & { model?: string | null }) {
   const d = agencyKeyInput.parse(input);
   await guarded(() => tx.execute(sql`select app.save_agency_ai_key(${agencyId}::uuid, ${d.provider}, ${encryptSecret(d.apiKey)}, ${d.apiKey.slice(-4)})`));
+  if (input.model !== undefined) await setAgencyAiModel(tx, agencyId, d.provider, input.model);
+}
+/** The model client accounts use an agency key with (null or blank = the provider's default). */
+export async function setAgencyAiModel(tx: UserTx, agencyId: string, provider: GenProvider, model: string | null) {
+  const m = agencyModel.parse(model ?? "");
+  await guarded(() => tx.execute(sql`select app.set_agency_ai_model(${agencyId}::uuid, ${z.enum(GEN_PROVIDERS).parse(provider)}, ${m})`));
 }
 export async function removeAgencyAiKey(tx: UserTx, agencyId: string, provider: GenProvider) {
   const rows = await tx.delete(agencyAiKeys).where(and(eq(agencyAiKeys.agencyId, agencyId), eq(agencyAiKeys.provider, provider))).returning({ id: agencyAiKeys.id });
@@ -29,13 +42,22 @@ export async function removeAgencyAiKey(tx: UserTx, agencyId: string, provider: 
 }
 export async function listAgencyAiKeys(tx: UserTx, agencyId: string) {
   return tx
-    .select({ provider: agencyAiKeys.provider, keyHint: agencyAiKeys.keyHint, updatedAt: agencyAiKeys.updatedAt })
+    .select({ provider: agencyAiKeys.provider, keyHint: agencyAiKeys.keyHint, model: agencyAiKeys.model, updatedAt: agencyAiKeys.updatedAt })
     .from(agencyAiKeys)
     .where(eq(agencyAiKeys.agencyId, agencyId));
 }
 
+/** The agency's keys as a client account's managers see them on Settings → AI (never the key itself). */
+export async function listAgencyAiKeysForAccount(tx: UserTx, subAccountId: string) {
+  const rows = await guarded(() =>
+    tx.execute<{ provider: GenProvider; model: string | null; key_hint: string; updated_at: string | Date }>(sql`select * from app.agency_ai_keys_for(${subAccountId}::uuid)`),
+  );
+  return rows.map((r) => ({ provider: r.provider, model: r.model, keyHint: r.key_hint, updatedAt: new Date(r.updated_at) }));
+}
+
 /**
- * The key a generator uses in this client account: the agency's key, else (for the agency named in
+ * The key a generator uses in this client account: the account's own key for that provider (Settings → AI), else the
+ * agency's key, else (for the agency named in
  * AI_ENV_FALLBACK_AGENCY_ID, i.e. ASR's own) the server's environment key. Null when neither exists.
  */
 export async function resolveProviderKey(tx: UserTx, subAccountId: string, provider: GenProvider, env: Record<string, string | undefined> = process.env): Promise<string | null> {

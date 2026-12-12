@@ -149,7 +149,7 @@ If Do not disturb is on for email or WhatsApp on the contact's page, nothing can
 
 ## AI help: Suggest a reply and Summarise
 
-Both use the account's own AI key (added under **Pages → AI settings**) and count toward the plan's monthly AI requests.
+Both use the account's own AI key (added under **Settings → AI**) and count toward the plan's monthly AI requests.
 
 - **Suggest a reply** (in the composer) drafts a reply from the last 20 messages, the contact's name, your brand kit and your AI replies instructions and business details. Nothing is sent: the draft goes into the box for you to check and edit. If you've already written something, you're asked before it's replaced. Missing facts appear as placeholders like "[add the price]". Not shown for notes or WhatsApp templates.
 - **Summarise** (in the header) gives 2 to 5 bullet points on where things stand and a suggested next step. Nothing is saved unless you click **Add as note**, which adds it as an internal note starting "Summary (AI):".

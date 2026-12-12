@@ -1,19 +1,20 @@
 "use client";
 
 import { DEFAULT_ROUTING, GEN_PROVIDERS, JOB_LABELS, JOB_TYPES, type GenProvider, type JobType } from "@asr/core/ai-gen/catalog";
+import { AI_PROVIDERS } from "@asr/core/ai-providers";
 import { KeyRound, Save, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Card, Input, Select, table } from "@/components/ui";
-import { removeAiKeyAction, saveAiKeyAction, setBudgetAction, setPriceAction, setRoutingAction } from "./actions";
+import { removeAiKeyAction, saveAiKeyAction, setAiKeyModelAction, setBudgetAction, setPriceAction, setRoutingAction } from "./actions";
 
 type Price = { provider: string; model: string; version: number; overridden: boolean; input: number; output: number; cacheRead: number; cacheWrite: number; perImage: Record<string, number>; batch: number };
 const PROVIDER_LABEL: Record<GenProvider, string> = { anthropic: "Anthropic (Claude)", openai: "OpenAI", xai: "xAI (Grok)", openrouter: "OpenRouter (your own key)" };
 const PRICE_FIELD = { input: "input per M tokens", output: "output per M tokens", cacheRead: "cache read per M tokens", cacheWrite: "cache write per M tokens", low: "low-quality image", medium: "medium-quality image", high: "high-quality image", batch: "batch multiplier" } as const;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agencyId: string; keys: { provider: string; keyHint: string }[]; routing: Record<JobType, { provider: GenProvider; model: string; custom: boolean }>; prices: Price[]; accounts: { id: string; name: string; spend: number; cap: number | null }[] }) {
+export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agencyId: string; keys: { provider: string; keyHint: string; model: string | null }[]; routing: Record<JobType, { provider: GenProvider; model: string; custom: boolean }>; prices: Price[]; accounts: { id: string; name: string; spend: number; cap: number | null }[] }) {
   const [busy, start] = useTransition();
   const router = useRouter();
   const run = (fn: () => Promise<{ ok: true } | { ok?: false; error: string }>, msg = "Saved.") =>
@@ -28,11 +29,14 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
       <Card>
         <div className="border-b border-line px-5 py-3">
           <p className="text-sm font-semibold text-ink">Provider keys</p>
-          <p className="text-xs text-muted">Encrypted when saved; nobody can read them back. Every client account in the agency uses these.</p>
+          <p className="text-xs text-muted">
+            Encrypted when saved; nobody can read them back. Every client account in the agency uses these for page and funnel writing, AI replies, automations and the
+            generators, unless it adds its own key (client account → Settings → AI). The model is the one client accounts use for single-call features.
+          </p>
         </div>
         <ul className="divide-y divide-line">
           {GEN_PROVIDERS.map((p) => (
-            <KeyRow key={p} label={PROVIDER_LABEL[p]} hint={keys.find((k) => k.provider === p)?.keyHint} busy={busy} onSave={(k) => run(() => saveAiKeyAction(agencyId, p, k), "Key saved.")} onRemove={() => {
+            <KeyRow key={p} provider={p} label={PROVIDER_LABEL[p]} hint={keys.find((k) => k.provider === p)?.keyHint} model={keys.find((k) => k.provider === p)?.model ?? null} busy={busy} onSave={(k) => run(() => saveAiKeyAction(agencyId, p, k), "Key saved.")} onModel={(m) => run(() => setAiKeyModelAction(agencyId, p, m), "Model saved.")} onRemove={() => {
               if (confirm(`Remove your ${PROVIDER_LABEL[p]} key? AI jobs that use it stop until you add a key again.`)) run(() => removeAiKeyAction(agencyId, p), "Key removed.");
             }} />
           ))}
@@ -102,8 +106,10 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
   );
 }
 
-function KeyRow({ label, hint, busy, onSave, onRemove }: { label: string; hint?: string; busy: boolean; onSave: (k: string) => void; onRemove: () => void }) {
+function KeyRow({ provider, label, hint, model, busy, onSave, onModel, onRemove }: { provider: GenProvider; label: string; hint?: string; model: string | null; busy: boolean; onSave: (k: string) => void; onModel: (m: string | null) => void; onRemove: () => void }) {
   const [key, setKey] = useState("");
+  const info = AI_PROVIDERS[provider];
+  const current = model ?? info.defaultModel;
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
       <span className="text-sm text-ink">
@@ -114,6 +120,17 @@ function KeyRow({ label, hint, busy, onSave, onRemove }: { label: string; hint?:
         <Button size="sm" disabled={busy || key.trim().length < 10} onClick={() => (onSave(key), setKey(""))}>
           <KeyRound /> Save
         </Button>
+        {hint ? (
+          <Select aria-label={`${label} model for client accounts`} value={current} disabled={busy} onChange={(e) => onModel(e.target.value === info.defaultModel ? null : e.target.value)} className="h-8 w-48 max-w-full py-0 text-xs">
+            {info.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+                {m.id === info.defaultModel ? " (default)" : ""}
+              </option>
+            ))}
+            {info.models.some((m) => m.id === current) ? null : <option value={current}>{current}</option>}
+          </Select>
+        ) : null}
         {hint ? (
           <Button size="sm" variant="ghost" aria-label={`Remove ${label} key`} disabled={busy} onClick={onRemove}>
             <Trash2 />

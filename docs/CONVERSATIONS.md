@@ -289,7 +289,7 @@ GoHighLevel's chat widget office hours. In the chat's settings (Conversations �
 ## AI replies
 
 The AI can answer website chat and WhatsApp messages for the client account, using the account's own AI key
-(Pages → AI settings: Claude, ChatGPT, Grok or OpenRouter), so AI usage is billed to the client. Set it up under
+(Settings → AI: Claude, ChatGPT, Grok or OpenRouter), so AI usage is billed to the client. Set it up under
 Conversations → Channels → **AI replies** (admins).
 
 - **Channels**: Website chat, WhatsApp (API) and WhatsApp (QR), each on or off. Email is never answered by the AI.
@@ -329,7 +329,7 @@ Conversations → Channels → **AI replies** (admins).
 - What it uses: the last 20 messages the person can see (RLS; internal notes are left out), the contact's name, the brand kit (business name, tagline, tone of voice, facts) and the **AI replies** settings (instructions and business details) when they're filled in. It doesn't matter whether AI replies are on.
 - How it writes: on email, an email body with a greeting and a sign-off without a name (the signature is added when sending). On chat, WhatsApp, Facebook and Instagram, one to four short sentences. It replies in the customer's language. It doesn't invent prices, links or promises; where a fact is missing it writes a placeholder in square brackets, e.g. "[add the price]".
 - Not shown for internal notes or for WhatsApp template messages.
-- Cost: it uses the account's own AI key (Pages → AI settings). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
+- Cost: it uses the account's own AI key (Settings → AI). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
 
 ## Summarise
 

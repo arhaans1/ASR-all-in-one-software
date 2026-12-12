@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const saved = jar.get("asr_or_pkce")?.value ?? "";
   jar.delete({ name: "asr_or_pkce", path: "/api/openrouter" });
   const [subAccountId, verifier] = saved.split(".");
-  const back = (q: string) => NextResponse.redirect(new URL(subAccountId && /^[0-9a-f-]{36}$/i.test(subAccountId) ? `/s/${subAccountId}/pages/ai-settings?${q}` : "/", url));
+  const back = (q: string) => NextResponse.redirect(new URL(subAccountId && /^[0-9a-f-]{36}$/i.test(subAccountId) ? `/s/${subAccountId}/settings/ai?${q}` : "/", url));
   const code = url.searchParams.get("code");
   if (!subAccountId || !verifier || !code) return back("openrouter=expired");
   try {

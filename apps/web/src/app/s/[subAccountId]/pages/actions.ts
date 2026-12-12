@@ -3,23 +3,17 @@
 import {
   addPopupForm,
   setFunnelBookDelay,
-  AI_PROVIDERS,
-  canManage,
   copySectionToPage,
-  openRouterAuthUrl,
   aiPromptInput,
-  createApiToken,
   createGlobalSection,
   deleteGlobalSection,
   listGlobalSections,
   renameGlobalSection,
   type GlobalSection,
   type Section,
-  revokeApiToken,
   createAiClient,
   createHtmlPage,
   createPage,
-  deleteAiCredential,
   deletePage,
   duplicatePage,
   emptyPage,
@@ -31,9 +25,7 @@ import {
   publishPage,
   recordAiUsage,
   rewriteSection,
-  saveAiCredential,
   saveHtmlPage,
-  setAiModel,
   savePageContent,
   unpublishPage,
   updatePageDetails,
@@ -43,12 +35,10 @@ import {
   type SectionType,
   type StoredSection,
 } from "@asr/core";
-import { createHash, randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
-import { asUser, requireModule, requireSubAccount } from "@/lib/session";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
 import { purgeAccountPages } from "@/lib/public-cache";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/pages`;
@@ -282,61 +272,4 @@ export async function deletePageAction(subAccountId: string, pageId: string, _: 
   purgeAccountPages(subAccountId);
   revalidatePath(base(subAccountId));
   redirect(base(subAccountId));
-}
-
-// ── AI keys (admins) ────────────────────────────────────────────────────────────────
-
-export async function saveAiKeyAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
-  return runAction(async () => {
-    const ctx = await requireSubAccount(subAccountId);
-    const provider = formText(form, "provider") as AiProvider;
-    const apiKey = formText(form, "apiKey");
-    const label = AI_PROVIDERS[provider]?.label ?? "AI";
-    // A saved key's model can be changed without pasting the key again.
-    if (!apiKey && form.get("keepKey") === "1") {
-      await asUser((tx) => setAiModel(tx, subAccountId, provider, formText(form, "model")));
-      revalidatePath(`${base(subAccountId)}/ai-settings`);
-      return { message: `${label} model saved.` };
-    }
-    await asUser((tx) => saveAiCredential(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { provider, model: formText(form, "model"), apiKey }));
-    revalidatePath(`${base(subAccountId)}/ai-settings`);
-    return { message: `${label} key saved.` };
-  });
-}
-
-export async function deleteAiKeyAction(subAccountId: string, provider: string, _: ActionState): Promise<ActionState> {
-  return runAction(async () => {
-    await requireSubAccount(subAccountId);
-    await asUser((tx) => deleteAiCredential(tx, subAccountId, provider));
-    revalidatePath(`${base(subAccountId)}/ai-settings`);
-  });
-}
-
-// ── MCP access keys (admins) ────────────────────────────────────────────────────────
-
-export async function createMcpKeyAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
-  return runAction(async () => {
-    const ctx = await requireSubAccount(subAccountId);
-    const { token } = await asUser((tx) => createApiToken(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name")));
-    revalidatePath(`${base(subAccountId)}/ai-settings`);
-    return { link: `${await requestOrigin()}/api/mcp/${token}`, message: "Connection link created. Copy it now: it won't be shown again." };
-  });
-}
-
-export async function revokeMcpKeyAction(subAccountId: string, tokenId: string, _: ActionState): Promise<ActionState> {
-  return runAction(async () => {
-    await requireSubAccount(subAccountId);
-    await asUser((tx) => revokeApiToken(tx, subAccountId, tokenId));
-    revalidatePath(`${base(subAccountId)}/ai-settings`);
-  });
-}
-
-/** One-click "Connect with OpenRouter" (PKCE): remembers the verifier in a short-lived cookie, then sends the person to approve. */
-export async function connectOpenRouterAction(subAccountId: string) {
-  const ctx = await requireSubAccount(subAccountId);
-  if (!canManage(ctx.level)) throw new Error("Only admins can manage AI keys.");
-  const verifier = randomBytes(32).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
-  (await cookies()).set("asr_or_pkce", `${subAccountId}.${verifier}`, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/api/openrouter" });
-  redirect(openRouterAuthUrl(`${await requestOrigin()}/api/openrouter/callback`, challenge));
 }

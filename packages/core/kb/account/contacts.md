@@ -60,7 +60,7 @@ There's also a **tag** dropdown next to Filters for quickly showing one tag.
 
 At the top of **Filters**, describe who you want in plain words, for example "VIP leads from Instagram in the last 30 days without a deal", then click **Find with AI** (or press Enter). The filters fill in for you to check, change and apply. Nothing is applied until you click **Show contacts**.
 
-- It uses the account's own AI key (set by an admin under **Pages & websites** › **AI settings**) and counts as one AI request on the plan.
+- It uses the account's own AI key (set by an admin under **Settings** › **AI**) and counts as one AI request on the plan.
 - The AI sees the account's tags, fields, team members and pipelines, never the contacts themselves.
 - Tags that don't exist are left out and named under the box.
 
@@ -227,5 +227,5 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - **"You need "Edit contacts" to save smart lists."**: ask an admin for the Edit contacts permission.
 - **"Add a search or filter first."**: a smart list needs at least one filter.
 - **"That file is larger than 5 MB. Split it into smaller files."** or too many rows: split the CSV (up to 20,000 rows each).
-- **Find with AI or AI summary asks for an admin**: the account has no AI key yet. An admin adds one under Pages & websites › AI settings.
+- **Find with AI or AI summary asks for an admin**: the account has no AI key yet. An admin adds one under **Settings → AI** (or your agency adds one for all its client accounts).
 - **I can't see a contact a colleague sees**: your records setting may be "Only records assigned to them". Ask an admin to assign the contact to you or change your access.

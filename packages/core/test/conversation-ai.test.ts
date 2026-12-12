@@ -11,7 +11,9 @@ import {
   createSubAccount,
   getConversationAi,
   queueMessage,
+  removeAgencyAiKey,
   runConversationAi,
+  saveAgencyAiKey,
   saveAiCredential,
   saveChatWidget,
   saveConversationAi,
@@ -118,6 +120,17 @@ describe("conversation AI", () => {
     await server((tx) => sendChatMessage(tx, chatId, c.token, "Hello?"));
     expect(await run()).toMatchObject({ claimed: 0 });
     expect(prompts).toHaveLength(0);
+  });
+
+  it("uses the agency's key when the account has none of its own (Settings → AI)", async () => {
+    await as(owner, (tx) => saveAgencyAiKey(tx, agencyId, { provider: "openai", apiKey: "sk-agency-test-1234567890" }));
+    const c = await chat("Lakshmi", "lakshmi@example.com", "Are you open on Sunday?");
+    expect(await run()).toMatchObject({ claimed: 1, replied: 1 });
+    expect(prompts.at(-1)!.key).toBe("sk-agency-test-1234567890");
+    // Back to no key for the tests below; the usage stays out of their counts.
+    await as(owner, (tx) => removeAgencyAiKey(tx, agencyId, "openai"));
+    await t.admin.execute(sql`delete from public.usage_events where sub_account_id = ${subAccountId}`);
+    expect(await conv(c.id)).toMatchObject({ aiStatus: "active", aiReplies: 1 });
   });
 
   it("replies on website chat with the account's key, and the visitor sees it", async () => {

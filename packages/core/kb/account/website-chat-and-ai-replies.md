@@ -14,7 +14,7 @@ Both are set up under **Conversations → Channels**, on the **Website chat** an
 - Needs the **Conversations and broadcasts** feature on the account's plan.
 - Setting up the chat widget and AI replies is for admins (account admins and your agency's team).
 - Anyone who can send messages can reply to chats, and use **Stop AI** / **Let AI reply** in a conversation.
-- AI replies need an AI key on the account, added under **Pages → AI settings** (Claude, ChatGPT, Grok or OpenRouter) by an admin. AI usage is billed to that key, so the client pays the AI provider directly.
+- AI replies need an AI key on the account, added under **Settings → AI** (Claude, ChatGPT, Grok or OpenRouter) by an admin. AI usage is billed to that key, so the client pays the AI provider directly.
 
 ## Set up the website chat
 
@@ -64,7 +64,7 @@ While a chat thread is open, the inbox refreshes every 5 seconds. Chat replies c
 
 ## Set up AI replies
 
-First add an AI key under **Pages → AI settings**. The **AI replies** card shows which key and model it will use (the most recently saved key).
+First add an AI key under **Settings → AI**. The **AI replies** card shows which key and model it will use (the most recently saved key).
 
 1. Go to **Conversations → Channels**.
 2. On the **AI replies** card, click **Set up AI replies** (or **Edit**).
@@ -125,7 +125,7 @@ See [Conversations](/help/conversations).
 
 ## Troubleshooting
 
-**"Add your AI key first (Pages → AI settings)."** An admin needs to add an AI key before the AI (or Suggest a reply and Summarise) can work.
+**"Add your AI key first (Settings → AI)."** An admin needs to add an AI key before the AI (or Suggest a reply and Summarise) can work.
 
 **"Tell the AI about the business (instructions or business details) before turning it on."** Fill in at least one of them.
 

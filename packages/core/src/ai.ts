@@ -99,14 +99,22 @@ export async function deleteAiCredential(tx: UserTx, subAccountId: string, provi
 
 export type AiCredential = { provider: AiProvider; model: string; apiKey: string };
 
-/** The decrypted key to use (the most recently updated one unless a provider is named). */
+/**
+ * The decrypted key to use: the account's own (Settings → AI; the named provider's, else the most recently saved), else
+ * its agency's. An agency key saved without a model uses the provider's default.
+ */
 export async function getAiCredential(tx: UserTx, subAccountId: string, provider?: AiProvider): Promise<AiCredential | null> {
-  const rows = await tx.execute<{ provider: AiProvider; model: string; encrypted_key: string }>(
+  const rows = await tx.execute<{ provider: AiProvider; model: string | null; encrypted_key: string }>(
     sql`select * from app.get_ai_credential(${subAccountId}, ${provider ?? null})`,
   );
   const r = rows[0];
   if (!r) return null;
-  return { provider: r.provider, model: r.model, apiKey: decryptSecret(r.encrypted_key) };
+  return { provider: r.provider, model: modelOrDefault(r.provider, r.model), apiKey: decryptSecret(r.encrypted_key) };
+}
+
+/** A saved model, or the provider's default when none was chosen (agency keys). */
+export function modelOrDefault(provider: AiProvider, model: string | null | undefined): string {
+  return model?.trim() || AI_PROVIDERS[provider]?.defaultModel || "";
 }
 
 // ── Calling a model ─────────────────────────────────────────────────────────────────
@@ -130,8 +138,8 @@ function providerName(p: AiProvider) {
 function rethrowProviderError(provider: AiProvider, error: unknown): never {
   const status = (error as { status?: number }).status;
   const name = providerName(provider);
-  if (status === 401 || status === 403) throw new UserFacingError(`${name} rejected the API key. Check it in AI settings.`);
-  if (status === 404) throw new UserFacingError(`${name} doesn't recognise that model. Pick another in AI settings.`);
+  if (status === 401 || status === 403) throw new UserFacingError(`${name} rejected the API key. Check it in Settings → AI.`);
+  if (status === 404) throw new UserFacingError(`${name} doesn't recognise that model. Pick another in Settings → AI.`);
   if (status === 429) throw new UserFacingError(`${name} says you've hit a rate or credit limit on your key. Try again shortly or check your billing there.`);
   if (status === 400) throw new UserFacingError(`${name} couldn't handle that request: ${(error as Error).message.slice(0, 200)}`);
   if (status && status >= 500) throw new UserFacingError(`${name} is having trouble right now. Try again in a minute.`);

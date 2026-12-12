@@ -15,7 +15,7 @@ import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { newInboundKey } from "./inbound-webhook";
 import { planOf, queueLimit } from "./plans";
-import { createAiClient, decryptSecret, type AiClient, type AiCredential } from "./ai";
+import { createAiClient, decryptSecret, modelOrDefault, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
 import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
@@ -450,10 +450,10 @@ export async function runAiPrompt(run: Runner, enrollmentId: string, prompt: str
   );
   const c = row?.c;
   if (!c) return { skip: "the run is gone" };
-  if (!c.provider || !c.model || !c.encrypted_key) return { skip: "no AI key: add one under Pages → AI settings" };
+  if (!c.provider || !c.encrypted_key) return { skip: "no AI key: add one under Settings → AI" };
   const plan = planOf(c.plan);
   if (plan.ai_requests !== null && Number(c.ai_used) + 1 > plan.ai_requests) return { skip: "this month's AI request limit has been reached" };
-  const credential: AiCredential = { provider: c.provider, model: c.model, apiKey: decryptSecret(c.encrypted_key) };
+  const credential: AiCredential = { provider: c.provider, model: modelOrDefault(c.provider, c.model), apiKey: decryptSecret(c.encrypted_key) };
   const ai = deps.ai ? deps.ai(credential) : createAiClient(credential);
   let out;
   try {

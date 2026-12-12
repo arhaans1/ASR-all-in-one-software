@@ -23,7 +23,7 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
 ## Write with AI
 
 Every block email designer (broadcasts, automation emails and the template library) has a **Write with AI** box at the
-top. It uses the account's own AI key (Pages → AI settings: Claude, ChatGPT, Grok or OpenRouter, billed to the client).
+top. It uses the account's own AI key (Settings → AI: Claude, ChatGPT, Grok or OpenRouter, billed to the client).
 
 - **A new email**: describe it ("Invite past students to the March batch, 20% off till Friday") and click **Write with
   AI**. The AI writes a subject, preview text, a heading, a few short paragraphs (starting "Hi {{contact.first_name |

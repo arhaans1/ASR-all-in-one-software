@@ -32,11 +32,11 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
           </div>
         }
         title="AI settings"
-        description="Your agency's AI provider keys (client accounts use them; providers bill you directly), which model each job uses, prices, and monthly caps per client account."
+        description="Your agency's AI provider keys (client accounts use them unless they add their own; providers bill you directly), which model each job uses, prices, and monthly caps per client account."
       />
       <AiSettings
         agencyId={agencyId}
-        keys={data.keys.map((k) => ({ provider: k.provider, keyHint: k.keyHint }))}
+        keys={data.keys.map((k) => ({ provider: k.provider, keyHint: k.keyHint, model: k.model }))}
         routing={data.routing}
         prices={data.prices.map((p) => ({ provider: p.provider, model: p.model, version: p.version, overridden: p.overridden, input: Number(p.input_per_mtok), output: Number(p.output_per_mtok), cacheRead: Number(p.cache_read_per_mtok), cacheWrite: Number(p.cache_write_per_mtok), perImage: p.per_image, batch: Number(p.batch_multiplier) }))}
         accounts={data.subs.map((s) => {

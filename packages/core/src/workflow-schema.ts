@@ -756,7 +756,7 @@ const simpleSteps = [
       .default([]),
   }),
   /**
-   * Asks the client account's own AI (Pages → AI settings) a question with merge fields. The answer is {{ai.answer}}
+   * Asks the client account's own AI (Settings → AI, or its agency's key) a question with merge fields. The answer is {{ai.answer}}
    * in later steps of the run and can be saved to a contact field (saveTo "field", target = its key) or a custom value
    * (saveTo "custom_value", target = its key). Skipped (the run carries on) with no key, at the plan's AI limit or if
    * the AI fails.

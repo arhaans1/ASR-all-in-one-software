@@ -9,6 +9,7 @@ test("phone width: agency AI settings and a client account's email settings fit 
   for (const [url, ready] of [
     [`/agency/${agencyId}/ai`, "Anthropic (Claude) key"],
     [`/s/${subAccountId}/conversations/email`, /emails come from/],
+    [`/s/${subAccountId}/settings/ai`, "Claude (Anthropic) model"],
   ] as const) {
     await page.goto(url);
     await expect(typeof ready === "string" ? page.getByLabel(ready) : page.getByText(ready).first()).toBeVisible();
