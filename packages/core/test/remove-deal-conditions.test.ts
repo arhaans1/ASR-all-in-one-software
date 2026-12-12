@@ -54,7 +54,7 @@ afterAll(async () => {
 
 let n = 0;
 const contact = async () => (await as((tx) => createContact(tx, scope(), { firstName: `D${++n}`, email: `d${n}-rm@example.com` }))).id;
-const deal = (c: string, pipeline: string, stage: string, title: string) => as((tx) => createOpportunity(tx, scope(), { contactId: c, pipelineId: pipeline, stageId: stage, title }));
+const deal = (c: string, pipeline: string, stage: string, title: string) => as((tx) => createOpportunity(tx, scope(), { contactId: c, pipelineId: pipeline, stageId: stage, title }, undefined, { allowDuplicate: true }));
 const deals = async (c: string) => (await t.admin.select({ title: opportunities.title }).from(opportunities).where(eq(opportunities.contactId, c))).map((r) => r.title).sort();
 
 async function runSteps(c: string, steps: WorkflowStep[]) {

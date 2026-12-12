@@ -58,7 +58,7 @@ beforeAll(async () => {
   pipelineId = await as(owner, (tx) => createPipeline(tx, scope, { name: "Leads", stages: ["New", "Consult"] }));
   const [s1, s2] = await as(owner, (tx) => listStages(tx, subAccountId, pipelineId));
   await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: s1!.id, contactId: asha.id, title: "Implant", value: 50000 }));
-  const won = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: s2!.id, contactId: asha.id, title: "Braces", value: 30000 }));
+  const won = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: s2!.id, contactId: asha.id, title: "Braces", value: 30000 }, undefined, { allowDuplicate: true }));
   await t.admin.execute(sql`update opportunities set status = 'won' where id = ${won.id}`);
 
   const cal = await as(owner, (tx) => createCalendar(tx, scope, "Consult"));

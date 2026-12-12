@@ -53,6 +53,8 @@ const settings = {
   meeting_link: z.enum(["none", "google_meet", "zoom"]).optional(),
   product_id: z.uuid().nullable().optional().describe("Paid bookings: an active one-time product (null = free)"),
   seats_per_slot: z.number().int().min(1).max(500).optional().describe("Group bookings: people per time"),
+  host_name: z.string().max(120).nullable().optional().describe("The person shown on the booking page (\"Your host\"); null removes it"),
+  host_photo_url: z.string().max(1000).nullable().optional().describe("https link to the host's photo on the booking page (e.g. from upload_media); null removes it"),
   status: z.enum(["active", "paused"]).optional(),
   team: z
     .object({
@@ -133,6 +135,8 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       meetingLink: c.meetingLink,
       productId: c.productId,
       seatsPerSlot: c.seatsPerSlot,
+      hostName: c.hostName,
+      hostPhotoUrl: c.hostPhotoUrl,
       kind: c.kind,
       distribution: c.distribution,
       hostUserId: c.ownerUserId,
@@ -184,6 +188,8 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       meetingLink: s.meeting_link,
       productId: s.product_id,
       seatsPerSlot: s.seats_per_slot,
+      hostName: s.host_name,
+      hostPhotoUrl: s.host_photo_url,
     });
     if (Object.keys(main).length) {
       // The app always saves the whole form: start from what's stored, then the changes.

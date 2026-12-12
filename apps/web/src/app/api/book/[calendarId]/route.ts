@@ -1,4 +1,4 @@
-import { bookAppointment, bookingPrice, externalBusy, getManagedAppointment, manageToken, manageUrl, memberExternalBusy, pushAppointment, saveConversionTracking, setAppointmentOrigin, startBookingCheckout, UserFacingError } from "@asr/core";
+import { bookAppointment, bookingPrice, externalBusy, getManagedAppointment, manageToken, manageUrl, memberExternalBusy, pushAppointment, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { ZodError } from "zod";
 import { requestTracking } from "@/lib/tracker";
@@ -64,6 +64,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
       await withService(db, async (tx) => {
         await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));
         await saveConversionTracking(tx, "appointment", appointmentId, tracking).catch((e) => console.error("tracking not saved", e));
+        // On a funnel page: its next step (this site only), where /pay/return sends them once paid.
+        if (typeof body.next === "string" && body.next.startsWith(`${origin}/`)) {
+          await setAppointmentAfterUrl(tx, appointmentId, body.next).catch((e) => console.error("next step not saved", e));
+        }
       });
       // Cancelling on the provider's page comes back to where they booked (this site only).
       const referer = request.headers.get("referer");

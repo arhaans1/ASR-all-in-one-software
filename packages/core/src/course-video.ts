@@ -73,6 +73,19 @@ export function videoEmbed(raw: string | null | undefined): VideoEmbed | null {
   return { kind: "link", href: u.toString() };
 }
 
+/**
+ * One tick of a video file kept "live" (evergreen webinars): where the session clock says it should be (`want`, seconds;
+ * null for a live webinar, which just plays on) against where it is. `end` once the session is past the video's end,
+ * `seekTo` when it drifted more than `drift` seconds (a slow connection, or someone pausing from the keyboard or
+ * lock screen), and `play` when it's paused: a live session can't be paused.
+ */
+export function liveVideoStep(v: { time: number; want: number | null; duration: number; paused: boolean }, drift = 3, endGuard = 0.6): { end: boolean; seekTo: number | null; play: boolean } {
+  const known = Number.isFinite(v.duration) && v.duration > 0;
+  if (v.want !== null && known && v.want >= v.duration - endGuard) return { end: true, seekTo: null, play: false };
+  const seekTo = v.want !== null && Number.isFinite(v.want) && Math.abs(v.time - v.want) > drift ? Math.max(0, v.want) : null;
+  return { end: false, seekTo, play: v.paused };
+}
+
 /** The video id of a YouTube link (watch, youtu.be, shorts, live, embed), or null. */
 export function youtubeId(raw: string | null | undefined): string | null {
   if (!raw) return null;

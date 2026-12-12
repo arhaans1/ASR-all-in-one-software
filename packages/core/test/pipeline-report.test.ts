@@ -44,7 +44,7 @@ describe("pipeline report", () => {
     const pipelineId = await as(owner, (tx) => createPipeline(tx, scope(), { name: "IVF leads", stages: ["New", "Call booked", "Consult done"] }));
     const [s1, s2, s3] = await as(owner, (tx) => listStages(tx, subAccountId, pipelineId));
     const deal = (title: string, value: number) =>
-      as(owner, (tx) => createOpportunity(tx, { ...scope(), userId: owner }, { pipelineId, stageId: s1!.id, contactId, title, value }));
+      as(owner, (tx) => createOpportunity(tx, { ...scope(), userId: owner }, { pipelineId, stageId: s1!.id, contactId, title, value }, undefined, { allowDuplicate: true }));
     const a = await deal("A", 1000);
     const b = await deal("B", 2000);
     await deal("C", 500);

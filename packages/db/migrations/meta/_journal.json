@@ -3753,6 +3753,27 @@
       "when": 1797071015877,
       "tag": "0915_project_team_side",
       "breakpoints": true
+    },
+    {
+      "idx": 536,
+      "version": "7",
+      "when": 1797071016877,
+      "tag": "0916_calendar_host",
+      "breakpoints": true
+    },
+    {
+      "idx": 537,
+      "version": "7",
+      "when": 1797071017877,
+      "tag": "0917_calendar_host_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 538,
+      "version": "7",
+      "when": 1797071018877,
+      "tag": "0920_deal_value_from_product",
+      "breakpoints": true
     }
   ]
 }

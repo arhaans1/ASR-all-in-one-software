@@ -23,6 +23,8 @@ import {
   parseNotifications,
   rescheduleManagedAppointment,
   runAppointmentReminders,
+  appointmentAfter,
+  setAppointmentAfterUrl,
   setAppointmentOrigin,
   updateCalendar,
   updateCalendarNotifications,
@@ -254,5 +256,40 @@ describe("the visitor's manage link", () => {
     const token = manageToken(await book(far, "Firm Fiona", "fiona@example.com"));
     expect((await server((tx) => getManagedAppointment(tx, token)))!).toMatchObject({ canCancel: false, canReschedule: true });
     await expect(server((tx) => cancelManagedAppointment(tx, token))).rejects.toThrow("can't be changed online");
+  });
+});
+
+describe("the booking page's host and a paid funnel booking's next step", () => {
+  it("shows the host set on the calendar (https photos only)", async () => {
+    const cal = await as(owner, (tx) => createCalendar(tx, { agencyId, subAccountId, userId: owner }, "Host test"));
+    const c = (await as(owner, (tx) => getCalendar(tx, subAccountId, cal)))!;
+    const base = { ...c, dateHours: undefined, bookingQuestions: undefined };
+    await expect(as(owner, (tx) => updateCalendar(tx, subAccountId, cal, { ...base, hostName: "Dr. Priya", hostPhotoUrl: "http://x.test/p.jpg" }))).rejects.toThrow("https://");
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, cal, { ...base, hostName: "  Dr. Priya ", hostPhotoUrl: "https://x.test/p.jpg" }));
+    expect(await visitor((tx) => getPublicCalendar(tx, cal))).toMatchObject({ hostName: "Dr. Priya", hostPhotoUrl: "https://x.test/p.jpg" });
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, cal, { ...base, hostName: "", hostPhotoUrl: "" }));
+    expect(await visitor((tx) => getPublicCalendar(tx, cal))).toMatchObject({ hostName: null, hostPhotoUrl: null });
+  });
+
+  it("keeps the next step only on the site the visitor booked on, once", async () => {
+    const at = new Date(Date.now() + 20 * 86_400_000);
+    const [a] = await t.admin
+      .insert(appointments)
+      .values({ agencyId, subAccountId, calendarId, startsAt: at, endsAt: new Date(at.getTime() + 30 * 60_000), source: "booking page" })
+      .returning({ id: appointments.id });
+    const id = a!.id;
+    // No origin yet: nothing kept.
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://book.test/thank-you"));
+    expect(await server((tx) => appointmentAfter(tx, id))).toBeNull();
+    await server((tx) => setAppointmentOrigin(tx, id, "https://book.test"));
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://evil.test/thank-you"));
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://book.test.evil.test/x"));
+    expect(await server((tx) => appointmentAfter(tx, id))).toBeNull();
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://book.test/thank-you?a=1"));
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://book.test/other"));
+    expect(await server((tx) => appointmentAfter(tx, id))).toEqual({ url: "https://book.test/thank-you?a=1", start: at, end: new Date(at.getTime() + 30 * 60_000), name: "Consultation" });
+    // Visitors and staff can't call either.
+    await expect(visitor((tx) => appointmentAfter(tx, id))).rejects.toThrow();
+    await expect(as(owner, (tx) => setAppointmentAfterUrl(tx, id, "https://book.test/x"))).rejects.toThrow();
   });
 });

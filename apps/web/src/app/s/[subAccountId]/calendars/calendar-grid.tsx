@@ -1,7 +1,7 @@
 "use client";
 
 import type { AppointmentSearchRow } from "@asr/core";
-import { CALENDAR_VIEWS, colorAt, gridDays, minutesInZone, shiftDate, withParams, type CalendarViewParams } from "@asr/core/appointment-view";
+import { CALENDAR_VIEWS, colorAt, gridDays, gridOpenMinute, hourLabel, minutesInZone, shiftDate, withParams, type CalendarViewParams } from "@asr/core/appointment-view";
 import { ymdInZone } from "@asr/core/availability";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
@@ -11,6 +11,10 @@ import { ButtonLink, cn, Select } from "@/components/ui";
 import { AppointmentSheet } from "./appointment-sheet";
 
 const HOUR_PX = 48;
+/** Room above midnight so the "12 AM" label isn't cut off under the day headers. */
+const TOP_PAD = 10;
+/** The week / day grid is never shorter than this, even on a short screen (the page scrolls a little instead). */
+const MIN_GRID_PX = 352;
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 type Placed = { a: AppointmentSearchRow; top: number; height: number; col: number; cols: number };
@@ -61,6 +65,7 @@ export function CalendarGrid({
   const router = useRouter();
   const [selected, setSelected] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const [gridHeight, setGridHeight] = useState<number | null>(null);
   const base = `/s/${subAccountId}/calendars`;
   const { view, date, color } = params;
   const link = (over: Partial<Record<"view" | "date" | "color" | "cal" | "user", string>>) =>
@@ -92,12 +97,36 @@ export function CalendarGrid({
     return m;
   }, [rows, tz]);
 
-  // Open the day at 8:00, or earlier when something starts before then.
+  // The week / day grid fills the rest of the window and scrolls inside itself (day headers stay on top), so the page
+  // doesn't scroll as well: one scrollbar. Measured from the page's top, so it doesn't matter where the page is scrolled.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const fit = () => {
+      const box = el.getBoundingClientRect();
+      const top = box.top + window.scrollY;
+      const main = el.closest("main");
+      const below = main ? Math.max(0, main.getBoundingClientRect().bottom - box.bottom) : 0;
+      setGridHeight(Math.max(MIN_GRID_PX, Math.floor(window.innerHeight - top - below)));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    // Banners and wrapping toolbars above it change size too.
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    const main = el.closest("main");
+    if (ro && main) ro.observe(main);
+    return () => {
+      window.removeEventListener("resize", fit);
+      ro?.disconnect();
+    };
+  }, [view]);
+
+  // Open at 8:00 (or the first appointment shown, when earlier); with today shown, an hour before now.
   useEffect(() => {
     if (!scroller.current) return;
     const starts = days.flatMap((d) => (byDay.get(d) ?? []).map((x) => x.start));
-    const first = Math.min(8 * 60, ...starts);
-    scroller.current.scrollTop = Math.max(0, (first / 60 - 0.5) * HOUR_PX);
+    const first = gridOpenMinute(starts, days.includes(today) ? minutesInZone(new Date(), tz) : null);
+    scroller.current.scrollTop = Math.max(0, TOP_PAD + (first / 60 - 0.5) * HOUR_PX);
   }, [view, date]);
 
   const fmtTime = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
@@ -235,22 +264,27 @@ export function CalendarGrid({
           </div>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <div
+          ref={scroller}
+          data-testid="calendar-time-grid"
+          className="overflow-auto rounded-xl border border-line bg-surface print:max-h-none! print:overflow-visible"
+          style={{ maxHeight: gridHeight ? `${gridHeight}px` : `max(${MIN_GRID_PX}px, calc(100dvh - 16rem))` }}
+        >
           <div className={view === "week" ? "min-w-[52rem]" : ""}>
-            <div className="grid border-b border-line" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }}>
-              <div />
+            <div className="sticky top-0 z-30 grid border-b border-line bg-surface" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }}>
+              <div className="sticky left-0 bg-surface" />
               {days.map((d) => (
                 <Link key={d} href={link({ view: "day", date: d })} className={cn("border-l border-line px-2 py-1.5 text-xs hover:bg-surface-muted", d === today ? "font-bold text-brand" : "text-muted")}>
                   {ymdLabel(d, { weekday: "short", day: "numeric", month: "short" })}
                 </Link>
               ))}
             </div>
-            <div ref={scroller} className="max-h-[38rem] overflow-y-auto">
+            <div style={{ paddingTop: TOP_PAD }}>
               <div className="relative grid" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))`, height: HOUR_PX * 24 }}>
-                <div className="relative">
+                <div className="sticky left-0 z-[25] bg-surface">
                   {Array.from({ length: 24 }, (_, h) => (
-                    <div key={h} className="absolute right-1.5 -translate-y-1/2 text-[10px] text-muted tabular-nums" style={{ top: h * HOUR_PX }}>
-                      {h === 0 ? "" : `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`}
+                    <div key={h} className="absolute right-1.5 -translate-y-1/2 text-[10px] whitespace-nowrap text-muted tabular-nums" style={{ top: h * HOUR_PX }}>
+                      {hourLabel(h)}
                     </div>
                   ))}
                 </div>

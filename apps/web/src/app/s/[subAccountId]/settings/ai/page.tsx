@@ -161,59 +161,65 @@ export default async function AiConnectionPage({ params, searchParams }: { param
           title="Connected AI apps (MCP)"
           description={
             <>
-              Recommended: connect Claude, ChatGPT or Grok with sign-in under{" "}
+              Connect Claude, ChatGPT or Grok to this CRM by signing in from the app: your profile ›{" "}
               <Link href="/account/apps" className="text-brand hover:underline">
                 Connected AI apps
-              </Link>{" "}
-              to use every feature as yourself. The connection links below are the older option: this client account, pages only.
+              </Link>
+              . It works as you, in every account you can open.
             </>
-          }
-          actions={
-            <FormDialog
-              trigger="New connection"
-              title="New AI app connection"
-              description="Creates a private link. Anyone with the link can edit pages in this client account, so keep it secret."
-              action={createMcpKeyAction.bind(null, subAccountId)}
-              submitLabel="Create link"
-              keepOpenOnSuccess
-            >
-              <Field label="Name" name="name" required autoFocus placeholder="e.g. Priya's Claude" />
-            </FormDialog>
           }
         />
         <CardBody className="space-y-4 text-sm">
-          <ol className="list-decimal space-y-1.5 pl-5 text-muted">
-            <li>
-              <strong className="text-ink">Claude</strong>: Settings → Connectors → Add custom connector, paste the link.
-            </li>
-            <li>
-              <strong className="text-ink">ChatGPT</strong>: Settings → Connectors (developer mode) → Create, paste the link, no authentication.
-            </li>
-            <li>
-              <strong className="text-ink">Grok and other MCP apps</strong>: add a remote MCP server with the link. Apps that take a header can use the
-              address <code className="rounded bg-surface-muted px-1">/api/mcp</code> with <code className="rounded bg-surface-muted px-1">Authorization: Bearer &lt;key&gt;</code>.
-            </li>
-          </ol>
-          <p className="text-muted">Then ask, for example: “Build a landing page for our teeth whitening offer using our brand kit.”</p>
-          {connections.length ? (
-            <ul className="divide-y divide-line rounded-lg border border-line">
-              {connections.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                  <div>
-                    <p className="font-medium text-ink">{c.name}</p>
-                    <p className="text-xs text-muted">
-                      Created by {c.ownerName ?? "someone"} on {formatDate(c.createdAt)} · {c.lastUsedAt ? `last used ${formatDate(c.lastUsedAt)}` : "not used yet"}
-                    </p>
-                  </div>
-                  <ActionForm action={revokeMcpKeyAction.bind(null, subAccountId, c.id)} successMessage={`${c.name} revoked.`}>
-                    <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Revoke ${c.name}`}>
-                      Revoke
-                    </SubmitButton>
-                  </ActionForm>
+          <details className="group rounded-lg border border-line" data-ai="mcp-advanced" open={connections.length > 0 || undefined}>
+            <summary className="cursor-pointer select-none px-4 py-3 font-medium text-ink">Advanced: connection links (pages only, this client account)</summary>
+            <div className="space-y-4 border-t border-line px-4 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-muted">For AI apps that can&apos;t sign in. Anyone with a link can edit pages in this client account, so keep it secret.</p>
+                <FormDialog
+                  trigger="New connection"
+                  title="New AI app connection"
+                  description="Creates a private link. Anyone with the link can edit pages in this client account, so keep it secret."
+                  action={createMcpKeyAction.bind(null, subAccountId)}
+                  submitLabel="Create link"
+                  keepOpenOnSuccess
+                >
+                  <Field label="Name" name="name" required autoFocus placeholder="e.g. Priya's Claude" />
+                </FormDialog>
+              </div>
+              <ol className="list-decimal space-y-1.5 pl-5 text-muted">
+                <li>
+                  <strong className="text-ink">Claude</strong>: Settings → Connectors → Add custom connector, paste the link.
                 </li>
-              ))}
-            </ul>
-          ) : null}
+                <li>
+                  <strong className="text-ink">ChatGPT</strong>: Settings → Connectors (developer mode) → Create, paste the link, no authentication.
+                </li>
+                <li>
+                  <strong className="text-ink">Grok and other MCP apps</strong>: add a remote MCP server with the link. Apps that take a header can use the
+                  address <code className="rounded bg-surface-muted px-1">/api/mcp</code> with <code className="rounded bg-surface-muted px-1">Authorization: Bearer &lt;key&gt;</code>.
+                </li>
+              </ol>
+              <p className="text-muted">Then ask, for example: “Build a landing page for our teeth whitening offer using our brand kit.”</p>
+              {connections.length ? (
+                <ul className="divide-y divide-line rounded-lg border border-line">
+                  {connections.map((c) => (
+                    <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                      <div>
+                        <p className="font-medium text-ink">{c.name}</p>
+                        <p className="text-xs text-muted">
+                          Created by {c.ownerName ?? "someone"} on {formatDate(c.createdAt)} · {c.lastUsedAt ? `last used ${formatDate(c.lastUsedAt)}` : "not used yet"}
+                        </p>
+                      </div>
+                      <ActionForm action={revokeMcpKeyAction.bind(null, subAccountId, c.id)} successMessage={`${c.name} revoked.`}>
+                        <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Revoke ${c.name}`}>
+                          Revoke
+                        </SubmitButton>
+                      </ActionForm>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </details>
         </CardBody>
       </Card>
     </>

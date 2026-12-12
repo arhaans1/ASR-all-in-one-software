@@ -209,7 +209,7 @@ describe("Set deal status", () => {
     const dev = await contact("Dev", []);
     const old = await as(owner, (tx) => createOpportunity(tx, scope(), { contactId: dev, pipelineId: sales.id, stageId: salesNew!.id, title: "Old" }));
     await new Promise((r) => setTimeout(r, 5));
-    const latest = await as(owner, (tx) => createOpportunity(tx, scope(), { contactId: dev, pipelineId: sales.id, stageId: salesNew!.id, title: "Latest" }));
+    const latest = await as(owner, (tx) => createOpportunity(tx, scope(), { contactId: dev, pipelineId: sales.id, stageId: salesNew!.id, title: "Latest" }, undefined, { allowDuplicate: true }));
     const ticket = await as(owner, (tx) => createOpportunity(tx, scope(), { contactId: dev, pipelineId: support.id, stageId: supportOpen!.id, title: "Ticket" }));
     await as(owner, (tx) => tx.update(contacts).set({ tags: [tag] }).where(eq(contacts.id, dev)));
     await runDueWorkflows(run);

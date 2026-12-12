@@ -80,6 +80,7 @@ export * from "./agency-billing";
 export * from "./calendar-sync";
 export * from "./google-composio";
 export * from "./calendar-payments";
+export * from "./booked-time";
 export * from "./calendar-notifications";
 export * from "./calendar-reminders";
 export * from "./platform-email";

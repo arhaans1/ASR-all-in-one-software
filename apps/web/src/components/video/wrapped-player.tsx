@@ -1,7 +1,7 @@
 "use client";
 
-import { videoEmbed, youtubeId } from "@asr/core/course-video";
-import { Maximize, Minimize, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { liveVideoStep, videoEmbed, youtubeId } from "@asr/core/course-video";
+import { AlertTriangle, Maximize, Minimize, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
 
@@ -17,7 +17,8 @@ import { cn } from "@/components/ui/cn";
  * starting at `startAt`; no seek bar, no speed, jumps ahead are undone, and it pauses when the tab is hidden or the
  * window loses focus.
  * Other links: video files and public Google Drive videos play in the browser's own player (a Drive file that won't
- * stream switches to Drive's player); Vimeo, Loom and Bunny use their own players.
+ * stream switches to Drive's player, except in "live" mode: see LiveFilePlayer); Vimeo, Loom and Bunny use their own
+ * players.
  */
 export type PlayerMode = "free" | "live" | "locked";
 
@@ -110,7 +111,12 @@ export function WrappedPlayer({
   className?: string;
 }) {
   const id = youtubeId(url);
-  if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} startAt={startAt} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
+  if (!id && mode === "live") {
+    const embed = videoEmbed(url);
+    if (embed?.kind === "video")
+      return <LiveFilePlayer src={embed.src} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
+  }
+  if (!id) return <FallbackPlayer url={url} mode={mode} title={title} startAt={startAt} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
   return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} startAt={startAt} onProgress={onProgress} onEnded={onEnded} onStart={onStart} onPlayingChange={onPlayingChange} isStream={isStream} className={className} />;
 }
 
@@ -445,11 +451,10 @@ async function toggleFull(el: HTMLElement | null) {
   else await el.requestFullscreen?.().catch(() => {});
 }
 
-/** Non-YouTube links: the provider's own player (or a plain video file). */
+/** Non-YouTube links: the provider's own player (or a plain video file; "live" files use LiveFilePlayer). */
 function FallbackPlayer({
   url,
   mode,
-  liveOffset,
   title,
   startAt,
   onStart,
@@ -460,7 +465,6 @@ function FallbackPlayer({
 }: {
   url: string;
   mode: PlayerMode;
-  liveOffset?: () => number;
   title?: string;
   startAt?: number;
   onStart?: () => void;
@@ -482,20 +486,6 @@ function FallbackPlayer({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    if (mode !== "live" || !liveOffset || !video.current) return;
-    const v = video.current;
-    const sync = () => {
-      const want = liveOffset();
-      if (Math.abs(v.currentTime - want) > LIVE_DRIFT) v.currentTime = want;
-    };
-    v.addEventListener("play", sync);
-    const t = setInterval(sync, 2000);
-    return () => {
-      v.removeEventListener("play", sync);
-      clearInterval(t);
-    };
-  }, [mode, liveOffset]);
   if (!embed) return <div className={cn("flex aspect-video items-center justify-center bg-black text-sm text-white/60", className)}>Video not available</div>;
   if (embed.kind === "video" && failed && embed.fallback)
     return <iframe src={embed.fallback} title={title ?? "Video"} className={cn("aspect-video w-full bg-black", className)} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />;
@@ -530,7 +520,7 @@ function FallbackPlayer({
           const d = e.currentTarget.duration;
           onProgress(e.currentTarget.currentTime, Number.isFinite(d) && d > 0 ? d : undefined);
         }}
-        controls={mode !== "live"}
+        controls
         controlsList="nodownload"
         playsInline
         className={cn("aspect-video w-full bg-black", className)}
@@ -542,5 +532,210 @@ function FallbackPlayer({
     <a href={embed.href} target="_blank" rel="noreferrer" className={cn("flex aspect-video items-center justify-center bg-black text-sm text-white underline", className)}>
       Open the video
     </a>
+  );
+}
+
+/**
+ * "live" mode with a video file or a public Google Drive video (evergreen webinars that should feel live): the browser
+ * plays the file with only our controls (join, mute, full screen), kept at `liveOffset()` seconds like the YouTube
+ * player; no pausing, seeking or speed. Drive's own player can't be kept at the session's time or stopped from seeking
+ * (it starts at 0:00 with a full seek bar), so a file that won't play shows a message and "Try again" (back at the
+ * session's time) instead of switching to it.
+ */
+function LiveFilePlayer({
+  src,
+  liveOffset,
+  title,
+  poster,
+  startLabel,
+  onStart,
+  onProgress,
+  onEnded,
+  onPlayingChange,
+  className,
+}: {
+  src: string;
+  liveOffset?: () => number;
+  title?: string;
+  poster?: string | null;
+  startLabel?: string;
+  onStart?: () => void;
+  onProgress?: (s: number, duration?: number) => void;
+  onEnded?: () => void;
+  onPlayingChange?: (playing: boolean) => void;
+  className?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [full, setFull] = useState(false);
+  const [time, setTime] = useState(0);
+  const lastProgress = useRef(0);
+  const cbs = useRef({ onEnded, onPlayingChange });
+  cbs.current = { onEnded, onPlayingChange };
+
+  const finish = useCallback(() => {
+    video.current?.pause();
+    setEnded(true);
+    setPlaying(false);
+    cbs.current.onPlayingChange?.(false);
+    cbs.current.onEnded?.();
+  }, []);
+
+  /** Puts the video where the session is; false when the session is already past its end. */
+  const toLive = useCallback(() => {
+    const v = video.current;
+    if (!v || !liveOffset) return true;
+    const step = liveVideoStep({ time: v.currentTime, want: liveOffset(), duration: v.duration, paused: false }, 0.5, END_GUARD);
+    if (step.end) return false;
+    if (step.seekTo !== null) v.currentTime = step.seekTo;
+    return true;
+  }, [liveOffset]);
+
+  // Keep it at the session's time, and playing (a live session can't be paused).
+  useEffect(() => {
+    if (!started || ended || failed) return;
+    const tick = setInterval(() => {
+      const v = video.current;
+      if (!v) return;
+      setTime(v.currentTime);
+      const step = liveVideoStep({ time: v.currentTime, want: liveOffset ? liveOffset() : null, duration: v.duration, paused: v.paused }, LIVE_DRIFT, END_GUARD);
+      if (step.end) return finish();
+      if (step.seekTo !== null) v.currentTime = step.seekTo;
+      if (step.play && !v.ended) void v.play().catch(() => undefined);
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [started, ended, failed, liveOffset, finish]);
+
+  useEffect(() => {
+    const onFs = () => setFull(document.fullscreenElement === box.current);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  // Join, or try again after the file failed to load: both are a click, so the browser lets it play with sound.
+  const start = () => {
+    const v = video.current;
+    if (!v) return;
+    if (failed) {
+      setFailed(false);
+      v.load();
+    }
+    if (!toLive()) return finish();
+    v.muted = muted;
+    v.play().catch((e: unknown) => {
+      // The browser wants another click (autoplay rules): show the join button again.
+      if (e instanceof DOMException && e.name === "NotAllowedError") setStarted(false);
+    });
+    if (!started) onStart?.();
+    setStarted(true);
+  };
+
+  const showStart = !started && !ended && !failed;
+  return (
+    <div
+      ref={box}
+      className={cn("group relative aspect-video w-full overflow-hidden bg-black select-none", full && "aspect-auto h-full", className)}
+      onContextMenu={(e) => e.preventDefault()}
+      onDoubleClick={() => started && void toggleFull(box.current)}
+    >
+      <video
+        ref={video}
+        src={src}
+        title={title}
+        preload="metadata"
+        playsInline
+        disablePictureInPicture
+        controlsList="nodownload noplaybackrate"
+        className="pointer-events-none absolute inset-0 size-full"
+        onLoadedMetadata={() => {
+          if (started && !toLive()) finish();
+        }}
+        onPlay={() => {
+          setPlaying(true);
+          onPlayingChange?.(true);
+        }}
+        onPause={() => {
+          setPlaying(false);
+          onPlayingChange?.(false);
+        }}
+        onRateChange={(e) => {
+          if (e.currentTarget.playbackRate !== 1) e.currentTarget.playbackRate = 1;
+        }}
+        onTimeUpdate={(e) => {
+          if (!onProgress || Date.now() - lastProgress.current < 5000) return;
+          lastProgress.current = Date.now();
+          const d = e.currentTarget.duration;
+          onProgress(e.currentTarget.currentTime, Number.isFinite(d) && d > 0 ? d : undefined);
+        }}
+        onEnded={() => {
+          if (!ended) finish();
+        }}
+        onError={() => {
+          setFailed(true);
+          setPlaying(false);
+          onPlayingChange?.(false);
+        }}
+      />
+
+      {showStart ? (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-cover bg-center" style={poster ? { backgroundImage: `url(${JSON.stringify(poster)})` } : undefined}>
+          <div className="absolute inset-0 bg-black/45" />
+          <button type="button" onClick={start} className="relative flex flex-col items-center gap-3 text-white" aria-label={startLabel ?? "Play"}>
+            <span className="flex size-16 items-center justify-center rounded-full bg-white/95 text-black shadow-lg transition group-hover:scale-105 sm:size-20">
+              <Play className="ml-1 size-7 fill-current sm:size-8" />
+            </span>
+            {startLabel || title ? <span className="max-w-md px-4 text-center text-sm font-medium drop-shadow">{startLabel ?? title}</span> : null}
+          </button>
+        </div>
+      ) : null}
+
+      {failed && !ended ? (
+        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-white">
+          <AlertTriangle className="size-7 text-amber-300" aria-hidden />
+          <p className="font-semibold">The video can&apos;t play right now</p>
+          <p className="max-w-sm text-sm text-white/70">Check your connection and try again. You&apos;ll rejoin where the session is now.</p>
+          <button type="button" onClick={start} className="mt-1 inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-medium hover:bg-white/25">
+            <RotateCcw className="size-4" /> Try again
+          </button>
+        </div>
+      ) : null}
+
+      {ended ? (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70">
+          <p className="text-lg font-semibold text-white">This session has ended</p>
+        </div>
+      ) : null}
+
+      {started && !ended && !failed ? (
+        <div className="absolute inset-x-0 bottom-0 z-30 flex items-center gap-3 bg-gradient-to-t from-black/80 to-transparent px-3 pt-8 pb-2 text-sm text-white">
+          <span className="inline-flex items-center gap-1.5 rounded bg-red-600 px-2 py-0.5 text-xs font-bold tracking-wide">
+            <span className="size-1.5 animate-pulse rounded-full bg-white" /> LIVE
+          </span>
+          <button
+            type="button"
+            aria-label={muted ? "Unmute" : "Mute"}
+            className="rounded p-1 hover:bg-white/15"
+            onClick={() => {
+              const next = !muted;
+              if (video.current) video.current.muted = next;
+              setMuted(next);
+            }}
+          >
+            {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+          </button>
+          <span className="tabular-nums text-white/85">{fmt(time)}</span>
+          {!playing ? <span className="text-xs text-white/70">Loading…</span> : null}
+          <span className="flex-1" />
+          <button type="button" aria-label={full ? "Exit full screen" : "Full screen"} onClick={() => void toggleFull(box.current)} className="rounded p-1 hover:bg-white/15">
+            {full ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }

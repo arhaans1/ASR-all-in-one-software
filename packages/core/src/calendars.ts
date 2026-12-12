@@ -112,6 +112,12 @@ export const calendarInput = z.object({
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   blockedTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet", "zoom"], "Choose a meeting link option")),
+  /** The person on the public booking page: name and https photo (empty = none). Left out = unchanged. */
+  hostName: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().max(120, "Keep the host's name under 120 characters").nullable()).optional(),
+  hostPhotoUrl: z
+    .preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().max(1000).nullable())
+    .refine((v) => v == null || /^https:\/\/\S+$/.test(v), "The host's photo must be a full https:// link")
+    .optional(),
   /** Paid bookings: a one-time product (empty = free). Left out = unchanged. */
   productId: z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable()).optional(),
   /** Group bookings: people who can book the same time (1 = one booking per time). Left out = unchanged. */
@@ -366,6 +372,9 @@ export type PublicCalendar = AvailabilitySettings & {
   status: string;
   businessName: string;
   branding: { primaryColor?: string; logoUrl?: string };
+  /** The person shown on the booking page (null = none set). */
+  hostName: string | null;
+  hostPhotoUrl: string | null;
 };
 
 /** For visitors (withAnon). */
@@ -396,6 +405,8 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     status: r.status as string,
     businessName: r.business_name as string,
     branding: (r.branding as PublicCalendar["branding"]) ?? {},
+    hostName: (r.host_name as string | null) ?? null,
+    hostPhotoUrl: (r.host_photo_url as string | null) ?? null,
     kind: r.kind === "round_robin" || r.kind === "collective" ? r.kind : "single",
     members: Array.isArray(r.members) ? (r.members as { id: string; weeklyHours: WeeklyHours | null }[]).map((m) => ({ id: m.id, weeklyHours: m.weeklyHours ?? {} })) : [],
   };

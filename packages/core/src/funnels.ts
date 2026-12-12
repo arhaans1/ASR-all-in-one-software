@@ -44,7 +44,7 @@ const ADMIN_ONLY = "Only admins can create and change funnels (they create autom
 
 export async function listFunnels(tx: UserTx, subAccountId: string) {
   return tx
-    .select({ id: funnels.id, name: funnels.name, type: funnels.type, status: funnels.status, settings: funnels.settings, createdAt: funnels.createdAt, publishedAt: funnels.publishedAt })
+    .select({ id: funnels.id, name: funnels.name, type: funnels.type, status: funnels.status, settings: funnels.settings, assets: funnels.assets, createdAt: funnels.createdAt, publishedAt: funnels.publishedAt })
     .from(funnels)
     .where(eq(funnels.subAccountId, subAccountId))
     .orderBy(desc(funnels.createdAt));
@@ -583,6 +583,89 @@ export async function funnelGatewayWarning(tx: UserTx, subAccountId: string, pro
   const name = PAYMENT_PROVIDERS[g.provider] ?? g.provider;
   if (g.connected.length) return `The checkout uses ${name}, which isn't connected. Pick a connected gateway in the funnel settings, or connect ${name} (Payments → Connect), before going live.`;
   return `Connect a payment gateway (${Object.values(PAYMENT_PROVIDERS).join(", ")}: Payments → Connect) before going live. Until then the checkout says the product isn't available.`;
+}
+
+/** Most problems listed for one live funnel on the funnels list (the rest are counted). */
+const HEALTH_MAX = 3;
+
+/**
+ * What's wrong with each live funnel, for the funnels list's "Live, needs attention" badge (funnel id → problems, only
+ * funnels with any): a step page that isn't published (or was deleted), placeholder copy on a live page (what
+ * "Publish anyway" let through), and a checkout whose product is archived or sells through a payment gateway the
+ * account hasn't connected. Three queries for the whole list, whatever its length: the live funnels' steps with their
+ * pages' live texts that hold a "[" (picked out in the database, not whole pages), their checkout products, and the
+ * connected gateways. `gateways: false` skips the gateway check
+ * (only admins can see which gateways are connected; others would always be told there's none).
+ */
+export async function funnelListHealth(
+  tx: UserTx,
+  subAccountId: string,
+  list: { id: string; status: string; settings?: unknown; assets?: FunnelAssets | null }[],
+  opts: { gateways?: boolean } = {},
+): Promise<Record<string, string[]>> {
+  const live = list.filter((f) => f.status === "published");
+  if (!live.length) return {};
+  const steps = await tx
+    .select({
+      funnelId: funnelSteps.funnelId,
+      name: funnelSteps.name,
+      kind: funnelSteps.kind,
+      pageId: funnelSteps.pageId,
+      refId: funnelSteps.refId,
+      page: pages.id,
+      publishedAt: pages.publishedAt,
+      isLive: sql<boolean>`${pages.publishedContent} is not null`,
+      // Only the live copy's texts that have a "[" (where placeholders can be), not whole pages.
+      bracketed: sql<string[] | null>`jsonb_path_query_array(${pages.publishedContent}, '$.** ? (@.type() == "string" && @ like_regex "[[]")')`,
+    })
+    .from(funnelSteps)
+    .leftJoin(pages, eq(pages.id, funnelSteps.pageId))
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), inArray(funnelSteps.funnelId, live.map((f) => f.id))))
+    .orderBy(asc(funnelSteps.position));
+
+  // The product each funnel's checkout sells: its first checkout step's, else the offer product in its settings,
+  // else the one the funnel made (Paid VSL), as the checkout and the funnel stats pick it.
+  const productOf = new Map<string, string>();
+  for (const f of live) {
+    const offer = (f.settings as { offerProductId?: unknown } | undefined)?.offerProductId;
+    const step = steps.find((s) => s.funnelId === f.id && s.kind === "checkout" && s.refId);
+    const pick = step?.refId || (typeof offer === "string" ? offer : "") || f.assets?.productId || "";
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pick)) productOf.set(f.id, pick);
+  }
+  const productIds = [...new Set(productOf.values())];
+  const productRows = productIds.length
+    ? await tx
+        .select({ id: products.id, name: products.name, provider: products.provider, status: products.status })
+        .from(products)
+        .where(and(eq(products.subAccountId, subAccountId), inArray(products.id, productIds)))
+    : [];
+  const connected = opts.gateways && productRows.length ? new Set((await listPaymentAccounts(tx, subAccountId)).map((a) => a.provider)) : null;
+
+  const out: Record<string, string[]> = {};
+  for (const f of live) {
+    const problems: string[] = [];
+    for (const s of steps) {
+      if (s.funnelId !== f.id) continue;
+      // A page step whose page was deleted (the step keeps no page).
+      if (s.kind === "page" && !s.pageId) problems.push(`Step “${s.name}” has no page`);
+      if (!s.page) continue;
+      if (!s.publishedAt || !s.isLive) problems.push(`Page “${s.name}” isn't published`);
+      else {
+        const marks = findPlaceholders(s.bracketed ?? []);
+        if (marks.length) problems.push(`Page “${s.name}” still shows placeholder text (${listPlaceholders(marks, 2)})`);
+      }
+    }
+    const product = productRows.find((p) => p.id === productOf.get(f.id));
+    if (product) {
+      if (product.status !== "active") problems.push(`The checkout's product “${product.name}” is archived, so it can't be bought`);
+      else if (connected && !connected.has(product.provider)) {
+        const name = PAYMENT_PROVIDERS[product.provider as ProviderKey] ?? product.provider;
+        problems.push(connected.size ? `The checkout uses ${name}, which isn't connected` : "No payment gateway is connected, so the checkout can't take payments");
+      }
+    }
+    if (problems.length) out[f.id] = problems.length > HEALTH_MAX ? [...problems.slice(0, HEALTH_MAX), `and ${problems.length - HEALTH_MAX} more`] : problems;
+  }
+  return out;
 }
 
 /**
