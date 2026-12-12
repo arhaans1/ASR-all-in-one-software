@@ -12,7 +12,10 @@ The Calendars page has three tabs: **Calendar view** (the default once a calenda
   and previous / next. Each calendar has its own colour; "Colour by user" colours by the assigned person instead
   (grey for nobody). Click calendar chips to show only those calendars; the person menu shows one person's (or
   unassigned) bookings. A month day shows three bookings and "+N more", which opens that day. Overlapping bookings sit
-  side by side; cancelled ones are struck through, no-shows faded. Up to 2,000 appointments per view.
+  side by side; cancelled ones are struck through, no-shows faded. Up to 2,000 appointments per view. The week and
+  day grids cover 12 AM to midnight, fill the rest of the window and scroll inside themselves with sticky day headers
+  (so the page has one scrollbar); they open at 8:00, the first earlier appointment, or an hour before now when today
+  is shown (`gridOpenMinute` in `packages/core/src/appointment-view.ts`).
 - **Appointment list.** Date and time, contact (opens the contact), calendar, assigned person, meeting link, status
   and created date. Filters: upcoming (soonest first), past, custom dates or all; calendar; assigned person; status;
   search by contact name, email or phone (4+ digits match the number however it's written). Sort by clicking a column

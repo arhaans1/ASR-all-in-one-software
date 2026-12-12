@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AppointmentSearchRow } from "@asr/core";
-import { parseCalendarViewParams, parseListParams } from "@asr/core/appointment-view";
+import { gridOpenMinute, hourLabel, parseCalendarViewParams, parseListParams } from "@asr/core/appointment-view";
 
 // The Calendars page's Calendar view and Appointment list, rendered as the server sends them (no database).
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, replace: () => undefined, refresh: () => undefined }), useSearchParams: () => new URLSearchParams("view=week") }));
@@ -67,6 +67,31 @@ describe("calendar view", () => {
     expect(html).toContain(`/s/s1/calendars?tab=calendar&amp;view=week&amp;date=2026-12-01&amp;color=calendar&amp;user=${users[0]!.userId}`);
     expect(html).toContain("line-through");
     expect(html).toContain("Times are in Asia/Kolkata.");
+    // The time column starts at midnight: 12 AM to 11 PM, one label an hour, in a grid that scrolls inside itself
+    // (the day headers stick to its top) rather than inside the page's scroll.
+    const labels = [...html.matchAll(/tabular-nums" style="top:(\d+)(?:px)?">([^<]+)</g)].map((m) => [Number(m[1]), m[2]]);
+    expect(labels).toHaveLength(24);
+    expect(labels[0]).toEqual([0, "12 AM"]);
+    expect(labels[1]).toEqual([48, "1 AM"]);
+    expect(labels[12]).toEqual([576, "12 PM"]);
+    expect(labels[23]).toEqual([1104, "11 PM"]);
+    expect(html).toContain('data-testid="calendar-time-grid"');
+    expect(html).toContain("sticky top-0");
+    expect(html).not.toContain("max-h-[38rem]");
+  });
+
+  it("hour labels and where the grid opens", () => {
+    expect([0, 1, 11, 12, 13, 23].map(hourLabel)).toEqual(["12 AM", "1 AM", "11 AM", "12 PM", "1 PM", "11 PM"]);
+    // 8:00 by default, earlier when something starts before then.
+    expect(gridOpenMinute([], null)).toBe(480);
+    expect(gridOpenMinute([600, 900], null)).toBe(480);
+    expect(gridOpenMinute([390, 900], null)).toBe(390);
+    expect(gridOpenMinute([0], null)).toBe(0);
+    // Today shown: an hour before now, but not before 8:00 (or the first booking) early in the morning.
+    expect(gridOpenMinute([600], 15 * 60)).toBe(14 * 60);
+    expect(gridOpenMinute([600], 2 * 60)).toBe(480);
+    expect(gridOpenMinute([300], 5 * 60 + 30)).toBe(300);
+    expect(gridOpenMinute([], 23 * 60 + 50)).toBe(23 * 60 - 10);
   });
 
   it("month view shows at most three a day with a link to the rest; day view; colour by user", () => {

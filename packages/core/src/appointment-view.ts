@@ -126,6 +126,22 @@ export function minutesInZone(d: Date, tz: string): number {
   return get("hour") * 60 + get("minute");
 }
 
+/** The time column's label for an hour of the day (0 = "12 AM", 12 = "12 PM", 23 = "11 PM"). */
+export function hourLabel(h: number): string {
+  return `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * Where the week / day grid opens (minutes since midnight, the row shown just under the day headers): 8:00, or the
+ * first appointment shown when it starts earlier; when today is shown, an hour before now instead (if that's later),
+ * so the red line and what's next are in view.
+ */
+export function gridOpenMinute(starts: number[], nowMinute: number | null): number {
+  const base = Math.min(8 * 60, ...starts);
+  const target = nowMinute === null ? base : Math.max(base, nowMinute - 60);
+  return Math.max(0, Math.min(target, 23 * 60));
+}
+
 /** Colours for calendars or people, readable on white and dark backgrounds. */
 export const APPOINTMENT_COLORS = ["#4f46e5", "#0891b2", "#059669", "#d97706", "#db2777", "#7c3aed", "#2563eb", "#dc2626", "#65a30d", "#0d9488", "#c026d3", "#ea580c"];
 export const colorAt = (index: number) => (index < 0 ? "#64748b" : APPOINTMENT_COLORS[index % APPOINTMENT_COLORS.length]!);
