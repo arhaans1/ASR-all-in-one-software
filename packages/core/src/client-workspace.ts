@@ -59,14 +59,13 @@ export function onboardingChecklist(steps: readonly OnboardingStep[], intakeDone
 }
 
 /**
- * Whether someone sees the client side of Onboarding and the Project overview (and so the lock): the client's own
- * people in a client account, whatever their role there, including the account's owner and admins. The agency's team
- * (agency-wide members) and platform staff on a support grant see the team side. A client-account member given the
- * Projects module one by one (a freelancer the agency added to this account only) counts as team too.
+ * Whether someone sees the client side of Onboarding and the Project overview (and so the lock): everyone who signs in
+ * at the client-account level is the client, whatever their role or modules there (owners and admins included). Only
+ * the agency's own team (agency-wide members) and platform staff see the team side. The agency's own (internal)
+ * account has no client.
  */
-export function seesClientSide(a: { level: string; modules: readonly string[]; agencyMember: boolean; subAccount: { kind: string } }): boolean {
-  if (a.agencyMember || a.level === "platform_admin" || a.subAccount.kind !== "client") return false;
-  return a.level === "admin" || !a.modules.includes("projects");
+export function seesClientSide(a: { level: string; agencyMember: boolean; subAccount: { kind: string } }): boolean {
+  return !a.agencyMember && a.level !== "platform_admin" && a.subAccount.kind === "client";
 }
 
 /**
