@@ -22,9 +22,16 @@ import {
   requireSubAccount,
   startLoading,
 } from "@/lib/session";
-import { appMetadata, appViewport } from "@/lib/pwa";
+import { agencyAppBrand } from "@asr/core";
+import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
+import { RememberAppBrand } from "@/components/remember-app-brand";
 
-export const metadata = appMetadata;
+/** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
+export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId } = await params;
+  const ctx = await requireSubAccount(subAccountId).catch(() => null);
+  return ctx ? appMetadataFor(agencyAppBrand(ctx.agency)) : {};
+}
 export const viewport = appViewport;
 
 const LEVEL_LABEL = {
@@ -266,6 +273,7 @@ export default async function SubAccountLayout({
       branding={ctx.agency.branding}
       support={(await supportLoad()) ? { agencyId: ctx.agency.id, subAccountId, helpBase: `${base}/help` } : null}
     >
+      {ctx.level !== "platform_admin" ? <RememberAppBrand value={appBrandQuery(agencyAppBrand(ctx.agency))} /> : null}
       {agencyLockedOut ? (
         <AgencyPausedPage agencyId={ctx.agency.id} agencyName={ctx.agency.name} pausedAt={ctx.agencyBilling.pausedAt} payUrl={agencyPause?.payUrl ?? null} who={agencyWho} />
       ) : lockedOut ? (
