@@ -20,7 +20,7 @@ test("booking page: host photo and name, searchable time zone, neutral .ics", as
   await expect(page.getByText("The host's photo must be a full https:// link")).toBeVisible();
   await page.getByLabel("Host photo link").fill("https://example.com/priya.jpg");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Saved" }).first()).toBeVisible();
 
   const visitor = await browser.newPage();
   await openBooking(visitor, calendarId);
