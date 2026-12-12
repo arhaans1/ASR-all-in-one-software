@@ -3,7 +3,7 @@ import { mediaAssets, mediaFolders, type UserTx } from "@asr/db";
 import { docs, sheets } from "@asr/db/schema";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { mediaPublicUrl } from "./ai-gen/images";
+import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import { UserFacingError } from "./errors";
 import { childFolders, folderTrail, isLibraryDocMime, LIBRARY_DOC_MAX_BYTES, LIBRARY_DOC_MIMES, type LibraryDocMime, type LibraryFile, type LibraryFolder } from "./library-client";
 
@@ -58,8 +58,9 @@ export function toLibraryFile(r: typeof mediaAssets.$inferSelect): LibraryFile {
     category: r.folder,
     folderId: r.folderId,
     bucket: r.bucket === "library" ? "library" : "media",
+    storage: r.storage === "r2" ? "r2" : "supabase",
     path: r.path,
-    url: r.bucket === "library" ? null : mediaPublicUrl(r.path),
+    url: r.bucket === "library" ? null : mediaFileUrl(r),
     mime: r.mime,
     sizeBytes: r.sizeBytes,
     width: r.width,
@@ -290,10 +291,10 @@ const OFFICE_MAIN_PART: Partial<Record<LibraryDocMime, string>> = {
  * Checks a document's bytes match its type: PDF "%PDF-", PPT the OLE header, DOCX / PPTX / XLSX a ZIP with
  * [Content_Types].xml and the right main part and no macros (vbaProject.bin). Returns an error message or null.
  */
-export function checkLibraryDocument(bytes: Uint8Array, mime: string): string | null {
+export function checkLibraryDocument(bytes: Uint8Array, mime: string, maxBytes = LIBRARY_DOC_MAX_BYTES): string | null {
   if (!isLibraryDocMime(mime)) return "Use a PDF, Word (DOCX), PowerPoint (PPTX or PPT) or Excel (XLSX) file.";
   if (bytes.length === 0) return "That file is empty.";
-  if (bytes.length > LIBRARY_DOC_MAX_BYTES) return "Documents can be up to 50 MB.";
+  if (bytes.length > maxBytes) return `Documents can be up to ${Math.round(maxBytes / (1024 * 1024))} MB.`;
   const head = (n: number) => Array.from(bytes.subarray(0, n));
   if (mime === "application/pdf") return new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-" ? null : "That file isn't a readable PDF.";
   if (mime === "application/vnd.ms-powerpoint") {
@@ -325,20 +326,23 @@ export const libraryDocInput = z.object({
   path: z.string().min(40).max(300),
   name: z.string().trim().min(1).max(200),
   mime: z.string().refine(isLibraryDocMime, "Use a PDF, Word, PowerPoint or Excel file."),
-  sizeBytes: z.number().int().min(1).max(LIBRARY_DOC_MAX_BYTES),
+  sizeBytes: z.number().int().min(1).max(UPLOAD_LIMITS.r2.document),
   folderId: z.string().uuid().nullable(),
   tags: z.array(z.string()).max(20).default([]),
+  /** Where the file was stored (docs/R2.md). */
+  storage: z.enum(["supabase", "r2"]).default("supabase"),
 });
 
 /** Records a document uploaded to the private bucket (after its bytes were checked). */
 export async function registerLibraryDocument(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof libraryDocInput>): Promise<string> {
   const d = libraryDocInput.parse(input);
   if (!d.path.startsWith(`${scope.subAccountId}/docs/`) || d.path.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
+  if (d.sizeBytes > UPLOAD_LIMITS[d.storage as FileStorage].document) throw new UserFacingError(`Documents can be up to ${limitLabel(UPLOAD_LIMITS[d.storage as FileStorage].document)}.`);
   const category = await folderCategory(tx, d.folderId);
   const [row] = await guarded(() =>
     tx
       .insert(mediaAssets)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder: category as "other", folderId: d.folderId, name: d.name, bucket: LIBRARY_BUCKET, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, tags: d.tags, createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder: category as "other", folderId: d.folderId, name: d.name, bucket: LIBRARY_BUCKET, storage: d.storage, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, tags: d.tags, createdBy: scope.userId })
       .returning({ id: mediaAssets.id }),
   );
   return row!.id;

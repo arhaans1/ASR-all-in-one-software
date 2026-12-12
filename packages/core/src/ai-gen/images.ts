@@ -452,7 +452,7 @@ export function parseBatchOutput(jsonl: string): Map<string, string | null> {
 }
 
 // ── The image job (one image per step; progress saved after each) ───────────────────────
-export type FunnelAsset = { id: string; role: string | null; path: string; folder: string; name: string; width: number | null; height: number | null };
+export type FunnelAsset = { id: string; role: string | null; path: string; storage?: string; folder: string; name: string; width: number | null; height: number | null };
 export type ImageRunner = {
   jobId: string;
   kind: ImageKind;

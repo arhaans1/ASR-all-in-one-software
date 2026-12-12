@@ -59,7 +59,7 @@ import {
 import { Button, EmptyState, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
-import { uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
+import { putFile, uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
 import { thumbUrl } from "@/lib/thumb";
 import { NativeItem, NewFileMenu, type NativeAccess } from "./library-natives";
 
@@ -335,18 +335,18 @@ export function LibraryBrowser({
       router.refresh();
     });
 
-  const uploadOne = async (file: File): Promise<string | null> => {
+  const uploadOne = async (file: File, label: string): Promise<string | null> => {
+    const onProgress = (percent: number) => setProgress(`${label} ${percent}%`);
     if (IMAGE_TYPES.includes(file.type) || VIDEO_TYPES.includes(file.type)) {
-      const res = await uploadToLibrary(subAccountId, file, "", currentId);
+      const res = await uploadToLibrary(subAccountId, file, "", currentId, onProgress);
       return res.ok ? null : res.error;
     }
     const mime = libraryDocMime(file.name, file.type);
     if (!mime) return "Use an image, an MP4 / MOV video, or a PDF, Word (DOCX), PowerPoint (PPTX, PPT) or Excel (XLSX) file.";
     const s = await startDocUploadAction(subAccountId, { name: file.name, mime, size: file.size });
     if (failed(s)) return s.error;
-    const put = await fetch(s.data.signedUrl, { method: "PUT", headers: { "content-type": s.data.mime, "x-upsert": "false" }, body: file }).catch(() => null);
-    if (!put?.ok) return "The file didn't upload. Check your connection and try again.";
-    const done = await finishDocUploadAction(subAccountId, { path: s.data.path, name: file.name, mime: s.data.mime, folderId: currentId });
+    if (!(await putFile(s.data, file, onProgress))) return "The file didn't upload. Check your connection and try again.";
+    const done = await finishDocUploadAction(subAccountId, { path: s.data.path, name: file.name, mime: s.data.mime, folderId: currentId, storage: s.data.storage });
     return failed(done) ? done.error : null;
   };
   const upload = (list: File[]) => {
@@ -354,8 +354,9 @@ export function LibraryBrowser({
     start(async () => {
       let ok = 0;
       for (const [i, file] of list.entries()) {
-        setProgress(list.length > 1 ? `Uploading ${i + 1} of ${list.length}…` : "Uploading…");
-        const error = await uploadOne(file);
+        const label = list.length > 1 ? `Uploading ${i + 1} of ${list.length}…` : "Uploading…";
+        setProgress(label);
+        const error = await uploadOne(file, label);
         if (error) toast.error(`${file.name}: ${error}`);
         else ok++;
       }

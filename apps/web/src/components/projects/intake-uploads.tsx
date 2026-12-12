@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge, Card } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { putFile } from "@/lib/media-upload";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 type Added = { upload: IntakeUpload; ticked: string[] };
@@ -16,8 +17,8 @@ const VIDEO_TYPES = ["video/mp4", "video/quicktime"];
 
 export type IntakeFileActions = {
   onUpload: (form: FormData) => Promise<Result<Added>>;
-  onStartVideo: (input: { kind: string; mime: string; size: number }) => Promise<Result<{ path: string; signedUrl: string }>>;
-  onFinishVideo: (input: { kind: string; path: string; name: string; mime: string; size: number }) => Promise<Result<Added>>;
+  onStartVideo: (input: { kind: string; mime: string; size: number }) => Promise<Result<{ path: string; url: string; headers: Record<string, string>; storage: "supabase" | "r2" }>>;
+  onFinishVideo: (input: { kind: string; path: string; name: string; mime: string; size: number; storage: "supabase" | "r2" }) => Promise<Result<Added>>;
   onRemove: (id: string) => Promise<Result<null>>;
 };
 
@@ -52,9 +53,8 @@ export function IntakeUploads({
     if (VIDEO_TYPES.includes(file.type)) {
       const start = await actions.onStartVideo({ kind, mime: file.type, size: file.size });
       if (!start.ok) return start.error;
-      const put = await fetch(start.data.signedUrl, { method: "PUT", headers: { "content-type": file.type, "x-upsert": "false" }, body: file }).catch(() => null);
-      if (!put?.ok) return "The video didn't upload. Check your connection and try again.";
-      const done = await actions.onFinishVideo({ kind, path: start.data.path, name: file.name, mime: file.type, size: file.size });
+      if (!(await putFile(start.data, file))) return "The video didn't upload. Check your connection and try again.";
+      const done = await actions.onFinishVideo({ kind, path: start.data.path, name: file.name, mime: file.type, size: file.size, storage: start.data.storage });
       return done.ok ? done.data : done.error;
     }
     const form = new FormData();

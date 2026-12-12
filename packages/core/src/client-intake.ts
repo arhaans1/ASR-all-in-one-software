@@ -2,7 +2,7 @@ import { clientIntake, clientIntakeSecrets, mediaAssets, projects, projectTasks,
 import { and, arrayContains, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { decryptSecret, encryptSecret } from "./ai";
-import { mediaPublicUrl } from "./ai-gen/images";
+import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import {
   INTAKE_UPLOAD_KINDS,
   INTAKE_UPLOADS,
@@ -25,7 +25,7 @@ import { getTaxProfile, isValidGstin, saveTaxProfile } from "./gst";
 import { verifyCredentials } from "./payment-providers";
 import { getCamInputs, patchCamInputs } from "./ai-gen/jobs";
 import { listSubAccountTeam } from "./team";
-import { MEDIA_MAX_BYTES, MEDIA_MIME, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_MIME } from "./media";
+import { MEDIA_MAX_BYTES, MEDIA_MIME, MEDIA_VIDEO_MIME } from "./media";
 import { connectPaymentAccount } from "./payments";
 import { accountIntakeForm } from "./delivery";
 
@@ -254,26 +254,26 @@ export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise
 /** The onboarding files still in the library, newest first. The client and the team both see them. */
 export async function listIntakeUploads(tx: UserTx, subAccountId: string): Promise<IntakeUpload[]> {
   const rows = await tx
-    .select({ id: mediaAssets.id, name: mediaAssets.name, path: mediaAssets.path, mime: mediaAssets.mime, sizeBytes: mediaAssets.sizeBytes, tags: mediaAssets.tags, createdAt: mediaAssets.createdAt })
+    .select({ id: mediaAssets.id, name: mediaAssets.name, path: mediaAssets.path, storage: mediaAssets.storage, mime: mediaAssets.mime, sizeBytes: mediaAssets.sizeBytes, tags: mediaAssets.tags, createdAt: mediaAssets.createdAt })
     .from(mediaAssets)
     .where(and(eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding"]), isNull(mediaAssets.deletedAt)))
     .orderBy(desc(mediaAssets.createdAt))
     .limit(300);
   return rows.flatMap((r) => {
     const kind = INTAKE_UPLOAD_KINDS.find((k) => r.tags.includes(k));
-    return kind ? [{ id: r.id, kind, name: r.name, url: mediaPublicUrl(r.path), mime: r.mime, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString() }] : [];
+    return kind ? [{ id: r.id, kind, name: r.name, url: mediaFileUrl(r), mime: r.mime, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString() }] : [];
   });
 }
 
 /** Checks a new onboarding file before it's stored: its kind, type and size. Returns the library folder. */
-export function checkIntakeUpload(kind: unknown, mime: string, sizeBytes: number): { kind: IntakeUploadKind; folder: string; video: boolean } {
+export function checkIntakeUpload(kind: unknown, mime: string, sizeBytes: number, storage: FileStorage = "supabase"): { kind: IntakeUploadKind; folder: string; video: boolean } {
   if (!isIntakeUploadKind(kind)) throw new UserFacingError("Choose what you're uploading.");
   const spec = INTAKE_UPLOADS[kind];
   const video = (MEDIA_VIDEO_MIME as readonly string[]).includes(mime);
   if (video && !spec.video) throw new UserFacingError("Use an image here: PNG, JPEG, WebP or GIF.");
   if (!video && !(MEDIA_MIME as readonly string[]).includes(mime)) throw new UserFacingError(spec.video ? "Use an image (PNG, JPEG, WebP, GIF) or an MP4 / MOV video." : "Use a PNG, JPEG, WebP or GIF image.");
   if (!(sizeBytes > 0)) throw new UserFacingError("That file is empty.");
-  if (video ? sizeBytes > MEDIA_VIDEO_MAX_BYTES : sizeBytes > MEDIA_MAX_BYTES) throw new UserFacingError(video ? "Videos can be up to 50 MB." : "Images can be up to 15 MB.");
+  if (video ? sizeBytes > UPLOAD_LIMITS[storage].video : sizeBytes > MEDIA_MAX_BYTES) throw new UserFacingError(video ? `Videos can be up to ${limitLabel(UPLOAD_LIMITS[storage].video)}.` : "Images can be up to 15 MB.");
   return { kind, folder: spec.folder, video };
 }
 
@@ -284,9 +284,10 @@ export function checkIntakeUpload(kind: unknown, mime: string, sizeBytes: number
 export async function registerIntakeUpload(
   tx: UserTx,
   scope: Scope,
-  input: { kind: unknown; path: string; name: string; mime: string; sizeBytes: number; width?: number | null; height?: number | null },
+  input: { kind: unknown; path: string; name: string; mime: string; sizeBytes: number; width?: number | null; height?: number | null; storage?: FileStorage },
 ): Promise<{ upload: IntakeUpload; ticked: string[] }> {
-  const { kind, folder } = checkIntakeUpload(input.kind, input.mime, input.sizeBytes);
+  const storage = input.storage ?? "supabase";
+  const { kind, folder } = checkIntakeUpload(input.kind, input.mime, input.sizeBytes, storage);
   const prefix = `${scope.subAccountId}/${folder}/`;
   const rest = input.path.slice(prefix.length);
   if (!input.path.startsWith(prefix) || !/^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/.test(rest)) throw new UserFacingError("That file isn't in this account's library.");
@@ -295,11 +296,11 @@ export async function registerIntakeUpload(
   try {
     const [row] = await tx
       .insert(mediaAssets)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder, name, path: input.path, mime: input.mime, sizeBytes: input.sizeBytes, width: input.width ?? null, height: input.height ?? null, tags: ["onboarding", kind], createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder, name, storage, path: input.path, mime: input.mime, sizeBytes: input.sizeBytes, width: input.width ?? null, height: input.height ?? null, tags: ["onboarding", kind], createdBy: scope.userId })
       .returning({ id: mediaAssets.id, createdAt: mediaAssets.createdAt });
     id = row!.id;
     const ticked = await syncIntakeSteps(tx, scope.subAccountId);
-    return { upload: { id, kind, name, url: mediaPublicUrl(input.path), mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString() }, ticked };
+    return { upload: { id, kind, name, url: mediaFileUrl({ path: input.path, storage }), mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString() }, ticked };
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You can't add files to this onboarding form.");
     if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That file is already uploaded.");

@@ -1,12 +1,15 @@
 "use server";
 
-import { archiveMedia, dimensions, folderCategory, listMedia, MEDIA_BUCKET, MEDIA_FOLDERS, MEDIA_MIME, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_MIME, mediaPublicUrl, mediaUploadPath, registerMediaUpload, updateMedia, UserFacingError, type MediaItem } from "@asr/core";
+import { archiveMedia, dimensions, folderCategory, libraryStorage, limitLabel, listMedia, MEDIA_FOLDERS, MEDIA_MIME, MEDIA_VIDEO_MIME, mediaFileUrl, mediaUploadPath, registerMediaUpload, updateMedia, UPLOAD_LIMITS, UserFacingError, type FileStorage, type MediaItem } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { checkDirectUpload, putServerFile, removeFile, startDirectUpload, type DirectUpload } from "@/lib/library-storage";
 import { asUser, requireMediaLibrary } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-/** The Library's images and videos (docs/ONBOARDING-REVAMP.md §4). Files are written with the person's own session (Storage RLS). */
+/**
+ * The Library's images and videos (docs/ONBOARDING-REVAMP.md §4). Files go to Cloudflare R2 when it's set up, else
+ * Supabase Storage with the person's own session (lib/library-storage.ts, docs/R2.md).
+ */
 const UPLOAD_MAX = 10 * 1024 * 1024;
 const libraryPath = (sub: string) => `/s/${sub}/media`;
 function revalidateLibrary(sub: string) {
@@ -34,17 +37,15 @@ async function storeUpload(subAccountId: string, form: FormData) {
   const size = await dimensions(bytes).catch(() => null);
   if (!size?.width) throw new UserFacingError("That file isn't a readable image.");
   const path = mediaUploadPath(subAccountId, folder, file.name);
-  const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, new Uint8Array(bytes), { contentType: file.type, upsert: false });
-  if (error) {
-    console.error("media upload failed", error.message);
-    throw new UserFacingError("Upload failed. Please try again.");
-  }
+  const storage = await putServerFile(subAccountId, "media", path, new Uint8Array(bytes), file.type);
   const id = await asUser((tx) =>
-    registerMediaUpload(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { path, name: file.name.slice(0, 200), mime: file.type as (typeof MEDIA_MIME)[number], sizeBytes: file.size, width: size.width, height: size.height, folder: folder as "other", folderId, funnelId }),
-  );
+    registerMediaUpload(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { path, storage, name: file.name.slice(0, 200), mime: file.type as (typeof MEDIA_MIME)[number], sizeBytes: file.size, width: size.width, height: size.height, folder: folder as "other", folderId, funnelId }),
+  ).catch(async (error) => {
+    if (storage === "r2") await removeFile("media", storage, path);
+    throw error;
+  });
   revalidateLibrary(subAccountId);
-  return { id, path };
+  return { id, url: mediaFileUrl({ path, storage }) };
 }
 
 export async function uploadMediaAction(subAccountId: string, form: FormData): Promise<DataResult<string>> {
@@ -54,43 +55,46 @@ export async function uploadMediaAction(subAccountId: string, form: FormData): P
 /** For image fields that upload in place (the email designer): returns the image's public address. */
 export async function uploadMediaImageAction(subAccountId: string, form: FormData): Promise<DataResult<{ id: string; url: string }>> {
   return runDataAction(async () => {
-    const { id, path } = await storeUpload(subAccountId, form);
-    return { id, url: mediaPublicUrl(path) };
+    const { id, url } = await storeUpload(subAccountId, form);
+    return { id, url };
   }, "uploadMedia");
 }
 
 /**
- * Videos skip the server: this makes a one-time upload address with the person's own session (Storage RLS checks
- * they may add files here), the browser sends the file straight to Storage, then finishVideoUploadAction records it.
+ * Videos skip the server: this makes a one-time upload address for one file (R2 after checking the person may add
+ * files here, or Supabase Storage with their own session), the browser sends the file straight there, then
+ * finishVideoUploadAction checks and records it.
  */
-export async function startVideoUploadAction(subAccountId: string, input: { name: string; mime: string; size: number; folder: string; folderId?: string | null }): Promise<DataResult<{ path: string; signedUrl: string }>> {
+export async function startVideoUploadAction(subAccountId: string, input: { name: string; mime: string; size: number; folder: string; folderId?: string | null }): Promise<DataResult<DirectUpload>> {
   return runDataAction(async () => {
     await requireMediaLibrary(subAccountId);
     if (!(MEDIA_VIDEO_MIME as readonly string[]).includes(input.mime)) throw new UserFacingError("Use an MP4 or MOV video.");
-    if (!(input.size > 0) || input.size > MEDIA_VIDEO_MAX_BYTES) throw new UserFacingError("Videos can be up to 50 MB.");
+    const max = UPLOAD_LIMITS[libraryStorage()].video;
+    if (!(input.size > 0) || input.size > max) throw new UserFacingError(`Videos can be up to ${limitLabel(max)}.`);
     const folder = await categoryFor(input.folder, uuidOrNull(input.folderId));
     const path = mediaUploadPath(subAccountId, folder, input.mime === "video/quicktime" ? "video.mov" : "video.mp4");
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.storage.from(MEDIA_BUCKET).createSignedUploadUrl(path);
-    if (error || !data) {
-      console.error("video upload url failed", error?.message);
-      throw new UserFacingError("You can't upload videos here, or the upload couldn't start. Please try again.");
-    }
-    return { path, signedUrl: data.signedUrl };
+    return startDirectUpload(subAccountId, "media", path, input.mime);
   }, "startVideoUpload");
 }
 
-export async function finishVideoUploadAction(subAccountId: string, input: { path: string; name: string; mime: string; size: number; folder: string; folderId?: string | null }): Promise<DataResult<{ id: string; url: string }>> {
+export async function finishVideoUploadAction(subAccountId: string, input: { path: string; name: string; mime: string; size: number; folder: string; folderId?: string | null; storage?: FileStorage }): Promise<DataResult<{ id: string; url: string }>> {
   return runDataAction(async () => {
     const ctx = await requireMediaLibrary(subAccountId);
     if (!(MEDIA_VIDEO_MIME as readonly string[]).includes(input.mime)) throw new UserFacingError("Use an MP4 or MOV video.");
+    if (!input.path.startsWith(`${subAccountId}/`) || input.path.includes("..")) throw new UserFacingError("That file isn't in this account's library.");
+    const storage: FileStorage = input.storage === "r2" ? "r2" : "supabase";
+    const max = UPLOAD_LIMITS[storage].video;
+    const size = (await checkDirectUpload("media", storage, input.path, { mimes: MEDIA_VIDEO_MIME, maxBytes: max, tooBig: `Videos can be up to ${limitLabel(max)}.` })) ?? input.size;
     const folderId = uuidOrNull(input.folderId);
     const folder = await categoryFor(input.folder, folderId);
     const id = await asUser((tx) =>
-      registerMediaUpload(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { path: input.path, name: input.name.slice(0, 200) || "Video", mime: input.mime as (typeof MEDIA_VIDEO_MIME)[number], sizeBytes: input.size, folder: folder as "other", folderId }),
-    );
+      registerMediaUpload(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { path: input.path, storage, name: input.name.slice(0, 200) || "Video", mime: input.mime as (typeof MEDIA_VIDEO_MIME)[number], sizeBytes: size, folder: folder as "other", folderId }),
+    ).catch(async (error) => {
+      if (storage === "r2") await removeFile("media", storage, input.path);
+      throw error;
+    });
     revalidateLibrary(subAccountId);
-    return { id, url: mediaPublicUrl(input.path) };
+    return { id, url: mediaFileUrl({ path: input.path, storage }) };
   }, "finishVideoUpload");
 }
 
