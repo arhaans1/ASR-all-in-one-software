@@ -7,14 +7,14 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Card, Input, Select, table } from "@/components/ui";
-import { removeAiKeyAction, saveAiKeyAction, setAiKeyModelAction, setBudgetAction, setPriceAction, setRoutingAction } from "./actions";
+import { removeAiKeyAction, saveAiKeyAction, setAgencyAiAction, setAiKeyModelAction, setBudgetAction, setPriceAction, setRoutingAction } from "./actions";
 
 type Price = { provider: string; model: string; version: number; overridden: boolean; input: number; output: number; cacheRead: number; cacheWrite: number; perImage: Record<string, number>; batch: number };
 const PROVIDER_LABEL: Record<GenProvider, string> = { anthropic: "Anthropic (Claude)", openai: "OpenAI", xai: "xAI (Grok)", openrouter: "OpenRouter (your own key)" };
 const PRICE_FIELD = { input: "input per M tokens", output: "output per M tokens", cacheRead: "cache read per M tokens", cacheWrite: "cache write per M tokens", low: "low-quality image", medium: "medium-quality image", high: "high-quality image", batch: "batch multiplier" } as const;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agencyId: string; keys: { provider: string; keyHint: string; model: string | null }[]; routing: Record<JobType, { provider: GenProvider; model: string; custom: boolean }>; prices: Price[]; accounts: { id: string; name: string; spend: number; cap: number | null }[] }) {
+export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agencyId: string; keys: { provider: string; keyHint: string; model: string | null }[]; routing: Record<JobType, { provider: GenProvider; model: string; custom: boolean }>; prices: Price[]; accounts: { id: string; name: string; spend: number; cap: number | null; agencyAi: boolean }[] }) {
   const [busy, start] = useTransition();
   const router = useRouter();
   const run = (fn: () => Promise<{ ok: true } | { ok?: false; error: string }>, msg = "Saved.") =>
@@ -30,8 +30,9 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
         <div className="border-b border-line px-5 py-3">
           <p className="text-sm font-semibold text-ink">Provider keys</p>
           <p className="text-xs text-muted">
-            Encrypted when saved; nobody can read them back. Every client account in the agency uses these for page and funnel writing, AI replies, automations and the
-            generators, unless it adds its own key (client account → Settings → AI). The model is the one client accounts use for single-call features.
+            Encrypted when saved; nobody can read them back. Client accounts you include below use these for page and funnel writing, AI replies and automations,
+            unless they add their own key (client account → Settings → AI); the generators use them for every account. The model is the one client accounts use for
+            single-call features. Client accounts never see your key details.
           </p>
         </div>
         <ul className="divide-y divide-line">
@@ -41,6 +42,26 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
             }} />
           ))}
         </ul>
+      </Card>
+
+      <Card data-ai="client-access">
+        <div className="border-b border-line px-5 py-3">
+          <p className="text-sm font-semibold text-ink">Client accounts that use your AI keys</p>
+          <p className="text-xs text-muted">
+            Ticked accounts use your keys when they have none of their own, and your provider bills you for it. Unticked accounts don&apos;t; they can still add their own
+            key.
+          </p>
+        </div>
+        {accounts.length ? (
+          <ul className="divide-y divide-line">
+            {accounts.map((a) => (
+              // Keyed on the saved value, so a refresh after a failed save puts the box back.
+              <AgencyAiRow key={`${a.id}:${a.agencyAi}`} account={a} busy={busy} onChange={(on) => run(() => setAgencyAiAction(agencyId, a.id, on), on ? `${a.name} now uses your AI keys.` : `${a.name} no longer uses your AI keys.`)} />
+            ))}
+          </ul>
+        ) : (
+          <p className="px-5 py-3 text-sm text-muted">No client accounts yet.</p>
+        )}
       </Card>
 
       <Card>
@@ -162,6 +183,29 @@ function RoutingRow({ label, value, fallback, busy, onSave }: { label: string; v
           <Save />
         </Button>
       </span>
+    </li>
+  );
+}
+
+function AgencyAiRow({ account, busy, onChange }: { account: { name: string; agencyAi: boolean }; busy: boolean; onChange: (on: boolean) => void }) {
+  const [on, setOn] = useState(account.agencyAi);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm">
+      <label className="flex items-center gap-2 text-ink">
+        <input
+          type="checkbox"
+          className="size-4 accent-brand"
+          checked={on}
+          disabled={busy}
+          aria-label={`${account.name} uses your AI keys`}
+          onChange={(e) => {
+            setOn(e.target.checked);
+            onChange(e.target.checked);
+          }}
+        />
+        {account.name}
+      </label>
+      <Badge tone={on ? "success" : "neutral"}>{on ? "Included" : "Not included"}</Badge>
     </li>
   );
 }

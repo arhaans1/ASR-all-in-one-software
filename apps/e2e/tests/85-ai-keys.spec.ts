@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-test("Settings → AI: the agency's key is used until the account adds its own; save a key, change its model without pasting it again, remove it; a connection link is named when revoked", async ({ page }) => {
+test("Settings → AI: the agency's AI is used until the account adds its own (without showing its key), the agency can turn it off per account; save a key, change its model without pasting it again, remove it; a connection link is named when revoked", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "AiKeys");
   // The old address (Pages → AI settings) leads here; so does the sidebar.
   await page.goto(`/s/${subAccountId}/pages/ai-settings`);
@@ -19,12 +19,26 @@ test("Settings → AI: the agency's key is used until the account adds its own; 
   await expect(openai.getByLabel("OpenAI model for client accounts")).toHaveValue("gpt-5");
   await page.goto(`/s/${subAccountId}/settings/ai`);
   const inUse = page.locator('[data-ai="in-use"]');
-  await expect(inUse).toContainText("Your agency's key");
-  await expect(inUse).toContainText("key ending …AGCY");
-  await expect(page.getByRole("heading", { name: "Your agency's keys" })).toBeVisible();
+  await expect(inUse).toContainText("Your agency's AI");
+  // The client account never sees the agency's key details.
+  await expect(page.getByText("AGCY")).toHaveCount(0);
   await page.goto(`/s/${subAccountId}/pages`);
-  await expect(page.getByText(/Using your AI connection: ChatGPT \(OpenAI\) \(your agency's key\)/)).toBeVisible();
+  await expect(page.getByText("Using your AI connection: your agency's AI.")).toBeVisible();
+
+  // The agency turns its AI off for this client account, then on again.
+  await page.goto(`/agency/${agencyId}/ai`);
+  const access = page.locator('[data-ai="client-access"]');
+  await access.getByLabel("AiKeys Clinic uses your AI keys").uncheck();
+  await expect(page.getByText("AiKeys Clinic no longer uses your AI keys.")).toBeVisible();
+  await expect.poll(async () => (await db<{ agency_ai: boolean }[]>`select agency_ai from sub_accounts where id = ${subAccountId}`)[0]?.agency_ai).toBe(false);
   await page.goto(`/s/${subAccountId}/settings/ai`);
+  await expect(page.getByText("No AI connected yet.")).toBeVisible();
+  await expect(page.locator('[data-ai="agency"]')).toContainText("Your agency's AI: not included.");
+  await page.goto(`/agency/${agencyId}/ai`);
+  await access.getByLabel("AiKeys Clinic uses your AI keys").check();
+  await expect(page.getByText("AiKeys Clinic now uses your AI keys.")).toBeVisible();
+  await page.goto(`/s/${subAccountId}/settings/ai`);
+  await expect(inUse).toContainText("Your agency's AI");
 
   // Each card's fields and buttons say which provider they're for.
   await expect(page.getByLabel("Claude (Anthropic) model")).toHaveValue("claude-opus-5-5");
@@ -60,7 +74,7 @@ test("Settings → AI: the agency's key is used until the account adds its own; 
   await expect(page.getByText("Claude (Anthropic) key removed.")).toBeVisible();
   await expect.poll(saved).toBeUndefined();
   await expect(page.getByLabel("Claude (Anthropic) API key")).toHaveAttribute("required", "");
-  await expect(inUse).toContainText("Your agency's key");
+  await expect(inUse).toContainText("Your agency's AI");
 
   // An MCP connection link: shown once, then revoked by name.
   await page.getByRole("button", { name: "New connection" }).click();

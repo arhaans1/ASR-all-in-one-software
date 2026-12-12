@@ -1,0 +1,1 @@
+ALTER TABLE "sub_accounts" ADD COLUMN "agency_ai" boolean DEFAULT true NOT NULL;

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -123,6 +124,11 @@ export const subAccounts = pgTable(
      * with their own folders). Set with app.set_sub_account_management.
      */
     management: text("management").notNull().default("managed"),
+    /**
+     * Whether AI features in this account may use the agency's AI keys (docs/AI-CONNECTION.md) when it has none of its
+     * own. The agency turns it off per client on Agency → AI settings (app.set_sub_account_agency_ai).
+     */
+    agencyAi: boolean("agency_ai").notNull().default(true),
     /** Archived (app.archive_sub_account): hidden and nobody can sign in; restorable for 30 days, then purged. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
