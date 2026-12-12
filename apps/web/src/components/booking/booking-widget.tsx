@@ -36,7 +36,7 @@ export type BookingCalendarData = AvailabilitySettings & {
  * translucent) field, the page's lines and the button corners (capped, so a pill theme doesn't make round text boxes).
  */
 const inputCls =
-  "w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[color:var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] bg-[color:var(--bk-input)] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus:border-[color:var(--bp)] focus:ring-2 focus:ring-[color:var(--bp)]/25 sm:text-[15px]";
+  "w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[color:var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] bg-[color:var(--bk-input)] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus-visible:outline-none! focus:border-[color:var(--bp)] focus:ring-2 focus:ring-[color:var(--bp)]/25 sm:text-[15px]";
 const line = "border-[color:var(--page-border,color-mix(in_srgb,currentColor_12%,transparent))]";
 const muted = "text-[var(--page-muted,currentColor)] opacity-75";
 
@@ -190,7 +190,7 @@ export function BookingWidget({
   const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: viewerTz });
   const fullFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: viewerTz });
   const tzLabel = viewerTz.replace("_", " ");
-  const style = { "--bp": color, "--bk-input": dark ? "color-mix(in srgb, currentColor 6%, transparent)" : "#ffffff", "--bk-solid": surface ?? (dark ? "#0b0b10" : "#ffffff") } as CSSProperties;
+  const style = { "--bp": color, "--brand": color, "--bk-input": dark ? "color-mix(in srgb, currentColor 6%, transparent)" : "#ffffff", "--bk-solid": surface ?? (dark ? "#0b0b10" : "#ffffff") } as CSSProperties;
   const Title = titleAs;
   const range = (start: Date) => `${timeFmt.format(start)} – ${timeFmt.format(endOf(calendar, start))}`;
 
