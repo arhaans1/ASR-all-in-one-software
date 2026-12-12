@@ -5,7 +5,9 @@ import {
   checkIntakeUpload,
   connectIntakeGateway,
   dimensions,
-  MEDIA_BUCKET,
+  libraryStorage,
+  limitLabel,
+  MEDIA_VIDEO_MIME,
   mediaUploadPath,
   registerIntakeUpload,
   removeIntakeUpload,
@@ -16,12 +18,14 @@ import {
   type IntakeSecretKind,
   type IntakeStatus,
   type IntakeUpload,
+  UPLOAD_LIMITS,
   UserFacingError,
+  type FileStorage,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { checkDirectUpload, putServerFile, removeFile, startDirectUpload, type DirectUpload } from "@/lib/library-storage";
 import { asUser, requireModule } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /** What the form needs back after a save: the new completion, and the steps that ticked themselves. */
 export type IntakeSaveResult = { status: IntakeStatus; completion: number; ticked: string[]; note?: string };
@@ -97,8 +101,9 @@ export async function submitIntakeAction(sub: string): Promise<DataResult<Intake
 }
 
 /**
- * Logo, photos and testimonial images: stored with the person's own Supabase session (Storage RLS: Library access, which
- * the Client onboarding form gives), then recorded in the Library (filed by the agency's folder template).
+ * Logo, photos and testimonial images: stored in Cloudflare R2 when it's set up, else with the person's own Supabase
+ * session (Storage RLS: Library access, which the Client onboarding form gives; lib/library-storage.ts), then recorded
+ * in the Library (filed by the agency's folder template).
  */
 export async function uploadIntakeFileAction(sub: string, form: FormData): Promise<DataResult<{ upload: IntakeUpload; ticked: string[] }>> {
   return runDataAction(async () => {
@@ -112,39 +117,38 @@ export async function uploadIntakeFileAction(sub: string, form: FormData): Promi
     const size = await dimensions(bytes).catch(() => null);
     if (!size?.width) throw new UserFacingError("That file isn't a readable image.");
     const path = mediaUploadPath(sub, folder, file.name);
-    const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, new Uint8Array(bytes), { contentType: file.type, upsert: false });
-    if (error) {
-      console.error("intake upload failed", error.message);
-      throw new UserFacingError("Upload failed. Please try again.");
-    }
-    const res = await asUser((tx) => registerIntakeUpload(tx, scope, { kind, path, name: file.name, mime: file.type, sizeBytes: file.size, width: size.width, height: size.height }));
+    const storage = await putServerFile(sub, "media", path, new Uint8Array(bytes), file.type);
+    const res = await asUser((tx) => registerIntakeUpload(tx, scope, { kind, path, storage, name: file.name, mime: file.type, sizeBytes: file.size, width: size.width, height: size.height })).catch(async (error) => {
+      if (storage === "r2") await removeFile("media", storage, path);
+      throw error;
+    });
     refreshSteps(sub, res.ticked);
     return res;
   }, "uploadIntakeFile");
 }
 
-/** Testimonial videos skip the server: a one-time upload address made with the person's own session (Storage RLS applies). */
-export async function startIntakeVideoAction(sub: string, input: { kind: string; mime: string; size: number }): Promise<DataResult<{ path: string; signedUrl: string }>> {
+/** Testimonial videos skip the server: a one-time upload address for one file (R2, or Supabase with the person's session). */
+export async function startIntakeVideoAction(sub: string, input: { kind: string; mime: string; size: number }): Promise<DataResult<DirectUpload>> {
   return runDataAction(async () => {
     await scopeFor(sub);
-    const { folder, video } = checkIntakeUpload(input.kind, input.mime, input.size);
+    const { folder, video } = checkIntakeUpload(input.kind, input.mime, input.size, libraryStorage());
     if (!video) throw new UserFacingError("Images upload with the other button.");
     const path = mediaUploadPath(sub, folder, input.mime === "video/quicktime" ? "video.mov" : "video.mp4");
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.storage.from(MEDIA_BUCKET).createSignedUploadUrl(path);
-    if (error || !data) {
-      console.error("intake video upload url failed", error?.message);
-      throw new UserFacingError("The upload couldn't start. Please try again.");
-    }
-    return { path, signedUrl: data.signedUrl };
+    return startDirectUpload(sub, "media", path, input.mime);
   }, "startIntakeVideo");
 }
 
-export async function finishIntakeVideoAction(sub: string, input: { kind: string; path: string; name: string; mime: string; size: number }): Promise<DataResult<{ upload: IntakeUpload; ticked: string[] }>> {
+export async function finishIntakeVideoAction(sub: string, input: { kind: string; path: string; name: string; mime: string; size: number; storage?: FileStorage }): Promise<DataResult<{ upload: IntakeUpload; ticked: string[] }>> {
   return runDataAction(async () => {
     const scope = await scopeFor(sub);
-    const res = await asUser((tx) => registerIntakeUpload(tx, scope, { kind: input.kind, path: input.path, name: input.name, mime: input.mime, sizeBytes: input.size }));
+    if (!input.path.startsWith(`${sub}/`) || input.path.includes("..")) throw new UserFacingError("That file isn't in this account's library.");
+    const storage: FileStorage = input.storage === "r2" ? "r2" : "supabase";
+    const max = UPLOAD_LIMITS[storage].video;
+    const size = (await checkDirectUpload("media", storage, input.path, { mimes: MEDIA_VIDEO_MIME, maxBytes: max, tooBig: `Videos can be up to ${limitLabel(max)}.` })) ?? input.size;
+    const res = await asUser((tx) => registerIntakeUpload(tx, scope, { kind: input.kind, path: input.path, storage, name: input.name, mime: input.mime, sizeBytes: size })).catch(async (error) => {
+      if (storage === "r2") await removeFile("media", storage, input.path);
+      throw error;
+    });
     refreshSteps(sub, res.ticked);
     return res;
   }, "finishIntakeVideo");

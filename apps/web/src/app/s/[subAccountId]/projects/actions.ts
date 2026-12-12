@@ -2,6 +2,7 @@
 
 import {
   applyBoardOp,
+  assertTeamSide,
   applyProjectTemplate,
   changeFunnelType,
   launchProject,
@@ -24,6 +25,8 @@ const path = (sub: string, id?: string) => `/s/${sub}/dashboard/project${id ? `?
 const refresh = (sub: string) => revalidatePath(`/s/${sub}/dashboard`, "layout");
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "projects");
+  // The team side only: a client's own owner or admin holds Projects too (docs/ONBOARDING-REVAMP.md §2).
+  assertTeamSide(ctx);
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
 }
 

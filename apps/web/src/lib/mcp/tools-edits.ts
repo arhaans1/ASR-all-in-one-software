@@ -1,5 +1,5 @@
 import "server-only";
-import { getCustomObject, getProject, updateCustomObject, updateProject, UserFacingError } from "@asr/core";
+import { assertTeamSide, getCustomObject, getProject, updateCustomObject, updateProject, UserFacingError } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -27,6 +27,7 @@ export function editTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, project_id, name, operator_id, drive_folder_url, assets_folder_url, start_video_url, worksheet_url }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "projects");
+      assertTeamSide(a);
       const sub = a.scope.subAccountId;
       const p = await ctx.as((tx) => getProject(tx, sub, project_id));
       if (!p) throw new UserFacingError("No project with that id in this client account.");

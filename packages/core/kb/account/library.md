@@ -95,6 +95,9 @@ Allowed files and limits:
 | Videos | MP4, MOV | 50 MB |
 | Documents | PDF, Word (DOCX), PowerPoint (PPTX, PPT), Excel (XLSX) | 50 MB |
 
+Where the platform keeps files in its large-file storage, videos can be up to 2 GB and documents up to 100 MB. If a
+file is too big, the upload says the limit. Big videos show how far the upload has got.
+
 - Files with macros (DOCM, PPTM, XLSM, or a document containing macros) are refused.
 - Each document is checked after upload; a file that isn't really what its name says is removed again.
 - Images and videos get public links, because pages, emails and posts use them. Documents are private and open
