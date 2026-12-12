@@ -275,5 +275,5 @@ export async function getPublishedPageForVisitor(tx: UserTx, subAccountId: strin
   const b = await getPublishedPage(tx, subAccountId, v.slug, { valuesPageId: page.id });
   if (!b || isHtmlPage(b.content) !== isHtmlPage(page.content)) return { ...page, abVariant: "a" };
   const { headCode: _h, bodyCode: _b, ...bContent } = b.content;
-  return { ...page, content: { ...bContent, headCode: page.content.headCode, bodyCode: page.content.bodyCode }, abVariant: "b" };
+  return { ...page, content: { ...bContent, headCode: page.content.headCode, bodyCode: page.content.bodyCode }, afterBooking: b.afterBooking, abVariant: "b" };
 }

@@ -47,7 +47,7 @@ const settings = {
     .describe("Extra questions after name, email and phone; ids are up to 12 lowercase letters or digits"),
   location: z.string().max(500).nullable().optional(),
   confirmation_message: z.string().max(1000).nullable().optional().describe("Shown on the booking page after someone books"),
-  redirect_url: z.string().max(500).nullable().optional().describe("Free bookings: https page visitors go to once booked (e.g. a funnel's thank-you page) instead of the confirmation; null turns it off"),
+  redirect_url: z.string().max(500).nullable().optional().describe("Free bookings on the calendar's own booking link: https page visitors go to once booked instead of the confirmation; null turns it off. Not needed for funnels: on a funnel page, a booking goes on to the funnel's next step (e.g. its thank-you page) by itself"),
   tags: z.array(z.string()).max(20).optional().describe("Added to the contact when they book"),
   blocked_tags: z.array(z.string()).max(20).optional().describe("Contacts with these tags can't book"),
   meeting_link: z.enum(["none", "google_meet", "zoom"]).optional(),

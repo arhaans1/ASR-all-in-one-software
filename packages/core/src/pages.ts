@@ -16,6 +16,7 @@ import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { watchPageBookDelay } from "./page-book-delay";
 import { appOrigin } from "./trigger-links";
+import { firstNextStep, type NextStepCandidate } from "./funnel-next-step";
 import { webinarJoinPath } from "./webinars";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { descNullsLast } from "./sql-order";
@@ -291,11 +292,21 @@ export type PublishedPage = {
   publishedAt: Date;
   businessName: string;
   branding: { logoUrl?: string; primaryColor?: string };
+  /**
+   * A funnel page with a booking calendar: the funnel's next step (a published page, or a checkout or link step), on
+   * the app's address. Visitors go there once booked instead of seeing "You're booked!" (docs/CALENDARS.md).
+   */
+  afterBooking?: string | null;
+};
+
+type PageValues = {
+  custom_values: Record<string, string>;
+  funnel: { name: string; settings: unknown; webinar_id?: string | null; next?: NextStepCandidate[] } | null;
 };
 
 /**
  * For visitors: run with withAnon(). Returns null unless the page is published. `valuesPageId`: fill
- * {{funnel.*}} from another page's funnel (a split test's variant B shown at page A's address).
+ * {{funnel.*}} (and find the next step) from another page's funnel (a split test's variant B shown at page A's address).
  */
 export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: string, options: { valuesPageId?: string } = {}): Promise<PublishedPage | null> {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !pageSlugSchema.safeParse(slug).success) return null;
@@ -311,16 +322,19 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   if (!r) return null;
   // A section that no longer parses is left out rather than taking the whole live page down.
   let content = readPageContent(r.content).content;
-  // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}. (HTML pages are served as written.)
-  if (!isHtmlPage(content) && JSON.stringify(content).includes("{{")) {
-    const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown; webinar_id?: string | null } | null } | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);
+  let afterBooking: string | null = null;
+  // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}; a booking calendar's next step.
+  // (HTML pages are served as written.)
+  const json = isHtmlPage(content) ? "" : JSON.stringify(content);
+  const merges = json.includes("{{");
+  const booking = !!json && content.sections.some((s) => s.type === "booking" && s.calendarId);
+  if (merges || booking) {
+    const [v] = await tx.execute<{ v: PageValues | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);
     const values = v?.v;
-    const ctx: MergeContext = {
-      custom_values: values?.custom_values ?? {},
-      location: { name: r.sub_account_name },
-      ...(values?.funnel ? { funnel: funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && appOrigin() ? `${appOrigin()}${webinarJoinPath(values.funnel.webinar_id)}` : null) } : {}),
-    } as MergeContext;
-    content = fillPageContent(content, ctx);
+    const origin = appOrigin();
+    const funnel = values?.funnel ? funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && origin ? `${origin}${webinarJoinPath(values.funnel.webinar_id)}` : null) : null;
+    if (merges) content = fillPageContent(content, { custom_values: values?.custom_values ?? {}, location: { name: r.sub_account_name }, ...(funnel ? { funnel } : {}) } as MergeContext);
+    if (booking && funnel) afterBooking = firstNextStep(values?.funnel?.next ?? [], { origin, subAccountId, merge: funnel });
   }
   return {
     id: r.id,
@@ -329,6 +343,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
     publishedAt: new Date(r.published_at),
     businessName: r.sub_account_name,
     branding: r.branding ?? {},
+    afterBooking,
   };
 }
 

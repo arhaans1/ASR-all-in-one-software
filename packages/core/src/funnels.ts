@@ -30,6 +30,7 @@ import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
 import { appOrigin } from "./trigger-links";
+import { firstNextStep } from "./funnel-next-step";
 import { webinarJoinPath } from "./webinars";
 import { createWebinar } from "./webinars";
 import { REMINDER_KINDS } from "./webinar-interactions";
@@ -358,23 +359,12 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
   const full = (slug: string | null | undefined) => (slug && origin ? `${origin}/p/${f.subAccountId}/${slug}` : null);
   const pagePath = (key: string | undefined) => full(steps.find((s) => s.key === key)?.slug);
   const merge = funnelMergeFields(f.name, settings, null, trackedJoinLink(f.assets?.webinarId));
-  const linkOf = (url: string | null) => {
-    const v = (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => merge[k] ?? "").trim();
-    // Full https:// links, or the app's own address (its checkout pages; plain http on a local or test server).
-    return /^https:\/\/\S+$/.test(v) || (origin && /^\S+$/.test(v) && v.startsWith(`${origin}/`)) ? v : null;
-  };
-  /** The next step after index i that can take a visitor. */
-  const nextAfter = (i: number) => {
-    for (const s of steps.slice(i + 1)) {
-      if (s.kind === "page") {
-        if (s.slug && (f.status !== "published" || s.publishedAt)) return full(s.slug);
-      } else if (s.kind === "checkout" || s.kind === "link") {
-        const link = linkOf(s.url);
-        if (link) return link;
-      }
-    }
-    return null;
-  };
+  /** The next step after index i that can take a visitor (while the funnel is live, only published pages). */
+  const nextAfter = (i: number) =>
+    firstNextStep(
+      steps.slice(i + 1).map((s) => ({ key: s.key, kind: s.kind, url: s.url, slug: f.status !== "published" || s.publishedAt ? s.slug : null })),
+      { origin, subAccountId: f.subAccountId, merge },
+    );
   // Where a form is shown: a section page's pop-up or form section, or an HTML page's data-asr-popup / form / embed.
   const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && pageShowsForm(s.content, formId));
   const templateForms = new Map((template?.forms ?? []).map((tf) => [tf.key, tf]));
