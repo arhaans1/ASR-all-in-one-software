@@ -129,7 +129,7 @@ The **Share** card on the settings page has:
 - The booking page shows the account's logo (**Settings** › **Logo**) and business name at the top. Without a logo it shows the name's first letter in the brand kit's first colour.
 - You can also add a **Booking calendar** section to one of your pages (see [Funnels and websites](/help/funnels-and-websites)).
 
-Visitors pick a day and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. They see "You're booked!" with the time, the meeting link, **Add to Google Calendar** and a link to change the booking. If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
+Visitors pick a day on the month calendar and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. On a computer the meeting's details sit on the left, beside the month and the day's times; on a phone it's one column with large buttons, and **Confirm booking** stays at the bottom of the screen. They see "You're booked!" with the date and time, the meeting link, **Add to calendar** (Google, Outlook or an Apple Calendar file) and a link to change the booking. Inside a funnel, the booking calendar takes the funnel's look (colours, fonts, buttons and corners). If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
 
 ## Booking messages and the manage link
 

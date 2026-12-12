@@ -27,7 +27,7 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
   const slots = visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
   const firstSlot = (await slots.nth(0).textContent())!.trim();
   const dayChip = /^\w{3}, \d{1,2} \w{3}$/;
-  const bookedDay = (await visitor.getByRole("button", { name: dayChip, pressed: true }).textContent())!.trim();
+  const bookedDay = (await visitor.getByRole("button", { name: dayChip, pressed: true }).getAttribute("aria-label"))!;
   await slots.nth(0).click();
   await visitor.getByLabel("Your name").fill("Asha Rao");
   await visitor.getByLabel("Email").fill(email);
@@ -50,7 +50,7 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
     await expect(sameDay).toHaveAttribute("aria-pressed", "true");
     await expect(late.getByRole("button", { name: firstSlot, exact: true })).toHaveCount(0);
   } else {
-    await expect(late.getByRole("button", { name: dayChip, pressed: true })).not.toHaveText(bookedDay);
+    await expect(late.getByRole("button", { name: dayChip, pressed: true })).not.toHaveAttribute("aria-label", bookedDay);
   }
   const res = await late.request.post(`/api/book/${calendarId}`, {
     data: { startsAt: new Date(appt!.starts_at).toISOString(), name: "Late Comer", email: `${unique("late")}@gmail.com`, phone: "98450 66666", notes: "" },

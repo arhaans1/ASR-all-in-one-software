@@ -73,7 +73,7 @@ export function ManageBooking({ token, appt, calendar, color }: { token: string;
             <p className="font-medium">Pick a new time</p>
             <button type="button" onClick={() => setMode("view")} className="text-sm text-black/60 hover:text-black">Keep current time</button>
           </div>
-          <BookingWidget calendar={calendar} color={color} reschedule={(startsAt) => rescheduleBookingAction(token, startsAt).then((r) => (r.ok ? { ok: true as const } : { error: r.error }))} />
+          <BookingWidget calendar={calendar} color={color} info={false} reschedule={(startsAt) => rescheduleBookingAction(token, startsAt).then((r) => (r.ok ? { ok: true as const } : { error: r.error }))} />
         </div>
       ) : mode === "confirm-cancel" ? (
         <div className="space-y-3 rounded-2xl border border-red-200 bg-red-50 p-4">

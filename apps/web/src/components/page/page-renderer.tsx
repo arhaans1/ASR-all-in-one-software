@@ -302,7 +302,7 @@ function CountdownBlock({ s, editing }: { s: Extract<StoredSection, { type: "cou
 }
 
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
-  const { calendars, color } = useContext(FormsContext);
+  const { calendars, color, look } = useContext(FormsContext);
   const editing = useEditing();
   const cal = calendarId ? calendars[calendarId] : undefined;
   if (!cal) {
@@ -312,7 +312,8 @@ function BookingBlock({ calendarId }: { calendarId: string | null }) {
       </div>
     ) : null;
   }
-  return <BookingWidget calendar={cal} preview={editing} color={color} />;
+  // The page's look (docs/FUNNELS.md "Funnel theme"): its card or background behind the sticky Confirm bar, dark inputs on dark pages.
+  return <BookingWidget calendar={cal} preview={editing} color={color} surface={look?.background} dark={look?.dark} />;
 }
 
 /** An "Order form" section's checkout, rendered on the server (lib/page-checkouts.tsx); in the editor it can't be used. */
@@ -936,13 +937,14 @@ function SectionBody({ s }: { s: StoredSection }) {
       );
     case "booking":
       return (
-        <section className="py-20">
-          <div className={cn(wrap, "max-w-2xl")}>
-            <div className="mb-8 text-center">
+        <section className="py-14 sm:py-20">
+          {/* Wide enough for the details | month | times layout on desktop; one column on phones. */}
+          <div className={cn(wrap, "max-w-5xl")}>
+            <div className="mx-auto mb-8 max-w-2xl text-center">
               <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
               <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
             </div>
-            <div className="page-card min-w-0 rounded-3xl p-6 ring-1 ring-current/10 sm:p-8">
+            <div className="page-card min-w-0 rounded-3xl p-5 shadow-sm ring-1 ring-current/10 sm:p-8">
               <BookingBlock calendarId={s.calendarId} />
             </div>
           </div>

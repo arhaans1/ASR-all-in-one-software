@@ -107,6 +107,26 @@ weekday's usual hours, which you then change. Untick **Open** to close the whole
 - Database: `calendars.date_hours` (jsonb, `{"2026-12-24": [{"start": "10:00", "end": "13:00"}]}`),
   returned to visitors by `app.get_public_calendar`.
 
+## Booking page
+
+The public booking page (`/book/<calendar id>`, its `?embed=1` frame, and the booking section of a funnel page) is one
+widget (`components/booking/booking-widget.tsx`) laid out with container queries, so it fits whatever it is put in:
+
+- **Computer:** the meeting's details on the left (the business's logo and name on the standalone page, the meeting's
+  name, length, price, group size, place, the visitor's time zone and the description), the month calendar in the
+  middle and the chosen day's times on the right. With less room the times go under the month.
+- **Phone:** one column, days as 40–44 px circles and times as 44 px buttons; picking a day brings its times into view,
+  and the Confirm button stays at the bottom of the screen while the questions scroll.
+- **Steps:** Date & time › Your details › Confirmed, shown above the widget. The month starts on Monday; only days with
+  open times can be picked (each named like "Fri, 12 Dec" for screen readers), and times are in the visitor's own time
+  zone (days are grouped by the visitor's date).
+- **Confirmed:** "You're booked!" with the date, time range and place, the Meet or Zoom button, Add to calendar
+  (Google, Outlook and an `.ics` file for Apple Calendar and others, with the meeting link) and the reschedule /
+  cancel link.
+- **Look:** in a funnel it takes the page's theme (docs/FUNNELS.md "Funnel theme": the brand colour, button gradient,
+  text and corners, the card's surface, lines, muted text, dark inputs on dark pages). The standalone page is a clean
+  white card in the business's brand colour. Moving a booking (the visitor's manage link) shows only the month and times.
+
 ## Booking page brand
 
 The booking page header shows the client account's logo (`tax_profiles.logo_url`, the Settings → Logo used on emails;
@@ -120,7 +140,7 @@ brand kit's first colour (`brand_kits.colors[1]`, only a `#rrggbb` value), falli
 Calendar → Settings has two optional settings for what a visitor sees once booked:
 
 - **Message after booking** (`confirmation_message`): shown under "You're booked!" with the time, the
-  Meet or Zoom link, "Add to Google Calendar" and the reschedule / cancel link.
+  Meet or Zoom link, Add to calendar (Google, Outlook, Apple .ics) and the reschedule / cancel link.
 - **Page after booking** (`redirect_url`): a full https:// link, e.g. a funnel's thank-you page. Free
   bookings go straight there instead of the confirmation (the Meta Schedule event still fires first).
   When the booking widget is embedded on another site, the whole window goes there if the site

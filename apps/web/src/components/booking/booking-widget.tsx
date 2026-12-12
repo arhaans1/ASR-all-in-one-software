@@ -2,8 +2,8 @@
 
 import { availableSlots, collectiveAvailableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { countryFromTimeZone } from "@asr/core/phone";
-import { CalendarCheck, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, Users, Video } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Globe, Loader2, MapPin, Users, Video } from "lucide-react";
+import { useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { PhoneInput } from "../forms/phone-input";
 import { cn } from "../ui/cn";
@@ -31,14 +31,44 @@ export type BookingCalendarData = AvailabilitySettings & {
   price?: string | null;
 };
 
+/**
+ * Inputs follow the page (docs/FUNNELS.md "Funnel theme"): text in the page's colour on a light (or, on dark pages, a
+ * translucent) field, the page's lines and the button corners (capped, so a pill theme doesn't make round text boxes).
+ */
 const inputCls =
-  "w-full rounded-xl border border-current/15 bg-white/90 px-3.5 py-2.5 text-[15px] text-[#0b0b10] outline-none placeholder:text-black/35 focus:border-[var(--bp)] focus:ring-2 focus:ring-[var(--bp)]/25";
+  "w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] bg-[var(--bk-input)] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus:border-[var(--bp)] focus:ring-2 focus:ring-[var(--bp)]/25 sm:text-[15px]";
+const line = "border-[var(--page-border,color-mix(in_srgb,currentColor_12%,transparent))]";
+const muted = "text-[var(--page-muted,currentColor)] opacity-75";
 
-function googleLink(cal: BookingCalendarData, start: Date) {
-  const end = new Date(start.getTime() + cal.durationMinutes * 60_000);
+/** The appointment's end. */
+const endOf = (cal: BookingCalendarData, start: Date) => new Date(start.getTime() + cal.durationMinutes * 60_000);
+
+/** Add to calendar links (Google, Outlook) and an .ics file (Apple Calendar and the rest). */
+function calendarLinks(cal: BookingCalendarData, start: Date, meetingUrl: string | null) {
+  const end = endOf(cal, start);
+  const where = meetingUrl ?? cal.location ?? "";
+  const details = [cal.description ?? "", meetingUrl ? `Join: ${meetingUrl}` : ""].filter(Boolean).join("\n\n");
   const f = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const p = new URLSearchParams({ action: "TEMPLATE", text: cal.name, dates: `${f(start)}/${f(end)}`, details: cal.description ?? "", location: cal.location ?? "" });
-  return `https://calendar.google.com/calendar/render?${p}`;
+  const google = `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: cal.name, dates: `${f(start)}/${f(end)}`, details, location: where })}`;
+  const outlook = `https://outlook.live.com/calendar/0/action/compose?${new URLSearchParams({ path: "/calendar/action/compose", rru: "addevent", subject: cal.name, startdt: start.toISOString(), enddt: end.toISOString(), body: details, location: where })}`;
+  const esc = (v: string) => v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//ASR//Booking//EN",
+    "BEGIN:VEVENT",
+    `UID:${cal.id}-${f(start)}@booking`,
+    `DTSTAMP:${f(new Date())}`,
+    `DTSTART:${f(start)}`,
+    `DTEND:${f(end)}`,
+    `SUMMARY:${esc(cal.name)}`,
+    ...(details ? [`DESCRIPTION:${esc(details)}`] : []),
+    ...(where ? [`LOCATION:${esc(where)}`] : []),
+    ...(meetingUrl ? [`URL:${meetingUrl}`] : []),
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  return { google, outlook, ics: `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}` };
 }
 
 /** The page after booking: the whole window when the widget is embedded on another site (falls back to the frame). */
@@ -54,7 +84,6 @@ function goTo(url: string) {
   window.location.href = url;
 }
 
-/** Pick a day and time, then enter details. Times are shown in the visitor's own time zone. */
 /**
  * A filled button in the page's theme (docs/FUNNELS.md "Funnel theme"): the page's button gradient, text colour and
  * corners when it sets them, otherwise the calendar's colour with white text.
@@ -63,111 +92,141 @@ function buttonStyle(color: string): CSSProperties {
   return { backgroundColor: color, backgroundImage: "var(--btn-bg, none)", color: "var(--btn-text, #fff)", borderRadius: "var(--btn-r, 0.75rem)" };
 }
 
-/**
- * The row of days: scrolls sideways inside the card (swipe on phones, arrows everywhere) so every day can be reached,
- * however narrow the card. The arrows show only when there is more to see that way.
- */
-function DayStrip({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ start: true, end: true });
-  const update = useCallback(() => {
-    const el = ref.current;
-    if (el) setEdges({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
-  }, []);
-  useEffect(() => {
-    update();
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [update]);
-  const move = (dir: 1 | -1) => {
-    const el = ref.current;
-    if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.8), behavior: "smooth" });
-  };
-  const scrolls = !(edges.start && edges.end);
-  const arrow = "flex size-9 shrink-0 items-center justify-center rounded-full border border-current/15 transition hover:border-current/40 disabled:pointer-events-none disabled:opacity-30";
+/** "2026-12-07" for an instant in a time zone. */
+function ymdIn(d: Date, tz: string) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Date › Time › Details › Confirmed, so the visitor knows where they are. */
+function Steps({ at }: { at: 0 | 1 | 2 }) {
+  const steps = ["Date & time", "Your details", "Confirmed"];
   return (
-    <div data-day-strip className="mb-5 flex w-full min-w-0 items-center gap-1.5">
-      {scrolls ? (
-        <button type="button" aria-label="Earlier days" disabled={edges.start} onClick={() => move(-1)} className={arrow}>
-          <ChevronLeft className="size-4" />
-        </button>
-      ) : null}
-      <div
-        ref={ref}
-        onScroll={update}
-        role="group"
-        aria-label="Days"
-        className="flex min-w-0 flex-1 snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {children}
-      </div>
-      {scrolls ? (
-        <button type="button" aria-label="Later days" disabled={edges.end} onClick={() => move(1)} className={arrow}>
-          <ChevronRight className="size-4" />
-        </button>
-      ) : null}
-    </div>
+    <ol aria-label="Booking steps" className="mb-5 flex items-center gap-2 text-xs font-medium">
+      {steps.map((s, i) => (
+        <li key={s} aria-current={i === at ? "step" : undefined} className={cn("flex min-w-0 items-center gap-1.5", i > at && "opacity-45")}>
+          <span
+            className={cn("grid size-5 shrink-0 place-items-center rounded-full text-[11px]", i < at || i === at ? "" : "ring-1 ring-current/30")}
+            style={i <= at ? { backgroundColor: "var(--bp)", color: "var(--btn-text, #fff)" } : undefined}
+          >
+            {i < at ? <Check className="size-3" strokeWidth={3} /> : i + 1}
+          </span>
+          <span className={cn("truncate", i !== at && "max-[420px]:hidden")}>{s}</span>
+          {i < steps.length - 1 ? <span aria-hidden className="ml-0.5 h-px w-4 shrink-0 bg-current/20 sm:w-6" /> : null}
+        </li>
+      ))}
+    </ol>
   );
 }
 
+/**
+ * Pick a day on the month calendar and a time, then enter details. Times are shown in the visitor's own time zone.
+ * Wide (desktop): the meeting's details on the left, the month in the middle and the day's times on the right; with less
+ * room the times go under the month. Narrow (phones, embeds): one column with large tap targets, and the Confirm button
+ * stays in reach at the bottom of the screen. Container queries, so it fits any section or frame it's put in.
+ */
 export function BookingWidget({
   calendar,
   preview = false,
   color = "#4f46e5",
   reschedule,
+  host,
+  titleAs = "h3",
+  info = true,
+  surface,
+  dark = false,
 }: {
   calendar: BookingCalendarData;
   preview?: boolean;
   color?: string;
   /** Moving an existing booking: picking a time asks to confirm the move instead of the details form. */
   reschedule?: (startsAt: string) => Promise<{ ok: true } | { ok?: false; error: string }>;
+  /** The business shown above the meeting's name (the standalone booking page): its logo, else an initial. */
+  host?: { name: string; logoUrl?: string | null };
+  /** The meeting's name: the page's heading on the standalone booking page, a sub-heading inside a funnel section. */
+  titleAs?: "h1" | "h2" | "h3";
+  /** The meeting's details panel (off where the page already shows them, e.g. when moving a booking). */
+  info?: boolean;
+  /** The solid colour behind the widget (the page's card or background), for the sticky Confirm bar. */
+  surface?: string;
+  /** On a dark page: translucent inputs instead of white ones. */
+  dark?: boolean;
 }) {
   const viewerTz = useViewerTimeZone(calendar.timezone);
-  const days = useMemo(() => {
+  // Open times grouped by the visitor's own date, so the month shows the days as they live them.
+  const byDay = useMemo(() => {
     const toBusy = (list: [string, string][]) => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
     const busy = toBusy(calendar.busy);
     const team = calendar.team?.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) })) ?? [];
-    if (calendar.kind === "collective") return [...collectiveAvailableSlots(calendar, team, busy).entries()];
-    if (team.length) return [...teamAvailableSlots(calendar, team, busy).entries()];
-    return [...availableSlots(calendar, busy).entries()];
-  }, [calendar]);
-  const [day, setDay] = useState(0);
+    const slots =
+      calendar.kind === "collective" ? collectiveAvailableSlots(calendar, team, busy) : team.length ? teamAvailableSlots(calendar, team, busy) : availableSlots(calendar, busy);
+    const out = new Map<string, Date[]>();
+    for (const list of slots.values())
+      for (const t of list) {
+        const k = ymdIn(t, viewerTz);
+        const day = out.get(k);
+        if (day) day.push(t);
+        else out.set(k, [t]);
+      }
+    for (const list of out.values()) list.sort((a, b) => a.getTime() - b.getTime());
+    return new Map([...out.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }, [calendar, viewerTz]);
+  const dayKeys = useMemo(() => [...byDay.keys()], [byDay]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked && byDay.has(picked) ? picked : (dayKeys[0] ?? null);
+  const [month, setMonth] = useState<string | null>(null);
+  const shownMonth = month ?? day?.slice(0, 7) ?? null;
   const [slot, setSlot] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Date | null>(null);
   const [manageUrl, setManageUrl] = useState<string | null>(null);
   const [meetingUrl, setMeetingUrl] = useState<string | null>(null);
+  const timesRef = useRef<HTMLDivElement>(null);
   const dayFmt = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: viewerTz });
+  const dayLongFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: viewerTz });
   const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: viewerTz });
   const fullFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: viewerTz });
-  const style = { "--bp": color } as CSSProperties;
+  const tzLabel = viewerTz.replace("_", " ");
+  const style = { "--bp": color, "--bk-input": dark ? "color-mix(in srgb, currentColor 6%, transparent)" : "#ffffff", "--bk-solid": surface ?? (dark ? "#0b0b10" : "#ffffff") } as CSSProperties;
+  const Title = titleAs;
+  const range = (start: Date) => `${timeFmt.format(start)} – ${timeFmt.format(endOf(calendar, start))}`;
 
   if (calendar.status !== "active" && !preview) return <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">This calendar isn't taking bookings right now.</p>;
 
   if (done) {
+    const links = calendarLinks(calendar, done, meetingUrl);
+    const chip = cn("inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[var(--btn-r,0.75rem)] border px-3.5 text-sm font-medium transition hover:border-[var(--bp)]", line);
     return (
-      <div className="flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status" style={style}>
-        <CalendarCheck className="size-10" style={{ color }} />
-        <p className="text-lg font-semibold">{reschedule ? "Your booking has moved" : "You're booked!"}</p>
-        <p className="text-[15px] opacity-80">
-          {calendar.name} · {fullFmt.format(done)}
-        </p>
-        {calendar.location ? <p className="text-sm opacity-70">{calendar.location}</p> : null}
+      <div className="mx-auto flex w-full max-w-lg flex-col items-center px-1 py-4 text-center" role="status" style={style}>
+        {info ? <Steps at={2} /> : null}
+        <span className="grid size-14 place-items-center rounded-full" style={{ backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`, color }}>
+          <CalendarCheck className="size-7" />
+        </span>
+        <p className="mt-4 text-2xl font-bold tracking-tight">{reschedule ? "Your booking has moved" : "You're booked!"}</p>
+        {calendar.confirmationMessage ? <p className={cn("mt-2 text-[15px] whitespace-pre-line", muted)}>{calendar.confirmationMessage}</p> : null}
+        <div className={cn("mt-6 w-full space-y-2.5 rounded-[var(--card-r,1rem)] border p-4 text-left text-[15px]", line)}>
+          <p className="font-semibold">{calendar.name}</p>
+          <p className="flex items-start gap-2.5"><CalendarDays className="mt-0.5 size-4 shrink-0 opacity-60" /> <span>{dayLongFmt.format(done)}<br />{range(done)} <span className={muted}>({tzLabel})</span></span></p>
+          {calendar.location ? <p className="flex items-start gap-2.5"><MapPin className="mt-0.5 size-4 shrink-0 opacity-60" /> <span className="min-w-0 break-words">{calendar.location}</span></p> : null}
+        </div>
         {meetingUrl ? (
-          <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={buttonStyle(color)}>
-            <Video className="size-4" /> {/zoom\.us\//.test(meetingUrl ?? "") ? "Join Zoom meeting" : "Join with Google Meet"}
+          <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold" style={buttonStyle(color)}>
+            <Video className="size-4" /> {/zoom\.us\//.test(meetingUrl) ? "Join Zoom meeting" : "Join with Google Meet"}
           </a>
         ) : null}
-        {calendar.confirmationMessage ? <p className="text-sm whitespace-pre-line opacity-80">{calendar.confirmationMessage}</p> : null}
-        <a href={googleLink(calendar, done)} target="_blank" rel="noopener noreferrer" className="mt-2 text-sm font-medium underline" style={{ color }}>
-          Add to Google Calendar
-        </a>
+        <div className="mt-5 w-full">
+          <p className={cn("mb-2 text-xs font-semibold tracking-wide uppercase", muted)}>Add to calendar</p>
+          <div className="grid grid-cols-3 gap-2">
+            <a href={links.google} target="_blank" rel="noopener noreferrer" className={chip} aria-label="Add to Google Calendar">Google</a>
+            <a href={links.outlook} target="_blank" rel="noopener noreferrer" className={chip} aria-label="Add to Outlook">Outlook</a>
+            <a href={links.ics} download="booking.ics" className={chip} aria-label="Download for Apple Calendar (.ics)"><Download className="size-3.5" /> Apple</a>
+          </div>
+        </div>
         {manageUrl ? (
-          <a href={manageUrl} className="text-xs underline opacity-70 hover:opacity-100">
+          <a href={manageUrl} className="mt-5 text-sm underline opacity-70 hover:opacity-100">
             Need to change it? Reschedule or cancel
           </a>
         ) : null}
@@ -210,8 +269,7 @@ export function BookingWidget({
         setManageUrl(typeof body.manageUrl === "string" && body.manageUrl.startsWith("http") ? body.manageUrl : null);
         setDone(slot);
         firePixelEvent(autoEventName("Schedule"), tracking.event_id); // same name and event id as the server's Schedule
-      }
-      else setError(body.error ?? "Couldn't book. Please try again.");
+      } else setError(body.error ?? "Couldn't book. Please try again.");
     } catch {
       setError("Couldn't book. Check your connection and try again.");
     } finally {
@@ -219,12 +277,48 @@ export function BookingWidget({
     }
   };
 
-  const header = (
-    <div className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm opacity-75">
-      <span className="inline-flex items-center gap-1.5"><Clock className="size-4" /> {calendar.durationMinutes} min</span>
-      {calendar.price ? <span className="inline-flex items-center gap-1.5 font-semibold">{calendar.price}</span> : null}
-      {(calendar.seatsPerSlot ?? 1) > 1 ? <span className="inline-flex items-center gap-1.5"><Users className="size-4" /> Group: up to {calendar.seatsPerSlot} people</span> : null}
-      {calendar.location ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-4" /> {calendar.location}</span> : null}
+  // The meeting's details: who, what, how long, where; once a time is picked, that time.
+  const panel = info ? (
+    <aside className={cn("min-w-0 border-b pb-5 @2xl:border-r @2xl:border-b-0 @2xl:pr-7 @2xl:pb-0", line)}>
+      {host ? (
+        <div className="mb-4 flex items-center gap-2.5">
+          {host.logoUrl ? (
+            // The business's own logo (Settings › Logo); its name sits beside it.
+            <img src={host.logoUrl} alt="" className="h-9 w-auto max-w-36 object-contain" decoding="async" />
+          ) : (
+            <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white" style={{ background: color }}>
+              {host.name.trim().charAt(0).toUpperCase() || "•"}
+            </span>
+          )}
+          <p className={cn("min-w-0 truncate text-sm font-medium", muted)}>{host.name}</p>
+        </div>
+      ) : null}
+      <Title className="text-xl font-bold tracking-tight @2xl:text-2xl">{calendar.name}</Title>
+      <ul className={cn("mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm @2xl:flex-col", muted)}>
+        <li className="inline-flex items-center gap-2"><Clock className="size-4 shrink-0" /> {calendar.durationMinutes} min</li>
+        {calendar.price ? <li className="inline-flex items-center gap-2 font-semibold">{calendar.price}</li> : null}
+        {(calendar.seatsPerSlot ?? 1) > 1 ? <li className="inline-flex items-center gap-2"><Users className="size-4 shrink-0" /> Group: up to {calendar.seatsPerSlot} people</li> : null}
+        {calendar.location ? <li className="inline-flex min-w-0 items-start gap-2"><MapPin className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0 break-words">{calendar.location}</span></li> : null}
+        <li className="inline-flex items-center gap-2"><Globe className="size-4 shrink-0" /> {tzLabel} time</li>
+      </ul>
+      {calendar.description ? <p className={cn("mt-4 text-[15px] leading-relaxed whitespace-pre-line", muted)}>{calendar.description}</p> : null}
+      {slot ? (
+        <div className="mt-5 rounded-[var(--card-r,0.875rem)] p-3.5 text-[15px]" style={{ backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)` }}>
+          <p className="flex items-start gap-2 font-semibold"><CalendarDays className="mt-0.5 size-4 shrink-0" style={{ color }} /> <span>{dayLongFmt.format(slot)}<br />{range(slot)}</span></p>
+        </div>
+      ) : null}
+    </aside>
+  ) : null;
+
+  const frame = (step: 0 | 1, main: ReactNode) => (
+    <div className="@container w-full min-w-0 max-w-full text-left" style={style}>
+      <div className={cn("grid min-w-0 gap-6", info && "@2xl:grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)] @2xl:gap-7")}>
+        {panel}
+        <div className="@container min-w-0">
+          {info ? <Steps at={step} /> : null}
+          {main}
+        </div>
+      </div>
     </div>
   );
 
@@ -243,30 +337,37 @@ export function BookingWidget({
         setBusy(false);
       }
     };
-    return (
-      <div className="space-y-4 text-left" style={style}>
-        <button type="button" onClick={() => setSlot(null)} className="inline-flex items-center gap-1 text-sm opacity-70 hover:opacity-100">
+    return frame(
+      1,
+      <div className="space-y-4">
+        <button type="button" onClick={() => setSlot(null)} className="inline-flex min-h-10 items-center gap-1 text-sm opacity-70 hover:opacity-100">
           <ChevronLeft className="size-4" /> Change time
         </button>
-        <p className="rounded-xl bg-current/[0.05] px-4 py-3 text-[15px] font-medium">{fullFmt.format(slot)}</p>
+        <p className={cn("rounded-xl border px-4 py-3 text-[15px] font-medium", line)}>{fullFmt.format(slot)}</p>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
-        <button type="button" onClick={move} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={buttonStyle(color)}>
+        <button type="button" onClick={move} disabled={busy} className="inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold disabled:opacity-60" style={buttonStyle(color)}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : null} Move my booking here
         </button>
-      </div>
+      </div>,
     );
   }
 
   if (slot) {
-    return (
-      <form onSubmit={submit} className="space-y-4 text-left" style={style}>
-        <button type="button" onClick={() => setSlot(null)} className="inline-flex items-center gap-1 text-sm opacity-70 hover:opacity-100">
-          <ChevronLeft className="size-4" /> Change time
-        </button>
-        <p className="rounded-xl bg-current/[0.05] px-4 py-3 text-[15px] font-medium">{fullFmt.format(slot)}</p>
+    return frame(
+      1,
+      <form onSubmit={submit} className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onClick={() => setSlot(null)} className="inline-flex min-h-10 items-center gap-1 text-sm opacity-70 hover:opacity-100">
+            <ChevronLeft className="size-4" /> Change time
+          </button>
+          {!info ? <p className="text-sm font-medium">{fullFmt.format(slot)}</p> : null}
+        </div>
+        {info ? <p className={cn("rounded-xl border px-4 py-3 text-[15px] font-medium @2xl:hidden", line)}>{fullFmt.format(slot)}</p> : null}
         <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
-        <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
-        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={cn(inputCls, "mt-1.5")} /></label>
+        <div className="grid gap-4 @md:grid-cols-2">
+          <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
+          <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" inputMode="email" className={cn(inputCls, "mt-1.5")} /></label>
+        </div>
         <PhoneInput id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} defaultCountry={countryFromTimeZone(calendar.timezone)} />
         {(calendar.bookingQuestions ?? []).map((q) => (
           <label key={q.id} className="block text-sm font-medium">
@@ -286,54 +387,112 @@ export function BookingWidget({
         ))}
         <label className="block text-sm font-medium">Anything we should know?<textarea name="notes" rows={3} className={cn(inputCls, "mt-1.5")} /></label>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
-        <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={buttonStyle(color)}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : null} {calendar.price ? `Continue to payment · ${calendar.price}` : "Confirm booking"}
-        </button>
-        {calendar.price ? <p className="text-center text-xs opacity-60">Your time is held for 30 minutes while you pay. It&apos;s confirmed once the payment goes through.</p> : null}
-      </form>
+        {/* Always in reach on a phone: it stays at the bottom of the screen while the questions scroll. */}
+        <div className="sticky bottom-0 z-10 -mx-1 px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" style={{ background: "linear-gradient(to top, var(--bk-solid) 75%, transparent)" }}>
+          <button type="submit" disabled={busy} className="inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold shadow-sm disabled:opacity-60" style={buttonStyle(color)}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : null} {calendar.price ? `Continue to payment · ${calendar.price}` : "Confirm booking"}
+          </button>
+          {calendar.price ? <p className="mt-2 text-center text-xs opacity-60">Your time is held for 30 minutes while you pay. It&apos;s confirmed once the payment goes through.</p> : null}
+        </div>
+      </form>,
     );
   }
 
-  if (days.length === 0) {
-    return (
-      <div style={style}>
-        {header}
-        <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">No times are available right now. Please check back later.</p>
-      </div>
-    );
+  if (!day || !shownMonth) {
+    return frame(0, <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">No times are available right now. Please check back later.</p>);
   }
-  const [, times] = days[Math.min(day, days.length - 1)]!;
-  return (
-    <div className="w-full min-w-0 max-w-full text-left" style={style}>
-      {header}
-      <p className="mb-2 text-sm font-medium">Pick a day</p>
-      <DayStrip>
-        {days.slice(0, 21).map(([ymd, slots], i) => (
-          <button
-            key={ymd}
-            type="button"
-            onClick={(e) => {
-              setDay(i);
-              // The chosen day slides fully into view (a half-hidden chip at the edge).
-              e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
-            }}
-            aria-pressed={i === day}
-            className={cn("shrink-0 snap-start rounded-xl border px-3 py-2 text-sm whitespace-nowrap transition", i === day ? "border-transparent text-white" : "border-current/15 hover:border-current/40")}
-            style={i === day ? buttonStyle(color) : undefined}
-          >
-            {dayFmt.format(slots[0]!)}
-          </button>
-        ))}
-      </DayStrip>
-      <p className="mb-2 text-sm font-medium">Pick a time <span className="font-normal opacity-60">({viewerTz.replace("_", " ")})</span></p>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-        {times.map((t) => (
-          <button key={t.toISOString()} type="button" onClick={() => !preview && setSlot(t)} className="rounded-xl border border-current/15 px-2 py-2.5 text-sm font-medium transition hover:border-[var(--bp)] hover:text-[var(--bp)]">
-            {timeFmt.format(t)}
-            {seatsLeft(calendar, t) !== null ? <span className="block text-[11px] font-normal opacity-60">{seatsLeft(calendar, t)} left</span> : null}
-          </button>
-        ))}
+
+  // The month: Monday first; only days with open times can be picked.
+  const [y, m] = shownMonth.split("-").map(Number) as [number, number];
+  const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+  const daysIn = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const today = ymdIn(new Date(), viewerTz);
+  const months = [...new Set(dayKeys.map((k) => k.slice(0, 7)))];
+  const prevMonth = months.filter((x) => x < shownMonth).at(-1);
+  const nextMonth = months.find((x) => x > shownMonth);
+  // Another month: its first open day is picked, so the times always belong to the month on screen.
+  const go = (to: string | undefined) => {
+    if (!to) return;
+    setMonth(to);
+    setPicked(dayKeys.find((k) => k.startsWith(to)) ?? null);
+  };
+  const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
+  const times = byDay.get(day) ?? [];
+  const navBtn = cn("grid size-10 place-items-center rounded-full border transition hover:border-[var(--bp)] disabled:pointer-events-none disabled:opacity-30", line);
+  return frame(
+    0,
+    <div className="grid min-w-0 gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem]">
+      <div className="min-w-0">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p className="text-base font-semibold">{monthName}</p>
+          <div className="flex gap-1.5">
+            <button type="button" aria-label="Previous month" disabled={!prevMonth} onClick={() => go(prevMonth)} className={navBtn}>
+              <ChevronLeft className="size-4" />
+            </button>
+            <button type="button" aria-label="Next month" disabled={!nextMonth} onClick={() => go(nextMonth)} className={navBtn}>
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+        </div>
+        <div aria-hidden className={cn("grid grid-cols-7 pb-1 text-center text-[11px] font-semibold tracking-wide uppercase", muted)}>
+          {WEEKDAYS.map((w) => <span key={w}>{w.slice(0, 2)}</span>)}
+        </div>
+        <div role="group" aria-label="Days" className="grid grid-cols-7 gap-y-1.5">
+          {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
+          {Array.from({ length: daysIn }, (_, i) => {
+            const d = i + 1;
+            const key = `${shownMonth}-${String(d).padStart(2, "0")}`;
+            const slots = byDay.get(key);
+            const isToday = key === today;
+            if (!slots) {
+              return (
+                <span key={key} className="relative mx-auto grid size-10 place-items-center text-sm opacity-30 @sm:size-11">
+                  {d}
+                  {isToday ? <span aria-hidden className="absolute bottom-1.5 size-1 rounded-full bg-current" /> : null}
+                </span>
+              );
+            }
+            const on = key === day;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-label={dayFmt.format(slots[0]!)}
+                aria-pressed={on}
+                onClick={() => {
+                  setPicked(key);
+                  // On a phone the times sit below the month: bring them into view.
+                  if (timesRef.current && timesRef.current.getBoundingClientRect().top > window.innerHeight - 120) timesRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
+                }}
+                className={cn("relative mx-auto grid size-10 place-items-center rounded-full text-sm font-semibold transition @sm:size-11", on ? "" : "hover:ring-2 hover:ring-[var(--bp)]/40")}
+                style={on ? buttonStyle(color) : { backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`, color: "var(--p-text, currentColor)" }}
+              >
+                {d}
+                {isToday ? <span aria-hidden className="absolute bottom-1.5 size-1 rounded-full bg-current" /> : null}
+              </button>
+            );
+          })}
+        </div>
       </div>
-    </div>
+      <div ref={timesRef} className="min-w-0 scroll-mt-4">
+        <p className="mb-2.5 text-sm font-semibold">
+          {dayLongFmt.format(times[0]!)} <span className={cn("font-normal", muted)}>({tzLabel})</span>
+        </p>
+        <div className="grid grid-cols-3 gap-2 @sm:grid-cols-4 @xl:max-h-[21rem] @xl:grid-cols-1 @xl:overflow-y-auto @xl:pr-1">
+          {times.map((t) => (
+            <button
+              key={t.toISOString()}
+              type="button"
+              onClick={() => !preview && setSlot(t)}
+              className={cn("min-h-11 rounded-[min(var(--btn-r,0.75rem),0.875rem)] border px-2 py-2 text-sm font-semibold transition hover:border-[var(--bp)] hover:text-[var(--bp)]", line)}
+              style={{ color: "var(--p-text, currentColor)" }}
+            >
+              {timeFmt.format(t)}
+              {seatsLeft(calendar, t) !== null ? <span className="block text-[11px] font-normal opacity-60">{seatsLeft(calendar, t)} left</span> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>,
   );
 }

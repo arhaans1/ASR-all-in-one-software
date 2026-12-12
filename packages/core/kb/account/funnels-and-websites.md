@@ -144,6 +144,8 @@ Copy in the pages and messages is placeholder text: pages use [square brackets] 
 
 Your plan limits how many funnels each client account can have.
 
+Every page of a new funnel starts in your brand kit's main colour and font, and its forms, pop-ups and booking calendar follow the page, so every step matches from the opt-in to the thank-you page. A step you add later starts in the funnel's own look. To change the whole funnel at once, use **Funnel look** on the Overview tab. This works the same when an AI app builds the funnel for you.
+
 ### Funnel tabs
 
 - **Overview**: the **Steps** and **What this funnel created** (pages, forms, automations, pipeline, tags, webinar).

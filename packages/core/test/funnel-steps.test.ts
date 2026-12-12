@@ -201,3 +201,23 @@ describe("funnel step editor", () => {
     expect(await t.admin.select().from(funnelSteps).where(eq(funnelSteps.funnelId, funnelId))).toHaveLength(1);
   });
 });
+
+describe("a funnel's look from the start (docs/FUNNELS.md \"Funnel look\")", () => {
+  it("a new funnel's pages take the brand kit; an added step takes the funnel's own look, tokens and fonts included", async () => {
+    const { saveBrandKit, setFunnelLook } = await import("../src");
+    const { pages } = await import("@asr/db");
+    const themeOf = async (pageId: string) =>
+      ((await t.admin.select({ content: pages.content }).from(pages).where(eq(pages.id, pageId)))[0]!.content as { theme: Record<string, unknown> }).theme;
+    await as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: ["#0e7c66", "#f59e0b"], font: "serif", tagline: null, voice: null }));
+    const branded = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "lead_gen", name: "Brand check" }));
+    const f = (await as((tx) => getFunnel(tx, subAccountId, branded.id)))!;
+    const pageIds = f.steps.map((s) => s.pageId).filter((id): id is string => !!id);
+    expect(pageIds.length).toBeGreaterThan(1);
+    for (const id of pageIds) expect(await themeOf(id)).toMatchObject({ primaryColor: "#0e7c66", style: "light", font: "serif" });
+
+    // The funnel's look changes; a step added afterwards starts in it.
+    await as((tx) => setFunnelLook(tx, subAccountId, branded.id, { primaryColor: "#7c3aed", style: "dark", headingFont: "Poppins", tokens: { surface: "#111827", buttonRadius: 12 } }));
+    const added = await as((tx) => addFunnelStep(tx, scope(), branded.id, { kind: "page", pageType: "custom", name: "Bonus", start: "blank" }));
+    expect(await themeOf(added.pageId!)).toMatchObject({ primaryColor: "#7c3aed", style: "dark", headingFont: "Poppins", tokens: { surface: "#111827", buttonRadius: 12 } });
+  });
+});
