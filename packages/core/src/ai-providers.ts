@@ -32,8 +32,8 @@ export const AI_PROVIDERS = {
     defaultModel: "openai/gpt-5",
     models: [
       { id: "openai/gpt-5", label: "GPT-5 via OpenRouter" },
-      { id: "anthropic/claude-sonnet-4.5", label: "Claude Sonnet 4.5 via OpenRouter" },
-      { id: "google/gemini-2.5-pro", label: "Gemini 2.5 Pro via OpenRouter" },
+      { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5 via OpenRouter" },
+      { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5 via OpenRouter" },
       { id: "x-ai/grok-4", label: "Grok 4 via OpenRouter" },
     ],
   },

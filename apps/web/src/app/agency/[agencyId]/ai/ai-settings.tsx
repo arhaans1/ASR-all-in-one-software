@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_ROUTING, GEN_PROVIDERS, JOB_LABELS, JOB_TYPES, type GenProvider, type JobType } from "@asr/core/ai-gen/catalog";
+import { DEFAULT_ROUTING, FALLBACK_MODELS, GEN_PROVIDERS, JOB_LABELS, JOB_TYPES, pickRoute, type GenProvider, type JobType } from "@asr/core/ai-gen/catalog";
 import { AI_PROVIDERS } from "@asr/core/ai-providers";
 import { KeyRound, Save, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -70,7 +70,7 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
         </div>
         <ul className="divide-y divide-line">
           {JOB_TYPES.map((j) => (
-            <RoutingRow key={j} label={JOB_LABELS[j]} value={routing[j]} fallback={DEFAULT_ROUTING[j]} busy={busy} onSave={(p, m) => run(() => setRoutingAction(agencyId, j, p, m))} />
+            <RoutingRow key={`${j}:${routing[j].provider}:${routing[j].model}:${keys.map((k) => k.provider).join(",")}`} jobType={j} label={JOB_LABELS[j]} value={routing[j]} fallback={DEFAULT_ROUTING[j]} keyed={keys.map((k) => k.provider as GenProvider)} busy={busy} onSave={(p, m) => run(() => setRoutingAction(agencyId, j, p, m))} />
           ))}
         </ul>
       </Card>
@@ -162,19 +162,39 @@ function KeyRow({ provider, label, hint, model, busy, onSave, onModel, onRemove 
   );
 }
 
-function RoutingRow({ label, value, fallback, busy, onSave }: { label: string; value: { provider: GenProvider; model: string; custom: boolean }; fallback: { provider: GenProvider; model: string }; busy: boolean; onSave: (p: GenProvider, m: string) => void }) {
-  const [provider, setProvider] = useState<GenProvider>(value.provider);
-  const [model, setModel] = useState(value.model);
+function RoutingRow({ jobType, label, value, fallback, keyed, busy, onSave }: { jobType: JobType; label: string; value: { provider: GenProvider; model: string; custom: boolean }; fallback: { provider: GenProvider; model: string }; keyed: GenProvider[]; busy: boolean; onSave: (p: GenProvider, m: string) => void }) {
+  const hasKey = (p: GenProvider) => keyed.includes(p);
+  // What actually runs: the agency's choice, else the default, else the first provider with a key (pickRoute).
+  const used = pickRoute(jobType, value.custom ? { provider: value.provider, model: value.model } : undefined, hasKey);
+  const [provider, setProvider] = useState<GenProvider>(used.provider);
+  const [model, setModel] = useState(used.model);
+  const missing = !hasKey(used.provider);
+  const swap = GEN_PROVIDERS.map((p) => ({ provider: p, model: FALLBACK_MODELS[jobType][p] })).find((r): r is { provider: GenProvider; model: string } => !!r.model && hasKey(r.provider));
+  const switched = !value.custom && !missing && used.provider !== fallback.provider;
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3" data-job={jobType}>
       <span className="text-sm text-ink">
-        {label} {value.custom ? null : <span className="text-xs text-muted">(default: {fallback.model})</span>}
+        {label}{" "}
+        {value.custom ? null : <span className="text-xs text-muted">{switched ? `(default ${fallback.model}; you have no ${PROVIDER_LABEL[fallback.provider]} key, so ${PROVIDER_LABEL[used.provider]} is used)` : `(default: ${fallback.model})`}</span>}
+        {missing ? (
+          <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-warning" role="status">
+            No {PROVIDER_LABEL[used.provider]} key saved: this job can&apos;t run.
+            {swap ? (
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave(swap.provider, swap.model)}>
+                Switch to {PROVIDER_LABEL[swap.provider]} ({swap.model})
+              </Button>
+            ) : (
+              <span>Add a key above{jobType === "image" ? " (OpenAI or xAI make images)" : ""}.</span>
+            )}
+          </span>
+        ) : null}
       </span>
       <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <Select aria-label={`${label} provider`} className="h-8 w-40 py-0 text-xs" value={provider} onChange={(e) => setProvider(e.target.value as GenProvider)}>
           {GEN_PROVIDERS.map((p) => (
             <option key={p} value={p}>
               {PROVIDER_LABEL[p]}
+              {hasKey(p) ? "" : " (no key)"}
             </option>
           ))}
         </Select>
