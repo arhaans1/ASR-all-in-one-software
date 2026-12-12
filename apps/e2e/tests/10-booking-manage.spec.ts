@@ -26,6 +26,8 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
   await openBooking(visitor, calendarId);
   const slots = visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
   const firstSlot = (await slots.nth(0).textContent())!.trim();
+  const dayChip = /^\w{3}, \d{1,2} \w{3}$/;
+  const bookedDay = (await visitor.getByRole("button", { name: dayChip, pressed: true }).textContent())!.trim();
   await slots.nth(0).click();
   await visitor.getByLabel("Your name").fill("Asha Rao");
   await visitor.getByLabel("Email").fill(email);
@@ -40,7 +42,16 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
   // Someone else tries the same time from a page opened before her booking: refused, nothing created.
   const late = await browser.newPage();
   await openBooking(late, calendarId);
-  await expect(late.getByRole("button", { name: firstSlot, exact: true })).toHaveCount(0);
+  // Her day no longer offers that time. (If it was that day's last time, the day is gone and the widget opens on a
+  // later day, which has its own slot at the same clock time; e.g. Saturday mornings UTC with Saturday's short hours.)
+  const sameDay = late.getByRole("button", { name: bookedDay, exact: true });
+  if (await sameDay.count()) {
+    await sameDay.click();
+    await expect(sameDay).toHaveAttribute("aria-pressed", "true");
+    await expect(late.getByRole("button", { name: firstSlot, exact: true })).toHaveCount(0);
+  } else {
+    await expect(late.getByRole("button", { name: dayChip, pressed: true })).not.toHaveText(bookedDay);
+  }
   const res = await late.request.post(`/api/book/${calendarId}`, {
     data: { startsAt: new Date(appt!.starts_at).toISOString(), name: "Late Comer", email: `${unique("late")}@gmail.com`, phone: "98450 66666", notes: "" },
   });
