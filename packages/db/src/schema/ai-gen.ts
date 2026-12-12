@@ -258,6 +258,11 @@ export const mediaAssets = pgTable(
     name: text("name").notNull(),
     /** "media" (public: images, videos) or "library" (private: documents). */
     bucket: text("bucket").notNull().default("media"),
+    /**
+     * Where the file is kept (docs/R2.md): "supabase" (Supabase Storage, the bucket above) or "r2" (Cloudflare R2's
+     * public bucket for media, private bucket for library). The same path either way.
+     */
+    storage: text("storage").notNull().default("supabase"),
     path: text("path").notNull(),
     mime: text("mime").notNull(),
     sizeBytes: integer("size_bytes").notNull().default(0),
@@ -287,6 +292,7 @@ export const mediaAssets = pgTable(
     check("media_assets_folder_check", sql`${t.folder} in (${sql.raw(MEDIA_FOLDERS.map((f) => `'${f}'`).join(", "))})`),
     check("media_assets_path_check", sql`split_part(${t.path}, '/', 1) = ${t.subAccountId}::text`),
     check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', ${sql.raw(MEDIA_DOC_MIMES.map((m) => `'${m}'`).join(", "))})`),
+    check("media_assets_storage_check", sql`${t.storage} in ('supabase', 'r2')`),
     check("media_assets_bucket_check", sql`(${t.bucket} = 'media' and (${t.mime} like 'image/%' or ${t.mime} like 'video/%')) or (${t.bucket} = 'library' and ${t.mime} not like 'image/%' and ${t.mime} not like 'video/%')`),
     index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),
     index("media_assets_job_idx").on(t.jobId),

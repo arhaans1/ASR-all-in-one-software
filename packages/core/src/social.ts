@@ -3,7 +3,7 @@ import { mediaAssets, socialAccounts, socialPosts, socialPostTargets, socialSett
 import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { encryptSecret } from "./ai";
-import { mediaPublicUrl } from "./ai-gen/images";
+import { mediaFileUrl } from "./file-storage";
 import { UserFacingError } from "./errors";
 import { isVideoMime, SOCIAL_FORMATS, SOCIAL_MAX_MEDIA, socialPostProblems, type SocialPlatform, type SocialPostStatus } from "./social-client";
 
@@ -279,14 +279,14 @@ async function resolveMedia(tx: UserTx, subAccountId: string, paths: string[]): 
   if (!paths.length) return [];
   for (const p of paths) if (!p.startsWith(`${subAccountId}/`) || p.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
   const rows = await tx
-    .select({ path: mediaAssets.path, mime: mediaAssets.mime, width: mediaAssets.width, height: mediaAssets.height })
+    .select({ path: mediaAssets.path, storage: mediaAssets.storage, mime: mediaAssets.mime, width: mediaAssets.width, height: mediaAssets.height })
     .from(mediaAssets)
     .where(and(eq(mediaAssets.subAccountId, subAccountId), inArray(mediaAssets.path, paths), isNull(mediaAssets.deletedAt)));
   const byPath = new Map(rows.map((r) => [r.path, r]));
   return paths.map((p) => {
     const r = byPath.get(p);
     if (!r) throw new UserFacingError("One of the files isn't in the Library any more. Pick it again.");
-    return { path: r.path, url: mediaPublicUrl(r.path), mime: r.mime, kind: isVideoMime(r.mime) ? "video" : "image", width: r.width, height: r.height };
+    return { path: r.path, url: mediaFileUrl(r), mime: r.mime, kind: isVideoMime(r.mime) ? "video" : "image", width: r.width, height: r.height };
   });
 }
 

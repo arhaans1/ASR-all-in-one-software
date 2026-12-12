@@ -2,6 +2,7 @@ import { mediaAssets, type UserTx } from "@asr/db";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { mediaPublicUrl } from "./ai-gen/images";
+import { limitLabel, mediaFileUrl, UPLOAD_LIMITS } from "./file-storage";
 import { MEDIA_FOLDERS, type MediaItem } from "./media-client";
 
 export type { MediaItem };
@@ -25,7 +26,7 @@ export const mediaUploadInput = z.object({
   path: z.string().min(40).max(500),
   name: z.string().trim().min(1).max(200),
   mime: z.enum([...MEDIA_MIME, ...MEDIA_VIDEO_MIME]),
-  sizeBytes: z.number().int().min(1).max(MEDIA_VIDEO_MAX_BYTES),
+  sizeBytes: z.number().int().min(1).max(UPLOAD_LIMITS.r2.video),
   width: z.number().int().min(1).max(20000).nullable().optional(),
   height: z.number().int().min(1).max(20000).nullable().optional(),
   folder: z.enum(MEDIA_FOLDERS).default("other"),
@@ -33,6 +34,8 @@ export const mediaUploadInput = z.object({
   folderId: z.string().uuid().nullable().optional(),
   funnelId: z.string().uuid().nullable().optional(),
   tags: z.array(tag).max(20).default([]),
+  /** Where the file was stored (docs/R2.md): Supabase Storage, or R2 when it's set up. */
+  storage: z.enum(["supabase", "r2"]).default("supabase"),
 });
 
 /** A safe storage path for a new upload (the browser uploads to it, then registers it). */
@@ -56,7 +59,7 @@ export async function listMedia(tx: UserTx, subAccountId: string, opts: { folder
     name: r.name,
     folder: r.folder,
     path: r.path,
-    url: mediaPublicUrl(r.path),
+    url: mediaFileUrl(r),
     draftUrl: r.draftPath ? mediaPublicUrl(r.draftPath) : null,
     mime: r.mime,
     sizeBytes: r.sizeBytes,
@@ -78,10 +81,11 @@ export async function registerMediaUpload(tx: UserTx, scope: { agencyId: string;
   const d = mediaUploadInput.parse(input);
   if (!d.path.startsWith(`${scope.subAccountId}/`) || d.path.includes("..")) throw new UserFacingError("That file isn't in this account's library.");
   if ((MEDIA_MIME as readonly string[]).includes(d.mime) && d.sizeBytes > MEDIA_MAX_BYTES) throw new UserFacingError("Images can be up to 15 MB.");
+  if (d.sizeBytes > UPLOAD_LIMITS[d.storage].video) throw new UserFacingError(`Videos can be up to ${limitLabel(UPLOAD_LIMITS[d.storage].video)}.`);
   try {
     const [row] = await tx
       .insert(mediaAssets)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId: d.funnelId ?? null, folder: d.folder, folderId: d.folderId ?? null, name: d.name, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, width: d.width ?? null, height: d.height ?? null, tags: d.tags, createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId: d.funnelId ?? null, folder: d.folder, folderId: d.folderId ?? null, name: d.name, storage: d.storage, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, width: d.width ?? null, height: d.height ?? null, tags: d.tags, createdBy: scope.userId })
       .returning({ id: mediaAssets.id });
     return row!.id;
   } catch (error) {

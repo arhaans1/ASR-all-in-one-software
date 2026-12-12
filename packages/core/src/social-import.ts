@@ -5,6 +5,7 @@ import { MEDIA_BUCKET } from "./ai-gen/images";
 import { zonedTimeToUtc } from "./availability";
 import { UserFacingError } from "./errors";
 import { createSocialPost, type SocialSaveAction } from "./social";
+import { r2PublicBase } from "./r2";
 import { SOCIAL_MAX_MEDIA } from "./social-client";
 
 /** Most rows one CSV upload may add (docs/SOCIAL.md "Bulk upload (CSV)"). */
@@ -58,9 +59,17 @@ export function splitImportMedia(value: string | null | undefined): string[] {
   return (value ?? "").split(/[;|\n]/).map((v) => v.trim()).filter(Boolean);
 }
 
-/** A media library link (…/storage/v1/object/public/media/<path>) → its path; null for anything else. */
+/** A media library link (…/storage/v1/object/public/media/<path>, or the R2 bucket's <base>/<path>) → its path; null for anything else. */
 function libraryPath(entry: string): string | null {
   if (!/^https?:\/\//i.test(entry)) return null;
+  const r2 = r2PublicBase();
+  if (r2 && entry.startsWith(`${r2}/`)) {
+    try {
+      return decodeURIComponent(entry.slice(r2.length + 1).replace(/[?#].*$/, ""));
+    } catch {
+      return null;
+    }
+  }
   try {
     const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
     const u = new URL(entry);

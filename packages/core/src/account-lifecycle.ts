@@ -2,6 +2,7 @@ import { memberships, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { guarded } from "./permissions";
+import { r2Client, r2Config, type R2Client } from "./r2";
 import { assertWithinLimit } from "./plans";
 
 /**
@@ -124,6 +125,43 @@ export async function purgeOrphanFiles(run: <T>(fn: (tx: UserTx) => Promise<T>) 
     }
   }
   return n;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The same for Cloudflare R2 (docs/R2.md), when it's set up: lists both buckets' top folders, asks the database which
+ * are no longer a client account or agency (app.orphan_place_ids), and removes up to `limit` of their files older than
+ * an hour. Returns how many it removed.
+ */
+export async function purgeOrphanR2Files(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, r2: R2Client | null = r2FromEnv(), limit = 1000): Promise<number> {
+  if (!r2) return 0;
+  let n = 0;
+  const hourAgo = Date.now() - 3600_000;
+  for (const kind of ["media", "library"] as const) {
+    const ids: string[] = [];
+    let next: string | null = null;
+    do {
+      const page = await r2.list(kind, { delimiter: "/", next });
+      ids.push(...page.prefixes.map((p) => p.replace(/\/$/, "")).filter((p) => UUID_RE.test(p)));
+      next = page.next;
+    } while (next && ids.length < 20_000);
+    if (!ids.length) continue;
+    const gone = await run((tx) => tx.execute<{ id: string }>(sql`select app.orphan_place_ids(${`{${ids.join(",")}}`}::uuid[]) as id`));
+    for (const { id } of gone) {
+      const page = await r2.list(kind, { prefix: `${id}/`, max: Math.min(1000, limit - n) });
+      const keys = page.files.filter((f) => !f.modified || Date.parse(f.modified) < hourAgo).map((f) => f.key);
+      await r2.remove(kind, keys);
+      n += keys.length;
+      if (n >= limit) return n;
+    }
+  }
+  return n;
+}
+
+function r2FromEnv(): R2Client | null {
+  const cfg = r2Config();
+  return cfg ? r2Client(cfg) : null;
 }
 
 /** Whether the signed-in person's access was closed because its agency or client account was deleted. */
