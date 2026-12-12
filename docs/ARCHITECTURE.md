@@ -301,6 +301,12 @@ domain uses that agency's. Clients' published pages, forms, booking and checkout
   (180) fills the square for iOS to round. Public, reads only the project's public Storage (`branding`, `media`),
   cached for a year (paths are unique per upload; bump `APP_ICON_VERSION` when the drawing changes); a logo that can't
   be read sends the built-in icon (`public/icon-*.png`) for 5 minutes.
+- Each agency's people only ever see their own agency's branding: "/" and the `/workspaces` chooser use it too when
+  everything the person works in belongs to one agency (`homeAppMetadata`, `lib/app-brand.ts`), and the agency and
+  client-account screens remember it in this browser (`RememberAppBrand`, cookie `asr_app_brand`: the manifest
+  link's query, nothing private; not for platform staff on a support visit), so the sign-in page an installed app
+  opens after its session ends keeps the same icon and name. The default colour is `DEFAULT_BRAND_COLOR`, the same
+  `--brand` the screens use, so the app's colours always match what the agency's screens show.
 - Android builds the splash screen from the manifest: the brand colour behind the 512 icon and the name. iPhone shows
   the 180 icon on the home screen and a plain launch screen (no startup images). The student portal keeps its own
   manifest and plain graduation-cap icons.

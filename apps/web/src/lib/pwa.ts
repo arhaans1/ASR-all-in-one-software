@@ -25,6 +25,12 @@ export function appMetadataFor(brand: AppBrand): Metadata {
   };
 }
 
+/** The manifest link's query for a brand ("" for the platform's own), as RememberAppBrand stores it. */
+export function appBrandQuery(brand: AppBrand): string {
+  const path = appManifestPath(brand);
+  return path.includes("?") ? path.slice(path.indexOf("?") + 1) : "";
+}
+
 /** The platform's own branding (ASR Media Pro), for screens outside any agency. */
 export const appMetadata: Metadata = appMetadataFor(platformAppBrand());
 

@@ -6,9 +6,10 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Card, CardBody, EmptyState, Field, PageHeader } from "@/components/ui";
 import { agencySignupAllowed, asUser, getShellData } from "@/lib/session";
 import { createAgencyAction } from "./actions";
-import { appMetadata, appViewport } from "@/lib/pwa";
+import { appViewport } from "@/lib/pwa";
+import { homeAppMetadata } from "@/lib/app-brand";
 
-export const metadata = appMetadata;
+export const generateMetadata = homeAppMetadata;
 export const viewport = appViewport;
 
 /**

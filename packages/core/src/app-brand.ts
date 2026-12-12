@@ -6,6 +6,8 @@
  * checkout pages carry none of it. Pure: safe anywhere. The icons are drawn by app-icon.ts (GET /api/app-icon).
  */
 
+import { DEFAULT_BRAND_COLOR } from "./branding";
+
 type Env = Record<string, string | undefined>;
 const serverEnv = (): Env => (typeof process === "undefined" ? {} : process.env);
 
@@ -22,7 +24,8 @@ export type AppIconKind = "favicon" | "192" | "512" | "maskable" | "apple";
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const LOGO_PATH = /^(branding|media)\/[A-Za-z0-9][A-Za-z0-9._/-]{0,400}\.(png|jpe?g|webp)$/i;
-export const APP_BRAND_DEFAULT_COLOR = "#2563eb";
+/** The app's own default colour (the same --brand the screens use when an agency has saved none). */
+export const APP_BRAND_DEFAULT_COLOR = DEFAULT_BRAND_COLOR;
 /** ASR Media Pro's logo (its agency logo in Agency settings); APP_BRAND_LOGO_PATH overrides it. */
 const PLATFORM_LOGO_PATH = "branding/fd0d9f97-02c7-4c59-9c75-62238ebedd3a/logo-e9c551d4-3daf-42cc-9568-a611f072b155.png";
 

@@ -9,7 +9,8 @@ import { buttonClass } from "@/components/ui/button";
 import { asUser, preloadShellData, requireAgency, startLoading } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
 import { agencyAppBrand } from "@asr/core";
-import { appMetadataFor, appViewport } from "@/lib/pwa";
+import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
+import { RememberAppBrand } from "@/components/remember-app-brand";
 
 /** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
 export async function generateMetadata({ params }: { params: Promise<{ agencyId: string }> }) {
@@ -93,6 +94,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       branding={ctx.agency.branding}
       support={(await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help` } : null}
     >
+      {ctx.role !== "platform_admin" ? <RememberAppBrand value={appBrandQuery(agencyAppBrand(ctx.agency))} /> : null}
       {visit === "open" ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
           You're viewing this agency on a support visit (logged). It ends on its own; end it early from Super admin.
