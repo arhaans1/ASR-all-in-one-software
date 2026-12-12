@@ -1,6 +1,7 @@
 "use client";
 
 import { videoEmbed } from "@asr/core/course-video";
+import { FileVideo } from "@/components/video/file-video";
 import { countdownRedirect, evergreenMinutes, POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
 import type { PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
@@ -170,7 +171,7 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
   if (!embed) {
     player = editing ? (
       <div className="flex aspect-video w-full items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60">
-        <PlayCircle className="mr-2 size-5" /> Add a YouTube (unlisted is fine), Vimeo or Loom link in section settings
+        <PlayCircle className="mr-2 size-5" /> Add a YouTube (unlisted is fine), Vimeo, Loom or Google Drive link in section settings
       </div>
     ) : null;
   } else if (embed.kind === "iframe") {
@@ -190,7 +191,7 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
       </div>
     );
   } else if (embed.kind === "video") {
-    player = <video src={embed.src} controls playsInline className="aspect-video w-full rounded-2xl bg-black shadow-xl" />;
+    player = <FileVideo src={embed.src} fallback={embed.fallback} className="aspect-video w-full rounded-2xl bg-black shadow-xl" />;
   } else {
     player = (
       <a href={safeHref(embed.href) ?? "#"} target="_blank" rel="noopener noreferrer" className="flex aspect-video w-full items-center justify-center rounded-2xl bg-black text-white">

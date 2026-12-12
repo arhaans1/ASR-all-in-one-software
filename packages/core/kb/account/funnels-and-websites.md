@@ -155,6 +155,8 @@ Every page of a new funnel starts in your brand kit's main colour and font, and 
 - **Tracking**: the funnel's own Meta dataset (or **Use the site's dataset**), head / body code and automatic events.
 - **Publishing**: **Publish funnel** or **Unpublish**, every page's address and state, and the **Setup checklist**.
 
+People who book on the funnel's booking page go straight to the funnel's next step (usually the thank-you page) instead of a "You're booked!" message. See [Calendars](/help/calendars).
+
 The product and booking calendar drive the pipeline: paying for the product moves the person's deal (for example to "L1 purchased" or "Won") and booking on the calendar moves it to "Call booked". These only move deals already in the funnel's pipeline.
 
 ### Edit the steps (Overview tab)

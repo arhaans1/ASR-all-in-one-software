@@ -17,7 +17,7 @@ type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVi
 export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = null, cached = false, appAddress = false }: { subAccountId: string; page: PublishedPage; thankYou: string | null; vsl?: VslWatchClient | null; cached?: boolean; appAddress?: boolean }) {
   const [forms, calendars, checkouts, reviews, tracking, order, images] = await Promise.all([
     loadPageForms(subAccountId, page.content),
-    loadPageCalendars(subAccountId, page.content),
+    loadPageCalendars(subAccountId, page.content, [], page.afterBooking ?? null),
     loadPageCheckouts(subAccountId, page.content),
     loadPageReviews(subAccountId, page.content),
     appAddress ? NO_TRACKING : loadTracking(subAccountId, page.id, page.content, thankYou, cached),

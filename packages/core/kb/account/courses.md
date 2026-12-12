@@ -50,7 +50,7 @@ On the **Content** tab:
 2. Choose **When [module] opens**: **Unlock after days** (days after the student enrols; 0 means straight away) or on a date (**opens on**). A date opens it at midnight in the account's time zone for everyone, which suits cohorts and launches. Students see "Opens on ..." with a lock until then.
 3. Click **Add lesson** inside the module and fill in:
    - **Title**
-   - **Video link**: YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4. Links from other sites are shown as a link.
+   - **Video link**: YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4. Links from other sites are shown as a link. Google Drive videos play in your own player, without Drive's buttons or links; share the file as **Anyone with the link** (Viewer).
    - **Lesson notes**: shown under the video.
    - **Downloads**: **Add download** with a **Download name** and **Download link** (workbooks, PDFs).
    - **Free preview**: anyone signed in to your portal can watch it before buying.
@@ -82,7 +82,7 @@ On the **Settings** tab:
 
 - **Details**: **Course name**, **Description**, **Cover image link** and **Visibility** (**Draft (hidden from students)** or **Published**).
 - **Lessons in order**: each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).
-- **Lessons with a video**: **Students mark them complete** (default), **Complete when the video ends**, or **Watch to the end, then mark complete**. This works for YouTube videos and video files; other players behave as "Students mark them complete".
+- **Lessons with a video**: **Students mark them complete** (default), **Complete when the video ends**, or **Watch to the end, then mark complete**. This works for YouTube videos, video files and Google Drive videos; other players behave as "Students mark them complete".
 - **Students can comment under lessons** (on by default).
 - **Certificate of completion**: **Give students a certificate when they finish every lesson**, with an optional **Signed by** line (for example "Dr. Nivetha, Founder"; without it the business name is used).
 - **Unlock at a community level**: **Off (bought or added only)**, or level 2 to 9. Members who reach that level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.
@@ -158,6 +158,7 @@ Pay buttons in the portal open your normal checkout with the student's name and 
 - **"Mark as complete" is missing**: the lesson has a required quiz or assignment, or **Watch to the end, then mark complete** is on.
 - **"That's a lot of tries for one day. Rewatch the lesson and try again tomorrow."** A student hit 20 quiz tries on a lesson today.
 - **A video shows as a link**: that site can't be embedded. Use YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4 link.
+- **A Google Drive video doesn't play, or shows Drive's own buttons**: in Google Drive, click **Share** and set **General access** to **Anyone with the link** (Viewer). The note under the video link says whether the file is shared. If many people watched it recently, Google pauses downloads of that file for up to a day and the lesson shows Drive's own player meanwhile. For busy videos use unlisted YouTube or Bunny. Upload Drive videos as MP4; .mov files may not play in Chrome or on Android.
 - **"Building with AI uses the account's AI key, which needs access to Funnels & Websites. Ask an admin."**
 - **"The AI's questions didn't fit the quiz. Try again, or add more lesson notes."**
 - **"A bundle can't include another bundle, and a course in a bundle can't be a bundle itself."**

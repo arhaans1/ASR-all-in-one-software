@@ -7,6 +7,10 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { leadChecksOff } from "./lead-checks-off";
 import {
   addFormToFunnel,
+  addFunnelStep,
+  firstNextStep,
+  moveFunnelStep,
+  NOT_A_NEXT_STEP,
   connectEmailChannel,
   createFormFromSpec,
   createAgency,
@@ -242,6 +246,51 @@ describe("call funnels' booking page", () => {
     f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
     await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, calendarId: first }));
     expect(await booking()).toEqual([other]);
+    await as((tx) => unpublishFunnel(tx, subAccountId, id));
+  });
+});
+
+describe("after a booking on a funnel's booking page (docs/CALENDARS.md \"Booking calendar in a funnel\")", () => {
+  it("no template's disqualify page is ever the next step", () => {
+    const keys = Object.values(FUNNEL_TEMPLATES).flatMap((tpl) => tpl!.forms.flatMap((f) => (f.disqualifyStep ? [f.disqualifyStep] : [])));
+    expect(keys.length).toBeGreaterThan(0);
+    for (const k of keys) expect(NOT_A_NEXT_STEP.has(k)).toBe(true);
+  });
+
+  it("picks the first step that can take a visitor: a page with an address, or a checkout / link step with a link", () => {
+    const o = { origin: "https://crm.example.test", subAccountId: "s1", merge: { offer_link: "https://pay.example.com/o" } };
+    expect(firstNextStep([], o)).toBeNull();
+    expect(firstNextStep([{ key: "not_a_fit", kind: "page", slug: "nf", url: null }, { key: "confirmation", kind: "page", slug: "ok", url: null }], o)).toBe("https://crm.example.test/p/s1/ok");
+    expect(firstNextStep([{ key: "a", kind: "page", slug: null, url: null }, { key: "b", kind: "link", url: "{{funnel.offer_link}}", slug: null }], o)).toBe("https://pay.example.com/o");
+    expect(firstNextStep([{ key: "b", kind: "link", url: "javascript:alert(1)", slug: null }, { key: "c", kind: "checkout", url: "https://crm.example.test/pay/x", slug: null }], o)).toBe("https://crm.example.test/pay/x");
+    expect(firstNextStep([{ key: "w", kind: "webinar", url: "https://x.example.com", slug: null }], o)).toBeNull();
+  });
+
+  it("the live booking page goes on to the confirmation (skipping Not a fit), follows the steps' order, and nothing outside a funnel", async () => {
+    const { id } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "long_form_call", name: "After booking" }));
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, calendarId: "00000000-0000-4000-8000-0000000000d1" }));
+    const visit = (slug: string) => withAnon(t.admin, (tx) => getPublishedPage(tx, subAccountId, slug));
+    const page = (slug: string) => `https://crm.example.test/p/${subAccountId}/${slug}`;
+    expect(await visit("after-booking-book")).toBeNull(); // a draft
+    await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
+    expect((await visit("after-booking-book"))!.afterBooking).toBe(page("after-booking-confirmed"));
+    expect((await visit("after-booking"))!.afterBooking).toBeNull(); // the sales page has no booking calendar
+
+    // The confirmation moved before the booking page: only Not a fit is after it, so "You're booked!" again.
+    const steps = (await as((tx) => getFunnel(tx, subAccountId, id)))!.steps;
+    const confirmation = steps.find((s) => s.key === "confirmation")!;
+    const booking = steps.find((s) => s.key === "booking")!;
+    await as((tx) => moveFunnelStep(tx, subAccountId, id, confirmation.id, 1));
+    expect((await visit("after-booking-book"))!.afterBooking).toBeNull();
+    // A link step right after it takes over.
+    await as((tx) => addFunnelStep(tx, scope(), id, { kind: "link", name: "Next", url: "https://next.example.com/thanks", afterStepId: booking.id }));
+    expect((await visit("after-booking-book"))!.afterBooking).toBe("https://next.example.com/thanks");
+
+    // The same calendar on a page outside a funnel: no next step.
+    await t.admin.execute(sql`update pages set slug = 'after-booking-solo' where slug = 'after-booking-book'`);
+    await t.admin.execute(sql`delete from funnel_steps where funnel_id = ${id}::uuid and key = 'booking'`);
+    expect((await visit("after-booking-solo"))!.afterBooking).toBeNull();
     await as((tx) => unpublishFunnel(tx, subAccountId, id));
   });
 });

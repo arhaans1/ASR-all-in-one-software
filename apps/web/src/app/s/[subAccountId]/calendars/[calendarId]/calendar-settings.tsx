@@ -325,7 +325,7 @@ export function CalendarSettings({
                 <p className="mt-1 text-xs text-muted">
                   {s.productId
                     ? "Paid bookings go to the payment page, then to the product's own page after paying (set it in Payments)."
-                    : "Visitors go to this page once booked, instead of seeing the message above. Leave empty to show the message."}
+                    : "Visitors go to this page once booked, instead of seeing the message above. Leave empty to show the message. On a funnel page, they go to the funnel's next step instead (e.g. its thank-you page)."}
                 </p>
               </div>
               <div>

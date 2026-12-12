@@ -196,8 +196,8 @@ Course Settings → **Lessons with a video** (GHL's "complete the lesson when th
 - **Watch to the end, then mark complete**: the button shows once the video has played to the end; before that the
   lesson says "Watch the video to the end to complete this lesson."
 
-Only players that report the end follow the setting: YouTube links (the wrapped player) and video files (.mp4 and the
-like). Vimeo, Loom, Google Drive and Bunny lessons, lessons with only a link, and lessons without a video work as
+Only players that report the end follow the setting: YouTube links (the wrapped player), video files (.mp4 and the
+like) and Google Drive links (played as a file; see "Google Drive videos" below). Vimeo, Loom and Bunny lessons, lessons with only a link, and lessons without a video work as
 "Students mark them complete". A required quiz or assignment still decides when the lesson completes. The end is
 reported by the student's browser, so this guides students rather than proving they watched; the team can still see
 and change progress.
@@ -208,13 +208,32 @@ and change progress.
 
 ## Picking up where they left off
 
-Lesson videos pick up where the student stopped watching (GHL memberships "resume video"). While a YouTube video or
-video file plays, the portal saves the student's place about every 15 seconds (`lesson_video_positions`, written only
+Lesson videos pick up where the student stopped watching (GHL memberships "resume video"). While a YouTube video,
+video file or Google Drive video plays, the portal saves the student's place about every 15 seconds (`lesson_video_positions`, written only
 by `app.student_save_video_position` through the student portal, after the signed student session is checked). Next
 time the lesson opens, the player starts there and the lesson says "Picks up at 2:05, where you left off." A place in
 the first 10 seconds or the last 15 starts from the beginning, and so does a video watched to the end. The team can
-read the positions (courses module); nobody signed in can write them. Vimeo, Loom, Drive and Bunny players don't
+read the positions (courses module); nobody signed in can write them. Vimeo, Loom and Bunny players don't
 report their place, so they start from the beginning.
+
+## Google Drive videos
+
+A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)
+plays in the app's own `<video>` player, straight from Google's download address
+(`drive.usercontent.google.com/download?id=<id>&export=download&confirm=t`): no Drive frame, pop-out button or link
+out. This works everywhere a video link does: lessons, webinars, page and funnel video sections, the Paid VSL watch
+page and project steps. No API key and no proxy: the viewer's browser fetches the file from Google, so the bandwidth is
+not on ASR's bill. Under the link field, the editor checks the file (`checkVideoLinkAction`, `checkDriveVideo` in
+`packages/core/src/drive-video.ts`: the first byte only) and says whether it plays, isn't shared publicly ("Anyone with
+the link", Viewer), isn't a video, or has hit Google's limit.
+
+When Google won't stream the file (not public, or its download limit), the player switches to Drive's own player
+(`/file/d/<id>/preview`), which shows Drive's buttons. Limits:
+- Google limits how often one file can be downloaded ("Too many users have viewed or downloaded this file recently");
+  it usually clears within a day. A busy VSL or webinar can hit it. YouTube unlisted or Bunny suits heavy traffic.
+- In Drive's fallback player a locked VSL can't stop skipping, and time on the page counts as watched.
+- Drive sends the original file (no smaller versions for slow phones), so keep files small: MP4 (H.264), 720p or
+  1080p. `.mov` files may not play in Chrome or on Android.
 
 ## Free preview
 
