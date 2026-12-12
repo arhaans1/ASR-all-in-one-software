@@ -36,8 +36,8 @@ export type BookingCalendarData = AvailabilitySettings & {
  * translucent) field, the page's lines and the button corners (capped, so a pill theme doesn't make round text boxes).
  */
 const inputCls =
-  "w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] bg-[var(--bk-input)] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus:border-[var(--bp)] focus:ring-2 focus:ring-[var(--bp)]/25 sm:text-[15px]";
-const line = "border-[var(--page-border,color-mix(in_srgb,currentColor_12%,transparent))]";
+  "w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[color:var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] bg-[color:var(--bk-input)] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus:border-[color:var(--bp)] focus:ring-2 focus:ring-[color:var(--bp)]/25 sm:text-[15px]";
+const line = "border-[color:var(--page-border,color-mix(in_srgb,currentColor_12%,transparent))]";
 const muted = "text-[var(--page-muted,currentColor)] opacity-75";
 
 /** The appointment's end. */
@@ -198,7 +198,7 @@ export function BookingWidget({
 
   if (done) {
     const links = calendarLinks(calendar, done, meetingUrl);
-    const chip = cn("inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[var(--btn-r,0.75rem)] border px-3.5 text-sm font-medium transition hover:border-[var(--bp)]", line);
+    const chip = cn("inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[var(--btn-r,0.75rem)] border px-3.5 text-sm font-medium transition hover:border-[color:var(--bp)]", line);
     return (
       <div className="mx-auto flex w-full max-w-lg flex-col items-center px-1 py-4 text-center" role="status" style={style}>
         {info ? <Steps at={2} /> : null}
@@ -311,7 +311,7 @@ export function BookingWidget({
   ) : null;
 
   const frame = (step: 0 | 1, main: ReactNode) => (
-    <div className="@container w-full min-w-0 max-w-full text-left" style={style}>
+    <div className="@container/bk w-full min-w-0 max-w-full text-left" style={style}>
       <div className={cn("grid min-w-0 gap-6", info && "@2xl:grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)] @2xl:gap-7")}>
         {panel}
         <div className="@container min-w-0">
@@ -362,7 +362,7 @@ export function BookingWidget({
           </button>
           {!info ? <p className="text-sm font-medium">{fullFmt.format(slot)}</p> : null}
         </div>
-        {info ? <p className={cn("rounded-xl border px-4 py-3 text-[15px] font-medium @2xl:hidden", line)}>{fullFmt.format(slot)}</p> : null}
+        {info ? <p className={cn("rounded-xl border px-4 py-3 text-[15px] font-medium @2xl/bk:hidden", line)}>{fullFmt.format(slot)}</p> : null}
         <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
         <div className="grid gap-4 @md:grid-cols-2">
           <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
@@ -418,7 +418,7 @@ export function BookingWidget({
   };
   const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
   const times = byDay.get(day) ?? [];
-  const navBtn = cn("grid size-10 place-items-center rounded-full border transition hover:border-[var(--bp)] disabled:pointer-events-none disabled:opacity-30", line);
+  const navBtn = cn("grid size-10 place-items-center rounded-full border transition hover:border-[color:var(--bp)] disabled:pointer-events-none disabled:opacity-30", line);
   return frame(
     0,
     <div className="grid min-w-0 gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem]">
@@ -464,8 +464,8 @@ export function BookingWidget({
                   // On a phone the times sit below the month: bring them into view.
                   if (timesRef.current && timesRef.current.getBoundingClientRect().top > window.innerHeight - 120) timesRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
                 }}
-                className={cn("relative mx-auto grid size-10 place-items-center rounded-full text-sm font-semibold transition @sm:size-11", on ? "" : "hover:ring-2 hover:ring-[var(--bp)]/40")}
-                style={on ? buttonStyle(color) : { backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`, color: "var(--p-text, currentColor)" }}
+                className={cn("relative mx-auto grid size-10 place-items-center rounded-full text-sm font-semibold transition @sm:size-11", on ? "" : "hover:ring-2 hover:ring-[color:var(--bp)]/40")}
+                style={on ? { ...buttonStyle(color), borderRadius: "9999px" } : { backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`, color: "var(--p-text, currentColor)" }}
               >
                 {d}
                 {isToday ? <span aria-hidden className="absolute bottom-1.5 size-1 rounded-full bg-current" /> : null}
@@ -484,7 +484,7 @@ export function BookingWidget({
               key={t.toISOString()}
               type="button"
               onClick={() => !preview && setSlot(t)}
-              className={cn("min-h-11 rounded-[min(var(--btn-r,0.75rem),0.875rem)] border px-2 py-2 text-sm font-semibold transition hover:border-[var(--bp)] hover:text-[var(--bp)]", line)}
+              className={cn("min-h-11 rounded-[min(var(--btn-r,0.75rem),0.875rem)] border px-2 py-2 text-sm font-semibold transition hover:border-[color:var(--bp)] hover:text-[color:var(--bp)]", line)}
               style={{ color: "var(--p-text, currentColor)" }}
             >
               {timeFmt.format(t)}
