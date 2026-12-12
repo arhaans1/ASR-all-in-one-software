@@ -81,7 +81,7 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
           <p className="text-xs text-muted">At 80% you get an email and a warning in the app; at 100% new jobs stop until you raise the cap. Leave empty for no cap.</p>
         </div>
         <div className={table.wrap + " rounded-none border-0"}>
-          <table className={table.table}>
+          <table className={`${table.table} ${table.stack}`}>
             <thead className={table.head}>
               <tr>
                 <th className={table.th}>Client account</th>
@@ -104,7 +104,7 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
           <p className="text-xs text-muted">Used to log what each call costs. Changing one adds a new version for your agency; past usage keeps the price it was charged at.</p>
         </div>
         <div className="overflow-x-auto">
-          <table className={table.table}>
+          <table className={`${table.table} ${table.stack}`}>
             <thead className={table.head}>
               <tr>
                 <th className={table.th}>Model</th>
@@ -215,12 +215,14 @@ function BudgetRow({ account, busy, onSave }: { account: { id: string; name: str
   const pct = account.cap ? (account.spend / account.cap) * 100 : null;
   return (
     <tr className={table.row}>
-      <td className={table.td}>{account.name}</td>
-      <td className={table.td}>
+      <td className={table.td} data-main="">
+        {account.name}
+      </td>
+      <td className={table.td} data-label="This month">
         {usd(account.spend)} {pct !== null && pct >= 80 ? <Badge tone={pct >= 100 ? "danger" : "warning"}>{pct >= 100 ? "stopped" : `${Math.round(pct)}%`}</Badge> : null}
       </td>
-      <td className={table.td}>
-        <span className="flex items-center gap-2">
+      <td className={table.td} data-label="Cap (USD)">
+        <span className="inline-flex items-center gap-2">
           <Input aria-label={`Cap for ${account.name}`} type="number" min={0} step="1" className="h-8 w-28" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No cap" />
           <Button size="sm" variant="secondary" aria-label={`Save cap for ${account.name}`} disabled={busy} onClick={() => onSave(cap.trim() === "" ? null : Number(cap))}>
             <Save /> Save
@@ -237,16 +239,24 @@ function PriceRow({ price, busy, onSave }: { price: Price; busy: boolean; onSave
   const image = Object.keys(price.perImage).length > 0;
   return (
     <tr className={table.row}>
-      <td className={table.td}>
-        {price.model} <span className="text-xs text-muted">v{price.version}{price.overridden ? " · yours" : ""}</span>
+      <td className={table.td} data-main="">
+        <span className="break-all">{price.model}</span> <span className="text-xs text-muted">v{price.version}{price.overridden ? " · yours" : ""}</span>
       </td>
-      <td className={table.td}>{image ? "—" : <span className="flex gap-1">{num("input")}{num("output")}</span>}</td>
-      <td className={table.td}>{image ? "—" : <span className="flex gap-1">{num("cacheRead")}{num("cacheWrite")}</span>}</td>
-      <td className={table.td}>{image ? <span className="flex gap-1">{num("low")}{num("medium")}{num("high")}</span> : "—"}</td>
-      <td className={table.td}>{num("batch")}</td>
-      <td className={table.td}>
+      <td className={table.td} data-label="Input / output" data-blank={image ? "" : undefined}>
+        {image ? "—" : <span className="inline-flex gap-1">{num("input")}{num("output")}</span>}
+      </td>
+      <td className={table.td} data-label="Cache read / write" data-blank={image ? "" : undefined}>
+        {image ? "—" : <span className="inline-flex gap-1">{num("cacheRead")}{num("cacheWrite")}</span>}
+      </td>
+      <td className={table.td} data-label="Per image" data-blank={image ? undefined : ""}>
+        {image ? <span className="inline-flex gap-1">{num("low")}{num("medium")}{num("high")}</span> : "—"}
+      </td>
+      <td className={table.td} data-label="Batch">
+        {num("batch")}
+      </td>
+      <td className={table.td} data-actions="">
         <Button size="sm" variant="secondary" aria-label={`Save price for ${price.model}`} disabled={busy} onClick={() => onSave({ provider: price.provider as GenProvider, model: price.model, inputPerMtok: v.input, outputPerMtok: v.output, cacheReadPerMtok: v.cacheRead, cacheWritePerMtok: v.cacheWrite, perImage: image ? { low: v.low, medium: v.medium, high: v.high } : {}, batchMultiplier: v.batch })}>
-          <Save />
+          <Save /> Save
         </Button>
       </td>
     </tr>

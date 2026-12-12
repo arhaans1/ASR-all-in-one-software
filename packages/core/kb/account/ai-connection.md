@@ -5,7 +5,7 @@ area: settings
 position: 315
 ---
 
-**Settings → AI** is the one place for this client account's AI. Find it under **Manage** › **AI** in the sidebar. Every
+**Settings → AI** is the one place for this client account's AI. Find it under **Manage** › **Settings**, on the **AI** tab. Every
 AI feature reads its key from here, so you add a key once:
 
 - Funnel, page and website writing (Build with AI, Rewrite, new sections)

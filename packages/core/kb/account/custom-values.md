@@ -7,7 +7,7 @@ position: 320
 
 **Custom values** are reusable pieces of text for this business: a booking link, a support phone number, the address, office hours, the current offer. You save each one once and insert it into messages, emails, pages and automations as a merge tag like `{{custom_values.booking_link}}`. When the detail changes, you change it in one place and everything that uses it shows the new value.
 
-Find it under **Manage** › **Custom values** in the sidebar.
+Find it under **Manage** › **Settings**, on the **Custom values** tab.
 
 ## Who can use it
 

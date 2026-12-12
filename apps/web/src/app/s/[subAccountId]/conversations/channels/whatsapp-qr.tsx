@@ -96,19 +96,16 @@ function Wizard({
   const router = useRouter();
   const [step, setStep] = useState<Step>(skipCountry ? "scan" : "country");
   const [country, setCountry] = useState<CountryCode>(defaultCountry);
-  // A new number: the country where this person is (the hosting's location header), unless they already picked one.
-  const [fromLocation, setFromLocation] = useState(false);
-  const picked = useRef(false);
+  // The default is the account's country (from its time zone). The person's location (the hosting's header) only
+  // adds a note when it differs, so someone travelling or on a VPN isn't switched to the wrong country.
+  const [located, setLocated] = useState<CountryCode | null>(null);
   useEffect(() => {
     if (number) return;
     let off = false;
     fetch("/api/geo")
       .then((r) => r.json())
       .then((j: { country?: string }) => {
-        if (!off && !picked.current && isCountryCode(j.country)) {
-          setCountry(j.country);
-          setFromLocation(true);
-        }
+        if (!off && isCountryCode(j.country)) setLocated(j.country);
       })
       .catch(() => {});
     return () => {
@@ -189,19 +186,26 @@ function Wizard({
                 value={country}
                 onChange={(e) => {
                   if (!isCountryCode(e.target.value)) return;
-                  picked.current = true;
-                  setFromLocation(false);
                   setCountry(e.target.value);
                 }}
               >
                 {options.map((o) => (
                   <option key={o.code} value={o.code}>
-                    {o.label} ({o.dial})
+                    {countryName(o.label)} ({o.dial})
                   </option>
                 ))}
               </Select>
             </div>
-            {fromLocation ? <p className="text-xs text-muted">Selected from your location. Change it if the number is from somewhere else.</p> : null}
+            {located && located !== country ? (
+              <p className="text-xs text-warning">
+                You seem to be in {flag(located)} {countryName(options.find((o) => o.code === located)?.label ?? located)}. The number&apos;s country is set from this account&apos;s time zone.{" "}
+                <button type="button" className="font-medium underline underline-offset-2" onClick={() => setCountry(located)}>
+                  Use {countryName(options.find((o) => o.code === located)?.label ?? located)}
+                </button>
+              </p>
+            ) : (
+              <p className="text-xs text-muted">Set from this account&apos;s time zone. Change it if the number is from somewhere else.</p>
+            )}
             <p className="text-xs text-muted">Contacts saved without a country code get {dial} when messages go from this number.</p>
           </div>
           {canPickOwner && !number ? (
@@ -284,7 +288,7 @@ function Wizard({
               </>
             ) : (
               <>
-                <Smartphone className="size-3.5" /> Use the phone whose number is from {flag(country)} {options.find((o) => o.code === country)?.label.replace(/^\S+\s/, "") ?? country}.
+                <Smartphone className="size-3.5" /> Use the phone whose number is from {flag(country)} {countryName(options.find((o) => o.code === country)?.label ?? country)}.
               </>
             )}
           </div>
@@ -346,4 +350,9 @@ function Stepper({ step }: { step: Step }) {
       ))}
     </ol>
   );
+}
+
+/** The option label without its leading flag (the flag is shown on its own next to the list). */
+function countryName(label: string): string {
+  return label.replace(/^\S+\s/, "");
 }

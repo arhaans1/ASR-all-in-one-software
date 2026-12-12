@@ -323,3 +323,69 @@ main[aria-busy="true"] {
   background: var(--page-surface, color-mix(in srgb, currentColor 3%, transparent));
   border-radius: var(--card-r, 1.5rem);
 }
+
+/*
+ * Tables that turn into cards on phones (components/ui/display.tsx `table.stack`). The head is kept for screen readers;
+ * each row's first line holds the checkbox, name and buttons, and each labelled cell becomes its own "Label  value" line.
+ */
+@media (max-width: 639.98px) {
+  .stack-table,
+  .stack-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .stack-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .stack-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.75rem;
+    row-gap: 0.25rem;
+    padding: 0.75rem 1rem;
+  }
+  .stack-table td {
+    display: block;
+    flex: 1 0 100%;
+    width: auto;
+    max-width: none;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .stack-table td[data-pick] {
+    order: -3;
+    flex: none;
+  }
+  .stack-table td[data-main] {
+    order: -2;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .stack-table td[data-actions] {
+    order: -1;
+    flex: none;
+    margin-left: auto;
+  }
+  .stack-table td[data-label] {
+    font-size: 0.8125rem;
+  }
+  .stack-table td[data-label]::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 7.5rem;
+    margin-right: 0.5rem;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+  }
+  .stack-table td:empty,
+  .stack-table td[data-blank] {
+    display: none;
+  }
+}

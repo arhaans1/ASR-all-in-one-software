@@ -134,15 +134,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </ul>
         </Card>
       ) : null}
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-4">
         {[
           ["Agencies", totals.agencies],
           ["Client accounts", totals.clients],
           ["Agency members", totals.members],
         ].map(([label, value]) => (
-          <Card key={label as string} className="p-5">
-            <p className="text-sm text-muted">{label}</p>
-            <p className="mt-1 text-2xl font-semibold tracking-tight text-ink">{value}</p>
+          <Card key={label as string} className="p-3 sm:p-5">
+            <p className="text-xs text-muted sm:text-sm">{label}</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">{value}</p>
           </Card>
         ))}
       </div>
@@ -153,7 +153,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           defaultValue={q}
           placeholder="Search agencies by name or address"
           aria-label="Search agencies"
-          className={`${inputClass} h-9 max-w-sm`}
+          className={`${inputClass} h-9 min-w-0 flex-1 sm:max-w-sm sm:flex-none`}
         />
         <button type="submit" className={buttonClass("secondary", "sm")}>
           Search
@@ -166,7 +166,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {q ? <span className="text-sm text-muted">{shown.length === 0 ? `No agencies match "${q}".` : `${shown.length} of ${agencies.length}`}</span> : null}
       </form>
       <div className={table.wrap}>
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Agency</th>
@@ -183,7 +183,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <tbody>
             {shown.map((a) => (
               <tr key={a.id} className={table.row}>
-                <td className={table.td}>
+                <td className={table.td} data-main="">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
                       {a.name}
@@ -197,9 +197,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   </div>
                   <div className="text-xs text-muted">{a.slug}</div>
                 </td>
-                <td className={table.td}>
+                <td className={table.td} data-label="Plan">
                   {/* A plan change is deliberate: it opens a small dialog instead of changing on the first pick. */}
-                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     <Badge tone={a.plan === "free" ? "neutral" : "brand"}>{planOf(a.plan).label}</Badge>
                     <FormDialog
                       trigger="Change"
@@ -222,7 +222,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     </FormDialog>
                   </div>
                 </td>
-                <td className={table.td}>
+                <td className={table.td} data-label="Client accounts">
                   {owner ? (
                     <Link href={`/admin/agencies/${a.id}`} className="font-medium text-brand hover:underline" title="See and open its client accounts">
                       {a.subAccounts}
@@ -231,8 +231,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     a.subAccounts
                   )}
                 </td>
-                <td className={table.td}>{a.members === 0 ? <Badge tone="warning">Owner not joined yet</Badge> : a.members}</td>
-                <td className={`${table.td} tabular-nums`}>
+                <td className={table.td} data-label="Agency team">{a.members === 0 ? <Badge tone="warning">Owner not joined yet</Badge> : a.members}</td>
+                <td className={`${table.td} tabular-nums`} data-label="Emails this month">
                   {(() => {
                     const sent = emailUse.get(a.id)?.sent ?? 0;
                     const allowance = planOf(a.plan).email;
@@ -244,8 +244,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     );
                   })()}
                 </td>
-                <td className={`${table.td} text-muted`}>{formatDate(a.createdAt)}</td>
-                <td className={`${table.td} text-right`}>
+                <td className={`${table.td} text-muted`} data-label="Created">{formatDate(a.createdAt)}</td>
+                <td className={`${table.td} text-right`} data-actions="">
                   <div className="flex justify-end gap-1">
                     <FormDialog
                       trigger="Edit"
