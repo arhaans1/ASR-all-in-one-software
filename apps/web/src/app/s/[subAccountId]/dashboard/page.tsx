@@ -1,5 +1,6 @@
 import {
   buildUpdates,
+  isOnboardingTask,
   clientReportParallel,
   countUnread,
   markUpdatesRead,
@@ -70,8 +71,14 @@ export default async function DashboardPage({
     ? await loadWorkspace(subAccountId)
     : null;
   const client = isClientView(ctx);
+  // While the Project overview is locked for the client, their updates cover onboarding only (no team work yet).
   const updates = ws?.project
-    ? buildUpdates(ws.project.phases, { createdAt: ws.project.createdAt })
+    ? buildUpdates(
+        client && ws.locked
+          ? ws.project.phases.map((p) => ({ ...p, tasks: p.tasks.filter(isOnboardingTask) }))
+          : ws.project.phases,
+        { createdAt: ws.project.createdAt },
+      )
     : [];
   const readAt = ws?.project
     ? await asUser((tx) => updatesReadAt(tx, ws.project!.id, ctx.userId))

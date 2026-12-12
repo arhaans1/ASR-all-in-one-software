@@ -72,8 +72,13 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 - **Locked for the client** until onboarding is complete, meaning every task in the Client Onboarding phase is done
   (`summarizeProject().onboardingComplete`). The intake ticks those tasks itself (`syncIntakeSteps`); the team can
   tick one by hand (e.g. access given on a call). Locked view: a clear message, the checklist of what's missing with a
-  link to the right Onboarding step, and a blurred preview. The team always sees the project, with a banner saying
-  it's locked for the client and what's missing.
+  link to the right Onboarding step, and a blurred preview. The team always sees the project, with a note that the
+  client can't see it yet, the steps still missing, **See onboarding** and **Preview as client** (`?preview=client`:
+  the locked page, read-only). The tab shows a lock to the client and an eye-off icon to the team.
+- Who is "the client" (`seesClientSide`): everyone with a membership in the client account itself, owners and admins
+  included; not the agency's team (agency-wide members), platform staff, the agency's own (internal) account, or a
+  client-account member given the Projects module one by one. While locked, the client's Dashboard updates cover
+  onboarding only, and MCP `get_project` returns just the onboarding steps for them.
 - Views: **List** (phases and tasks, the existing board component: tick, assign, edit), **Board** (columns To do /
   In progress / Waiting on client / Done), **Timeline** (phases as bars against due dates, with the road to launch).
   Status menu (Onboarding … Ready to launch … Launched) for the team; "Where it stands", team notes, delete.

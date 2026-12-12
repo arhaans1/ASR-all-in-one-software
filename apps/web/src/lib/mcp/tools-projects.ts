@@ -11,6 +11,9 @@ import {
   createTeamTask,
   getAgencyAccess,
   getProject,
+  isOnboardingTask,
+  projectLocked,
+  seesClientSide,
   deleteTeamTask,
   getTeamBoard,
   getTeamChat,
@@ -64,6 +67,17 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     const p = await ctx.as((tx) => getProject(tx, a.scope.subAccountId, project_id));
     if (!p) throw new UserFacingError("No project with that id.");
+    // The client's own people see what the app shows them: until onboarding is done, only the onboarding steps.
+    if (seesClientSide(a) && projectLocked(p.phases)) {
+      return {
+        id: p.id,
+        name: p.name,
+        locked: true,
+        message: "The project overview unlocks once onboarding is complete. These are the onboarding steps.",
+        onboarding: p.phases.flatMap((ph) => ph.tasks.filter(isOnboardingTask).map((t) => ({ id: t.id, name: t.name, done: t.done }))),
+        url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding`,
+      };
+    }
     return { ...p, url: projectUrl(a.scope.subAccountId, project_id) };
   }, { readOnly: true });
 
