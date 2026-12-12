@@ -22,9 +22,15 @@ import {
   requireSubAccount,
   startLoading,
 } from "@/lib/session";
-import { appMetadata, appViewport } from "@/lib/pwa";
+import { agencyAppBrand } from "@asr/core";
+import { appMetadataFor, appViewport } from "@/lib/pwa";
 
-export const metadata = appMetadata;
+/** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
+export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId } = await params;
+  const ctx = await requireSubAccount(subAccountId).catch(() => null);
+  return ctx ? appMetadataFor(agencyAppBrand(ctx.agency)) : {};
+}
 export const viewport = appViewport;
 
 const LEVEL_LABEL = {

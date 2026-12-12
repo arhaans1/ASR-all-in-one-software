@@ -8,9 +8,15 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
 import { asUser, preloadShellData, requireAgency, startLoading } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
-import { appMetadata, appViewport } from "@/lib/pwa";
+import { agencyAppBrand } from "@asr/core";
+import { appMetadataFor, appViewport } from "@/lib/pwa";
 
-export const metadata = appMetadata;
+/** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
+export async function generateMetadata({ params }: { params: Promise<{ agencyId: string }> }) {
+  const { agencyId } = await params;
+  const ctx = await requireAgency(agencyId).catch(() => null);
+  return ctx ? appMetadataFor(agencyAppBrand(ctx.agency)) : {};
+}
 export const viewport = appViewport;
 
 const ROLE_LABEL = { owner: "Agency owner", staff: "Agency admin", platform_admin: "Super admin" };

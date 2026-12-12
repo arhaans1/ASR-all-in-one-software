@@ -283,6 +283,28 @@ caches build files (`/_next/static/`) and shows `public/offline.html` when an ap
 pages or account data, so a signed-out or switched person never sees someone else's screens. Standalone layout: safe
 areas for the notch / home bar (`data-safe-area` in globals.css) and no pull-to-refresh bounce. Free: no app stores.
 
+#### Installed app branding
+The installed app (name under the icon, icon, splash screen, favicon and theme colour) carries the brand of the screens
+it was installed from (`packages/core/src/app-brand.ts`): an agency's team and its client accounts get the agency's
+logo, name and brand colour (Agency settings → branding); an agency without a logo, and screens outside any agency
+(`/`, `/workspaces`, sign-in), get the platform's own: ASR Media Pro's logo and `#2563eb` (`APP_BRAND_NAME`,
+`APP_BRAND_LOGO_PATH` (`none` for the built-in icon) and `APP_BRAND_COLOR` override it). Sign-in on an agency's own app
+domain uses that agency's. Clients' published pages, forms, booking and checkout pages carry none of it.
+- The agency and client-account layouts' `generateMetadata` (`appMetadataFor` in `lib/pwa.ts`, from the cached
+  `requireAgency` / `requireSubAccount`) link `/app.webmanifest?n=<name>&c=<colour>&p=<logo path>` (browsers fetch
+  manifests without cookies, so the brand rides in the link; anything unreadable is the platform's), the favicon and
+  the iPhone home-screen icon. One app per address (`id: "/"`): a new logo or colour updates an installed app.
+- Icons are drawn from the logo by `GET /api/app-icon?p=<bucket>/<path>&k=favicon|192|512|maskable|apple&c=<colour>`
+  (`packages/core/src/app-icon.ts`, sharp): the logo centred on a square tile, white behind a dark logo, the brand colour
+  (dark grey when that's light too) behind a light one, a logo with its own solid background on that colour. 192 / 512
+  and the favicon are rounded; `maskable` fills the square with the logo inside Android's 80% safe circle; `apple`
+  (180) fills the square for iOS to round. Public, reads only the project's public Storage (`branding`, `media`),
+  cached for a year (paths are unique per upload; bump `APP_ICON_VERSION` when the drawing changes); a logo that can't
+  be read sends the built-in icon (`public/icon-*.png`) for 5 minutes.
+- Android builds the splash screen from the manifest: the brand colour behind the 512 icon and the name. iPhone shows
+  the 180 icon on the home screen and a plain launch screen (no startup images). The student portal keeps its own
+  manifest and plain graduation-cap icons.
+
 ## Expected monthly running cost at launch
 
 Rough figures — check current pricing before signing up.

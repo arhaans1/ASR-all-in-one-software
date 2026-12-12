@@ -1,4 +1,4 @@
-import { resolveAppDomain, type AppDomainBrand } from "@asr/core";
+import { agencyAppBrand, resolveAppDomain, type AppDomainBrand } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 import { CheckCircle2, Mail } from "lucide-react";
 import { headers } from "next/headers";
@@ -8,7 +8,7 @@ import { cn, Field } from "@/components/ui";
 import { sendPasswordReset, sendSignInLinkAction, signIn, signInWithGoogle, signUp } from "./actions";
 import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
-import { appMetadata, appViewport } from "@/lib/pwa";
+import { appMetadata, appMetadataFor, appViewport } from "@/lib/pwa";
 import { authErrorKind } from "@/lib/auth-error";
 
 export const viewport = appViewport;
@@ -23,7 +23,9 @@ async function agencyBrand(): Promise<AppDomainBrand | null> {
 
 export async function generateMetadata() {
   const brand = await agencyBrand();
-  return brand ? { title: { absolute: `Sign in · ${brand.name}` } } : { ...appMetadata, title: "Sign in" };
+  if (!brand) return { ...appMetadata, title: "Sign in" };
+  const app = appMetadataFor(agencyAppBrand({ name: brand.name, branding: { logoUrl: brand.logoUrl, primaryColor: brand.primaryColor } }));
+  return { ...app, title: { absolute: `Sign in · ${brand.name}` } };
 }
 
 const POINTS = [

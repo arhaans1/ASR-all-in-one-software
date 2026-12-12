@@ -17,6 +17,7 @@ export * from "./deal-bulk";
 export * from "./team";
 export * from "./teams";
 export * from "./branding";
+export * from "./app-brand";
 export * from "./menu-links";
 export * from "./pipelines";
 export * from "./choices";

@@ -2,17 +2,31 @@
  * Web app manifests, so people can "Add to Home Screen" / install the app on a phone or desktop.
  * The team app opens at "/"; each client's student portal opens on its own course page.
  */
+import { appIconPath, appManifestPath, appShortName, platformAppBrand, type AppBrand } from "@asr/core";
 import type { Metadata, Viewport } from "next";
 
 /**
- * Install + icon tags for the team app (sign-in, agency and client-account screens). Not on the root
- * layout: clients' published pages, forms, booking and checkout pages must not carry ASR branding.
+ * Install + icon tags for the team app (sign-in, agency and client-account screens) in a brand's name, logo and colour
+ * (docs/ARCHITECTURE.md "Installed app branding"): the favicon, the iPhone home-screen icon and the manifest (Android's
+ * icon, name and splash screen). Not on the root layout: clients' published pages, forms, booking and checkout pages
+ * must carry no agency or ASR branding.
  */
-export const appMetadata: Metadata = {
-  manifest: "/app.webmanifest",
-  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "ASR", statusBarStyle: "default" },
-};
+export function appMetadataFor(brand: AppBrand): Metadata {
+  return {
+    manifest: appManifestPath(brand),
+    icons: {
+      icon: [
+        { url: appIconPath(brand, "favicon"), sizes: "64x64", type: "image/png" },
+        { url: appIconPath(brand, "192"), sizes: "192x192", type: "image/png" },
+      ],
+      apple: { url: appIconPath(brand, "apple"), sizes: "180x180", type: "image/png" },
+    },
+    appleWebApp: { capable: true, title: appShortName(brand.name), statusBarStyle: "default" },
+  };
+}
+
+/** The platform's own branding (ASR Media Pro), for screens outside any agency. */
+export const appMetadata: Metadata = appMetadataFor(platformAppBrand());
 
 /**
  * The team app's viewport: edge to edge (viewport-fit=cover) so the installed app can use the whole screen; the

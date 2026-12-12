@@ -28,6 +28,8 @@ describe("proxy: machine-to-machine routes and public pages skip the sign-in", (
     ["GET", "/api/jobs/tick"],
     ["POST", "/api/ai/jobs/run"],
     ["GET", "/data-deletion"],
+    ["GET", "/api/app-icon?p=branding%2Fa%2Flogo-1.png&k=192&c=2563eb"],
+    ["GET", "/app.webmanifest?n=Acme&p=branding%2Fa%2Flogo-1.png&c=ff6600"],
     ["GET", "/data-deletion?code=abc"],
     ["GET", "/privacy"],
     ["GET", "/terms"],

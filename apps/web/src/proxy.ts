@@ -31,6 +31,8 @@ const OPEN_PATHS = new Set([
   "/api/email/countdown",
   // Email logo badges (a stored logo on white, for dark mode): public, read only from public Storage.
   "/api/email/logo",
+  // The installed app's icons and favicon drawn from an agency's logo: public, read only from public Storage.
+  "/api/app-icon",
   "/api/auth/send-email",
   // Replies to support emails, received by Resend (Standard Webhooks signature).
   "/api/support/inbound",
