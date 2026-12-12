@@ -133,6 +133,12 @@ export const table = {
   th: "px-4 py-2.5 font-medium",
   row: "border-b border-line last:border-0 transition-colors hover:bg-surface-muted/60",
   td: "px-4 py-3",
+  /**
+   * Add to `table` for a list that becomes cards on phones (under 640px, globals.css `.stack-table`). Mark the cells:
+   * `data-pick` (checkbox), `data-main` (the name), `data-actions` (buttons) share the card's first line; a cell with
+   * `data-label="Status"` becomes a "Status  value" line under it; any other cell takes a full line of its own.
+   */
+  stack: "stack-table",
 };
 
 // Making an Intl formatter costs 30-70 µs and lists format hundreds of values, so each one is made once and reused.

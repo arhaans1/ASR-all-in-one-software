@@ -36,7 +36,7 @@ function setup() {
     origin: "https://crm.example.test",
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
-    account: async () => ({ level: "admin", modules: ["projects", "conversations", "contacts"], features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+    account: async () => ({ level: "admin", agencyMember: true, subAccount: { kind: "client" }, modules: ["projects", "conversations", "contacts"], features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   editTools(tool, ctx as never);
   engageTools(tool, ctx as never);

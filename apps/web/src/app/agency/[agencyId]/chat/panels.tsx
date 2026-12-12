@@ -45,7 +45,7 @@ export function TeamChatThread({ agencyId, subAccountId, me, unread, messages }:
           const mine = m.authorUserId === me;
           return (
             <div key={m.id} className={cn("flex", mine ? "justify-end" : "justify-start")}>
-              <div className={cn("max-w-[80%] rounded-2xl px-3.5 py-2 text-sm", mine ? "bg-brand text-white" : "bg-surface-muted text-ink")}>
+              <div className={cn("max-w-[80%] rounded-2xl px-3.5 py-2 text-sm", mine ? "bg-brand text-on-brand" : "bg-surface-muted text-ink")}>
                 <p className="whitespace-pre-wrap">{m.body}</p>
                 <p className={cn("mt-1 text-[11px]", mine ? "text-white/70" : "text-muted")}>{mine ? "You" : m.author} · {TIME.format(new Date(m.createdAt))}</p>
               </div>

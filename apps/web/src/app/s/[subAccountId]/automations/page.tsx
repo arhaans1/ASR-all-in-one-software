@@ -1,12 +1,12 @@
 import { canManage, listWorkflowFolders, listWorkflows, TRIGGER_TYPES, WORKFLOW_RECIPES, workflowFolderLabel, type TriggerType } from "@asr/core";
 import { TONE, triggerMeta } from "./[workflowId]/step-catalog";
 import { Search, Workflow } from "lucide-react";
-import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, Input, PageHeader, SelectField, Label, Textarea } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { buildWorkflowWithAiAction, createWorkflowAction, createWorkflowFolderAction } from "./actions";
 import { FolderBrowser } from "./folder-browser";
+import { AutomationsMore } from "./more-menu";
 
 export const metadata = { title: "Automations" };
 const STATUS = { active: ["success", "On"], paused: ["warning", "Paused"], draft: ["neutral", "Draft"] } as const;
@@ -77,11 +77,20 @@ export default async function AutomationsPage({ params, searchParams }: { params
       </details>
     </FormDialog>
   ) : null;
-  const newFolder = manage ? (
-    <FormDialog trigger="New folder" triggerVariant="secondary" title="New folder" description={current ? `Inside ${here}.` : "Group workflows, e.g. “Webinar” or “Onboarding”. Folders can hold folders."} action={createWorkflowFolderAction.bind(null, subAccountId, current)} submitLabel="Create" successMessage="Folder created.">
-      <Field label="Folder name" name="name" required autoFocus maxLength={40} placeholder="e.g. Onboarding" />
-    </FormDialog>
-  ) : null;
+  const more = (
+    <AutomationsMore
+      base={`/s/${subAccountId}/automations`}
+      folder={
+        manage
+          ? {
+              description: current ? `Inside ${here}.` : "Group workflows, e.g. “Webinar” or “Onboarding”. Folders can hold folders.",
+              action: createWorkflowFolderAction.bind(null, subAccountId, current),
+              field: <Field label="Folder name" name="name" required autoFocus maxLength={40} placeholder="e.g. Onboarding" />,
+            }
+          : null
+      }
+    />
+  );
   return (
     <>
       <PageHeader
@@ -89,13 +98,7 @@ export default async function AutomationsPage({ params, searchParams }: { params
         description="Follow up automatically: when something happens, send messages, wait, tag and create deals."
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link href={`/s/${subAccountId}/automations/links`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
-              Trigger links
-            </Link>
-            <Link href={`/s/${subAccountId}/automations/lead-scoring`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
-              Lead scoring
-            </Link>
-            {newFolder}
+            {more}
             {buildWithAi}
             {create}
           </div>

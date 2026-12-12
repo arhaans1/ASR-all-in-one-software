@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { db, newWorkspace, chooseTrigger } from "./helpers";
 
 async function newFolder(page: Page, name: string) {
-  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "New folder" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Folder name").fill(name);
   await dialog.getByRole("button", { name: "Create" }).click();

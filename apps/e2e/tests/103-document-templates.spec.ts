@@ -3,7 +3,7 @@ import { db, eventually, newWorkspace, unique } from "./helpers";
 
 test("document templates: save a document as a template, start a new one from it for a contact, edit and remove it", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Templates");
-  await page.goto(`/s/${subAccountId}/profile`);
+  await page.goto(`/s/${subAccountId}/profile?tab=gst`);
   await page.getByLabel("GSTIN").fill("29ABCDE1234F1ZW");
   await page.getByLabel("Legal name").fill("Template Studio Private Limited");
   await page.locator("#gst-address").fill("12 MG Road, Bengaluru, Karnataka 560001");

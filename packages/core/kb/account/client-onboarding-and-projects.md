@@ -22,8 +22,10 @@ There are no separate menu items for them.
   see their project. Give it to the client's team members on the Team page.
 - **Projects** module (`projects.view` to see, `projects.edit` to change): the agency team's side. Team people see the
   answers, shared logins, the full project and the tools to edit it.
-- The Onboarding and Project overview tabs show for anyone with either module. Someone with Projects sees the team
-  view; the client's own people (without Projects) see the client view.
+- The Onboarding and Project overview tabs show for anyone with either module. The agency's own team sees the team
+  view. Everyone who signs in at the client-account level sees the client view, whatever their role there, the
+  account's owner and admins included: only the agency's team can launch, edit or delete a project, change its status,
+  funnel type or team notes.
 - **Shared logins** (domain and payment gateway) can only be shown by agency people with "See logins clients share in
   onboarding" (agency owners and admins by default).
 
@@ -172,7 +174,10 @@ The agency's own **Projects** page lists every client's project with a table, bo
 - `get_client_intake`: the answers, completion, files and what's waiting (logins are listed by kind only, never their
   values).
 - `use_intake_for_cam_inputs`: fill CAM inputs from the answers (empty fields only).
-- `list_projects` and `get_project`: projects with their phases, tasks, notes and links.
+- `list_projects` and `get_project`: projects with their phases, tasks, notes and links. For the client's own logins,
+  a project that's still locked shows only its name (and, in `get_project`, the onboarding steps), and team notes are
+  never shown.
+- The tools below change the project, so they work for the agency's team only.
 - `set_funnel_type`: set the funnel type, optionally rebuilding a project.
 - `launch_project`: launch the project for the funnel type.
 - `create_project`: a new project from a template.

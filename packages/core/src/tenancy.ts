@@ -190,18 +190,21 @@ export function homeLink(ws: Workspaces, superAdmin: boolean): { href: string; l
 export type ShellData = {
   workspaces: Workspaces;
   superAdmin: boolean;
+  /** The platform owner (app.is_platform_owner): revenue and GST pages in the super admin menu. */
+  platformOwner: boolean;
   profile: { fullName: string | null; email: string | null } | null;
   prefs: Record<string, unknown>;
 };
 
 /** What the app frame needs (workspace switcher, user menu, theme), in one query. */
 export async function loadShellData(tx: UserTx, userId: string): Promise<ShellData> {
-  const [row] = await tx.execute<WorkspaceRows & { super_admin: boolean; profile: ShellData["profile"]; prefs: Record<string, unknown> | null }>(sql`
+  const [row] = await tx.execute<WorkspaceRows & { super_admin: boolean; platform_owner: boolean; profile: ShellData["profile"]; prefs: Record<string, unknown> | null }>(sql`
     select ${workspaceColumns(userId)},
       app.is_platform_admin() as super_admin,
+      app.is_platform_owner() as platform_owner,
       (select json_build_object('fullName', p.full_name, 'email', p.email) from public.profiles p where p.id = ${userId}) as profile,
       (select u.prefs from public.user_preferences u where u.user_id = ${userId}) as prefs`);
-  return { workspaces: toWorkspaces(row!), superAdmin: row!.super_admin === true, profile: row!.profile ?? null, prefs: row!.prefs ?? {} };
+  return { workspaces: toWorkspaces(row!), superAdmin: row!.super_admin === true, platformOwner: row!.platform_owner === true, profile: row!.profile ?? null, prefs: row!.prefs ?? {} };
 }
 
 export type SubAccountAccess = {
@@ -377,6 +380,27 @@ export async function pageSubAccounts(tx: UserTx, agencyId: string, opts: { q?: 
     tx.select({ n: sql<number>`count(*)::int` }).from(subAccounts).where(where),
   ]);
   return { rows, total: count?.n ?? 0 };
+}
+
+/**
+ * What the agency's client cards show besides the name: how many people sign in to each account and when something
+ * last changed in it (its newest audit_log row, read through the (sub_account_id, created_at) index). As the person
+ * (RLS): an account whose people or activity they can't see shows 0 people and no activity.
+ */
+export async function clientCardStats(tx: UserTx, subAccountIds: string[]): Promise<Map<string, { people: number; lastActivity: Date | null }>> {
+  const out = new Map<string, { people: number; lastActivity: Date | null }>();
+  if (!subAccountIds.length) return out;
+  const ids = sql.join(
+    subAccountIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  const rows = await tx.execute<{ id: string; people: number; last_activity: string | null }>(sql`
+    select s.id,
+           (select count(*)::int from public.sub_account_members m where m.sub_account_id = s.id) as people,
+           (select a.created_at from public.audit_log a where a.sub_account_id = s.id order by a.created_at desc nulls last limit 1) as last_activity
+    from unnest(array[${ids}]) as s(id)`);
+  for (const r of rows) out.set(r.id, { people: r.people, lastActivity: r.last_activity ? new Date(r.last_activity) : null });
+  return out;
 }
 
 /** Platform admin: every agency with its size, archived ones last (with when they were deleted). */

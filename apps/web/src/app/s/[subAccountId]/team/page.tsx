@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
 import { Avatar, Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
+import { AccountSettingsTabs } from "../account-settings-tabs";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { deleteTeamAction, inviteSubAccountMemberAction, removeSubAccountMemberAction, saveTeamAction } from "../../../team-actions";
 
@@ -105,6 +106,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
         description={`People at ${ctx.subAccount.name} who can sign in. ${ctx.agency.name}'s agency team always has access.`}
         actions={headerActions}
       />
+      <AccountSettingsTabs subAccountId={subAccountId} active="team" ctx={ctx} />
       {team.length === 0 ? (
         <EmptyState icon={Users} title="No team members yet" action={invite}>
           Invite the client or their staff. You choose exactly what each person can open.

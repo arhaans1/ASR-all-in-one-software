@@ -1,4 +1,4 @@
-import { listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listUpgradeRequests, pageSubAccounts, PAUSE_REASONS, oneByOne } from "@asr/core";
+import { clientCardStats, listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listUpgradeRequests, pageSubAccounts, PAUSE_REASONS, oneByOne } from "@asr/core";
 import { ArrowUpRight, Building2, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { AccountMenu } from "@/components/account-menu";
@@ -51,6 +51,8 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
         )
       : ([[], [], [], []] as const),
   ]);
+  // People and last activity on each card (one query for the page's cards).
+  const stats = subs.length ? await asUser((tx) => clientCardStats(tx, subs.map((s) => s.id))) : new Map<string, { people: number; lastActivity: Date | null }>();
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageHref = (p: number) => `/agency/${agencyId}?${new URLSearchParams({ ...(q ? { q } : {}), ...(p > 1 ? { page: String(p) } : {}) })}`;
   const pendingOwner = new Map(onboardings.recent.filter((o) => o.invitation_id && !o.invitation_accepted && o.sub_account_id).map((o) => [o.sub_account_id!, o.owner_email]));
@@ -154,7 +156,13 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
                     <ArrowUpRight className="size-4 text-subtle transition group-hover:text-ink" />
                   </div>
                   <p className="mt-4 font-semibold text-ink">{s.name}</p>
-                  <p className="mt-0.5 text-xs text-muted">Added {formatDate(s.createdAt)}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {(() => {
+                      const st = stats.get(s.id);
+                      const people = st ? `${st.people} ${st.people === 1 ? "person" : "people"} · ` : "";
+                      return st?.lastActivity ? `${people}Last activity ${formatDate(st.lastActivity)}` : `${people}Added ${formatDate(s.createdAt)}, no activity yet`;
+                    })()}
+                  </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {s.management === "self" ? <Badge>Self-managed</Badge> : null}
                     {pendingOwner.has(s.id) ? <Badge tone="warning">Owner invited, not joined yet</Badge> : null}

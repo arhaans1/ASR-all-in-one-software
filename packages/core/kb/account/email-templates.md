@@ -1,7 +1,7 @@
 ---
 title: Email templates and the email designer
 summary: Save email designs to reuse in broadcasts and automation emails. Build them with blocks (text, buttons, images, video, social links, countdown, product, coupon) or custom HTML, and draft the words with AI.
-area: conversations
+area: email_templates
 position: 110
 ---
 

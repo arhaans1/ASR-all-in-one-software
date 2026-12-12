@@ -12,7 +12,7 @@ test("documents: a proposal is accepted, the contract signed, and its invoice pa
   const { subAccountId } = await newWorkspace(page, "Studio");
 
   // GST profile and Razorpay (test keys checked against the mock).
-  await page.goto(`/s/${subAccountId}/profile`);
+  await page.goto(`/s/${subAccountId}/profile?tab=gst`);
   await page.getByLabel("GSTIN").fill("29ABCDE1234F1ZW");
   await page.getByLabel("Legal name").fill("Studio Clinic Private Limited");
   await page.locator("#gst-address").fill("12 MG Road, Bengaluru, Karnataka 560001");

@@ -238,7 +238,7 @@ export default async function ContactPage({
         <div className="flex items-center gap-2">
         {visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations") ? (
           <form action={openConversationAction.bind(null, subAccountId, contactId)}>
-            <button className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-white hover:brightness-110">
+            <button className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-on-brand hover:brightness-110">
               <MessagesSquare className="size-4" /> Message
             </button>
           </form>

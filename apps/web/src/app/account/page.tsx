@@ -52,7 +52,7 @@ export default async function MyProfilePage() {
                 defaultValue={me.timeZone}
                 list="my-time-zones"
                 autoComplete="off"
-                placeholder={DEFAULT_TIME_ZONE}
+                placeholder={`Not set: ${DEFAULT_TIME_ZONE} is used`}
                 hint="optional, e.g. Asia/Kolkata"
               />
               <datalist id="my-time-zones">

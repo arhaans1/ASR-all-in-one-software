@@ -29,7 +29,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
             <Link key={t.subAccountId} href={`${base}?c=${t.subAccountId}${showNotes ? "&tab=notes" : ""}`} aria-current={t.subAccountId === current?.subAccountId ? "page" : undefined} className={cn("block border-b border-line px-4 py-3 hover:bg-surface-muted", t.subAccountId === current?.subAccountId && "bg-surface-muted")}>
               <span className="flex items-center justify-between gap-2">
                 <span className="truncate font-medium text-ink">{t.name}</span>
-                {t.unread ? <span className="rounded-full bg-brand px-1.5 text-xs font-semibold text-white">{t.unread}</span> : t.lastAt ? <span className="shrink-0 text-xs text-subtle">{WHEN.format(new Date(t.lastAt))}</span> : null}
+                {t.unread ? <span className="rounded-full bg-brand px-1.5 text-xs font-semibold text-on-brand">{t.unread}</span> : t.lastAt ? <span className="shrink-0 text-xs text-subtle">{WHEN.format(new Date(t.lastAt))}</span> : null}
               </span>
               <span className="block truncate text-xs text-muted">{t.lastMessage ?? "No messages yet"}</span>
             </Link>

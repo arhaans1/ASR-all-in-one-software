@@ -16,9 +16,10 @@ test("Client account settings: name and time zone (unknown zones refused), GST d
   await account.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await db`select name, timezone from sub_accounts where id = ${subAccountId}`)[0]).toEqual({ name: "Glow Dental", timezone: "Asia/Dubai" });
 
-  // GST: invoices are off until a GSTIN, legal name and address are saved.
+  // GST (its own Settings tab): invoices are off until a GSTIN, legal name and address are saved.
   const gst = page.locator("form").filter({ has: page.getByLabel("GSTIN") });
-  await page.reload();
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "GST" }).click();
+  await page.waitForURL(/\/profile\?tab=gst$/);
   await expect(page.getByText("Invoices off")).toBeVisible();
   await expect(gst.getByText(/next: GLO\/\d{4}-\d{2}\/0001/)).toBeVisible();
   // A wrong check digit.

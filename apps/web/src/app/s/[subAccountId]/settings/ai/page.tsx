@@ -1,10 +1,11 @@
 import { AI_PROVIDER_KEYS, AI_PROVIDERS, canManage, getAiConnection, listApiTokens } from "@asr/core";
-import { ArrowLeft, KeyRound } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
+import { AccountSettingsTabs } from "../../account-settings-tabs";
 import { asUser, requireSubAccount } from "@/lib/session";
 import { connectOpenRouterAction, createMcpKeyAction, deleteAiKeyAction, revokeMcpKeyAction, saveAiKeyAction } from "./actions";
 
@@ -33,13 +34,11 @@ export default async function AiConnectionPage({ params, searchParams }: { param
 
   return (
     <>
-      <Link href={`/s/${subAccountId}/profile`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Settings
-      </Link>
       <PageHeader
         title="AI"
         description="One AI connection for this client account. Every AI feature uses it, and usage is billed by the AI provider to whoever owns the key. Keys are encrypted and never shown again."
       />
+      <AccountSettingsTabs subAccountId={subAccountId} active="ai" ctx={ctx} />
       {openrouter ? (
         <p className={`mb-4 rounded-lg p-3 text-sm ${openrouter === "connected" ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
           {openrouter === "connected" ? "OpenRouter connected. AI features now use your OpenRouter account." : openrouter === "expired" ? "The OpenRouter connection timed out. Try again." : "OpenRouter didn't connect. Try again, or paste a key instead."}

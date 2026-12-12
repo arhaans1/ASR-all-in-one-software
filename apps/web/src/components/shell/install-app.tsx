@@ -102,7 +102,7 @@ export function InstallAppMenuItem({ onHelp }: { onHelp: () => void }) {
 export function InstallAppDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const s = useInstallApp();
   const step = "flex items-start gap-3 rounded-xl border border-line bg-surface-muted/50 p-3 text-sm";
-  const num = "flex size-6 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white";
+  const num = "flex size-6 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-brand";
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Install the app" description={s.ios ? "Add ASR to your Home Screen: it opens full screen, like any other app." : "Install ASR on this device: it opens in its own window, like any other app."}>
       {s.ios ? (

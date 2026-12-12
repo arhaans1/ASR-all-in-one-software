@@ -381,7 +381,7 @@ export function Thread({
               <div
                 className={cn(
                   "max-w-[80%] rounded-2xl px-3.5 py-2 text-sm shadow-xs",
-                  m.direction === "note" ? "border border-amber-200 bg-amber-50 text-amber-950" : mine ? "bg-brand text-white" : "bg-surface text-ink ring-1 ring-line",
+                  m.direction === "note" ? "border border-amber-200 bg-amber-50 text-amber-950" : mine ? "bg-brand text-on-brand" : "bg-surface text-ink ring-1 ring-line",
                 )}
               >
                 {m.direction === "note" ? <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide opacity-70">Internal note</p> : null}
