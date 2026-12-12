@@ -83,6 +83,16 @@ export async function getAccountBrandKit(tx: UserTx, subAccountId: string): Prom
   };
 }
 
+/**
+ * The page look a new funnel page starts with (docs/FUNNELS.md "Funnel look"): the brand kit's main colour (else the
+ * agency's) and font, light. Pages, their forms (Match page) and the booking calendar on them all follow it, so a
+ * funnel built by the AI or from a template matches from the first step to the last.
+ */
+export async function brandPageTheme(tx: UserTx, subAccountId: string): Promise<{ primaryColor: string; style: "light"; font: "sans" | "serif" }> {
+  const kit = await getAccountBrandKit(tx, subAccountId).catch(() => null);
+  return { primaryColor: kit?.primaryColor ?? "#4f46e5", style: "light", font: kit?.font ?? "sans" };
+}
+
 /** Saves the whole kit (settings.edit, by row-level security). */
 export async function saveBrandKit(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: BrandKitInput): Promise<void> {
   const v = brandKitInput.parse(input);

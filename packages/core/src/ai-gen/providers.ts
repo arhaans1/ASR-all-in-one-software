@@ -47,12 +47,19 @@ export async function listAgencyAiKeys(tx: UserTx, agencyId: string) {
     .where(eq(agencyAiKeys.agencyId, agencyId));
 }
 
-/** The agency's keys as a client account's managers see them on Settings → AI (never the key itself). */
-export async function listAgencyAiKeysForAccount(tx: UserTx, subAccountId: string) {
-  const rows = await guarded(() =>
-    tx.execute<{ provider: GenProvider; model: string | null; key_hint: string; updated_at: string | Date }>(sql`select * from app.agency_ai_keys_for(${subAccountId}::uuid)`),
-  );
-  return rows.map((r) => ({ provider: r.provider, model: r.model, keyHint: r.key_hint, updatedAt: new Date(r.updated_at) }));
+/**
+ * What a client account's Settings → AI shows about its agency's AI, without the key details (docs/AI-CONNECTION.md):
+ * "included" (the agency has a key and allows it here), "off" (the agency turned it off for this account) or "none".
+ */
+export type AgencyAiState = "included" | "off" | "none";
+export async function agencyAiState(tx: UserTx, subAccountId: string): Promise<AgencyAiState> {
+  const [row] = await guarded(() => tx.execute<{ s: AgencyAiState }>(sql`select app.agency_ai_state(${subAccountId}::uuid) as s`));
+  return row?.s ?? "none";
+}
+
+/** Agency → AI settings: whether a client account may use the agency's AI keys (ai_settings.manage). */
+export async function setSubAccountAgencyAi(tx: UserTx, subAccountId: string, on: boolean): Promise<void> {
+  await guarded(() => tx.execute(sql`select app.set_sub_account_agency_ai(${subAccountId}::uuid, ${on})`));
 }
 
 /**

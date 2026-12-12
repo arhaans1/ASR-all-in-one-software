@@ -1,6 +1,7 @@
 import { customValues, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, products, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { brandPageTheme } from "./brand-kit";
 import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus, stepsWithPlaceholders } from "./automations";
 import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { copyName } from "./duplicates";
@@ -236,6 +237,8 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
     // Pages (drafts).
     const ctx: TemplateContext = { funnelName: name, settings, ids };
     const funnelSlug = slugify(name).slice(0, 50) || "funnel";
+    // Every page starts in the account's brand (colour and font), so all steps, their forms and the booking match.
+    const brandTheme = await brandPageTheme(tx, scope.subAccountId);
     const pageIds: Record<string, string> = {};
     const pageContents: Record<string, PageContent> = {};
     for (const step of template.steps) {
@@ -244,7 +247,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       const slug = await uniqueSlug(tx, scope.subAccountId, step.slugSuffix ? `${funnelSlug}-${step.slugSuffix}` : funnelSlug);
       const popupForm = p.popupForm ? ids.forms[p.popupForm] : undefined;
       const content: PageContent = {
-        theme: { primaryColor: "#4f46e5", style: "light", font: "sans", ...p.theme },
+        theme: { ...brandTheme, ...p.theme },
         seo: { title: settings.eventTitle || name, description: "" },
         sections: withIds(p.sections),
         popup: popupForm ? { formId: popupForm, heading: p.popup?.heading ?? "Your details", subheading: p.popup?.subheading ?? null } : null,

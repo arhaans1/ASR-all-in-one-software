@@ -91,7 +91,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
       />
       {ai?.inUse ? (
         <p className="mb-6 text-sm text-muted">
-          Using your AI connection: {ai.inUse.label} ({ai.inUse.source === "agency" ? "your agency's key" : "your own key"}).{" "}
+          Using your AI connection: {ai.inUse.source === "agency" ? "your agency's AI" : `${ai.inUse.label} (your own key)`}.{" "}
           <Link href={aiHref} className="font-medium text-brand hover:underline">
             Change in Settings → AI
           </Link>

@@ -5,7 +5,8 @@ import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { FUNNEL_PAGE_TYPE_KEYS, funnelMergeFields, funnelStepPageType, parseFunnelSettings, type FunnelPageType } from "./funnel-settings";
 import { syncFunnelFormRedirects } from "./funnels";
-import { blankSection, type PageContent, type Section } from "./page-schema";
+import { blankSection, isHtmlPage, parsePageContent, type PageContent, type Section } from "./page-schema";
+import { brandPageTheme } from "./brand-kit";
 import { createPage, pageSlugSchema, publishPage, withIds } from "./pages";
 import { slugify } from "./tenancy";
 import { appOrigin } from "./trigger-links";
@@ -240,6 +241,23 @@ function copiedContent(content: unknown, title: string): PageContent {
 }
 
 /**
+ * The look a new step's page starts with (docs/FUNNELS.md "Funnel look"): the funnel's own look, from its first
+ * section page (colour, light / dark, fonts and theme tokens), else the account's brand, so an added step matches.
+ */
+async function funnelStartTheme(tx: UserTx, subAccountId: string, steps: { pageId: string | null }[]): Promise<PageContent["theme"]> {
+  const ids = steps.map((s) => s.pageId).filter((id): id is string => !!id);
+  if (ids.length) {
+    const rows = await tx.select({ id: pages.id, content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, ids)));
+    const byId = new Map(rows.map((r) => [r.id, parsePageContent(r.content)]));
+    for (const id of ids) {
+      const c = byId.get(id);
+      if (c && !isHtmlPage(c) && c.theme) return c.theme;
+    }
+  }
+  return brandPageTheme(tx, subAccountId);
+}
+
+/**
  * Adds a step: a new draft page (its own web address, based on the funnel's) of a page type, starting blank, from the
  * type's starter layout or as a copy of one of the account's pages; an existing page of the account (it keeps its
  * address; a page can be a step of one funnel only); or an outside link. After the given step (default: at the end).
@@ -279,7 +297,7 @@ export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, 
           d.start === "layout"
             ? funnelPageStarter(d.pageType, d.name)
             : [hero(d.name, "[Say what this page is for.]", "Continue", "#")];
-        content = { theme: DEFAULT_THEME, seo: { title: d.name, description: "" }, sections: withIds(sections) };
+        content = { theme: await funnelStartTheme(tx, scope.subAccountId, steps), seo: { title: d.name, description: "" }, sections: withIds(sections) };
       }
       const created = await createPage(tx, scope, { title: `${funnel.name}: ${d.name}`.slice(0, 120), slug, content });
       pageId = created.id;

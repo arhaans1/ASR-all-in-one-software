@@ -32,7 +32,7 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
           </div>
         }
         title="AI settings"
-        description="Your agency's AI provider keys (client accounts use them unless they add their own; providers bill you directly), which model each job uses, prices, and monthly caps per client account."
+        description="Your agency's AI provider keys and which client accounts may use them (they can always add their own; providers bill you directly), which model each job uses, prices, and monthly caps per client account."
       />
       <AiSettings
         agencyId={agencyId}
@@ -42,7 +42,7 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
         accounts={data.subs.map((s) => {
           const row = data.spend.bySubAccount.find((r) => r.sub_account_id === s.id);
           // The cap comes from the budgets themselves: an account with no AI use this month still shows its cap.
-          return { id: s.id, name: s.name, spend: row?.cost ?? 0, cap: data.caps.get(s.id) ?? null };
+          return { id: s.id, name: s.name, spend: row?.cost ?? 0, cap: data.caps.get(s.id) ?? null, agencyAi: s.agencyAi };
         })}
       />
     </>

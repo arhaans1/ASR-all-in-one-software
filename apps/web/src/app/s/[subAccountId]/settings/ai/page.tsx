@@ -15,7 +15,6 @@ const USED_BY = [
   "Funnel, page and website writing (Build with AI, Rewrite, new sections)",
   "Conversations: AI replies",
   "Automations: Build with AI and the Ask AI step",
-  "Project Studio generators",
   "Forms, emails, documents, courses and contact helpers",
 ];
 
@@ -53,11 +52,11 @@ export default async function AiConnectionPage({ params, searchParams }: { param
           description={
             inUse ? (
               <span className="inline-flex flex-wrap items-center gap-2">
-                <Badge tone={inUse.source === "account" ? "success" : "brand"}>{inUse.source === "account" ? "Your own key" : "Your agency's key"}</Badge>
-                {inUse.label} · {inUse.model} · key ending …{inUse.keyHint}
+                <Badge tone={inUse.source === "account" ? "success" : "brand"}>{inUse.source === "account" ? "Your own key" : "Your agency's AI"}</Badge>
+                {inUse.source === "account" ? `${inUse.label} · ${inUse.model} · key ending …${inUse.keyHint}` : "Included by your agency. Its AI provider bills your agency."}
               </span>
             ) : (
-              "No AI connected yet. Add your own key below, or ask your agency to add one for all its client accounts."
+              "No AI connected yet. Add your own key below."
             )
           }
         />
@@ -68,31 +67,15 @@ export default async function AiConnectionPage({ params, searchParams }: { param
               <li key={u}>{u}</li>
             ))}
           </ul>
-          <p className="text-muted">
-            {connection.own.length
-              ? "Your own key is used before your agency's. When more than one is saved, the most recently saved one is used."
-              : "Your own key, once added, is used instead of your agency's."}
+          <p className="text-muted" data-ai="agency">
+            {connection.agency === "included"
+              ? connection.own.length
+                ? "Your agency's AI is included too; your own key is used before it. When more than one key is saved, the most recently saved one is used."
+                : "Your agency's AI is included. A key of your own, once added, is used instead."
+              : "Your agency's AI: not included. Add your own key to use AI features."}
           </p>
         </CardBody>
       </Card>
-
-      {connection.agency.length ? (
-        <Card className="mb-6">
-          <CardHeader title="Your agency's keys" description="Added by your agency for all its client accounts. Used when this account has no key of its own." />
-          <CardBody>
-            <ul className="divide-y divide-line rounded-lg border border-line text-sm">
-              {connection.agency.map((k) => (
-                <li key={k.provider} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                  <span className="font-medium text-ink">{AI_PROVIDERS[k.provider].label}</span>
-                  <span className="text-muted">
-                    {k.model} · key ending …{k.keyHint}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </CardBody>
-        </Card>
-      ) : null}
 
       <h2 className="mb-3 text-base font-semibold text-ink">Your own keys</h2>
       <Card className="mb-6">

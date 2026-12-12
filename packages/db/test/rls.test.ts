@@ -6560,7 +6560,7 @@ describe("sheets (docs/SHEETS.md)", () => {
 });
 
 describe("One AI connection per client account (docs/AI-CONNECTION.md)", () => {
-  it("an account uses its own key, else its agency's; only the agency sets the model and only managers see the agency keys", async () => {
+  it("an account uses its own key, else its agency's where the agency allows it; only the agency sets the model and the switch", async () => {
     const { agencyAiKeys } = await import("../src/schema");
     // Its own agency and client account, so earlier tests' plan and module changes don't matter.
     const owner = await t.createUser("ai-connection-owner@example.com");
@@ -6573,10 +6573,13 @@ describe("One AI connection per client account (docs/AI-CONNECTION.md)", () => {
     // The agency's key is used by its client accounts, with the provider's default model until the agency picks one.
     await t.admin.insert(agencyAiKeys).values({ agencyId: agency, provider: "openai", encryptedKey: "v1.agency", keyHint: "agcy" });
     expect(await cred(owner, null)).toEqual([{ provider: "openai", model: null, encrypted_key: "v1.agency" }]);
-    const listed = await as(owner, (tx) => tx.execute<{ provider: string; model: string | null; key_hint: string }>(sql`select provider, model, key_hint from app.agency_ai_keys_for(${sub})`));
-    expect([...listed]).toEqual([{ provider: "openai", model: null, key_hint: "agcy" }]);
-    // Another agency sees neither the keys nor the list; it can't set the model either.
-    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.agency_ai_keys_for(${sub})`)))).toBe("42501");
+    // The client account sees only whether its agency's AI is included, never the key details.
+    const state = async (userId: string) => (await as(userId, (tx) => tx.execute<{ s: string }>(sql`select app.agency_ai_state(${sub}) as s`)))[0]!.s;
+    expect(await state(owner)).toBe("included");
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select * from app.agency_ai_keys_for(${sub})`)))).toBe("42501");
+    // Another agency sees nothing; it can't set the model or the switch either.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.agency_ai_state(${sub})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_sub_account_agency_ai(${sub}, false)`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_ai_model(${agency}, 'openai', 'gpt-5')`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.get_ai_credential(${sub}, null)`)))).toBe("42501");
     // The agency picks the model; bad names and keys it hasn't added are refused.
@@ -6591,6 +6594,20 @@ describe("One AI connection per client account (docs/AI-CONNECTION.md)", () => {
     expect((await cred(owner, "openai"))[0]!.encrypted_key).toBe("v1.agency");
     expect((await as(owner, (tx) => tx.execute<{ k: string | null }>(sql`select app.get_agency_ai_key(${sub}, 'anthropic') as k`)))[0]!.k).toBe("v1.own");
     expect((await as(owner, (tx) => tx.execute<{ k: string | null }>(sql`select app.get_agency_ai_key(${sub}, 'openai') as k`)))[0]!.k).toBe("v1.agency");
+    // The agency turns its AI off for this account: no fallback to the agency's key; the account's own key still works,
+    // and the generators (the agency's own work) keep the agency's key. Only through the checked function.
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`update public.sub_accounts set agency_ai = false where id = ${sub}`)))).toBe("42501");
+    await as(owner, (tx) => tx.execute(sql`select app.set_sub_account_agency_ai(${sub}, false)`));
+    expect(await state(owner)).toBe("off");
+    expect(await cred(owner, "openai")).toEqual([]);
+    expect((await cred(owner, null))[0]!.encrypted_key).toBe("v1.own");
+    expect((await as(owner, (tx) => tx.execute<{ k: string | null }>(sql`select app.get_agency_ai_key(${sub}, 'openai') as k`)))[0]!.k).toBe("v1.agency");
+    await t.admin.delete(aiCredentials).where(eq(aiCredentials.subAccountId, sub));
+    expect(await cred(owner, null)).toEqual([]);
+    await as(owner, (tx) => tx.execute(sql`select app.set_sub_account_agency_ai(${sub}, true)`));
+    expect((await cred(owner, null))[0]!.encrypted_key).toBe("v1.agency");
+    await t.admin.delete(agencyAiKeys).where(eq(agencyAiKeys.agencyId, agency));
+    expect(await state(owner)).toBe("none");
     // The resolver itself is internal.
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select * from app.ai_key_resolve(${sub}, null)`)))).toBe("42501");
   });
