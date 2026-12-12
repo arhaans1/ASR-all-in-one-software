@@ -1,6 +1,6 @@
 "use server";
 
-import { applyIntakeToCamInputs, intakeLinkRecipients, readIntakeSecret, teamApplyIntakeTaxProfile, teamConnectIntakeGateway, UserFacingError, type IntakeCamField, type IntakeSecretKind } from "@asr/core";
+import { applyIntakeToCamInputs, assertTeamSide, intakeLinkRecipients, readIntakeSecret, teamApplyIntakeTaxProfile, teamConnectIntakeGateway, UserFacingError, type IntakeCamField, type IntakeSecretKind } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { sendSignInLink } from "@/lib/supabase/sign-in-link";
@@ -9,6 +9,8 @@ import { asUser, requireModule } from "@/lib/session";
 /** The team's side of the onboarding intake (the Onboarding tab's Responses). Everything runs as the signed-in person (RLS). */
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "projects");
+  // The team side only: a client's own owner or admin holds Projects too (docs/ONBOARDING-REVAMP.md §2).
+  assertTeamSide(ctx);
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
 }
 const refresh = (sub: string) => revalidatePath(`/s/${sub}/dashboard`, "layout");

@@ -177,6 +177,14 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - Text on a brand fill uses `text-on-brand`, never `text-white`. Disabled main buttons are flat grey.
 - The sidebar logo: the dark-mode logo (Agency settings) in dark mode when there is one, else the logo on a white tile.
 
+### Brand colour in light and dark mode
+- `AppShell` writes the agency's colour on `:root` as `--brand-light` / `--brand-dark` plus the text colour on each
+  (`brandTones` in `packages/core/src/branding.ts`); `globals.css` (`:root:has([data-brand])`) picks the pair for the
+  theme, so dialogs and the help chat (rendered outside the frame) use it too. In dark mode a colour that almost vanishes
+  on the dark sidebar (under 3:1, e.g. #333333) is lightened until it reads (4.5:1), with dark text on it.
+- Text on a brand fill uses `text-on-brand`, never `text-white`. Disabled main buttons are flat grey.
+- The sidebar logo: the dark-mode logo (Agency settings) in dark mode when there is one, else the logo on a white tile.
+
 ### Two-step sign-in
 - Opt-in per person: **My profile → Sign-in & security** (`/account/security`) adds an authenticator app
   (Supabase Auth MFA, TOTP: QR code or key, then a first code). Several devices can be added.

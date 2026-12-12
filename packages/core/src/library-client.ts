@@ -34,6 +34,8 @@ export type LibraryFile = {
   category: string;
   folderId: string | null;
   bucket: "media" | "library";
+  /** Where the file is kept: Supabase Storage or Cloudflare R2 (docs/R2.md). */
+  storage: "supabase" | "r2";
   path: string;
   /** Public address for media-bucket files; null for private documents (opened through a signed link). */
   url: string | null;

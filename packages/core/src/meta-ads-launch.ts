@@ -6,7 +6,7 @@
  */
 import { mediaAssets, metaAdAccounts, metaAdLaunches, type UserTx } from "@asr/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { mediaPublicUrl } from "./ai-gen/images";
+import { mediaFileUrl } from "./file-storage";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { AdsError, listAdAccounts, type AdAccountSummary, type MetaClient, type MetaErrorDetail } from "./meta-ads";
 import { listMetaAdAccounts, metaClientForAdAccount, requireMetaAdAccount, syncMetaAdAccountNames } from "./meta-ad-accounts";
@@ -153,14 +153,14 @@ export async function deleteMetaLaunchDraft(tx: UserTx, subAccountId: string, id
 export async function resolveLaunchMedia(tx: UserTx, subAccountId: string, path: string, format: "image" | "video") {
   if (!path.startsWith(`${subAccountId}/`) || path.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
   const [m] = await tx
-    .select({ path: mediaAssets.path, mime: mediaAssets.mime, name: mediaAssets.name, sizeBytes: mediaAssets.sizeBytes })
+    .select({ path: mediaAssets.path, storage: mediaAssets.storage, mime: mediaAssets.mime, name: mediaAssets.name, sizeBytes: mediaAssets.sizeBytes })
     .from(mediaAssets)
     .where(and(eq(mediaAssets.subAccountId, subAccountId), eq(mediaAssets.path, path), isNull(mediaAssets.deletedAt)));
   if (!m) throw new UserFacingError("The image or video isn't in the Library any more. Pick it again.");
   const isVideo = m.mime.startsWith("video/");
   if (format === "video" && !isVideo) throw new UserFacingError("Pick a video (MP4 or MOV) for a video ad.");
   if (format === "image" && (isVideo || m.mime === "image/gif")) throw new UserFacingError("Pick a PNG, JPG or WebP image for an image ad.");
-  return { url: mediaPublicUrl(m.path), mime: m.mime, name: m.name, sizeBytes: m.sizeBytes };
+  return { url: mediaFileUrl(m), mime: m.mime, name: m.name, sizeBytes: m.sizeBytes };
 }
 
 // ── Launching ────────────────────────────────────────────────────────────────────────────────────────────────────
