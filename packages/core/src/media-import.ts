@@ -6,6 +6,8 @@ import { UserFacingError } from "./errors";
 import { MEDIA_MAX_BYTES, MEDIA_VIDEO_MAX_BYTES } from "./media";
 import { MEDIA_FOLDERS } from "./media-client";
 import { checkWebhookUrl, type Lookup } from "./webhook-out";
+import { libraryStorage, mediaFileUrl, type FileStorage } from "./file-storage";
+import { r2Client, r2Config, r2PublicUrl, type R2Kind } from "./r2";
 
 /**
  * Adding files to a client account's media library from a link or a base64 file, for the MCP endpoint
@@ -138,7 +140,7 @@ export async function canAddMedia(tx: UserTx, subAccountId: string): Promise<boo
 }
 
 export async function findMediaByPath(tx: UserTx, subAccountId: string, path: string) {
-  const [row] = await tx.select({ id: mediaAssets.id, name: mediaAssets.name, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(and(eq(mediaAssets.subAccountId, subAccountId), eq(mediaAssets.path, path)));
+  const [row] = await tx.select({ id: mediaAssets.id, name: mediaAssets.name, storage: mediaAssets.storage, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(and(eq(mediaAssets.subAccountId, subAccountId), eq(mediaAssets.path, path)));
   return row ?? null;
 }
 
@@ -189,4 +191,29 @@ export function mediaImportStore(env: Record<string, string | undefined> = proce
       return `${base}/storage/v1${signedURL}${download ? `&download=${encodeURIComponent(download)}` : ""}`;
     },
   };
+}
+
+/**
+ * The server's store for one bucket ("media": public images and videos; "library": private documents), in Supabase
+ * Storage (the server key) or R2. Used only after the person's own checks (MCP imports, signed links after an RLS read).
+ */
+export function fileStore(kind: R2Kind, storage: FileStorage = libraryStorage(), env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): MediaImportStore & { storage: FileStorage } {
+  const cfg = storage === "r2" ? r2Config(env) : null;
+  if (!cfg) return { ...mediaImportStore(env, f, kind === "library" ? "library" : "media"), storage: "supabase" };
+  const r2 = r2Client(cfg, f);
+  return {
+    storage: "r2",
+    put: (path, data, mime) => r2.put(kind, path, new Uint8Array(data), mime),
+    remove: (path) => r2.remove(kind, [path]),
+    publicUrl: (path) => r2PublicUrl(cfg.publicUrl, path),
+    signedUrl: (path, seconds, download) => r2.presignGet(kind, path, seconds, download),
+  };
+}
+
+/** Where a store keeps files ("supabase" for stores without the mark, such as tests' fakes). */
+export const storeStorage = (s: MediaImportStore): FileStorage => ((s as { storage?: FileStorage }).storage === "r2" ? "r2" : "supabase");
+
+/** A file's public address when it may be in another store than `s` (a file added before R2 was set up). */
+export function storedFileUrl(s: MediaImportStore, file: { path: string; storage?: string | null }): string {
+  return (file.storage === "r2" ? "r2" : "supabase") === storeStorage(s) ? s.publicUrl(file.path) : mediaFileUrl(file);
 }
