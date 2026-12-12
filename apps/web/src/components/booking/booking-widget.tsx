@@ -218,7 +218,7 @@ export function BookingWidget({
         {calendar.confirmationMessage ? <p className={cn("mt-2 text-[15px] whitespace-pre-line", muted)}>{calendar.confirmationMessage}</p> : null}
         <div className={cn("mt-6 w-full space-y-2.5 rounded-[var(--card-r,1rem)] border p-4 text-left text-[15px]", line)}>
           <p className="font-semibold">{calendar.name}</p>
-          <p className="flex items-start gap-2.5"><CalendarDays className="mt-0.5 size-4 shrink-0 opacity-60" /> <span>{dayLongFmt.format(done)}<br />{range(done)} <span className={muted}>({tzLabel})</span></span></p>
+          <p className="flex items-start gap-2.5"><CalendarDays className="mt-0.5 size-4 shrink-0 opacity-60" /> <span>{dayLongFmt.format(done)}<br />{range(done)} <span className={muted}>· {tzLabel}</span></span></p>
           {calendar.location ? <p className="flex items-start gap-2.5"><MapPin className="mt-0.5 size-4 shrink-0 opacity-60" /> <span className="min-w-0 break-words">{calendar.location}</span></p> : null}
         </div>
         {meetingUrl ? (

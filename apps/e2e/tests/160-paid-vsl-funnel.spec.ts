@@ -164,8 +164,11 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   await visitor.getByLabel(/Your monthly revenue/).fill("₹3 lakh");
   await visitor.getByRole("button", { name: "Confirm booking" }).click();
   // Booked on the funnel's booking page: on to its next step, the confirmation page (docs/CALENDARS.md).
-  await visitor.waitForURL(/-confirmed$/);
+  // It carries the booked time, shown at the top with Add to calendar links.
+  await visitor.waitForURL(/-confirmed\?asr_booked=\d+-\d+&asr_bkn=/);
   await expect(visitor.getByText("You're booked!")).toHaveCount(0);
+  await expect(visitor.getByText("Your booking")).toBeVisible();
+  await expect(visitor.getByRole("link", { name: "Add to Google Calendar" })).toBeVisible();
   expect(errors).toEqual([]);
 
   // The MCP readers.

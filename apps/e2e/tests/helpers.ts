@@ -96,7 +96,15 @@ export async function eventually<T>(fn: () => Promise<T | null | undefined | fal
 export async function openBooking(page: Page, calendarId: string) {
   await page.goto(`/book/${calendarId}`);
   const tz = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-  await expect(page.getByText(`(${tz.replace("_", " ")})`, { exact: true })).toBeVisible();
+  // The widget's time zone button shows the browser's zone once it has taken over ("Kolkata (Asia)").
+  await expect(page.getByRole("button", { name: `Time zone: ${zoneLabel(tz)}. Change` })).toBeVisible();
+}
+
+/** "Asia/Kolkata" → "Kolkata (Asia)", as the booking widget's time zone picker names it. */
+export function zoneLabel(tz: string) {
+  const parts = tz.split("/");
+  const city = (parts.at(-1) ?? tz).replace(/_/g, " ");
+  return parts.length > 1 ? `${city} (${parts.slice(0, -1).join(" / ").replace(/_/g, " ")})` : city;
 }
 
 /**
