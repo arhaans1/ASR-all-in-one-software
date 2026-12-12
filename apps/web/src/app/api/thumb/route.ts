@@ -1,4 +1,4 @@
-import { isThumbWidth, makeThumbnail, THUMB_MAX_BYTES, thumbnailSource } from "@asr/core";
+import { isThumbWidth, makeThumbnail, r2PublicBase, THUMB_MAX_BYTES, thumbnailSource } from "@asr/core";
 import { supabaseEnv } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ const KEEP = "public, max-age=31536000, s-maxage=31536000, immutable";
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams;
   const width = Number(q.get("w"));
-  const src = thumbnailSource(supabaseEnv().url, q.get("src") ?? "");
+  const src = thumbnailSource(supabaseEnv().url, q.get("src") ?? "", r2PublicBase());
   if (!src || !isThumbWidth(width)) return new Response("Not found", { status: 404, headers: { "cache-control": "public, s-maxage=300" } });
   const original = () => new Response(null, { status: 302, headers: { location: src, "cache-control": KEEP } });
   const res = await fetch(src, { signal: AbortSignal.timeout(10_000) }).catch(() => null);

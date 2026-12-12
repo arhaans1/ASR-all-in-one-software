@@ -19,10 +19,11 @@ export function isThumbWidth(w: number): w is ThumbWidth {
 }
 
 /**
- * The image to preview, only when it is a public file in this project's own storage (so the route can't be used to
- * fetch anything else); null otherwise.
+ * The image to preview, only when it is a public file in this project's own storage, or in the public R2 bucket
+ * (`r2Base`, docs/R2.md), so the route can't be used to fetch anything else; null otherwise.
  */
-export function thumbnailSource(supabaseUrl: string, src: string): string | null {
+export function thumbnailSource(supabaseUrl: string, src: string, r2Base = ""): string | null {
+  if (r2Base && src.startsWith(`${r2Base}/`)) return r2ThumbnailSource(r2Base, src);
   const base = supabaseUrl.replace(/\/+$/, "");
   const prefix = `${base}/storage/v1/object/public/`;
   if (!src.startsWith(prefix) || src.length > 1500) return null;
@@ -37,6 +38,22 @@ export function thumbnailSource(supabaseUrl: string, src: string): string | null
   const [bucket, ...parts] = rest.split("/");
   if (!bucket || !THUMB_BUCKETS.includes(bucket) || !parts.length) return null;
   if (parts.some((p) => !p || p === "." || p === ".." || /%2e%2e|%2f|%5c/i.test(p))) return null;
+  return url.toString();
+}
+
+function r2ThumbnailSource(r2Base: string, src: string): string | null {
+  if (src.length > 1500) return null;
+  let url: URL;
+  let base: URL;
+  try {
+    url = new URL(src);
+    base = new URL(r2Base);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.origin !== base.origin || url.search || url.hash || url.username || url.password) return null;
+  const parts = url.pathname.slice(base.pathname.replace(/\/+$/, "").length + 1).split("/");
+  if (parts.length < 2 || parts.some((p) => !p || p === "." || p === ".." || /%2e%2e|%2f|%5c/i.test(p))) return null;
   return url.toString();
 }
 

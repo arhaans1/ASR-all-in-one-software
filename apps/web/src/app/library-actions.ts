@@ -6,25 +6,29 @@ import {
   createLibraryFolder,
   deleteLibraryFolder,
   getLibraryFile,
-  LIBRARY_BUCKET,
-  LIBRARY_DOC_MAX_BYTES,
   libraryDocMime,
+  libraryStorage,
+  limitLabel,
+  LIBRARY_DOC_MIMES,
   libraryDocPath,
   moveLibraryFiles,
   registerLibraryDocument,
   renameLibraryFile,
   updateLibraryFolder,
+  UPLOAD_LIMITS,
   UserFacingError,
+  type FileStorage,
   type LibraryFolder,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { readFile, removeFile, signedFileLink, startDirectUpload, type DirectUpload } from "@/lib/library-storage";
 import { asUser, requireMediaLibrary } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
  * The Library (docs/ONBOARDING-REVAMP.md §4): folders, moves and documents. Everything runs as the signed-in person:
- * RLS (app.library_can) and the database's fixed-folder rules decide; Storage is written with their own session.
+ * RLS (app.library_can) and the database's fixed-folder rules decide. Files go to Cloudflare R2 when it's set up, else
+ * Supabase Storage with their own session (lib/library-storage.ts, docs/R2.md).
  */
 
 function refresh(sub: string) {
@@ -92,41 +96,44 @@ export async function archiveFileAction(sub: string, id: string, archived: boole
 }
 
 /**
- * Documents go straight from the browser to the private bucket on a one-time upload address made with the person's
- * session (Storage RLS checks they may add files here). finishDocUploadAction then checks the bytes and records it.
+ * Documents go straight from the browser to the private bucket on a one-time upload address (R2 after checking the
+ * person may add files here, or Supabase Storage with their session). finishDocUploadAction then checks the bytes and
+ * records it.
  */
-export async function startDocUploadAction(sub: string, input: { name: string; mime: string; size: number }): Promise<DataResult<{ path: string; signedUrl: string; mime: string }>> {
+export async function startDocUploadAction(sub: string, input: { name: string; mime: string; size: number }): Promise<DataResult<DirectUpload & { mime: string }>> {
   return runDataAction(async () => {
     await scope(sub);
     const mime = libraryDocMime(input.name, input.mime);
     if (!mime) throw new UserFacingError("Use an image, an MP4 / MOV video, or a PDF, Word (DOCX), PowerPoint (PPTX, PPT) or Excel (XLSX) file.");
     if (/\.(docm|pptm|xlsm|dotm|potm)$/i.test(input.name)) throw new UserFacingError("Files with macros can't be added. Save it without macros and try again.");
-    if (!(input.size > 0) || input.size > LIBRARY_DOC_MAX_BYTES) throw new UserFacingError("Documents can be up to 50 MB.");
+    const max = UPLOAD_LIMITS[libraryStorage()].document;
+    if (!(input.size > 0) || input.size > max) throw new UserFacingError(`Documents can be up to ${limitLabel(max)}.`);
     const path = libraryDocPath(sub, mime);
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.storage.from(LIBRARY_BUCKET).createSignedUploadUrl(path);
-    if (error || !data) {
-      console.error("library upload url failed", error?.message);
-      throw new UserFacingError("You can't add files here, or the upload couldn't start. Please try again.");
-    }
-    return { path, signedUrl: data.signedUrl, mime };
+    return { ...(await startDirectUpload(sub, "library", path, mime)), mime };
   }, "startLibraryDocUpload");
 }
 
-export async function finishDocUploadAction(sub: string, input: { path: string; name: string; mime: string; folderId: string | null }): Promise<DataResult<{ id: string }>> {
+export async function finishDocUploadAction(sub: string, input: { path: string; name: string; mime: string; folderId: string | null; storage?: FileStorage }): Promise<DataResult<{ id: string }>> {
   return runDataAction(async () => {
     const s = await scope(sub);
     if (!input.path.startsWith(`${sub}/docs/`) || input.path.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.storage.from(LIBRARY_BUCKET).download(input.path);
-    if (error || !data) throw new UserFacingError("The file didn't arrive. Please upload it again.");
-    const bytes = new Uint8Array(await data.arrayBuffer());
-    const problem = checkLibraryDocument(bytes, input.mime);
+    if (!(input.mime in LIBRARY_DOC_MIMES)) throw new UserFacingError("Use a PDF, Word (DOCX), PowerPoint (PPTX, PPT) or Excel (XLSX) file.");
+    const storage: FileStorage = input.storage === "r2" ? "r2" : "supabase";
+    const max = UPLOAD_LIMITS[storage].document;
+    const bytes = await readFile("library", storage, input.path, max);
+    if (!bytes) {
+      await removeFile("library", storage, input.path);
+      throw new UserFacingError(`The file didn't arrive, or it's over ${limitLabel(max)}. Please upload it again.`);
+    }
+    const problem = checkLibraryDocument(bytes, input.mime, max);
     if (problem) {
-      await supabase.storage.from(LIBRARY_BUCKET).remove([input.path]);
+      await removeFile("library", storage, input.path);
       throw new UserFacingError(problem);
     }
-    const id = await asUser((tx) => registerLibraryDocument(tx, s, { path: input.path, name: input.name.slice(0, 200) || "Document", mime: input.mime, sizeBytes: bytes.length, folderId: input.folderId }));
+    const id = await asUser((tx) => registerLibraryDocument(tx, s, { path: input.path, storage, name: input.name.slice(0, 200) || "Document", mime: input.mime, sizeBytes: bytes.length, folderId: input.folderId })).catch(async (error) => {
+      if (storage === "r2") await removeFile("library", storage, input.path);
+      throw error;
+    });
     refresh(sub);
     return { id };
   }, "finishLibraryDocUpload");
@@ -139,10 +146,6 @@ export async function fileLinkAction(sub: string, id: string, download: boolean)
     const file = await asUser((tx) => getLibraryFile(tx, sub, id));
     if (!file) throw new UserFacingError("That file isn't in this Library.");
     if (file.bucket === "media" && !download) return { url: file.url! };
-    const supabase = await createSupabaseServerClient();
-    const bucket = file.bucket === "library" ? LIBRARY_BUCKET : "media";
-    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(file.path, 600, download ? { download: file.name } : undefined);
-    if (error || !data) throw new UserFacingError("Couldn't open that file. Please try again.");
-    return { url: data.signedUrl };
+    return { url: await signedFileLink(file.bucket, file.storage, file.path, 600, download ? file.name : undefined) };
   }, "libraryFileLink");
 }

@@ -16,6 +16,7 @@
       "env": [
         "NEXT_PUBLIC_SUPABASE_URL",
         "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_R2_PUBLIC_URL",
         "DATABASE_URL",
         "SENTRY_ORG",
         "SENTRY_PROJECT"
