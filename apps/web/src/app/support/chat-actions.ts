@@ -1,14 +1,15 @@
 "use server";
 
-import { getChatView, handOffSupportChat, supportChatTurn, supportModelFromEnv, UserFacingError, type ChatView } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
+import { getChatView, handOffSupportChat, supportChatTurn, supportModelForThread, UserFacingError, type ChatView } from "@asr/core";
+import { getDatabase, withService, type UserTx } from "@asr/db";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser } from "@/lib/session";
 
 /**
  * The Help button's chat (docs/SUPPORT.md "Support chat"). The person's messages and every read run as them (RLS and
  * the app.support_chat_* checks); only the assistant's answer is written by the server (app_service), after an
- * answer from the platform's model (SUPPORT_AI_API_KEY) or, without one, the matching help articles.
+ * answer from the chat's model (ASR's key for agencies, the agency's own key for its client accounts) or, without one,
+ * the matching help articles.
  */
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -25,12 +26,13 @@ export async function supportChatSendAction(
     }
     const userId = await asUser(async (_tx, user) => user.sub);
     const db = getDatabase();
+    const service = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn);
     const turn = await supportChatTurn(
       {
         asUser: (fn) => asUser((tx) => fn(tx)),
-        service: (fn) => withService(db, fn),
+        service,
         userId,
-        model: supportModelFromEnv(),
+        modelFor: (id) => supportModelForThread(service, id),
         log: (e) => console.error("support chat answer failed", e),
       },
       { threadId, scope, message, via: "chat" },

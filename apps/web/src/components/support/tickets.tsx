@@ -83,7 +83,11 @@ export function TicketList({ threads, base, viewer, showPlace, empty }: { thread
 function authorLabel(m: SupportMessage, thread: SupportThread, viewer: Viewer, staffNames: Map<string, string>): string {
   if (m.authorKind === "system") return "Update";
   if (m.authorKind === "ai") return "Assistant";
-  if (m.authorKind === "staff") return viewer === "staff" ? (m.authorId && staffNames.get(m.authorId)) || "Support" : "Support team";
+  if (m.authorKind === "staff") {
+    if (viewer === "staff") return (m.authorId && staffNames.get(m.authorId)) || (thread.desk === "agency" ? "Your team" : "Support");
+    // The agency's desk: the client sees their agency's name (white-label), never ASR's.
+    return thread.desk === "agency" ? (thread.agencyName ?? "Support team") : "Support team";
+  }
   return m.authorId && m.authorId === thread.requesterId ? (thread.requesterName ?? "Customer") : "Customer";
 }
 
@@ -114,7 +118,7 @@ export function TicketMessages({
             <Card className={cn("p-4", m.internal && "border-warning/40 bg-warning/5", m.authorKind === "staff" && !m.internal && "border-brand/30")}>
               <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
                 <span className="font-medium text-ink">{authorLabel(m, thread, viewer, staffNames)}</span>
-                {m.internal ? <Badge tone="warning">Note: staff only</Badge> : null}
+                {m.internal ? <Badge tone="warning">Note: not sent to the customer</Badge> : null}
                 {m.via === "email" ? <span>by email</span> : m.via === "mcp" ? <span>from an AI app</span> : null}
                 <span className="ml-auto">{formatWhen(m.createdAt)}</span>
               </div>

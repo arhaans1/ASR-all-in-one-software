@@ -8,11 +8,11 @@ that block. Status: plan (December 2026). Each PR below updates this file as it 
 1. **Help center (knowledge base).** Every page has a **Help** item: agency, client account and super admin.
    - It holds a detailed, end-to-end article for every feature, plus search.
    - Platform support staff write and edit the articles in the super admin panel.
-2. **Support chat.** An **Ask for help** button at the bottom of the sidebar in agency and client-account screens. It opens a chat:
+2. **Support chat.** An **Ask for help** button at the bottom of the sidebar for an agency's team (in agency and client-account screens), and for a client account's own people only when their agency turned on the client chat. It opens a chat:
    - The AI answers from the help articles and links the articles it used.
    - When the AI can't answer, or the person asks for a human, it says it will connect them to the support team. That is a live handoff: staff see the chat in their inbox and reply in it.
    - The person can also turn the chat into a ticket.
-3. **Tickets.** Agencies and client accounts raise tickets from Help → "Contact support", from the chat, by email reply, or through the MCP. Tickets go to the **platform's** support staff, not to the agency's own team.
+3. **Tickets.** Agencies and client accounts raise tickets from Help → "Contact support", from the chat, by email reply, or through the MCP. An agency's team writes to the **platform's** support staff; a client account's own people write to **their agency** (see "Who answers what").
    - Every staff reply is emailed to the customer through Resend.
    - Every customer message is emailed to the assigned staff member (or to all support staff while a ticket is unassigned).
    - Both sides can reply by email, and inbound replies thread back onto the ticket.
@@ -22,6 +22,34 @@ that block. Status: plan (December 2026). Each PR below updates this file as it 
    - Notifications: in the panel, and by email.
 
 Everything is also available through the MCP (see "MCP tools").
+
+## Who answers what (`0910_support_desks`, `0911_support_desks_fns`)
+
+Every thread has a **desk** (`support_threads.desk`), set when it's opened (`app.support_desk_for`):
+
+| Who opens it | Desk | Who answers | AI for the chat |
+|---|---|---|---|
+| Someone on the agency's team (an active agency-level membership, `app.support_agency_desk`), for the agency or any of its client accounts | `asr` | ASR's support staff (super admin › Support inbox) | ASR's key (super admin › Support › **Help chat AI**), paid by ASR |
+| A client account's own people (no agency-level membership) | `agency` | The agency's team (Agency › **Client tickets**) | The agency's own AI key, only when it turned on the client chat and didn't leave that account out; billed to the agency, never ASR |
+
+- **ASR never sees agency-desk threads**: the select policies, `support_thread_people`, the staff reply and update
+  functions (`P0002` on the other desk) and the notices all check the desk. No `is_platform_admin()` was added anywhere.
+- **The agency desk.** Everyone with an active agency-level membership answers (`app.support_agency_reply`,
+  `app.support_agency_update`, assign to `app.support_agency_team`). Replies are emailed to the client as
+  "&lt;Agency&gt; Support", signed with the agency's name, never ASR's. A note (internal) is for the agency's team only.
+- **The agency's email.** New client tickets, chats handed to a person and client replies are emailed to the agency's
+  **support email** (`agency_support_settings.support_email`), or to its owners while it's empty
+  (`app.support_agency_email_claim`, `support_messages.agency_emailed_at`). The Reply-To is the thread's signed address:
+  replying from the support email or an agency member's sign-in email answers the client (`support_record_email`).
+- **Ask ASR about this.** From a client ticket, the agency can open its own ticket with ASR about it ("Client ticket
+  #N: subject"); the client doesn't see it.
+- **Settings** (Agency › Client tickets, `white_label.manage`): whether client accounts can raise tickets
+  (`client_support`: `agency`, the default, or `off`; the old value `asr` means the same as `agency`), the support
+  email, and the **client chat** (`client_chat`, off by default; it can only be turned on once the agency has an AI key
+  on Agency › AI). With the chat on, every client account gets it except those the agency unticks
+  (`support_client_chat_off`, one row per left-out account; RLS: the agency's team reads, `white_label.manage` changes
+  it); a left-out account keeps the articles and tickets, and its open chats stop getting AI answers. The chat uses the provider the agency routes writing to when it has that key, else Anthropic,
+  OpenAI, OpenRouter, xAI in that order (`app.support_chat_ai_key`).
 
 ## Who is who
 
@@ -34,14 +62,13 @@ Everything is also available through the MCP (see "MCP tools").
     the super admin panel. Narrowing that is a separate change: `is_platform_admin()` also means "on the platform team"
     for support grants (`app.platform_access`), so it can't simply exclude the support role.
 - **Customers** are the signed-in people of an agency or client account (`app.support_can_open`):
-  - anyone on the agency team raises tickets for the agency or any of its client accounts;
-  - a client account's own people raise tickets for that account, unless the agency turned client support off.
+  - anyone on the agency team raises tickets (to ASR) for the agency or any of its client accounts;
+  - a client account's own people raise tickets (to their agency) for that account, unless the agency turned client
+    support off. They chat only when the agency turned on the client chat and didn't leave their account out (`app.support_can_chat`).
 - **Who reads a ticket** (`app.support_customer_sees`): the person who raised it while they still work there, the
   agency's managers (`app.can_agency(agency, 'team.manage')`) for every thread of the agency and its client accounts,
   and a client account's admins (`app.is_sub_account_admin`) for that account's threads.
-- **White-label.** `agency_support_settings.client_support` (`asr`, the default, or `off`), changed on the agency's
-  **Help → Support tickets** page by people with `white_label.manage`. With `off`, client accounts keep the help
-  articles but can't contact ASR support; the agency's team still can, for them.
+- **White-label.** See "Who answers what": client accounts never see ASR; their tickets and chats go to the agency.
 
 ### Why staff can read these rows
 
@@ -154,10 +181,13 @@ A chat is a `support_threads` row with `kind = 'chat'`. Its life:
 4. **Raise a ticket** (`app.support_chat_handoff(id, true)`, also from a chat already with a person): `kind = 'ticket'`,
    and the first question is emailed as the usual "We've got your request" copy.
 
-**Key and cost:** the platform pays.
+**Key and cost** (`supportModelForThread`):
 
-- `SUPPORT_AI_API_KEY` (Anthropic) and `SUPPORT_AI_MODEL` (default `claude-opus-5-5`, with the server-side fallback on;
-  a cheaper model can be set). Effort `low`, structured output, refusals hand over to a person.
+- On ASR's desk ASR pays: the key and model set on super admin › Support › **Help chat AI** (`platform_support_ai`,
+  encrypted, never shown again; only the platform owner or an admin changes it, `app.platform_set_support_ai`). Without
+  one, the server's `SUPPORT_AI_API_KEY` (Anthropic) and `SUPPORT_AI_MODEL` (default `claude-opus-5-5`). Anthropic
+  answers use effort `low` and structured output; OpenAI-compatible providers (OpenAI, OpenRouter, xAI) a JSON answer.
+- On an agency's desk the agency pays: its own AI key (see "Who answers what"). There's no fallback to ASR's key.
 - Each person gets 50 AI answers a day (`app.support_chat_ai_left`, counted from the assistant's `via = 'chat'` messages).
 - Without a key, with none left today, or when the model fails, the answer lists the matching articles and offers a
   person or a ticket. Those answers are written with `via = 'app'` and don't count.
@@ -165,21 +195,27 @@ A chat is a `support_threads` row with `kind = 'chat'`. Its life:
 ## Screens
 
 - **Customer:** **Help** (`/s/<id>/help`, `/agency/<id>/help`) has **Your tickets** / **Support tickets** and
-  **Contact support**. `…/help/tickets` lists tickets (the agency's list also shows its client accounts' tickets and the
-  client-support setting), `…/help/tickets/new` raises one (the agency form picks the agency or a client account), and
+  **Contact support**. `…/help/tickets` lists tickets (the agency's list shows its tickets with ASR; **Contact ASR
+  support**), `…/help/tickets/new` raises one (the agency form picks the agency or a client account), and
   `…/help/tickets/<id>` shows the conversation, a reply box and **Mark as solved**.
+- **Agency › Client tickets** (`/agency/<id>/help/clients`, in the sidebar's Settings): its client accounts' tickets
+  and chats with status tabs, the settings card, and `…/clients/<id>` to reply (or add a note), set status, priority
+  and assignment, and **Ask ASR support about this**.
 - **Chat widget** (`components/support/support-chat.tsx`): `AppShell`'s sidebar, above the user menu, for agency and
-  client-account levels when the person may contact support (`supportCanOpen`). The panel opens bottom right.
+  client-account levels when the person may chat (`supportCanChat`). The panel opens bottom right.
 - **Super admin:** **Support inbox** (`/admin/support`): notifications, status tabs (Open, Waiting on customer, Solved,
   With the assistant, All), assigned filter, search by subject or number; the thread view (`/admin/support/<id>`) with reply or staff note,
   the status after the reply, and status / priority / assignment; **Support team** (`/admin/support/staff`, owner adds and
-  removes); **Help articles**.
+  removes); **Help chat AI** (`/admin/support/ai`); **Help articles**.
 
 ## MCP tools
 
-| Customers (and staff) | Support staff only |
+Each tool answers on the ticket's desk: on an agency's client tickets, its team uses the "staff" tools
+(`list_support_inbox {agency_id}` lists them) and ASR's staff can't.
+
+| Customers (and staff) | Whoever answers the ticket |
 |---|---|
-| `search_help_articles`, `get_help_article` | `list_support_inbox` `{status?, assigned?, query?}` |
+| `search_help_articles`, `get_help_article` | `list_support_inbox` `{status?, assigned?, query?, agency_id?}` |
 | `create_support_ticket` `{sub_account_id? \| agency_id?, subject, message, urgent?}` | `add_support_note` `{ticket, note}` |
 | `list_support_tickets` `{sub_account_id?, agency_id?, status?}` (tickets and chats with a person) | `set_support_status` `{ticket, status?, priority?}` |
 | `get_support_ticket` `{ticket}` (number or id) | `assign_support_ticket` `{ticket, to: me \| none \| user id}` |
@@ -211,4 +247,4 @@ Each PR lists its migrations in its body for the PM to apply, and is followed by
 | `RESEND_API_KEY`, `EMAIL_FROM` | Already set. Outbound email. |
 | `SUPPORT_EMAIL_DOMAIN` | Domain for signed reply addresses (Resend receiving), e.g. `support.asrmediapro.com` |
 | `RESEND_INBOUND_SECRET` | Signing secret of the `email.received` webhook (`whsec_…`) |
-| `SUPPORT_AI_API_KEY`, `SUPPORT_AI_MODEL` | AI answers (platform-paid; optional) |
+| `SUPPORT_AI_API_KEY`, `SUPPORT_AI_MODEL` | AI answers on ASR's desk when no key is set on Help chat AI (platform-paid; optional) |

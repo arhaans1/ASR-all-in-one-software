@@ -9,7 +9,8 @@ import { Button, cn, Textarea } from "@/components/ui";
 
 /**
  * The Help chat (docs/SUPPORT.md "Support chat"): a sidebar button that opens a chat panel. The assistant answers from
- * the help articles; "Talk to a person" passes the chat to ASR's support team, who answer in it, and "Raise a ticket"
+ * the help articles; "Talk to a person" passes the chat to whoever answers it (ASR's support team for an agency's people, the agency
+ * for its client accounts when it turned the client chat on), who answer in it, and "Raise a ticket"
  * turns it into a ticket. The open chat is remembered per workspace in this browser.
  */
 export function SupportChat({ agencyId, subAccountId, helpBase }: { agencyId: string; subAccountId: string | null; helpBase: string }) {

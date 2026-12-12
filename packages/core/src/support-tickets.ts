@@ -1,4 +1,4 @@
-import { agencySupportSettings, supportMessages, supportNotifications, supportThreads, type UserTx } from "@asr/db";
+import { agencyAiKeys, agencySupportSettings, subAccounts, supportClientChatOff, supportMessages, supportNotifications, supportThreads, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
@@ -7,10 +7,13 @@ import { stripQuotedReply } from "./imap-inbox";
 import { sendPlatformEmail, type PlatformEmail } from "./platform-email";
 
 /**
- * Support tickets (docs/SUPPORT.md): agencies and client accounts write to ASR's support staff; staff answer from the
- * super admin panel (Support inbox) or by email, and customers can answer by email too. Threads and messages are read
- * through row-level security and written only through the app.support_* functions, which do the checks.
+ * Support tickets (docs/SUPPORT.md): an agency's team writes to ASR's support staff (desk "asr"), who answer from the
+ * super admin panel (Support inbox) or by email; a client account's own people write to their agency (desk "agency"),
+ * whose team answers from the agency's Client tickets inbox or from its support email. Customers can answer by email
+ * too. Threads and messages are read through row-level security and written only through the app.support_* functions,
+ * which do the checks. ASR's staff never see an agency's desk.
  */
+export type SupportDesk = "asr" | "agency";
 export type SupportStatus = "bot" | "open" | "pending" | "solved";
 export type SupportPriority = "normal" | "high";
 export const SUPPORT_STATUSES: readonly SupportStatus[] = ["open", "pending", "solved"];
@@ -25,6 +28,8 @@ export type SupportThread = {
   subAccountId: string | null;
   requesterId: string | null;
   kind: "chat" | "ticket";
+  /** Who answers: ASR's support staff, or the agency's own team. */
+  desk: SupportDesk;
   status: SupportStatus;
   priority: SupportPriority;
   subject: string;
@@ -119,6 +124,7 @@ export type ListThreadsOptions = {
   subAccountId?: string;
   /** Agency-level threads only (not its client accounts'). */
   agencyOnly?: boolean;
+  desk?: SupportDesk;
   status?: SupportStatus | "active";
   /** Staff: "me", "none" (unassigned) or a staff member's id. */
   assigned?: string;
@@ -144,6 +150,7 @@ async function withPeople(tx: UserTx, rows: (typeof supportThreads.$inferSelect)
       subAccountId: r.subAccountId,
       requesterId: r.requesterId,
       kind: r.kind as SupportThread["kind"],
+      desk: r.desk as SupportDesk,
       status: r.status as SupportStatus,
       priority: r.priority as SupportPriority,
       subject: r.subject,
@@ -170,6 +177,7 @@ export async function listSupportThreads(tx: UserTx, userId: string, o: ListThre
   if (o.agencyId) where.push(eq(supportThreads.agencyId, o.agencyId));
   if (o.subAccountId) where.push(eq(supportThreads.subAccountId, o.subAccountId));
   if (o.agencyOnly) where.push(isNull(supportThreads.subAccountId));
+  if (o.desk) where.push(eq(supportThreads.desk, o.desk));
   if (o.kind === "customer") where.push(or(eq(supportThreads.kind, "ticket"), ne(supportThreads.status, "bot"))!);
   else if (o.kind) where.push(eq(supportThreads.kind, o.kind));
   if (o.status === "active") where.push(inArray(supportThreads.status, ["open", "pending"]));
@@ -223,13 +231,20 @@ export async function findSupportThreadId(tx: UserTx, ref: string): Promise<stri
   return rows[0]?.id ?? null;
 }
 
-/** Where the signed-in person reads a ticket: the support inbox for staff, else the client account's or agency's Help. */
+/**
+ * Where the signed-in person reads a ticket: ASR's support inbox for staff (ASR's desk), the agency's Client tickets
+ * inbox for its team (the agency's desk), else the client account's or agency's Help.
+ */
 export async function supportThreadPath(tx: UserTx, threadId: string): Promise<string | null> {
-  const staff = await tx.execute<{ ok: boolean }>(sql`select app.is_support_staff() as ok`);
-  if (staff[0]?.ok) return `/admin/support/${threadId}`;
   const found = await getSupportThread(tx, threadId);
   if (!found) return null;
   const { thread } = found;
+  if (thread.desk === "asr") {
+    const staff = await tx.execute<{ ok: boolean }>(sql`select app.is_support_staff() as ok`);
+    if (staff[0]?.ok) return `/admin/support/${threadId}`;
+  } else if (await isAgencyDesk(tx, thread.agencyId)) {
+    return `/agency/${thread.agencyId}/help/clients/${threadId}`;
+  }
   if (thread.subAccountId) {
     const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can_access_sub_account(${thread.subAccountId}::uuid) as ok`);
     if (row?.ok) return `/s/${thread.subAccountId}/help/tickets/${threadId}`;
@@ -311,34 +326,140 @@ export async function markSupportNotificationsRead(tx: UserTx): Promise<void> {
   await tx.execute(sql`select app.support_mark_notifications_read()`);
 }
 
-/** Staff side counts for the inbox's filters. */
-export async function supportInboxCounts(tx: UserTx, userId: string): Promise<{ open: number; pending: number; mine: number; unassigned: number }> {
+/** Inbox counts for the filters: ASR's desk (staff), or one agency's desk (agencyId). */
+export async function supportInboxCounts(tx: UserTx, userId: string, agencyId?: string): Promise<{ open: number; pending: number; mine: number; unassigned: number }> {
+  const scope = agencyId ? sql`desk = 'agency' and agency_id = ${agencyId}::uuid` : sql`desk = 'asr'`;
   const rows = await tx.execute<{ open: number; pending: number; mine: number; unassigned: number }>(sql`
     select count(*) filter (where status = 'open')::int as open,
            count(*) filter (where status = 'pending')::int as pending,
            count(*) filter (where status in ('open', 'pending') and assigned_to = ${userId}::uuid)::int as mine,
            count(*) filter (where status = 'open' and assigned_to is null)::int as unassigned
-    from public.support_threads`);
+    from public.support_threads where ${scope}`);
   return rows[0] ?? { open: 0, pending: 0, mine: 0, unassigned: 0 };
 }
 
-// ── Agency setting ───────────────────────────────────────────────────────────────────────────────────────────────
+// ── The agency's desk (its client accounts' tickets) ─────────────────────────────────────────────────────────────
 
-/** "asr": the agency's client accounts can contact ASR support; "off": the agency supports its clients itself. */
-export async function getClientSupport(tx: UserTx, agencyId: string): Promise<"asr" | "off"> {
-  const rows = await tx.select({ v: agencySupportSettings.clientSupport }).from(agencySupportSettings).where(eq(agencySupportSettings.agencyId, agencyId));
-  return rows[0]?.v === "off" ? "off" : "asr";
+/** Does the signed-in person answer this agency's desk (an agency-level member)? */
+export async function isAgencyDesk(tx: UserTx, agencyId: string): Promise<boolean> {
+  const rows = await tx.execute<{ ok: boolean }>(sql`select app.support_agency_desk(${agencyId}::uuid) as ok`);
+  return rows[0]?.ok === true;
 }
 
-export async function setClientSupport(tx: UserTx, agencyId: string, value: "asr" | "off"): Promise<void> {
+/** Can the signed-in person use the help chat here (agency people always; a client account's when its agency allows)? */
+export async function supportCanChat(tx: UserTx, agencyId: string, subAccountId: string | null): Promise<boolean> {
+  const rows = await tx.execute<{ ok: boolean }>(sql`select app.support_can_chat(${agencyId}::uuid, ${subAccountId}::uuid) as ok`);
+  return rows[0]?.ok === true;
+}
+
+/** The agency team's answer on its desk: emailed to the client unless it's a note. */
+export async function replyAsAgency(
+  tx: UserTx,
+  threadId: string,
+  body: string,
+  o: { internal?: boolean; status?: Exclude<SupportStatus, "bot">; via?: "app" | "mcp" } = {},
+): Promise<string> {
+  const rows = await call(
+    () => tx.execute<{ id: string }>(sql`select app.support_agency_reply(${threadId}::uuid, ${cleanBody(body)}, ${o.internal ?? false}, ${o.status ?? null}, ${o.via ?? "app"}) as id`),
+    "Only your agency's team can answer client tickets.",
+  );
+  return rows[0]!.id;
+}
+
+/** Status, priority and assignment on the agency's desk; `assignTo: null` unassigns. */
+export async function updateAgencyThread(
+  tx: UserTx,
+  threadId: string,
+  o: { status?: Exclude<SupportStatus, "bot">; priority?: SupportPriority; assignTo?: string | null },
+): Promise<void> {
+  const assign = o.assignTo !== undefined;
   await call(
-    () =>
-      tx
-        .insert(agencySupportSettings)
-        .values({ agencyId, clientSupport: value })
-        .onConflictDoUpdate({ target: agencySupportSettings.agencyId, set: { clientSupport: value } }),
+    () => tx.execute(sql`select app.support_agency_update(${threadId}::uuid, ${o.status ?? null}, ${o.priority ?? null}, ${assign}, ${assign ? o.assignTo : null}::uuid)`),
+    "Only your agency's team can change client tickets.",
+  );
+}
+
+/** The agency's team (agency-level people), for assigning its desk's tickets. */
+export async function listAgencySupportTeam(tx: UserTx, agencyId: string): Promise<{ userId: string; name: string; email: string }[]> {
+  const rows = await call(() => tx.execute<{ user_id: string; name: string | null; email: string | null }>(sql`select * from app.support_agency_team(${agencyId}::uuid)`));
+  return rows.map((r) => ({ userId: r.user_id, name: r.name ?? r.email ?? "", email: r.email ?? "" }));
+}
+
+// ── Agency settings ──────────────────────────────────────────────────────────────────────────────────────────────
+
+export type AgencySupportSettings = {
+  /** "agency": client accounts raise tickets with the agency; "off": they can't raise tickets. */
+  clientSupport: "agency" | "off";
+  /** Where client tickets are emailed (null: the agency's owners). */
+  supportEmail: string | null;
+  /** Client accounts get the help chat, on the agency's own AI key. */
+  clientChat: boolean;
+};
+
+export async function getAgencySupportSettings(tx: UserTx, agencyId: string): Promise<AgencySupportSettings> {
+  const [row] = await tx.select().from(agencySupportSettings).where(eq(agencySupportSettings.agencyId, agencyId));
+  return { clientSupport: row?.clientSupport === "off" ? "off" : "agency", supportEmail: row?.supportEmail ?? null, clientChat: row?.clientChat ?? false };
+}
+
+const EMAIL = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
+
+export async function saveAgencySupportSettings(tx: UserTx, agencyId: string, input: AgencySupportSettings): Promise<void> {
+  const supportEmail = input.supportEmail?.trim().toLowerCase() || null;
+  if (supportEmail && (supportEmail.length > 254 || !EMAIL.test(supportEmail))) throw new UserFacingError("Enter a valid support email.");
+  const clientChat = input.clientSupport !== "off" && input.clientChat;
+  if (clientChat) {
+    // The chat runs on the agency's own AI key (it pays, never ASR): one must be saved first.
+    const keys = await tx.select({ provider: agencyAiKeys.provider }).from(agencyAiKeys).where(eq(agencyAiKeys.agencyId, agencyId));
+    if (!keys.length) throw new UserFacingError("Add an AI key in AI settings first: the client chat runs on your own key.");
+  }
+  const values = { clientSupport: input.clientSupport, supportEmail, clientChat };
+  await call(
+    () => tx.insert(agencySupportSettings).values({ agencyId, ...values }).onConflictDoUpdate({ target: agencySupportSettings.agencyId, set: values }),
     "Only people who manage white-label settings can change this.",
   );
+}
+
+/** The agency's client accounts and whether each gets the client help chat (when the chat is on: all but those left out). */
+export async function listClientChatAccounts(tx: UserTx, agencyId: string): Promise<{ id: string; name: string; chat: boolean }[]> {
+  const [clients, off] = await Promise.all([
+    tx
+      .select({ id: subAccounts.id, name: subAccounts.name })
+      .from(subAccounts)
+      .where(and(eq(subAccounts.agencyId, agencyId), isNull(subAccounts.deletedAt)))
+      .orderBy(asc(subAccounts.name)),
+    tx.select({ id: supportClientChatOff.subAccountId }).from(supportClientChatOff).where(eq(supportClientChatOff.agencyId, agencyId)),
+  ]);
+  const left = new Set(off.map((o) => o.id));
+  return clients.map((c) => ({ ...c, chat: !left.has(c.id) }));
+}
+
+/** Which client accounts get the client help chat: every one in `withChat`; the agency's other client accounts are left out. */
+export async function setClientChatAccounts(tx: UserTx, agencyId: string, withChat: string[]): Promise<void> {
+  const denied = "Only people who manage white-label settings can change this.";
+  const [allowed] = await tx.execute<{ ok: boolean }>(sql`select app.can_agency(${agencyId}::uuid, 'white_label.manage') as ok`);
+  if (!allowed?.ok) throw new UserFacingError(denied);
+  const on = new Set(withChat);
+  const accounts = await listClientChatAccounts(tx, agencyId);
+  const turnOff = accounts.filter((a) => a.chat && !on.has(a.id)).map((a) => a.id);
+  const turnOn = accounts.filter((a) => !a.chat && on.has(a.id)).map((a) => a.id);
+  if (turnOn.length) {
+    const removed = await call(
+      () => tx.delete(supportClientChatOff).where(and(eq(supportClientChatOff.agencyId, agencyId), inArray(supportClientChatOff.subAccountId, turnOn))).returning({ id: supportClientChatOff.id }),
+      denied,
+    );
+    // RLS hides the rows from people who can't change this, so nothing is deleted rather than an error.
+    if (removed.length !== turnOn.length) throw new UserFacingError(denied);
+  }
+  if (turnOff.length) {
+    await call(
+      () =>
+        tx
+          .insert(supportClientChatOff)
+          .values(turnOff.map((subAccountId) => ({ agencyId, subAccountId, createdBy: sql`(select auth.uid())` })))
+          .onConflictDoNothing(),
+      denied,
+    );
+  }
 }
 
 // ── Email ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -389,16 +510,21 @@ type CustomerEmailRow = {
   agency_name: string;
   sub_account_name: string | null;
   refs: string[];
+  /** "agency": the agency answers (its name on the email, never ASR's). */
+  desk?: SupportDesk;
+  team_name?: string;
 };
 
-/** The email for one claimed message: a copy of a new ticket, or a staff reply. */
+/** The email for one claimed message: a copy of a new ticket, or a reply (from ASR's staff or the agency's team). */
 export function supportCustomerEmail(r: CustomerEmailRow, link: string | null): PlatformEmail & { headers: Record<string, string> } {
   const tag = `[Ticket #${r.number}]`;
+  const team = r.team_name?.trim() || "ASR Support";
   const subject = r.kind === "opened" ? `${tag} We've got your request: ${r.subject}` : `Re: ${tag} ${r.subject}`;
+  const who = r.desk === "agency" ? `someone from ${r.agency_name}` : "someone from the support team";
   const intro =
     r.kind === "opened"
-      ? `Hi ${r.to_name},\n\nThanks for getting in touch. We've received your request and someone from the support team will reply soon. You can reply to this email to add anything.\n\nYour message:\n\n${r.body}`
-      : `Hi ${r.to_name},\n\n${r.body}\n\n${r.author_name}\nASR Support`;
+      ? `Hi ${r.to_name},\n\nThanks for getting in touch. We've received your request and ${who} will reply soon. You can reply to this email to add anything.\n\nYour message:\n\n${r.body}`
+      : `Hi ${r.to_name},\n\n${r.body}\n\n${r.author_name}\n${team}`;
   const view = link ? `\n\nSee the whole conversation: ${link}` : "";
   const replyTo = supportReplyAddress(r.thread_id);
   const headers: Record<string, string> = {};
@@ -411,7 +537,7 @@ export function supportCustomerEmail(r: CustomerEmailRow, link: string | null): 
     to: r.to_email,
     subject,
     text: `${intro}${view}\n\n${replyTo ? "Reply to this email to answer." : ""}`.trim(),
-    fromName: "ASR Support",
+    fromName: team,
     ...(replyTo ? { replyTo } : {}),
     headers,
   };
@@ -452,9 +578,52 @@ export function supportStaffEmail(r: StaffEmailRow): PlatformEmail {
   };
 }
 
+type AgencyEmailRow = {
+  message_id: string;
+  thread_id: string;
+  number: number;
+  subject: string;
+  kind: "new" | "handoff" | "reply";
+  body: string;
+  to_email: string;
+  requester_name: string | null;
+  requester_email: string | null;
+  agency_id: string;
+  agency_name: string;
+  sub_account_name: string | null;
+};
+
+const AGENCY_EMAIL_INTRO: Record<AgencyEmailRow["kind"], string> = {
+  new: "New client ticket",
+  handoff: "A client's chat needs a person",
+  reply: "Your client replied",
+};
+
+/** The agency's notice about a client's message on its desk. Replying to it answers the client. */
+export function supportAgencyEmail(r: AgencyEmailRow): PlatformEmail {
+  const intro = AGENCY_EMAIL_INTRO[r.kind] ?? "Client ticket";
+  const from = [r.requester_name, r.requester_email && r.requester_email !== r.requester_name ? `<${r.requester_email}>` : null].filter(Boolean).join(" ") || "a client";
+  const link = appUrl() ? `${appUrl()}/agency/${r.agency_id}/help/clients/${r.thread_id}` : null;
+  const replyTo = supportReplyAddress(r.thread_id);
+  return {
+    to: r.to_email,
+    subject: `${intro}: #${r.number} ${r.subject}${r.sub_account_name ? ` (${r.sub_account_name})` : ""}`,
+    text: [
+      `${intro} from ${from}${r.sub_account_name ? ` in ${r.sub_account_name}` : ""}.`,
+      r.body.slice(0, 4000),
+      link ? `Open it: ${link}` : "",
+      replyTo ? "Replying to this email answers your client (from your support email or the email you sign in with)." : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    fromName: `${r.agency_name} Support`,
+    ...(replyTo ? { replyTo } : {}),
+  };
+}
+
 type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-/** The jobs tick: emails customers (new-ticket copies, staff replies) and staff (unread notices). */
+/** The jobs tick: emails customers (new-ticket copies, replies), ASR's staff (unread notices) and agencies (client tickets). */
 export async function runSupportEmails(run: Run, send: (m: PlatformEmail & { headers?: Record<string, string> }) => Promise<string | null> = sendPlatformEmail): Promise<{ sent: number; failed: number }> {
   let sent = 0;
   let failed = 0;
@@ -481,6 +650,16 @@ export async function runSupportEmails(run: Run, send: (m: PlatformEmail & { hea
     } catch (error) {
       failed += 1;
       console.error("support staff email failed", error instanceof Error ? error.message : "error");
+    }
+  }
+  const agency = await run((tx) => tx.execute<AgencyEmailRow>(sql`select * from app.support_agency_email_claim(20)`));
+  for (const r of agency) {
+    try {
+      await send(supportAgencyEmail({ ...r, number: Number(r.number) }));
+      sent += 1;
+    } catch (error) {
+      failed += 1;
+      console.error("support agency email failed", error instanceof Error ? error.message : "error");
     }
   }
   return { sent, failed };

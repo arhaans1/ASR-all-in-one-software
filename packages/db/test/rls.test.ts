@@ -6086,47 +6086,47 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       ).then((r) => r[0]!.r);
     const notices = async (thread: string) => (await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, thread))).length;
     try {
-      // A client account's people chat about their account; others can't start one there.
-      const chat = await start(ids.clientUser, ids.agencyA, ids.subA1, "  How do I   import\ncontacts?  ");
+      // The agency's people chat with ASR's assistant, about the agency or a client account; others can't start one there.
+      const chat = await start(ids.ownerA, ids.agencyA, ids.subA1, "  How do I   import\ncontacts?  ");
       expect(await pgError(start(ids.ownerB, ids.agencyA, ids.subA1, "x"))).toBe("42501");
-      expect(await pgError(start(ids.clientUser, ids.agencyA, ids.subA1, ""))).toBe("22023");
+      expect(await pgError(start(ids.ownerA, ids.agencyA, ids.subA1, ""))).toBe("22023");
       const [row] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat));
-      expect(row).toMatchObject({ kind: "chat", status: "bot", channel: "chat", subject: "How do I import contacts?" });
+      expect(row).toMatchObject({ kind: "chat", status: "bot", channel: "chat", subject: "How do I import contacts?", desk: "asr" });
       // Nobody on staff is told while the assistant has it, not even after the next question.
-      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_customer_reply(${chat}::uuid, 'And from a CSV?', 'chat')`));
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_customer_reply(${chat}::uuid, 'And from a CSV?', 'chat')`));
       expect(await notices(chat)).toBe(0);
       expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat)))[0]!.status).toBe("bot");
 
       // Only the server writes the assistant's answers, only in the person's own chat; slugs are cleaned.
-      expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_ai_reply(${chat}::uuid, ${ids.clientUser}::uuid, 'fake', '{}'::text[], true)`)))).toBe("42501");
-      expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_ai_left(${ids.clientUser}::uuid)`)))).toBe("42501");
-      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(supportMessages).values({ threadId: chat, authorKind: "ai", body: "fake" })))).toBe("42501");
-      expect(await aiReply(chat, ids.ownerA, "Wrong person", [])).toBe("not_found");
-      expect(await aiReply(chat, ids.clientUser, "Use Contacts > Import.", ["import-contacts", "import-contacts", "Bad Slug!", "a"])).toBe("added");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.support_chat_ai_reply(${chat}::uuid, ${ids.ownerA}::uuid, 'fake', '{}'::text[], true)`)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.support_chat_ai_left(${ids.ownerA}::uuid)`)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.insert(supportMessages).values({ threadId: chat, authorKind: "ai", body: "fake" })))).toBe("42501");
+      expect(await aiReply(chat, ids.clientUser, "Wrong person", [])).toBe("not_found");
+      expect(await aiReply(chat, ids.ownerA, "Use Contacts > Import.", ["import-contacts", "import-contacts", "Bad Slug!", "a"])).toBe("added");
       const answers = await t.admin.select().from(supportMessages).where(and(eq(supportMessages.threadId, chat), eq(supportMessages.authorKind, "ai")));
       expect(answers.map((m) => [m.articleSlugs?.slice().sort(), m.via, m.authorId])).toEqual([[["a", "import-contacts"], "chat", null]]);
 
       // 50 AI answers a day per person; answers that only list articles don't count and aren't limited.
-      const left = () => withService(t.admin, (tx) => tx.execute<{ n: number }>(sql`select app.support_chat_ai_left(${ids.clientUser}::uuid) as n`)).then((r) => r[0]!.n);
+      const left = () => withService(t.admin, (tx) => tx.execute<{ n: number }>(sql`select app.support_chat_ai_left(${ids.ownerA}::uuid) as n`)).then((r) => r[0]!.n);
       expect(await left()).toBe(49);
-      expect(await aiReply(chat, ids.clientUser, "These articles may help", [], false)).toBe("added");
+      expect(await aiReply(chat, ids.ownerA, "These articles may help", [], false)).toBe("added");
       expect(await left()).toBe(49);
       await t.admin.insert(supportMessages).values(Array.from({ length: 49 }, () => ({ threadId: chat, authorKind: "ai", body: "x", via: "chat" })));
       expect(await left()).toBe(0);
-      expect(await aiReply(chat, ids.clientUser, "One more", [])).toBe("limit");
-      expect(await aiReply(chat, ids.clientUser, "Articles only", [], false)).toBe("added");
+      expect(await aiReply(chat, ids.ownerA, "One more", [])).toBe("limit");
+      expect(await aiReply(chat, ids.ownerA, "Articles only", [], false)).toBe("added");
 
       // "Talk to a person": only someone who sees the chat; it goes to the inbox and staff are told, once.
       expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`)))).toBe("42501");
-      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`));
-      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`));
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`));
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, false)`));
       expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat)))[0]).toMatchObject({ kind: "chat", status: "open" });
       expect(await notices(chat)).toBeGreaterThan(0);
       const told = await notices(chat);
-      expect(await aiReply(chat, ids.clientUser, "Too late", [], false)).toBe("not_bot");
+      expect(await aiReply(chat, ids.ownerA, "Too late", [], false)).toBe("not_bot");
       // Staff answer in the chat; turning it into a ticket later sends the first question's ticket email.
       await as(staff, (tx) => tx.execute(sql`select app.support_staff_reply(${chat}::uuid, 'Happy to help', false, null, 'app')`));
-      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, true)`));
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_chat_handoff(${chat}::uuid, true)`));
       const after = (await t.admin.select().from(supportThreads).where(eq(supportThreads.id, chat)))[0]!;
       expect(after.kind).toBe("ticket");
       expect(await notices(chat)).toBe(told);
@@ -6143,11 +6143,114 @@ describe("support chat (docs/SUPPORT.md \"Support chat\")", () => {
       await t.admin.delete(platformAdmins).where(eq(platformAdmins.userId, staff));
     }
   });
+
+  it("client accounts chat only when their agency turns it on, on the agency's own key; ASR's key is set by the owner and never readable", async () => {
+    const { platformAdmins, platformSupportAi, supportThreads, supportMessages, supportNotifications, agencySupportSettings, agencyAiKeys, agencyAiRouting } = await import("../src/schema");
+    const staff = await t.createUser("chat-agent-2@example.com");
+    const owner = await t.createUser("chat-owner-2@example.com");
+    await t.admin.insert(platformAdmins).values([{ userId: staff, role: "support" }, { userId: owner, role: "owner" }]);
+    const one = async <T,>(user: string, q: ReturnType<typeof sql>) => (await as(user, (tx) => tx.execute<T & Record<string, unknown>>(q)))[0]!;
+    const canChat = (user: string, sub: string | null) => one<{ ok: boolean }>(user, sql`select app.support_can_chat(${ids.agencyA}::uuid, ${sub}::uuid) as ok`).then((r) => r.ok);
+    const start = (user: string, sub: string | null, body: string) =>
+      one<{ id: string }>(user, sql`select app.support_chat_start(${ids.agencyA}::uuid, ${sub}::uuid, ${body}, 'chat') as id`).then((r) => r.id);
+    const aiKey = (thread: string) =>
+      withService(t.admin, (tx) => tx.execute<{ desk: string; provider: string | null; model: string | null; encrypted_key: string | null }>(sql`select * from app.support_chat_ai_key(${thread}::uuid)`));
+    try {
+      // Off by default: a client account's people get no chat; the agency's people do.
+      expect([await canChat(ids.clientUser, ids.subA1), await canChat(ids.ownerA, ids.subA1), await canChat(ids.ownerA, null)]).toEqual([false, true, true]);
+      expect(await pgError(start(ids.clientUser, ids.subA1, "Hi"))).toBe("42501");
+      await as(ids.ownerA, (tx) => tx.insert(agencySupportSettings).values({ agencyId: ids.agencyA, clientChat: true }));
+      expect(await canChat(ids.clientUser, ids.subA1)).toBe(true);
+      const clientChat = await start(ids.clientUser, ids.subA1, "Where are my invoices?");
+      const agencyChat = await start(ids.ownerA, null, "How do I add a client?");
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, clientChat)))[0]!.desk).toBe("agency");
+
+      // ASR's staff don't see the agency's desk; the agency's people do.
+      const seen = async (u: string) => (await as(u, (tx) => tx.select({ id: supportThreads.id }).from(supportThreads))).map((r) => r.id);
+      expect(await seen(staff)).not.toContain(clientChat);
+      expect(await seen(staff)).toContain(agencyChat);
+      expect(await seen(ids.ownerA)).toEqual(expect.arrayContaining([clientChat, agencyChat]));
+
+      // ASR's key: only the owner or an admin sets it; staff see the hint, nobody reads the row.
+      expect(await aiKey(agencyChat)).toEqual([{ desk: "asr", provider: null, model: null, encrypted_key: null }]);
+      expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.platform_set_support_ai('anthropic', 'claude-x', 'v1.sealed-asr', 'wxyz')`)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.platform_set_support_ai('anthropic', 'claude-x', 'v1.sealed-asr', 'wxyz')`)))).toBe("42501");
+      await as(owner, (tx) => tx.execute(sql`select app.platform_set_support_ai('anthropic', 'claude-x', 'v1.sealed-asr', 'wxyz')`));
+      expect(await pgError(as(owner, (tx) => tx.select().from(platformSupportAi)))).toBe("42501");
+      expect(await as(staff, (tx) => tx.execute<{ provider: string; key_hint: string }>(sql`select provider, model, key_hint from app.platform_support_ai_info()`))).toEqual([
+        { provider: "anthropic", model: "claude-x", key_hint: "wxyz" },
+      ]);
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.platform_support_ai_info()`)))).toBe("42501");
+      expect(await pgError(as(owner, (tx) => tx.execute(sql`select * from app.support_chat_ai_key(${agencyChat}::uuid)`)))).toBe("42501");
+      expect(await aiKey(agencyChat)).toEqual([{ desk: "asr", provider: "anthropic", model: "claude-x", encrypted_key: "v1.sealed-asr" }]);
+      await as(owner, (tx) => tx.execute(sql`select app.platform_set_support_ai_model('claude-y')`));
+      expect((await aiKey(agencyChat))[0]!.model).toBe("claude-y");
+
+      // The client chat never uses ASR's key: the agency's own, preferring the provider its writing routing uses.
+      // (Start from no agency keys: earlier tests leave one on agency A.)
+      await t.admin.delete(agencyAiRouting).where(eq(agencyAiRouting.agencyId, ids.agencyA));
+      await t.admin.delete(agencyAiKeys).where(eq(agencyAiKeys.agencyId, ids.agencyA));
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: null, model: null, encrypted_key: null }]);
+      await t.admin.insert(agencyAiKeys).values([
+        { agencyId: ids.agencyA, provider: "anthropic", encryptedKey: "v1.agency-anthropic", keyHint: "aaaa" },
+        { agencyId: ids.agencyA, provider: "openai", encryptedKey: "v1.agency-openai", keyHint: "bbbb" },
+      ]);
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "anthropic", model: null, encrypted_key: "v1.agency-anthropic" }]);
+      // A model saved with the agency's key (Agency → AI) is used when its writing routing names none.
+      await t.admin.update(agencyAiKeys).set({ model: "claude-k" }).where(and(eq(agencyAiKeys.agencyId, ids.agencyA), eq(agencyAiKeys.provider, "anthropic")));
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "anthropic", model: "claude-k", encrypted_key: "v1.agency-anthropic" }]);
+      await t.admin.insert(agencyAiRouting).values({ agencyId: ids.agencyA, jobType: "copy", provider: "openai", model: "gpt-x" });
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: "openai", model: "gpt-x", encrypted_key: "v1.agency-openai" }]);
+      // Turning the client chat off stops new chats and the key.
+      await as(ids.ownerA, (tx) => tx.update(agencySupportSettings).set({ clientChat: false }).where(eq(agencySupportSettings.agencyId, ids.agencyA)));
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: null, model: null, encrypted_key: null }]);
+      expect(await pgError(start(ids.clientUser, ids.subA1, "Again"))).toBe("42501");
+      await as(ids.ownerA, (tx) => tx.update(agencySupportSettings).set({ clientChat: true }).where(eq(agencySupportSettings.agencyId, ids.agencyA)));
+
+      // The agency can leave single client accounts out: no new chats, no key; they still raise tickets.
+      const { supportClientChatOff } = await import("../src/schema");
+      const leaveOut = (u: string) => as(u, (tx) => tx.insert(supportClientChatOff).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, createdBy: u }));
+      expect(await pgError(leaveOut(ids.clientAdmin))).toBe("42501");
+      await leaveOut(ids.ownerA);
+      expect(await as(ids.clientAdmin, (tx) => tx.select().from(supportClientChatOff))).toEqual([]);
+      expect((await as(ids.ownerA, (tx) => tx.select().from(supportClientChatOff))).map((r) => r.subAccountId)).toEqual([ids.subA1]);
+      expect(await as(ids.clientUser, (tx) => tx.execute<{ ok: boolean }>(sql`select app.support_can_chat(${ids.agencyA}::uuid, ${ids.subA1}::uuid) as ok`))).toEqual([{ ok: false }]);
+      expect(await as(ids.clientUser, (tx) => tx.execute<{ ok: boolean }>(sql`select app.support_can_open(${ids.agencyA}::uuid, ${ids.subA1}::uuid) as ok`))).toEqual([{ ok: true }]);
+      expect(await pgError(start(ids.clientUser, ids.subA1, "Again"))).toBe("42501");
+      expect(await aiKey(clientChat)).toEqual([{ desk: "agency", provider: null, model: null, encrypted_key: null }]);
+      // Agency people still chat with ASR about that client account.
+      expect(await as(ids.ownerA, (tx) => tx.execute<{ ok: boolean }>(sql`select app.support_can_chat(${ids.agencyA}::uuid, ${ids.subA1}::uuid) as ok`))).toEqual([{ ok: true }]);
+      expect((await as(ids.clientAdmin, (tx) => tx.delete(supportClientChatOff).returning()))).toEqual([]);
+      await as(ids.ownerA, (tx) => tx.delete(supportClientChatOff).where(eq(supportClientChatOff.subAccountId, ids.subA1)));
+      expect((await aiKey(clientChat))[0]!.provider).toBe("openai");
+
+      // "Talk to a person" on the agency's desk: ASR's staff aren't told; the agency is emailed (its owners, no support email set).
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_chat_handoff(${clientChat}::uuid, false)`));
+      expect((await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, clientChat))).length).toBe(0);
+      const system = (await t.admin.select().from(supportMessages).where(and(eq(supportMessages.threadId, clientChat), eq(supportMessages.authorKind, "system"))))[0]!;
+      expect(system.body).toContain(`${(await t.admin.select({ name: agencies.name }).from(agencies).where(eq(agencies.id, ids.agencyA)))[0]!.name}'s support team`);
+      const claim = () => withService(t.admin, (tx) => tx.execute<{ thread_id: string; kind: string; to_email: string; requester_email: string }>(sql`select * from app.support_agency_email_claim(50)`));
+      expect((await claim()).filter((c) => c.thread_id === clientChat).map((c) => [c.kind, c.to_email, c.requester_email])).toEqual([["handoff", "owner-a@example.com", "client-user@example.com"]]);
+      expect((await claim()).length).toBe(0);
+
+      // Clearing ASR's key: owner or admin only.
+      expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.platform_clear_support_ai()`)))).toBe("42501");
+      await as(owner, (tx) => tx.execute(sql`select app.platform_clear_support_ai()`));
+      expect(await aiKey(agencyChat)).toEqual([{ desk: "asr", provider: null, model: null, encrypted_key: null }]);
+    } finally {
+      await t.admin.delete(supportThreads).where(eq(supportThreads.agencyId, ids.agencyA));
+      await t.admin.delete(agencySupportSettings).where(eq(agencySupportSettings.agencyId, ids.agencyA));
+      await t.admin.delete(agencyAiRouting).where(eq(agencyAiRouting.agencyId, ids.agencyA));
+      await t.admin.delete(agencyAiKeys).where(eq(agencyAiKeys.agencyId, ids.agencyA));
+      await t.admin.delete(platformSupportAi);
+      await t.admin.delete(platformAdmins).where(sql`${platformAdmins.userId} in (${staff}, ${owner})`);
+    }
+  });
 });
 
 describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
-  it("customers raise and read their tickets, staff answer; notes, email and the support team are checked", async () => {
-    const { platformAdmins, supportThreads, supportMessages, supportNotifications, agencySupportSettings } = await import("../src/schema");
+  it("the agency raises tickets with ASR, staff answer; notes, email and the support team are checked", async () => {
+    const { platformAdmins, supportThreads, supportMessages, supportNotifications } = await import("../src/schema");
     const staff = await t.createUser("support-agent@example.com");
     const admin = await t.createUser("support-admin@example.com");
     const owner = await t.createUser("support-owner@example.com");
@@ -6160,18 +6263,19 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
       const isStaff = async (u: string) => (await one<{ staff: boolean }>(u, sql`select app.is_support_staff() as staff`)).staff;
       expect([await isStaff(staff), await isStaff(admin), await isStaff(ids.ownerA)]).toEqual([true, true, false]);
 
-      // Who can raise one: a client account's people for that account, the agency team for the agency and its clients.
-      const ticket = await open(ids.clientUser, ids.agencyA, ids.subA1, "Can't import contacts");
+      // The agency team writes to ASR, about the agency or one of its client accounts.
+      const ticket = await open(ids.ownerA, ids.agencyA, ids.subA1, "Can't import contacts");
       const agencyTicket = await open(ids.ownerA, ids.agencyA, null, "Billing question");
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket)))[0]!.desk).toBe("asr");
       expect(await pgError(open(ids.clientUser, ids.agencyA, ids.subA2, "x"))).toBe("42501");
       expect(await pgError(open(ids.clientUser, ids.agencyA, null, "x"))).toBe("42501");
       expect(await pgError(open(ids.ownerB, ids.agencyA, null, "x"))).toBe("42501");
       expect(await pgError(open(ids.ownerB, ids.agencyB, ids.subA1, "x"))).toBe("42501");
       expect(await pgError(as(ids.ownerA, (tx) => tx.insert(supportThreads).values({ agencyId: ids.agencyA, subject: "direct" })))).toBe("42501");
 
-      // Who sees it: the requester, the client account's admins, the agency's managers and support staff.
+      // Who sees it: the requester, the client account's admins (for that account), the agency's managers and support staff.
       const seen = async (u: string) => (await as(u, (tx) => tx.select({ id: supportThreads.id }).from(supportThreads))).map((r) => r.id).sort();
-      expect(await seen(ids.clientUser)).toEqual([ticket]);
+      expect(await seen(ids.clientUser)).toEqual([]);
       expect(await seen(ids.clientAdmin)).toEqual([ticket]);
       expect(await seen(ids.ownerA)).toEqual([ticket, agencyTicket].sort());
       expect(await seen(ids.ownerB)).toEqual([]);
@@ -6181,21 +6285,22 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
       // Every staff member hears about a new ticket.
       const notices = await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, ticket));
       expect(notices.map((n) => n.staffId)).toEqual(expect.arrayContaining([staff, admin, owner]));
-      expect(notices.map((n) => n.staffId)).not.toContain(ids.clientUser);
+      expect(notices.map((n) => n.staffId)).not.toContain(ids.ownerA);
 
       // Customers can't answer as staff; staff notes stay with staff; a reply takes the ticket and waits on the customer.
       expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.support_staff_reply(${ticket}::uuid, 'hi', false, null, 'app')`)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.support_agency_reply(${ticket}::uuid, 'hi', false, null, 'app')`)))).toBe("42501");
       await as(staff, (tx) => tx.execute(sql`select app.support_staff_reply(${ticket}::uuid, 'Checking the file', true, null, 'app')`));
       await as(staff, (tx) => tx.execute(sql`select app.support_staff_reply(${ticket}::uuid, 'Fixed, try again', false, null, 'app')`));
       const bodies = async (u: string) => (await as(u, (tx) => tx.select({ body: supportMessages.body }).from(supportMessages).where(eq(supportMessages.threadId, ticket)).orderBy(supportMessages.createdAt))).map((m) => m.body);
-      expect(await bodies(ids.clientUser)).toEqual(["It does not work", "Fixed, try again"]);
+      expect(await bodies(ids.ownerA)).toEqual(["It does not work", "Fixed, try again"]);
       expect(await bodies(admin)).toEqual(["It does not work", "Checking the file", "Fixed, try again"]);
       const [afterReply] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
       expect([afterReply!.status, afterReply!.assignedTo]).toEqual(["pending", staff]);
       expect((await t.admin.select().from(supportNotifications).where(and(eq(supportNotifications.threadId, ticket), eq(supportNotifications.staffId, staff))))[0]!.readAt).not.toBeNull();
 
       // The customer's reply reopens it and tells the person it's assigned to; others can't reply on it.
-      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_customer_reply(${ticket}::uuid, 'Works now, one more thing', 'app')`));
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_customer_reply(${ticket}::uuid, 'Works now, one more thing', 'app')`));
       expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.support_customer_reply(${ticket}::uuid, 'hi', 'app')`)))).toBe("42501");
       const [reopened] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
       expect(reopened!.status).toBe("open");
@@ -6211,31 +6316,30 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
 
       // People names: customers see their own threads' names only.
       const people = async (u: string) => as(u, (tx) => tx.execute<{ thread_id: string; requester_email: string }>(sql`select * from app.support_thread_people(array[${ticket}::uuid, ${agencyTicket}::uuid])`));
-      expect((await people(ids.clientUser)).map((p) => p.requester_email)).toEqual(["client-user@example.com"]);
+      expect((await people(ids.clientAdmin)).map((p) => p.thread_id)).toEqual([ticket]);
+      expect((await people(ids.clientUser)).length).toBe(0);
       expect((await people(staff)).length).toBe(2);
 
       // Email: the jobs tick claims the new-ticket copies and the staff reply once; replies by email thread back.
       expect(await pgError(as(staff, (tx) => tx.execute(sql`select * from app.support_email_claim(50)`)))).toBe("42501");
-      const claimed = await withService(t.admin, (tx) => tx.execute<{ message_id: string; thread_id: string; kind: string; to_email: string }>(sql`select * from app.support_email_claim(50)`));
+      const claimed = await withService(t.admin, (tx) => tx.execute<{ message_id: string; thread_id: string; kind: string; to_email: string; desk: string; team_name: string }>(sql`select * from app.support_email_claim(50)`));
       const mine = claimed.filter((c) => c.thread_id === ticket);
-      expect(mine.map((c) => [c.kind, c.to_email])).toEqual([["opened", "client-user@example.com"], ["reply", "client-user@example.com"]]);
+      expect(mine.map((c) => [c.kind, c.to_email, c.desk, c.team_name])).toEqual([
+        ["opened", "owner-a@example.com", "asr", "ASR Support"],
+        ["reply", "owner-a@example.com", "asr", "ASR Support"],
+      ]);
       expect((await withService(t.admin, (tx) => tx.execute(sql`select * from app.support_email_claim(50)`))).length).toBe(0);
       await withService(t.admin, (tx) => tx.execute(sql`select app.support_email_sent(${mine[1]!.message_id}::uuid, '<support.1@help.example.com>')`));
       const record = (from: string, id: string) =>
         withService(t.admin, (tx) => tx.execute<{ r: string }>(sql`select app.support_record_email(${ticket}::uuid, ${from}, 'Thanks!', ${id}) as r`)).then((r) => r[0]!.r);
-      expect(await record("Client-User@example.com", "<a@mail>")).toBe("customer");
-      expect(await record("client-user@example.com", "<a@mail>")).toBe("duplicate");
+      expect(await record("Owner-A@example.com", "<a@mail>")).toBe("customer");
+      expect(await record("owner-a@example.com", "<a@mail>")).toBe("duplicate");
       expect(await record("owner-b@example.com", "<b@mail>")).toBe("unknown_sender");
       expect(await record("support-agent@example.com", "<c@mail>")).toBe("staff");
       const [byEmail] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
       expect(byEmail!.status).toBe("pending");
-
-      // An agency that answers its own clients turns ASR support off for them; the agency team can still raise tickets.
-      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(agencySupportSettings).values({ agencyId: ids.agencyA, clientSupport: "off" })))).toBe("42501");
-      await as(ids.ownerA, (tx) => tx.insert(agencySupportSettings).values({ agencyId: ids.agencyA, clientSupport: "off" }));
-      expect(await pgError(open(ids.clientUser, ids.agencyA, ids.subA1, "x"))).toBe("42501");
-      expect(typeof (await open(ids.ownerA, ids.agencyA, ids.subA1, "For my client"))).toBe("string");
-      await t.admin.delete(agencySupportSettings).where(eq(agencySupportSettings.agencyId, ids.agencyA));
+      // ASR's desk never emails the agency's support inbox.
+      expect((await withService(t.admin, (tx) => tx.execute<{ thread_id: string }>(sql`select * from app.support_agency_email_claim(50)`))).filter((c) => c.thread_id === ticket)).toEqual([]);
 
       // The support team: the platform owner adds and removes people; owners can't be changed here.
       expect(await pgError(as(admin, (tx) => tx.execute(sql`select app.platform_set_staff('client-admin@example.com', 'support')`)))).toBe("42501");
@@ -6251,6 +6355,100 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
     } finally {
       await t.admin.delete(supportThreads).where(eq(supportThreads.agencyId, ids.agencyA));
       await t.admin.delete(platformAdmins).where(sql`${platformAdmins.userId} in (${staff}, ${admin}, ${owner}, ${ids.clientAdmin})`);
+    }
+  });
+
+  it("a client account's tickets go to its agency's desk: ASR never sees them, the agency answers in the app and by email", async () => {
+    const { platformAdmins, supportThreads, supportMessages, supportNotifications, agencySupportSettings } = await import("../src/schema");
+    const staff = await t.createUser("support-agent-3@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: staff, role: "admin" });
+    const one = async <T,>(user: string, q: ReturnType<typeof sql>) => (await as(user, (tx) => tx.execute<T & Record<string, unknown>>(q)))[0]!;
+    const open = (user: string, sub: string | null, subject: string) =>
+      one<{ id: string }>(user, sql`select app.support_open_ticket(${ids.agencyA}::uuid, ${sub}::uuid, ${subject}, 'It does not work', 'normal', 'app') as id`).then((r) => r.id);
+    const agencyClaim = () =>
+      withService(t.admin, (tx) => tx.execute<{ thread_id: string; kind: string; to_email: string; body: string; sub_account_name: string }>(sql`select * from app.support_agency_email_claim(50)`));
+    try {
+      const ticket = await open(ids.clientUser, ids.subA1, "Can't import contacts");
+      const [row] = await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket));
+      expect(row!.desk).toBe("agency");
+      expect(await pgError(open(ids.clientUser, ids.subA2, "x"))).toBe("42501");
+
+      // Who sees it: the requester, the account's admins and the agency's team; never ASR's staff, not even the people list.
+      const seen = async (u: string) => (await as(u, (tx) => tx.select({ id: supportThreads.id }).from(supportThreads))).map((r) => r.id);
+      expect(await seen(ids.clientUser)).toEqual([ticket]);
+      expect(await seen(ids.clientAdmin)).toEqual([ticket]);
+      expect(await seen(ids.ownerA)).toEqual([ticket]);
+      expect(await seen(ids.ownerB)).toEqual([]);
+      expect(await seen(staff)).not.toContain(ticket);
+      expect(await as(staff, (tx) => tx.select().from(supportMessages).where(eq(supportMessages.threadId, ticket)))).toEqual([]);
+      expect(await as(staff, (tx) => tx.execute(sql`select * from app.support_thread_people(array[${ticket}::uuid])`))).toEqual([]);
+      expect((await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, ticket))).length).toBe(0);
+
+      // ASR's staff can't answer or change it; only the agency's team (agency-level people) can.
+      expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.support_staff_reply(${ticket}::uuid, 'hi', false, null, 'app')`)))).toBe("P0002");
+      expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.support_update_thread(${ticket}::uuid, 'solved', null, false, null)`)))).toBe("P0002");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.support_agency_reply(${ticket}::uuid, 'hi', false, null, 'app')`)))).toBe("42501");
+      expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.support_agency_reply(${ticket}::uuid, 'hi', false, null, 'app')`)))).toBe("42501");
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_agency_reply(${ticket}::uuid, 'Looking into it', true, null, 'app')`));
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_agency_reply(${ticket}::uuid, 'Fixed, try again', false, null, 'app')`));
+      const bodies = async (u: string) => (await as(u, (tx) => tx.select({ body: supportMessages.body }).from(supportMessages).where(eq(supportMessages.threadId, ticket)).orderBy(supportMessages.createdAt))).map((m) => m.body);
+      expect(await bodies(ids.clientUser)).toEqual(["It does not work", "Fixed, try again"]);
+      expect(await bodies(ids.clientAdmin)).toEqual(["It does not work", "Fixed, try again"]);
+      expect(await bodies(ids.ownerA)).toEqual(["It does not work", "Looking into it", "Fixed, try again"]);
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket)))[0]).toMatchObject({ status: "pending", assignedTo: ids.ownerA });
+
+      // The customer's reply reopens it; ASR's staff still aren't told.
+      await as(ids.clientUser, (tx) => tx.execute(sql`select app.support_customer_reply(${ticket}::uuid, 'Still broken', 'app')`));
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket)))[0]!.status).toBe("open");
+      expect((await t.admin.select().from(supportNotifications).where(eq(supportNotifications.threadId, ticket))).length).toBe(0);
+
+      // Status, priority and assignment: the agency's team, to someone on it.
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.support_agency_update(${ticket}::uuid, null, null, true, ${ids.clientAdmin}::uuid)`)))).toBe("22023");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.support_agency_update(${ticket}::uuid, 'solved', null, false, null)`)))).toBe("42501");
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.support_agency_update(${ticket}::uuid, 'solved', 'high', false, null)`));
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket)))[0]).toMatchObject({ status: "solved", priority: "high" });
+      expect((await as(ids.ownerA, (tx) => tx.execute<{ email: string }>(sql`select * from app.support_agency_team(${ids.agencyA}::uuid)`))).map((p) => p.email)).toEqual(expect.arrayContaining(["owner-a@example.com"]));
+      expect((await as(ids.ownerA, (tx) => tx.execute<{ email: string }>(sql`select * from app.support_agency_team(${ids.agencyA}::uuid)`))).map((p) => p.email)).not.toContain("client-admin@example.com");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.support_agency_team(${ids.agencyA}::uuid)`)))).toBe("42501");
+
+      // Email to the client comes from the agency, not ASR. (Earlier tests may rename agency A.)
+      const agencyName = (await t.admin.select({ name: agencies.name }).from(agencies).where(eq(agencies.id, ids.agencyA)))[0]!.name;
+      const claimed = await withService(t.admin, (tx) => tx.execute<{ thread_id: string; kind: string; to_email: string; desk: string; team_name: string; author_name: string }>(sql`select * from app.support_email_claim(50)`));
+      expect(claimed.filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.desk, c.team_name])).toEqual([
+        ["opened", "client-user@example.com", "agency", `${agencyName} Support`],
+        ["reply", "client-user@example.com", "agency", `${agencyName} Support`],
+      ]);
+      // The agency is told about the client's messages: its owners until it sets a support email.
+      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name])).toEqual([
+        ["new", "owner-a@example.com", "Client One"],
+        ["reply", "owner-a@example.com", "Client One"],
+      ]);
+      expect((await agencyClaim()).length).toBe(0);
+      expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencySupportSettings).values({ agencyId: ids.agencyA, supportEmail: "not an email" })))).toBe("23514");
+      await as(ids.ownerA, (tx) => tx.insert(agencySupportSettings).values({ agencyId: ids.agencyA, supportEmail: "help@agency-a.example" }));
+
+      // Replies by email: from the client → their reply (and the agency's support email is told); from the agency's support
+      // email or its team → the agency's answer; ASR's staff and strangers are ignored.
+      const record = (from: string, id: string) =>
+        withService(t.admin, (tx) => tx.execute<{ r: string }>(sql`select app.support_record_email(${ticket}::uuid, ${from}, 'By email', ${id}) as r`)).then((r) => r[0]!.r);
+      expect(await record("client-user@example.com", "<d1@mail>")).toBe("customer");
+      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email])).toEqual([["reply", "help@agency-a.example"]]);
+      expect(await record("Help@Agency-A.example", "<d2@mail>")).toBe("staff");
+      expect(await record("owner-a@example.com", "<d3@mail>")).toBe("staff");
+      expect(await record("support-agent-3@example.com", "<d4@mail>")).toBe("unknown_sender");
+      expect(await record("owner-b@example.com", "<d5@mail>")).toBe("unknown_sender");
+      expect((await t.admin.select().from(supportThreads).where(eq(supportThreads.id, ticket)))[0]!.status).toBe("pending");
+
+      // Client tickets off: a client account's people can't raise any; the agency team still can.
+      await as(ids.ownerA, (tx) => tx.update(agencySupportSettings).set({ clientSupport: "off" }).where(eq(agencySupportSettings.agencyId, ids.agencyA)));
+      expect(await pgError(open(ids.clientUser, ids.subA1, "x"))).toBe("42501");
+      expect(typeof (await open(ids.ownerA, ids.subA1, "For my client"))).toBe("string");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(agencySupportSettings).set({ clientSupport: "agency" }).where(eq(agencySupportSettings.agencyId, ids.agencyA))))).toBeUndefined();
+      expect((await t.admin.select().from(agencySupportSettings).where(eq(agencySupportSettings.agencyId, ids.agencyA)))[0]!.clientSupport).toBe("off");
+    } finally {
+      await t.admin.delete(supportThreads).where(eq(supportThreads.agencyId, ids.agencyA));
+      await t.admin.delete(agencySupportSettings).where(eq(agencySupportSettings.agencyId, ids.agencyA));
+      await t.admin.delete(platformAdmins).where(eq(platformAdmins.userId, staff));
     }
   });
 });

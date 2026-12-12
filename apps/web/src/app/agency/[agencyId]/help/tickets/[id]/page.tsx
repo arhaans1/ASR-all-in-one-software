@@ -1,5 +1,5 @@
 import { getSupportThread, markSupportRead } from "@asr/core";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { CustomerTicket } from "@/components/support/customer-ticket";
 import { asUser, requireAgency } from "@/lib/session";
 
@@ -14,5 +14,7 @@ export default async function AgencyTicketPage({ params }: { params: Promise<{ a
     return t;
   });
   if (!found || found.thread.agencyId !== agencyId) notFound();
+  // A client's ticket to the agency: the agency answers it from Client tickets.
+  if (found.thread.desk === "agency") redirect(`/agency/${agencyId}/help/clients/${id}`);
   return <CustomerTicket {...found} base={`/agency/${agencyId}/help/tickets`} />;
 }

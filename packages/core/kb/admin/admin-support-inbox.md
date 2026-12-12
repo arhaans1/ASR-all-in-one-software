@@ -1,12 +1,17 @@
 ---
 title: Support inbox and support team
-summary: Answer tickets and help chats from agencies and client accounts, add staff-only notes, assign them, set their status, and manage the support team.
+summary: Answer tickets and help chats from agencies' teams, add notes the customer never sees, assign them, set their status, set the help chat's AI key, and manage the support team.
 area: admin
 position: 35
 ---
 
-The support inbox is where ASR's support team answers tickets that agencies and client accounts raise from **Help →
-Contact support**. Open it from **Support inbox** in the super admin menu (`/admin/support`).
+The support inbox is where ASR's support team answers tickets and chats from **agencies' teams** (raised from **Help →
+Contact support** in the agency or any of its client accounts). Open it from **Support inbox** in the super admin menu
+(`/admin/support`).
+
+A client account's own people never reach ASR: their tickets and chats go to their agency (**Client tickets** in the
+agency menu), and you don't see them here. If an agency needs ASR's help with one, it opens its own ticket about it
+("Client ticket #N: …").
 
 ## Who can use it
 
@@ -41,7 +46,7 @@ The heading also shows how many tickets are assigned to you and how many open on
    ticket, it's now assigned to you.
 
 To leave something for the team only, tick **Note for staff only (not sent)** before **Send**. Notes show with a
-**Note: staff only** label, are never emailed, and never shown to the customer. A note doesn't change the status.
+**Note: not sent to the customer** label, are never emailed, and never shown to the customer. A note doesn't change the status.
 
 When the customer replies (in the app or by email), the ticket goes back to **Open**.
 
@@ -56,9 +61,26 @@ notice, and the row is marked **Chat**. Answer it like a ticket: your reply show
 seconds, and is emailed to them as well. If they click **Raise a ticket**, it becomes an ordinary ticket and they get the
 usual ticket emails.
 
-The assistant's answers show as **Assistant** with the guides it linked. It's paid for by the platform (the
-`SUPPORT_AI_API_KEY` setting) and answers up to 50 questions a day per person. Without the key, it lists the matching
-guides and offers a person.
+The assistant's answers show as **Assistant** with the guides it linked. ASR pays for them, on the key set in **Help
+chat AI** (below), and it answers up to 50 questions a day per person. Without a key, it lists the matching guides and
+offers a person.
+
+## Help chat AI
+
+**Support inbox → Help chat AI** (`/admin/support/ai`) shows which AI the help chat uses for agencies: the provider,
+the model and the last characters of the key.
+
+The platform owner and admins can change it:
+
+1. Pick the **Provider** (Anthropic, OpenAI, OpenRouter or xAI).
+2. Enter the **Model** (leave it as it is for the provider's default).
+3. Paste the **API key**. It's stored encrypted and never shown again. To change only the model later, leave the key
+   empty (same provider).
+4. Click **Save**.
+
+**Remove the key** stops AI answers (the chat then lists matching guides). Without a key here, the chat uses the
+server's own key (`SUPPORT_AI_API_KEY`) if one is set. Client accounts' chats never use this key: an agency can give
+its clients a chat on its own AI key.
 
 ## Status, priority and assignment
 
@@ -90,7 +112,7 @@ Everyone on the team can also open the super admin panel, so add only people you
 - `list_support_inbox`: the inbox, with counts (status, assigned, search; `bot` for chats with the assistant).
 - `get_support_ticket`: one ticket with its messages and notes.
 - `reply_support_ticket`: reply to the customer (and set the status).
-- `add_support_note`: a note for staff only.
+- `add_support_note`: a note the customer never sees.
 - `set_support_status`, `assign_support_ticket`: status, priority and assignment.
 - `list_support_staff`, `set_support_staff`: the team (adding and removing is for the owner).
 

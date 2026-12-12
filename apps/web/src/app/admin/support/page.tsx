@@ -19,14 +19,14 @@ const TABS: { key: string; label: string }[] = [
 ];
 const NOTICE: Record<string, string> = { new_ticket: "New ticket", handoff: "Chat needs a person", customer_reply: "Customer replied", assigned: "Assigned to you" };
 
-/** Super admin: every support ticket and chat (docs/SUPPORT.md), with status tabs, assignment filter, search and notices. */
+/** Super admin: agencies' support tickets and chats (docs/SUPPORT.md), with status tabs, assignment filter, search and notices. */
 export default async function SupportInboxPage({ searchParams }: { searchParams: Promise<{ status?: string; assigned?: string; q?: string }> }) {
   const sp = await searchParams;
   const tab = TABS.some((t) => t.key === sp.status) ? sp.status! : "open";
   const assigned = sp.assigned ?? "";
   const q = (sp.q ?? "").trim().slice(0, 200);
   const data = await asSupportStaff(async (tx, user) => ({
-    threads: await listSupportThreads(tx, user.sub, { status: tab === "all" ? undefined : (tab as SupportStatus), assigned: assigned || undefined, query: q, limit: 200 }),
+    threads: await listSupportThreads(tx, user.sub, { desk: "asr", status: tab === "all" ? undefined : (tab as SupportStatus), assigned: assigned || undefined, query: q, limit: 200 }),
     counts: await supportInboxCounts(tx, user.sub),
     notices: await listSupportNotifications(tx, user.sub),
     staff: await listSupportStaff(tx),
@@ -53,6 +53,9 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
             </Link>
             <Link href="/admin/support/staff" className={buttonClass("secondary")}>
               Support team
+            </Link>
+            <Link href="/admin/support/ai" className={buttonClass("secondary")}>
+              Help chat AI
             </Link>
           </div>
         }

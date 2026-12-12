@@ -4,19 +4,22 @@ import {
   getChatView,
   getSupportThread,
   handOffSupportChat,
+  isAgencyDesk,
   isSupportStaff,
   listSupportStaff,
   listSupportThreads,
   markSupportRead,
   openSupportTicket,
   removeSupportStaff,
+  replyAsAgency,
   replyAsCustomer,
   replyAsStaff,
   setSupportStaff,
   solveAsCustomer,
   supportChatTurn,
   supportInboxCounts,
-  supportModelFromEnv,
+  supportModelForThread,
+  updateAgencyThread,
   updateSupportThread,
   UserFacingError,
   type SupportThread,
@@ -36,6 +39,7 @@ const summary = (t: SupportThread) => ({
   priority: t.priority,
   from: t.requesterName,
   fromEmail: t.requesterEmail,
+  desk: t.desk,
   agency: t.agencyName,
   clientAccount: t.subAccountName,
   assignedTo: t.assignedName,
@@ -43,9 +47,10 @@ const summary = (t: SupportThread) => ({
 });
 
 /**
- * Support tickets as tools (docs/SUPPORT.md). Customers (agency teams and client accounts) raise tickets to ASR support,
- * read the answers and reply; ASR support staff work the inbox: reply, add notes, assign and set status. Every check
- * is in the database, the same as in the app.
+ * Support tickets as tools (docs/SUPPORT.md). An agency's team raises tickets with ASR support; a client account's own
+ * people raise them with their agency. Customers read the answers and reply; whoever answers the ticket's desk (ASR's
+ * support staff, or the agency's team for its clients) replies, adds notes, assigns and sets status. Every check is in
+ * the database, the same as in the app.
  */
 export function supportTools(tool: ToolFn, ctx: McpCtx) {
   async function thread(ref: string) {
@@ -57,11 +62,18 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
   async function staff() {
     if (!(await ctx.as((tx) => isSupportStaff(tx)))) throw new UserFacingError("Only ASR support staff can do this.");
   }
+  /** Does the caller answer this ticket's desk (ASR's staff on ASR's desk, the agency's team on its own)? */
+  async function answers(t: SupportThread) {
+    return ctx.as((tx) => (t.desk === "agency" ? isAgencyDesk(tx, t.agencyId) : isSupportStaff(tx)));
+  }
+  async function answerer(t: SupportThread) {
+    if (!(await answers(t))) throw new UserFacingError(t.desk === "agency" ? "Only the agency's team can do this on a client's ticket." : "Only ASR support staff can do this.");
+  }
 
   // ── Customers ──────────────────────────────────────────────────────────────────────────────────────────────────
   tool(
     "create_support_ticket",
-    "Raise a support ticket with ASR's support team, for a client account (sub_account_id) or for an agency (agency_id). They reply in the app (Help › Support tickets) and by email. Search the help articles first (search_help_articles); ask the user before sending.",
+    "Raise a support ticket, for a client account (sub_account_id) or for an agency (agency_id). An agency's team writes to ASR support; a client account's own people write to their agency. They reply in the app (Help › Support tickets) and by email. Search the help articles first (search_help_articles); ask the user before sending.",
     {
       sub_account_id: z.uuid().optional().describe("Client account the problem is in (from list_workspaces)"),
       agency_id: z.uuid().optional().describe("The agency, for agency-level questions (or the client account's agency)"),
@@ -80,7 +92,7 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "ask_support",
-    "Ask ASR's help assistant a question about using the app. It answers from the help articles and links them; to carry on the same chat, pass its conversation_id. If it can't help, use request_human_support to hand the chat to ASR's support team.",
+    "Ask the help assistant a question about using the app. It answers from the help articles and links them; to carry on the same chat, pass its conversation_id. If it can't help, use request_human_support to hand the chat to a person (ASR support for agencies; the agency for its client accounts, when it turned the client chat on).",
     {
       question: z.string().min(1).max(4000),
       conversation_id: z.uuid().optional().describe("The chat to carry on (from an earlier ask_support)"),
@@ -96,11 +108,11 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
         scope = { agencyId, subAccountId: sub_account_id ?? null };
       }
       const turn = await supportChatTurn(
-        { asUser: ctx.as, service: ctx.service, userId: ctx.userId, model: supportModelFromEnv(), log: (e) => console.error("ask_support", e) },
+        { asUser: ctx.as, service: ctx.service, userId: ctx.userId, modelFor: (id) => supportModelForThread(ctx.service, id), log: (e) => console.error("ask_support", e) },
         { threadId: conversation_id ?? null, scope, message: question, via: "mcp" },
       );
       if (!turn.answer) {
-        return { conversation_id: turn.threadId, status: turn.status, note: "A person from ASR support has this chat; they answer in the app (Help) and by email. Use get_support_ticket to read their replies." };
+        return { conversation_id: turn.threadId, status: turn.status, note: "A person has this chat; they answer in the app (Help) and by email. Use get_support_ticket to read their replies." };
       }
       return {
         conversation_id: turn.threadId,
@@ -114,7 +126,7 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "request_human_support",
-    "Hand a help chat (from ask_support) to ASR's support team, who answer in the app and by email; as_ticket true turns it into a support ticket instead. Ask the user first.",
+    "Hand a help chat (from ask_support) to a person (ASR support, or the agency for its client accounts), who answers in the app and by email; as_ticket true turns it into a support ticket instead. Ask the user first.",
     {
       conversation_id: z.uuid(),
       as_ticket: z.boolean().optional().describe("True to turn the chat into a ticket (they get the usual ticket emails)"),
@@ -123,7 +135,7 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => handOffSupportChat(tx, conversation_id, as_ticket ?? false));
       const view = await ctx.as((tx) => getChatView(tx, conversation_id));
       if (!view) throw new UserFacingError("No chat with that id that you can see.");
-      return { conversation_id, number: view.number, kind: view.kind, status: view.status, note: "ASR support will answer in the app (Help) and by email." };
+      return { conversation_id, number: view.number, kind: view.kind, status: view.status, note: "A person will answer in the app (Help) and by email." };
     },
   );
 
@@ -160,13 +172,13 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "reply_support_ticket",
-    "Reply on a support ticket. As the customer, it reopens the ticket for support; as support staff, it's emailed to the customer and the ticket waits on them (status pending) unless you pass another status. Ask the user before sending.",
-    { ticket: ticketArg, message: z.string().min(1).max(20000), status: statusArg.optional().describe("Staff only: the status after the reply (default pending)") },
+    "Reply on a support ticket. As the customer, it reopens the ticket; as whoever answers it (ASR support staff, or the agency's team on a client's ticket), it's emailed to the customer and the ticket waits on them (status pending) unless you pass another status. Ask the user before sending.",
+    { ticket: ticketArg, message: z.string().min(1).max(20000), status: statusArg.optional().describe("Answering side only: the status after the reply (default pending)") },
     async ({ ticket, message, status }) => {
       const { thread: t } = await thread(ticket);
-      const asStaff = await ctx.as((tx) => isSupportStaff(tx));
-      const id = asStaff ? await ctx.as((tx) => replyAsStaff(tx, t.id, message, { status, via: "mcp" })) : await ctx.as((tx) => replyAsCustomer(tx, t.id, message, "mcp"));
-      return { messageId: id, as: asStaff ? "staff" : "customer" };
+      if (!(await answers(t))) return { messageId: await ctx.as((tx) => replyAsCustomer(tx, t.id, message, "mcp")), as: "customer" };
+      const id = await ctx.as((tx) => (t.desk === "agency" ? replyAsAgency(tx, t.id, message, { status, via: "mcp" }) : replyAsStaff(tx, t.id, message, { status, via: "mcp" })));
+      return { messageId: id, as: t.desk === "agency" ? "agency" : "staff" };
     },
   );
 
@@ -184,18 +196,30 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
   // ── Support staff ──────────────────────────────────────────────────────────────────────────────────────────────
   tool(
     "list_support_inbox",
-    "ASR support staff: the support inbox (tickets and chats from every agency), newest activity first, with counts.",
+    "ASR support staff: the support inbox (agencies' tickets and chats), newest activity first, with counts. With agency_id: that agency's Client tickets (its client accounts' tickets, for its team).",
     {
       status: z.enum(["open", "pending", "solved", "bot"]).optional().describe("Default: open. bot: chats still with the assistant"),
       assigned: z.string().max(40).optional().describe("me, none (unassigned) or a staff member's user id"),
       query: z.string().max(200).optional().describe("Words in the subject, or a ticket number"),
       limit: z.number().int().min(1).max(200).optional(),
+      agency_id: z.uuid().optional().describe("An agency's Client tickets instead (its team only)"),
     },
-    async ({ status, assigned, query, limit }) => {
-      await staff();
+    async ({ status, assigned, query, limit, agency_id }) => {
+      if (agency_id) {
+        if (!(await ctx.as((tx) => isAgencyDesk(tx, agency_id)))) throw new UserFacingError("Only the agency's team can see its client tickets.");
+      } else await staff();
       return ctx.as(async (tx) => ({
-        counts: await supportInboxCounts(tx, ctx.userId),
-        threads: (await listSupportThreads(tx, ctx.userId, { status: status ?? (query ? undefined : "open"), assigned, query, limit: limit ?? 50 })).map(summary),
+        counts: await supportInboxCounts(tx, ctx.userId, agency_id),
+        threads: (
+          await listSupportThreads(tx, ctx.userId, {
+            agencyId: agency_id,
+            desk: agency_id ? "agency" : "asr",
+            status: status ?? (query ? undefined : "open"),
+            assigned,
+            query,
+            limit: limit ?? 50,
+          })
+        ).map(summary),
       }));
     },
     { readOnly: true },
@@ -203,36 +227,37 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "add_support_note",
-    "ASR support staff: add a note to a ticket that only staff see (never emailed).",
+    "Whoever answers the ticket (ASR support staff, or the agency's team on a client's ticket): add a note the customer never sees (never emailed).",
     { ticket: ticketArg, note: z.string().min(1).max(20000) },
     async ({ ticket, note }) => {
-      await staff();
       const { thread: t } = await thread(ticket);
-      return { messageId: await ctx.as((tx) => replyAsStaff(tx, t.id, note, { internal: true, via: "mcp" })) };
+      await answerer(t);
+      const o = { internal: true, via: "mcp" as const };
+      return { messageId: await ctx.as((tx) => (t.desk === "agency" ? replyAsAgency(tx, t.id, note, o) : replyAsStaff(tx, t.id, note, o))) };
     },
   );
 
   tool(
     "set_support_status",
-    "ASR support staff: change a ticket's status (open, pending = waiting on customer, solved) and/or priority.",
+    "Whoever answers the ticket (ASR support staff, or the agency's team on a client's ticket): change its status (open, pending = waiting on customer, solved) and/or priority.",
     { ticket: ticketArg, status: statusArg.optional(), priority: z.enum(["normal", "high"]).optional() },
     async ({ ticket, status, priority }) => {
-      await staff();
       const { thread: t } = await thread(ticket);
-      await ctx.as((tx) => updateSupportThread(tx, t.id, { status, priority }));
+      await answerer(t);
+      await ctx.as((tx) => (t.desk === "agency" ? updateAgencyThread(tx, t.id, { status, priority }) : updateSupportThread(tx, t.id, { status, priority })));
       return { number: t.number, status: status ?? t.status, priority: priority ?? t.priority };
     },
   );
 
   tool(
     "assign_support_ticket",
-    "ASR support staff: assign a ticket to someone on the support team (list_support_staff), to yourself (me), or to nobody (none).",
-    { ticket: ticketArg, to: z.string().max(40).describe("me, none, or a staff member's user id") },
+    "Whoever answers the ticket: assign it to someone on the support team (list_support_staff) or, on a client's ticket, the agency's team (list_agency_team), to yourself (me), or to nobody (none).",
+    { ticket: ticketArg, to: z.string().max(40).describe("me, none, or a user id") },
     async ({ ticket, to }) => {
-      await staff();
       const { thread: t } = await thread(ticket);
+      await answerer(t);
       const assignTo = to === "me" ? ctx.userId : to === "none" ? null : z.uuid().parse(to);
-      await ctx.as((tx) => updateSupportThread(tx, t.id, { assignTo }));
+      await ctx.as((tx) => (t.desk === "agency" ? updateAgencyThread(tx, t.id, { assignTo }) : updateSupportThread(tx, t.id, { assignTo })));
       return { number: t.number, assignedTo: assignTo };
     },
   );
