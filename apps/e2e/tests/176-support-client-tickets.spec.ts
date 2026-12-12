@@ -99,12 +99,12 @@ test("Help chat AI: staff see it, only an admin can change it", async ({ page })
     await page.getByRole("link", { name: "Help chat AI" }).click();
     await expect(page.getByRole("heading", { name: "Help chat AI" })).toBeVisible();
     await expect(page.getByText("Only the platform owner or an admin can change this.")).toBeVisible();
-    await expect(page.getByLabel("API key", { exact: true })).toHaveCount(0);
+    await expect(page.locator('input[name="api_key"]')).toHaveCount(0);
 
     await db`update platform_admins set role = 'admin' where user_id = ${me!.id}`;
     await page.reload();
     await expect(page.getByLabel("Provider", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("API key", { exact: true })).toHaveAttribute("type", "password");
+    await expect(page.locator('input[name="api_key"]')).toHaveAttribute("type", "password");
   } finally {
     await db`delete from platform_admins where user_id = ${me!.id}`;
   }
