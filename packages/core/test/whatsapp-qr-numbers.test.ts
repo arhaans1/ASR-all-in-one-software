@@ -21,6 +21,7 @@ import {
   listWhatsAppQrNumbers,
   markTeamNotificationRead,
   openConversation,
+  qrRecipient,
   queueMessage,
   removeWhatsAppQrChannel,
   runAppointmentReminders,
@@ -29,6 +30,7 @@ import {
   saveWorkflow,
   setContactOwner,
   setDefaultWhatsAppQr,
+  setWhatsAppQrCountry,
   setWhatsAppQrOwner,
   setWorkflowStatus,
   updateCalendar,
@@ -134,6 +136,39 @@ describe("several WhatsApp (QR) numbers", () => {
     const row = (await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).find((n) => n.id === p)!;
     expect(row.status).toBe("disconnected");
     expect(row.lastError).toMatch(/already linked/i);
+    await as(priya, (tx) => removeWhatsAppQrChannel(tx, subAccountId, p));
+  });
+
+  it("keeps the country picked on the connect screen and sends numbers without a country code with it", async () => {
+    const p = (await as(priya, (tx) => createWhatsAppQrChannel(tx, scope(priya), { ownerUserId: priya, country: "US" })))!;
+    // An unknown code is ignored, not saved.
+    expect(await as(priya, (tx) => createWhatsAppQrChannel(tx, scope(priya), { ownerUserId: priya, country: "XX" }))).toBe(p);
+    await link(p, "+14155550100");
+    const row = (await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).find((n) => n.id === p)!;
+    expect(row).toMatchObject({ country: "US", status: "connected" });
+    expect(row.connectedAt).toEqual(expect.any(String));
+    // The worker's state updates keep it.
+    await run((tx) => tx.execute(sql`select app.wa_qr_set_state(${p}::uuid, 'disconnected', null, null)`));
+    const down = (await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).find((n) => n.id === p)!;
+    expect(down).toMatchObject({ country: "US", status: "disconnected" });
+    expect(down.downSince).toEqual(expect.any(String));
+    // Only admins change a line's country afterwards; for others nothing changes.
+    expect(await as(priya, (tx) => setWhatsAppQrCountry(tx, subAccountId, p, "GB"))).toBe(false);
+    expect(await as(owner, (tx) => setWhatsAppQrCountry(tx, subAccountId, p, "CA"))).toBe(true);
+    expect((await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).find((n) => n.id === p)!.country).toBe("CA");
+    await link(p, "+14155550100");
+
+    // A contact saved without a country code: sent with the line's country; with one: as saved.
+    const { contactId, conv } = await contactWithThread("Dana", "+12025550101", null);
+    await t.admin.execute(sql`update contacts set phone = '(415) 555-0123' where id = ${contactId}`);
+    expect(await send(owner, conv, "Hi Dana", p)).toBe("sent");
+    expect(lastSend()).toMatchObject({ channel: p, to: "+14155550123" });
+    await t.admin.execute(sql`update contacts set phone = '+919812345678' where id = ${contactId}`);
+    expect(await send(owner, conv, "Again", p)).toBe("sent");
+    expect(lastSend().to).toBe("+919812345678");
+    // A line without a country sends it as saved, as before.
+    expect(qrRecipient("98123 45678", null)).toBe("98123 45678");
+    expect(qrRecipient("98123 45678", "IN")).toBe("+919812345678");
     await as(priya, (tx) => removeWhatsAppQrChannel(tx, subAccountId, p));
   });
 

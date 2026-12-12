@@ -1,4 +1,4 @@
-import { AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getAiConnection, getConversationAi, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers, WEEKDAYS } from "@asr/core";
+import { AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getAiConnection, getConversationAi, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers, countryFromTimeZone, DEFAULT_COUNTRY, WEEKDAYS } from "@asr/core";
 import { ArrowLeft, Bot, Mail, MessageCircle, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
@@ -26,7 +26,16 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const [channels, qrNumbers, people] = await asUser((tx) =>
     Promise.all([listChannels(tx, subAccountId), listWhatsAppQrNumbers(tx, subAccountId), listHostCandidates(tx, subAccountId).catch(() => [])]),
   );
-  const qrCard = <QrNumbersCard subAccountId={subAccountId} numbers={qrNumbers} me={{ userId: ctx.userId, admin }} people={people.map((p) => ({ userId: p.userId, name: p.name }))} />;
+  const qrCard = (
+    <QrNumbersCard
+      subAccountId={subAccountId}
+      numbers={qrNumbers}
+      me={{ userId: ctx.userId, admin }}
+      people={people.map((p) => ({ userId: p.userId, name: p.name }))}
+      timeZone={ctx.subAccount.timezone}
+      defaultCountry={countryFromTimeZone(ctx.subAccount.timezone) ?? DEFAULT_COUNTRY}
+    />
+  );
   // Team members (not admins) manage only their own WhatsApp (QR) number here.
   if (!admin) {
     return (

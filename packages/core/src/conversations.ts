@@ -6,7 +6,7 @@ import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { getEmailSignature, withSignature } from "./email-signature";
-import { workerClient } from "./whatsapp-qr";
+import { qrRecipient, workerClient } from "./whatsapp-qr";
 import { fillTemplate, templateVariables } from "./whatsapp-template-schema";
 import { applyTemplateUpdates, checkWhatsAppBusinessAccount } from "./whatsapp-templates";
 import {
@@ -732,7 +732,9 @@ async function deliverWhatsAppQr(tx: UserTx, m: QueuedMessage, deps: { fetch?: t
   for (const id of tries) {
     try {
       const worker = workerClient(deps.fetch);
-      const { id: providerId } = m.attachments?.length ? await worker.sendFiles(id, m.to, m.body.slice(0, 1024), m.media!) : await worker.send(id, m.to, m.body);
+      // A number saved without a +country code gets the line's country (picked when it was linked).
+      const to = m.to.trim().startsWith("+") ? m.to : qrRecipient(m.to, (await channelFor(tx, { id }))?.settings.country);
+      const { id: providerId } = m.attachments?.length ? await worker.sendFiles(id, to, m.body.slice(0, 1024), m.media!) : await worker.send(id, to, m.body);
       await tx.execute(sql`select app.whatsapp_qr_used(${m.messageId}::uuid, ${id}::uuid, true)`);
       await tx.execute(sql`select app.set_channel_error(${id}, null)`);
       await status("sent", providerId, null);

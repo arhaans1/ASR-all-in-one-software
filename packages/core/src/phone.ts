@@ -119,3 +119,11 @@ export function formatPhone(raw: string | null | undefined): string {
   const p = parsePhoneNumberFromString(v);
   return p?.isValid() ? p.formatInternational() : v;
 }
+
+/** The country of a full number ("+919876543210" or "919876543210" → "IN"); null when it isn't a valid number. */
+export function phoneCountry(raw: string | null | undefined): CountryCode | null {
+  const digits = (raw ?? "").replace(/\D/g, "");
+  if (digits.length < 6) return null;
+  const p = parsePhoneNumberFromString(`+${digits}`);
+  return p?.isValid() && p.country ? p.country : null;
+}

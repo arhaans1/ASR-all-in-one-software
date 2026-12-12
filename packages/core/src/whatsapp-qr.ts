@@ -10,6 +10,7 @@ import { messagingChannels, profiles, teamNotifications, type UserTx } from "@as
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { isCountryCode, normalizeStoredPhone, type CountryCode } from "./phone";
 import { descNullsLast } from "./sql-order";
 
 type Fetch = typeof fetch;
@@ -92,7 +93,21 @@ export type QrNumber = {
   isDefault: boolean;
   lastError: string | null;
   createdAt: Date;
+  /** The country picked when it was linked: numbers saved without a +country code are sent with this one. */
+  country: CountryCode | null;
+  /** When it last linked, and since when it has been down (from the worker's state; ISO strings). */
+  connectedAt: string | null;
+  downSince: string | null;
 };
+
+const isoOrNull = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
+
+/** The number a WhatsApp (QR) message goes to: one saved without a +country code gets the line's country (if it has one). */
+export function qrRecipient(to: string, country: unknown): string {
+  const v = to.trim();
+  if (v.startsWith("+") || !isCountryCode(country)) return to;
+  return normalizeStoredPhone(v, country) ?? to;
+}
 
 const ownerName = sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${messagingChannels.ownerUserId})`;
 
@@ -114,7 +129,19 @@ export async function listWhatsAppQrNumbers(tx: UserTx, subAccountId: string): P
     .orderBy(desc(messagingChannels.isDefault), asc(messagingChannels.createdAt));
   return rows.map((r) => {
     const status = (["connecting", "qr", "connected", "disconnected"].includes(String(r.settings.status)) ? r.settings.status : "disconnected") as QrStatus;
-    return { id: r.id, ownerUserId: r.ownerUserId, ownerName: r.ownerName, phone: /\d/.test(r.address) ? r.address : null, status, isDefault: r.isDefault, lastError: r.lastError, createdAt: r.createdAt };
+    return {
+      id: r.id,
+      ownerUserId: r.ownerUserId,
+      ownerName: r.ownerName,
+      phone: /\d/.test(r.address) ? r.address : null,
+      status,
+      isDefault: r.isDefault,
+      lastError: r.lastError,
+      createdAt: r.createdAt,
+      country: isCountryCode(r.settings.country) ? (r.settings.country as CountryCode) : null,
+      connectedAt: isoOrNull(r.settings.connectedAt),
+      downSince: isoOrNull(r.settings.downSince),
+    };
   });
 }
 
@@ -133,9 +160,11 @@ function qrWriteError(error: unknown): never {
 /**
  * Starts linking a WhatsApp (QR) number; the worker then shows the QR to scan. `ownerUserId`: whose number it is
  * (null: the account's shared line; only admins add numbers for others or shared ones). Reuses that person's (or the
- * shared) line if it exists. Without options: the account's default line (or a new shared one), as before.
+ * shared) line if it exists. Without options: the account's default line (or a new shared one), as before. `country`: the
+ * country picked on the connect screen (saved on a new line; see setWhatsAppQrCountry for existing ones).
  */
-export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, opts?: { ownerUserId: string | null }) {
+export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, opts?: { ownerUserId: string | null; country?: string | null }) {
+  const country = opts?.country && isCountryCode(opts.country) ? opts.country : null;
   const base = and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, "whatsapp_qr"));
   const [existing] = await tx
     .select({ id: messagingChannels.id })
@@ -143,7 +172,10 @@ export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: str
     .where(and(base, opts === undefined ? eq(messagingChannels.isDefault, true) : opts.ownerUserId ? eq(messagingChannels.ownerUserId, opts.ownerUserId) : isNull(messagingChannels.ownerUserId)))
     .orderBy(asc(messagingChannels.createdAt))
     .limit(1);
-  if (existing) return existing.id;
+  if (existing) {
+    if (country) await setWhatsAppQrCountry(tx, scope.subAccountId, existing.id, country);
+    return existing.id;
+  }
   const [{ n }] = (await tx.select({ n: sql<number>`count(*)::int` }).from(messagingChannels).where(base)) as [{ n: number }];
   if (n >= QR_NUMBER_LIMIT) qrWriteError({ code: "54000" });
   try {
@@ -154,7 +186,7 @@ export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: str
         subAccountId: scope.subAccountId,
         kind: "whatsapp_qr",
         address: "Not linked yet",
-        settings: { status: "connecting" },
+        settings: country ? { status: "connecting", country } : { status: "connecting" },
         encryptedSecret: encryptSecret("{}"),
         createdBy: scope.userId,
         ownerUserId: opts?.ownerUserId ?? null,
@@ -164,6 +196,20 @@ export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: str
   } catch (error) {
     qrWriteError(error);
   }
+}
+
+/**
+ * Saves the country of an existing line (the worker keeps other settings as they are). RLS lets admins change any line;
+ * for anyone else nothing changes and the line keeps the country it was linked with.
+ */
+export async function setWhatsAppQrCountry(tx: UserTx, subAccountId: string, channelId: string, country: string): Promise<boolean> {
+  if (!isCountryCode(country)) throw new UserFacingError("Pick a country.");
+  const rows = await tx
+    .update(messagingChannels)
+    .set({ settings: sql`${messagingChannels.settings} || jsonb_build_object('country', ${country}::text)` })
+    .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr"), eq(messagingChannels.id, channelId)))
+    .returning({ id: messagingChannels.id });
+  return rows.length > 0;
 }
 
 /** One of the account's numbers, if this person can see channels (for the QR and status). */

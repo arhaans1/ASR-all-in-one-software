@@ -33,6 +33,8 @@ import {
   removeWhatsAppQrChannel,
   setDefaultWhatsAppQr,
   setWhatsAppQrOwner,
+  setWhatsAppQrCountry,
+  isCountryCode,
   whatsappQrConfigured,
   workerClient,
   type WorkerSession,
@@ -277,18 +279,21 @@ async function manageableQrNumber(subAccountId: string, channelId: string) {
 /**
  * Asks the worker for a QR (or the linked number): for an existing number (`channelId`: Scan QR / Reconnect), or a new
  * one for `owner` ("me", a team member's id, or "shared"; only admins add numbers for others or a shared one).
+ * `country`: picked on the connect screen; numbers saved without a +country code are sent with it from this line.
  */
-export async function linkWhatsAppQrAction(subAccountId: string, target: { channelId: string } | { owner: string }): Promise<DataResult<QrView & { channelId: string }>> {
+export async function linkWhatsAppQrAction(subAccountId: string, target: { channelId: string } | { owner: string }, country?: string): Promise<DataResult<QrView & { channelId: string }>> {
   return runDataAction(async () => {
+    if (country !== undefined && !isCountryCode(country)) throw new UserFacingError("Pick the number's country.");
     let id: string;
     if ("channelId" in target) {
       id = (await manageableQrNumber(subAccountId, target.channelId)).n.id;
+      if (country) await asUser((tx) => setWhatsAppQrCountry(tx, subAccountId, id, country));
     } else {
       const ctx = await requireModule(subAccountId, "conversations");
       const ownerUserId = target.owner === "me" ? ctx.userId : target.owner === "shared" ? null : target.owner;
       if (ownerUserId !== ctx.userId && !canManage(ctx.level)) throw new UserFacingError("Only admins link numbers for other people. Link your own instead.");
       if (ownerUserId !== null && !/^[0-9a-f-]{36}$/i.test(ownerUserId)) throw new UserFacingError("Pick someone on this account's team.");
-      id = await asUser((tx) => createWhatsAppQrChannel(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { ownerUserId }));
+      id = await asUser((tx) => createWhatsAppQrChannel(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { ownerUserId, country }));
     }
     const view = await qrView(await workerClient().start(id));
     if (view.status === "connected" || !("channelId" in target)) revalidatePath(`${path(subAccountId)}/channels`);

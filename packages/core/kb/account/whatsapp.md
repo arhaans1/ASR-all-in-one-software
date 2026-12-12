@@ -106,19 +106,18 @@ Review usually takes minutes, sometimes up to a day. The status updates by itsel
 
 WhatsApp (QR) links a normal WhatsApp or WhatsApp Business app to the account by scanning a QR code, like WhatsApp Web. Replies come back to the same contact thread.
 
-**Link your own number**
+**Connect a number**
 1. Go to **Conversations → Channels**. (Team members see this page as **Your WhatsApp**.)
-2. On the **WhatsApp (QR)** card, click **Link my WhatsApp** (admins: choose **Me** under **Add a number for**, then **Show QR code**).
-3. On your phone, open WhatsApp → **Settings** (iPhone) or **⋮** (Android) → **Linked devices** → **Link a device**, and point the phone at the code.
-4. Keep the page open until it says **Linked**. The code refreshes by itself; after about 3 minutes without a scan it stops, and you click the button again for a new one.
+2. On the **WhatsApp (QR)** card, click **Connect a number** (team members: **Connect my WhatsApp**). A window opens with three steps.
+3. **Country**: pick the country of the WhatsApp number. Admins also choose whose number it is: **Mine**, a team member, or **The account (shared line)**. Click **Continue**.
+4. **Scan QR**: on the phone, open WhatsApp → **Settings** (iPhone) or **⋮** (Android) → **Linked devices** → **Link a device**, and point the phone at the code. The code refreshes by itself; after about 3 minutes without a scan, click **Get a new code**.
+5. **Connected**: the window shows the number that linked. Click **Done**.
 
-**Admins: add a number for someone else or a shared line**
-1. Under **Add a number for**, pick a team member or **The account (shared line)**.
-2. Click **Show QR code** and scan it with that phone.
+The country matters for contacts saved without a country code (for example "98765 43210"): messages from this number go to them with that country's code. Numbers saved with a + code are sent as saved. Admins can change a number's country by reconnecting it.
 
-Each number shows its owner (or "Shared line"), phone, status (**Linked**, **Connecting**, **Waiting for scan**, **Not linked** or **Reconnecting**) and a star on the default. Buttons:
-- **Scan QR** / **Reconnect**: link it again (owner or admin). A number that was linked before can usually reconnect without a new QR.
-- **Unlink** / **Remove**: unlinks it from WhatsApp and removes it (owner or admin). Its threads and messages stay.
+Each number is a card with its phone and flag, owner (or "Shared line"), when it connected (or since when it's been down), a status (**Connected**, **Connecting**, **Waiting for scan**, **Reconnecting**, **Disconnected** or **Not linked**) and a star on the default. Buttons:
+- **Reconnect** / **Scan QR**: link it again (owner or admin). It opens the same window at the QR step.
+- **Disconnect** / **Remove**: asks first, then unlinks it from WhatsApp and removes it (owner or admin). Its threads and messages stay.
 - **Owner** (admins): give the number to a team member or make it the shared line. Replies to a number are assigned to its owner.
 - The star (admins): make it the account's **default** number.
 
@@ -202,4 +201,4 @@ Up to 5 files (10 MB each) can be sent from the inbox over both the API and QR. 
 
 **"Not available yet: the WhatsApp worker server isn't set up for this app."** WhatsApp (QR) isn't set up on your platform. Ask your agency.
 
-**A QR number keeps showing "Not linked".** Open WhatsApp on the phone, make sure it's online, and click **Reconnect**.
+**A QR number keeps showing "Disconnected" or "Not linked".** Open WhatsApp on the phone, make sure it's online, and click **Reconnect**.
