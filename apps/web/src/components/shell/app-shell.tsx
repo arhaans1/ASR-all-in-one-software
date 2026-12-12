@@ -38,6 +38,7 @@ export async function AppShell({
   const name = profile?.fullName ?? "";
   const level = homeLevel(workspaces, superAdmin);
   const home = homeLink(workspaces, superAdmin);
+  const helpHref = support?.helpBase ?? (currentHref && /^\/(s|agency)\/[^/]+$/.test(currentHref) ? `${currentHref}/help` : homeHelp(workspaces));
 
   return (
     <div style={style} className="min-h-screen">
@@ -60,7 +61,7 @@ export async function AppShell({
         bottom={
           <>
             {support ? <SupportChat agencyId={support.agencyId} subAccountId={support.subAccountId} helpBase={support.helpBase} /> : null}
-            <UserMenu name={name} email={user.email ?? ""} superAdmin={superAdmin} home={home} theme={parseTheme(prefs.theme)} />
+            <UserMenu name={name} email={user.email ?? ""} superAdmin={superAdmin} home={home} helpHref={helpHref} theme={parseTheme(prefs.theme)} />
           </>
         }
       />
@@ -70,6 +71,13 @@ export async function AppShell({
       </NavFeedback>
     </div>
   );
+}
+
+/** Help articles from pages outside one workspace: their own agency's, else their first client account's. */
+function homeHelp(ws: { agencies: { id: string; role: string }[]; subAccounts: { id: string }[] }): string | null {
+  const agency = ws.agencies.find((a) => a.role !== "support");
+  if (agency) return `/agency/${agency.id}/help`;
+  return ws.subAccounts[0] ? `/s/${ws.subAccounts[0].id}/help` : null;
 }
 
 /**

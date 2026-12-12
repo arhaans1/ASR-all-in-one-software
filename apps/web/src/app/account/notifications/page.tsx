@@ -1,9 +1,9 @@
 import { listPushDevices, pushPublicKey } from "@asr/core";
 import { BellRing, Smartphone } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { AppShell } from "@/components/shell/app-shell";
-import { Card, CardBody, CardHeader, PageHeader, formatDate } from "@/components/ui";
+import { Card, CardBody, CardHeader, formatDate } from "@/components/ui";
 import { asUser, requireUser } from "@/lib/session";
+import { SectionHeader } from "../section-header";
 import { removePushDeviceAction, sendTestPushAction } from "./actions";
 import { PushSettings } from "./push-settings";
 
@@ -15,9 +15,9 @@ export default async function NotificationsPage() {
   const devices = await asUser((tx) => listPushDevices(tx));
   const publicKey = pushPublicKey();
   return (
-    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Your account" }}>
-      <PageHeader title="Notifications" description="Get a notification on your phone or computer when a contact messages a conversation assigned to you, and for team alerts." />
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <>
+      <SectionHeader title="Notifications" description="Get a notification on your phone or computer when a contact messages a conversation assigned to you, and for team alerts." />
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-6">
           <Card data-testid="push-card">
             <CardHeader title="This device" description="Turn notifications on in each browser or installed app where you want them." />
@@ -71,6 +71,6 @@ export default async function NotificationsPage() {
           </CardBody>
         </Card>
       </div>
-    </AppShell>
+    </>
   );
 }

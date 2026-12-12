@@ -2,9 +2,10 @@
 
 import { cleanTotpCode, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
-import { runDataAction, type DataResult } from "@/lib/actions";
-import { requireRealUser } from "@/lib/session";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { requireRealUser, requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
@@ -54,5 +55,49 @@ export async function removeAuthenticatorAction(factorId: string): Promise<DataR
     await supabase.auth.refreshSession();
     revalidatePath("/account/security");
     return true as const;
+  });
+}
+
+/** "Log in as" shows someone else's profile with the viewer's own session: their sign-in can't be changed from it. */
+async function notViewingAs() {
+  await requireRealUser();
+  if ((await requireUser()).imp) throw new UserFacingError("You're viewing as someone else. They change their own password and devices.");
+}
+
+const passwordInput = z
+  .object({ password: z.string().min(8, "Use at least 8 characters").max(72, "Use at most 72 characters"), confirm: z.string() })
+  .refine((v) => v.password === v.confirm, { message: "The two passwords don't match", path: ["confirm"] });
+
+/** Sets or changes the signed-in person's password (people who sign in with Google or a link can add one). */
+export async function changePasswordAction(_: ActionState, form: FormData): Promise<ActionState> {
+  let needsCode = false;
+  const result = await runAction(async () => {
+    await notViewingAs();
+    const { password } = passwordInput.parse({ password: formText(form, "password"), confirm: formText(form, "confirm") });
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.updateUser({ password });
+    // Two-step sign-in on and this session hasn't had the code yet: Supabase wants it first.
+    if (error && (error.code === "insufficient_aal" || /aal2/i.test(error.message))) {
+      needsCode = true;
+      return;
+    }
+    if (error?.code === "same_password" || /different from the old/i.test(error?.message ?? "")) throw new UserFacingError("That's your current password. Choose a new one.");
+    if (error?.code === "weak_password") throw new UserFacingError("That password is too easy to guess. Use a longer one with letters and numbers.");
+    if (error?.code === "reauthentication_needed" || /reauthenticat/i.test(error?.message ?? "")) throw new UserFacingError("For safety, sign out and use \"Forgot password\" on the sign-in page to set a new one.");
+    if (error) throw new UserFacingError("Couldn't change your password. Try again in a minute.");
+    return { message: "Password saved. Use it next time you sign in." };
+  });
+  if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent("/account/security")}`);
+  return result;
+}
+
+/** Signs this person out everywhere except this browser (lost phone, shared computer). */
+export async function signOutOtherDevicesAction(_: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await notViewingAs();
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.signOut({ scope: "others" });
+    if (error) throw new UserFacingError("Couldn't sign out your other devices. Try again in a minute.");
+    return { message: "Signed out everywhere else. This browser stays signed in." };
   });
 }

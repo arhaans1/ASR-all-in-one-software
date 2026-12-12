@@ -1,13 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { db, eventually, newWorkspace, sentTo, unique } from "./helpers";
 
-test("email signature: saved under Your account, added under inbox emails when ticked, left off when unticked", async ({ page }) => {
+test("email signature: saved under My profile → Email, added under inbox emails when ticked, left off when unticked", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Signed");
   const email = `${unique("meera")}@gmail.com`;
 
   // Without a signature, the composer offers to add one (checked below); save one first.
+  // The old address still works: it moved to My profile → Email.
   await page.goto("/account/signature");
-  await expect(page.getByRole("heading", { name: "Email signature" })).toBeVisible();
+  await expect(page).toHaveURL(/\/account\/email$/);
+  await expect(page.getByRole("heading", { name: "Your email signature" })).toBeVisible();
   await page.getByLabel("Signature").fill("Asha Rao\nClinic manager, Smile Dental");
   await page.getByRole("button", { name: "Save signature" }).click();
   await expect(page.getByText("Signature saved.")).toBeVisible();

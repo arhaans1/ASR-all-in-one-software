@@ -7,7 +7,7 @@ position: 310
 
 The **Settings** page holds the client account's own settings and registered business details. Find it under **Manage** › **Settings** in the sidebar. It has five parts: **Account**, **Logo**, **Brand kit**, **GST and invoices**, and (for agency staff who may delete accounts) **Delete this account**.
 
-Your personal settings (your calendar, email signature, two-step sign-in and theme) are not here; they're in your user menu at the bottom of the sidebar. See [Getting started](/help/getting-started).
+Your personal settings (your name, calendar, email signature, password and two-step sign-in) are not here; they're in **My profile** (click your name at the bottom of the sidebar). The theme is in that menu too. See [Getting started](/help/getting-started).
 
 ## Who can use it
 

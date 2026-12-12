@@ -9,7 +9,7 @@ export async function saveEmailSignatureAction(_: ActionState, form: FormData): 
   return runAction(async () => {
     await requireUser();
     const saved = await asUser((tx) => saveEmailSignature(tx, formText(form, "signature")));
-    revalidatePath("/account/signature");
+    revalidatePath("/account/email");
     return { message: saved ? "Signature saved." : "Signature removed." };
   });
 }

@@ -148,7 +148,7 @@ The session ends by itself after one hour. Every change you make while logged in
 ## How it connects
 
 - The records setting decides what someone sees everywhere: the contacts list, deals, conversations, appointments, the Dashboard and reports.
-- People you invite get their own sign-in. Their personal settings (calendar, email signature, two-step sign-in) are in their user menu. See [Getting started](/help/getting-started).
+- People you invite get their own sign-in. Their personal settings (calendar, email signature, password and two-step sign-in) are in **My profile** in their user menu. See [Getting started](/help/getting-started).
 - Team members appear as owners and assignees for contacts, deals, tasks and appointments, and in round robin calendars. See [Contacts](/help/contacts) and [Calendars](/help/calendars).
 - Agencies manage their own staff and agency-wide roles separately. See [Agency team and roles](/help/agency-team-and-roles).
 

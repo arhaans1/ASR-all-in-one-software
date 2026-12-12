@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, PenLine, Search, ShieldCheck } from "lucide-react";
+import { Building2, Check, ChevronsUpDown, CircleHelp, LayoutGrid, LogOut, Search, ShieldCheck, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Avatar } from "../ui/display";
@@ -125,12 +125,15 @@ export function UserMenu({
   email,
   superAdmin,
   home,
+  helpHref = null,
   theme = "system",
 }: {
   name: string;
   email: string;
   superAdmin: boolean;
   home: { href: string; label: string } | null;
+  /** Help articles for where they are (or their workspace); none when there's nowhere to send them. */
+  helpHref?: string | null;
   theme?: ThemeChoice;
 }) {
   const [installHelp, setInstallHelp] = useState(false);
@@ -151,9 +154,17 @@ export function UserMenu({
       }
     >
       <DropdownLabel>
+        {name ? <span className="block truncate font-medium text-ink normal-case">{name}</span> : null}
         <span className="block truncate">{email}</span>
       </DropdownLabel>
       <DropdownSeparator />
+      {/* Everything that belongs to the person (details, email signature, calendar, notifications, sign-in, AI apps)
+          is one page with sections; business settings stay in each account (docs/ARCHITECTURE.md "My profile"). */}
+      <DropdownItem asChild>
+        <Link href="/account">
+          <UserRound /> My profile
+        </Link>
+      </DropdownItem>
       {home ? (
         <DropdownItem asChild>
           <Link href={home.href}>
@@ -168,31 +179,13 @@ export function UserMenu({
           </Link>
         </DropdownItem>
       ) : null}
-      <DropdownItem asChild>
-        <Link href="/account/calendar">
-          <CalendarDays /> Your calendar
-        </Link>
-      </DropdownItem>
-      <DropdownItem asChild>
-        <Link href="/account/notifications">
-          <Bell /> Notifications
-        </Link>
-      </DropdownItem>
-      <DropdownItem asChild>
-        <Link href="/account/apps">
-          <Bot /> Connected AI apps
-        </Link>
-      </DropdownItem>
-      <DropdownItem asChild>
-        <Link href="/account/signature">
-          <PenLine /> Email signature
-        </Link>
-      </DropdownItem>
-      <DropdownItem asChild>
-        <Link href="/account/security">
-          <KeyRound /> Two-step sign-in
-        </Link>
-      </DropdownItem>
+      {helpHref ? (
+        <DropdownItem asChild>
+          <Link href={helpHref}>
+            <CircleHelp /> Help
+          </Link>
+        </DropdownItem>
+      ) : null}
       <InstallAppMenuItem onHelp={() => setInstallHelp(true)} />
       <DropdownSeparator />
       <ThemeMenuItems saved={theme} />

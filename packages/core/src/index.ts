@@ -262,6 +262,7 @@ export * from "./share-links";
 export * from "./social-import";
 export * from "./social-feeds";
 export * from "./email-signature";
+export * from "./my-profile";
 export * from "./quiz-ai";
 export * from "./prospecting";
 export * from "./kb";

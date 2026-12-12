@@ -28,7 +28,7 @@ to connect:
 
 ## Connect with sign-in (recommended)
 
-1. Open your account menu (top right) and choose **Connected AI apps**.
+1. Click your name at the bottom of the sidebar, choose **My profile**, then **Connected AI apps**.
 2. Under **Connect an AI app**, copy the **Connector URL (MCP)**. It ends in `/api/mcp`.
 3. Add it to your AI app:
    - **Claude**: Settings → Connectors → Add custom connector → paste the URL → Connect.

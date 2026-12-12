@@ -1,27 +1,28 @@
-import { listMyOAuthApps } from "@asr/core";
+import { isTimeZone, listMyOAuthApps } from "@asr/core";
 import { Bot } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
-import { AppShell } from "@/components/shell/app-shell";
-import { Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
+import { Card, CardBody, CardHeader, EmptyState } from "@/components/ui";
 import { appUrl } from "@/lib/app-url";
-import { asUser, requireUser } from "@/lib/session";
+import { asUser, getShellData, requireUser } from "@/lib/session";
+import { SectionHeader } from "../section-header";
 import { disconnectAppAction } from "./actions";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const metadata = { title: "Connected AI apps" };
 
-// The server runs in UTC: show India time (this personal page has no account time zone).
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: DEFAULT_TIME_ZONE });
+// The server runs in UTC: show the person's own time zone (My profile → Profile), else India time.
+const dateFormat = (timeZone: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone });
 
 export default async function ConnectedAppsPage() {
   await requireUser();
-  const apps = await asUser((tx) => listMyOAuthApps(tx));
+  const [apps, { prefs }] = await Promise.all([asUser((tx) => listMyOAuthApps(tx)), getShellData()]);
+  const DATE = dateFormat(typeof prefs.timeZone === "string" && isTimeZone(prefs.timeZone) ? prefs.timeZone : DEFAULT_TIME_ZONE);
   const origin = await appUrl();
   return (
-    <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Your account" }}>
-      <PageHeader title="Connected AI apps" description="AI assistants you've allowed to work in ASR All-in-One as you. They can do only what your role allows." />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <>
+      <SectionHeader title="Connected AI apps" description="AI assistants you've allowed to work here as you. They can do only what your role allows." />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="space-y-3">
           {apps.length === 0 ? (
             <EmptyState icon={Bot} title="No AI apps connected">Add the connector URL in Claude, ChatGPT or Grok and sign in when it asks.</EmptyState>
@@ -55,6 +56,6 @@ export default async function ConnectedAppsPage() {
           </CardBody>
         </Card>
       </div>
-    </AppShell>
+    </>
   );
 }

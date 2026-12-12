@@ -137,7 +137,7 @@ Up to 50 of each. You only see links from modules you can open. The menu is hidd
 
 ## Email signature
 
-Each person writes their own signature under **Your account → Email signature** (plain text, up to 1,000 characters). It's used in every client account you work in. When you send an email from a thread, **Add my signature** is ticked and the signature goes under your message. Untick it for a quick reply. Without a signature, the composer shows a link to add one. Signatures are only added to emails you send from the inbox, not to notes, WhatsApp, broadcasts or automations.
+Each person writes their own signature under **My profile → Email** (click your name at the bottom of the sidebar, then **My profile**; plain text, up to 1,000 characters). It's used in every client account you work in. When you send an email from a thread, **Add my signature** is ticked and the signature goes under your message. Untick it for a quick reply. Without a signature, the composer shows a link to add one. Signatures are only added to emails you send from the inbox, not to notes, WhatsApp, broadcasts or automations.
 
 ## Cc and Bcc
 

@@ -629,7 +629,7 @@ export function Thread({
                 Add my signature
               </label>
             ) : (
-              <Link href="/account/signature" className="text-xs text-muted hover:text-ink hover:underline">
+              <Link href="/account/email" className="text-xs text-muted hover:text-ink hover:underline">
                 Add an email signature
               </Link>
             )

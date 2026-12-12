@@ -79,18 +79,27 @@ What the list shows depends on who you are:
 - **People who work only in client accounts** see a plain list headed **Your account** or **Your accounts**, plus **All accounts** at the top when they have more than one. **All accounts** opens the full list of your accounts. With only one account, there's nothing to switch to.
 - **Agency staff** see **All workspaces**, then their **Agencies**, then client accounts grouped under each agency (the current agency first). A support visit by the platform's support team shows as "Support visit · ends [time]".
 
-## Your user menu
+## Your user menu and My profile
 
-Your name and email are at the bottom of the sidebar. Click them to open your user menu. These settings belong to **you**, not to the account, and follow you into every account you work in:
+Your name and email are at the bottom of the sidebar. Click them to open your user menu:
 
+- **My profile**: one page for everything that belongs to **you**, not to the account. It follows you into every account you work in (see below).
 - **All accounts** or **All workspaces** (when you have more than one place to work): opens the list of your accounts.
-- **Your calendar**: connect your own Google Calendar or Outlook once. Busy times block your booking slots, and bookings go into it. You can also connect Zoom here.
-- **Connected AI apps**: AI assistants (such as Claude or ChatGPT) you've allowed to work in the app as you. They can do only what your role allows. See [Connect AI apps (MCP)](/help/mcp-connector).
-- **Email signature**: added under the emails you send from Conversations, in every client account you work in.
-- **Two-step sign-in**: after your password (or Google, or a sign-in link), you also enter a code from an authenticator app on your phone.
+- **Help**: the help articles for where you are.
 - **Install app**: install the app on your phone or computer so it opens in its own window. On iPhone and iPad it shows the steps (open the page in Safari, tap **Share**, then **Add to Home Screen**). If it's already installed, the menu shows **App installed**.
 - **Theme**: **Light**, **Dark** or **Match device**. Your choice is saved to your profile, so it follows you to other devices.
 - **Sign out**.
+
+**My profile** has these sections (a list on the left on a computer, a row of tabs on a phone):
+
+- **Profile**: your name (shown to your team in assignments, notes and @mentions), phone and time zone. Your sign-in email is shown here too.
+- **Email**: your email signature, added under the emails you send from Conversations in every account, and the mailboxes connected in your accounts, with **Connect** or **Manage** next to each (a mailbox belongs to the business, so it's connected under Conversations → Channels).
+- **Calendar**: connect your own Google Calendar or Outlook once. Busy times block your booking slots, and bookings go into it. You can also connect Zoom here.
+- **Notifications**: phone and computer notifications for new messages assigned to you and team alerts.
+- **Sign-in & security**: set or change your password, turn on two-step sign-in (a code from an authenticator app on your phone after your password, Google or a sign-in link), and **Sign out other devices** if you lost a phone or used a shared computer.
+- **Connected AI apps**: AI assistants (such as Claude or ChatGPT) you've allowed to work in the app as you. They can do only what your role allows. See [Connect AI apps (MCP)](/help/mcp-connector).
+
+Settings for the whole business (its sending domain, mailbox, WhatsApp, payments and team) stay in the account's **Settings**.
 
 ## What modules are
 
