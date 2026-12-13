@@ -1,0 +1,177 @@
+// Props of the page builder's own nodes (layout and native elements; docs/FUNNELS.md "Page builder"). Every prop is
+// optional: the renderer has a default for each, so stored pages stay small and an AI or MCP call can send only what
+// it changes. Unknown keys are dropped. Blocks (v1 section types) keep their own schemas in page-schema.ts.
+
+import { z } from "zod";
+import { cleanButtonEvents } from "../page-links";
+import { ICONS } from "./icons";
+import { cleanRichText, RICH_TEXT_MAX } from "./rich-text";
+import type { ElementType, LayoutType } from "./types";
+
+/** #rrggbb, #rrggbbaa, "transparent" or "brand" (the page's brand colour). */
+export const colorValue = z.string().trim().regex(/^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?|transparent|brand)$/, "Use a colour like #1f2937");
+const px = (min: number, max: number) => z.number().finite().min(min).max(max);
+const box = (min: number, max: number) => z.tuple([px(min, max), px(min, max), px(min, max), px(min, max)]).describe("px: top, right, bottom, left");
+const httpsUrl = z.string().trim().max(2000).regex(/^(https:\/\/[^\s"'<>`]+)?$/, "Use an https:// link");
+const cssSize = z.string().trim().regex(/^(auto|\d{1,4}(\.\d+)?(px|%|vw|vh|rem|em))$/, 'Use a size like "100%", "320px" or "auto"');
+export const hrefValue = z.string().trim().max(2000).describe('Link: https://…, "#anchor", "#popup", "/path", "tel:…", "mailto:…" or ""');
+
+export const nodeStyleSchema = z
+  .object({
+    color: colorValue,
+    background: colorValue,
+    backgroundImage: httpsUrl,
+    backgroundSize: z.enum(["cover", "contain", "auto"]),
+    backgroundPosition: z.enum(["center", "top", "bottom", "left", "right"]),
+    gradient: z.object({ from: colorValue, to: colorValue, angle: px(0, 360) }),
+    overlay: colorValue,
+    fontFamily: z.string().trim().max(40).regex(/^[A-Za-z0-9 ]*$/),
+    fontSize: px(6, 200),
+    fontWeight: z.number().int().min(100).max(900),
+    lineHeight: px(0.6, 4),
+    letterSpacing: px(-10, 40),
+    textAlign: z.enum(["left", "center", "right", "justify"]),
+    textTransform: z.enum(["none", "uppercase", "lowercase", "capitalize"]),
+    fontStyle: z.enum(["normal", "italic"]),
+    padding: box(0, 600),
+    margin: box(-600, 600),
+    borderWidth: px(0, 40),
+    borderColor: colorValue,
+    borderStyle: z.enum(["solid", "dashed", "dotted", "none"]),
+    radius: px(0, 999),
+    shadow: z.enum(["none", "sm", "md", "lg", "xl"]),
+    width: cssSize,
+    maxWidth: px(0, 4000),
+    minHeight: px(0, 3000),
+    gap: px(0, 400),
+    opacity: px(0, 1),
+  })
+  .partial()
+  .describe("Look: colours, type, spacing, border, background. Each can differ per device (responsive)");
+
+/** The Advanced tab: anchor id, CSS classes and data-* / aria-* attributes. */
+const advanced = {
+  anchor: z.string().trim().max(60).regex(/^([A-Za-z][A-Za-z0-9_-]*)?$/, "Letters, numbers, - and _ (start with a letter)").describe('Its id on the page, for "#anchor" links'),
+  className: z.string().trim().max(200).regex(/^[A-Za-z0-9_\- ]*$/).describe("Extra CSS classes"),
+  attrs: z
+    .record(z.string().regex(/^(data|aria)-[a-z0-9-]{1,40}$/), z.string().max(500))
+    .refine((v) => Object.keys(v).length <= 20, "At most 20 attributes")
+    .describe("Custom attributes: data-* and aria-* only"),
+};
+
+const common = { style: nodeStyleSchema, ...advanced };
+
+export const sectionProps = z
+  .object({
+    ...common,
+    /** "boxed": content up to contentWidth in the middle; "full": edge to edge. */
+    layout: z.enum(["boxed", "full"]),
+    contentWidth: px(320, 2400).describe("Width of the content when boxed (px), default 1152"),
+    tone: z.enum(["soft", "brand", "dark", "light"]).describe("Background preset: a tint of the brand colour, the brand colour, dark or light"),
+    sticky: z.boolean().describe("Stays at the top while scrolling"),
+  })
+  .partial();
+
+export const rowProps = z
+  .object({
+    ...common,
+    /** Where the columns go under each other: on phones (default), on tablets and phones, or never. */
+    stackOn: z.enum(["mobile", "tablet", "never"]),
+    verticalAlign: z.enum(["top", "center", "bottom", "stretch"]),
+    reverseOnStack: z.boolean().describe("When stacked, the last column comes first"),
+  })
+  .partial();
+
+export const columnProps = z
+  .object({
+    ...common,
+    width: px(5, 100).describe("Share of the row (%); unset columns share what's left equally"),
+    verticalAlign: z.enum(["top", "center", "bottom"]),
+  })
+  .partial();
+
+export const headingProps = z
+  .object({
+    ...common,
+    text: z.string().max(1000),
+    level: z.number().int().min(1).max(6).describe("1 = the page's main heading (h1)"),
+    href: hrefValue,
+  })
+  .partial();
+
+export const paragraphProps = z
+  .object({
+    ...common,
+    html: z.string().max(RICH_TEXT_MAX).transform(cleanRichText).describe("Rich text: <p>, <strong>, <em>, <u>, <a href>, <ul>/<ol>/<li>, <br>"),
+  })
+  .partial();
+
+export const buttonProps = z
+  .object({
+    ...common,
+    label: z.string().max(200),
+    sublabel: z.string().max(200).describe("A smaller second line"),
+    href: hrefValue,
+    newTab: z.boolean(),
+    variant: z.enum(["primary", "outline", "ghost", "link"]),
+    size: z.enum(["sm", "md", "lg", "xl"]),
+    fullWidth: z.boolean(),
+    icon: z.enum([...ICONS, "arrow-right", "none"]),
+    /** "Track click as Meta event": the event name, or { name, value, currency }. */
+    metaEvent: z.unknown().transform((v) => cleanButtonEvents({ click: v })?.click),
+  })
+  .partial();
+
+export const pictureProps = z
+  .object({
+    ...common,
+    src: httpsUrl.describe("https:// image link"),
+    alt: z.string().max(300),
+    href: hrefValue,
+    aspect: z.enum(["auto", "1/1", "4/3", "3/2", "16/9", "3/4", "9/16"]),
+    fit: z.enum(["cover", "contain"]),
+    caption: z.string().max(300),
+  })
+  .partial();
+
+export const videoEmbedProps = z
+  .object({
+    ...common,
+    url: z.string().trim().max(2000).describe("YouTube, Vimeo, Loom or .mp4 link"),
+    aspect: z.enum(["16/9", "9/16", "4/3", "1/1"]),
+  })
+  .partial();
+
+export const listProps = z
+  .object({
+    ...common,
+    items: z.array(z.string().max(500)).max(40),
+    marker: z.enum([...ICONS, "dot", "number", "none"]),
+    markerColor: colorValue,
+  })
+  .partial();
+
+export const iconProps = z
+  .object({
+    ...common,
+    icon: z.enum(ICONS),
+    size: px(8, 400),
+    href: hrefValue,
+  })
+  .partial();
+
+export const spacerProps = z.object({ ...common, height: px(0, 1000) }).partial();
+
+export const NATIVE_PROPS: Record<LayoutType | ElementType, z.ZodType<Record<string, unknown>>> = {
+  section: sectionProps,
+  row: rowProps,
+  column: columnProps,
+  heading: headingProps,
+  paragraph: paragraphProps,
+  button: buttonProps,
+  picture: pictureProps,
+  video_embed: videoEmbedProps,
+  list: listProps,
+  icon: iconProps,
+  spacer: spacerProps,
+};
