@@ -4131,6 +4131,20 @@
       "when": 1797184777754,
       "tag": "0986_learning_tracking_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 590,
+      "version": "7",
+      "when": 1797184778754,
+      "tag": "0987_member_learning_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 591,
+      "version": "7",
+      "when": 1797184779754,
+      "tag": "0988_learning_automations_fns",
+      "breakpoints": true
     }
   ]
 }

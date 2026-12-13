@@ -29,6 +29,7 @@ You see the tabs your access allows: with only Community you don't see **Courses
 - **Columns**: groups, courses (lessons done of total), progress, courses completed, modules completed, lessons completed, watch time, last active, active days (days they opened the portal), posts, comments, likes received, level, joined and last post.
 - **Sort**: click a column heading (Person, Progress, Lessons, Watch time, Last active, Active days, Posts, Level or Joined); click it again to reverse.
 - **Filters**: search by name or email, or narrow to a group, a course, members or team, **Not started** (has a course but hasn't finished a lesson) or **Inactive 30 days** (no portal visit, lesson opened, post or comment in 30 days).
+- **One person's learning**: click a name (or **Learning** on their contact page) to see each of their courses module by module and lesson by lesson (completed date, how much of each video they watched, quiz scores, assignments, certificate), their posts and comments, and their level. With **Edit courses and give access** you can **Mark complete** or **Reset** a lesson, or **Reset course** (quiz results and certificates are kept). Each change is logged and noted on their contact.
 - **Export CSV**: downloads everyone matching your filters, in the same order, with every column. Your own team shows as **Team** (pick **Members** under Role to leave them out).
 - **Bulk actions**: tick people (or everyone shown), then **Give a course**, **Add to a group**, **Send sign-in link** (up to 100 at a time), **Remove from everything** or **Remove and block**. Giving a course or a group sends no email; send sign-in links when they're ready.
 - **Add people**: type or paste email addresses, one per line (a name before or after each is fine), or pick a CSV file with an email column. Choose a course and / or a group to give them, and whether to email each a sign-in link. New addresses become contacts; existing contacts are matched by email. Up to 500 people at a time.
@@ -285,7 +286,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 
 ## How it connects
 
-- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)" and "Signed in to the student portal". Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
+- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)", "Signed in to the student portal", "Member inactive for X days" (no portal visits, lessons or videos; once each time they go quiet), "Watched X% of a lesson's video" (once per lesson) and "Reached a community level" (only levels reached while the automation is on). Team members and previews never start them. Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
 - **Payments**: products give courses; refunds with access removal and ended subscriptions take them away.
 - **Community**: each course has a group that students join with the course.
 
@@ -302,6 +303,8 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
 - `get_course_progress`: a course's students, completions, how far students got, each lesson's watching (how many watched and how much) and quiz results.
 - `list_learning_members`: the Members & access table with every column, filters and sort.
+- `get_member_learning`: one person's courses lesson by lesson, posts, comments and level.
+- `set_member_lesson_progress`, `reset_member_course`: mark a lesson complete or reset it, or reset a whole course for someone.
 - `list_portal_links`: the portal's link and the share links for each course, group and upcoming event.
 - `set_portal_address`: give the portal a short address name (/learn/<name>); `get_portal_branding` shows it and the portal's link.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.

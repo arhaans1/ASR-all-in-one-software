@@ -544,6 +544,51 @@ Courses and community columns need Community (RLS returns nothing without the mo
   itself shows the first 2,000. It downloads straight away rather than emailing a link (as the contacts export does).
 - **MCP**: `list_learning_members` returns the same table with the same filters and sort.
 
+## Member detail
+
+A person's name in the Members table, or **Learning** on the contact page's "Courses and communities" card, opens
+`learning/members/<contact>` (core `memberLearning` in `packages/core/src/member-learning.ts`, read as the team member:
+course parts need Courses, community parts Community):
+
+- Tiles: courses, lessons completed, watch time, active days (and the last portal visit), and level with points to the
+  next one.
+- Each course they have now: when they got it and how (team access is marked), lessons done of total, the completion
+  date, watch time and the certificate's code; then module by module (done of total) and lesson by lesson: completed
+  date, % of the video watched and minutes, the best quiz score (passed, tries) and the latest assignment status.
+- Community: their groups (since when), and their posts and comments with dates, newest first (the latest 50 of each),
+  each linking to the post.
+- **Team actions** (people with "Edit courses and give access"; `app.team_lesson_progress`, `app.team_reset_course`,
+  0987): **Mark complete** on a lesson (a required quiz or assignment is skipped: the team decides; the usual
+  "completed" automations and the certificate follow), **Reset** a lesson (its completion, watch stats and saved video
+  position are cleared) and **Reset course** (the same for every lesson; quiz attempts, assignment submissions and
+  certificates are kept). Each writes an `audit_log` row (`team_lesson_complete`, `team_lesson_reset`,
+  `team_course_reset`, on the enrollment: `lesson_progress` itself has no audit trigger) and adds a contact note.
+- **MCP**: `get_member_learning` (the same data), `set_member_lesson_progress` (`complete` or `reset`) and
+  `reset_member_course`.
+
+## Learning automations
+
+Three automation triggers start from what members do in the portal (0988; `packages/db/migrations/0988_learning_automations_fns.sql`).
+Team members (the team's own portal identity, contacts with `team_user_id`, team-source access) and previews (rolled
+back) never count. Runs are added directly, like "Deal stuck in a stage" (0327), so `app.enroll_contact` is unchanged;
+"Allow re-entry" still applies.
+
+- **Member inactive for X days** (`member_inactive`, `courseId` null = any member, `days` 1–365): no portal page load
+  (`portal_visits`), finished lesson or watched video for that many days. Getting access (a course, or for "any member"
+  a community or group) counts as activity, so someone who never signed in counts from then. Once per quiet spell: the
+  run keeps `context.inactiveSince` (the last activity), so a member who comes back and goes quiet again starts it again.
+  The jobs tick runs `app.run_member_inactive_triggers()` (up to 200 per automation per run).
+- **Watched X% of a lesson's video** (`lesson_watched`, `courseId` null = any course, `percent` 1–100): the
+  `lesson_watched` trigger on `lesson_watch_stats` starts it when `percent_watched` goes from below the number to it or
+  past it. Coverage only grows, so once per lesson (a team **Reset** clears it). `context` has `lessonId` and
+  `percentWatched`.
+- **Reached a community level** (`level_reached`, `level` 2–9, the leaderboard's levels): all-time points reach the
+  level's points. Only levels reached while the automation is on count (points earned since it was last saved or turned
+  on, `workflows.updated_at`), so turning it on doesn't start it for everyone already there. Once per member and level
+  (`context.levelReached`). The jobs tick runs `app.run_level_reached_triggers()`.
+- The level table (`LEVEL_POINTS`, `POINTS_FOR`, `levelFor`) moved to `packages/core/src/community-levels.ts`, which
+  the automation builder imports in the browser.
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)

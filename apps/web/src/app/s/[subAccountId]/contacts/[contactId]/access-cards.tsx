@@ -148,6 +148,15 @@ export function AccessCard({
         description="Access they have in your student portal."
         actions={
           <div className="flex flex-wrap gap-2">
+            {haveCourse.size || haveCommunity.size ? (
+              <Link
+                href={`/s/${subAccountId}/learning/members/${contactId}`}
+                className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-xs hover:bg-surface-muted"
+                data-testid="contact-learning"
+              >
+                Learning
+              </Link>
+            ) : null}
             {canRemove && !blockedAt && (haveCourse.size || haveCommunity.size) ? (
               <RemoveMemberButton subAccountId={subAccountId} contactId={contactId} name={name} size="md" />
             ) : null}

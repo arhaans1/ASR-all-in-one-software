@@ -42,6 +42,7 @@ import {
   StickyNote,
   Tag,
   Timer,
+  Trophy,
   Trash2,
   Type,
   UserCog,
@@ -270,6 +271,9 @@ export const TRIGGER_GROUPS: CatalogGroup<TriggerType>[] = [
       { key: "community_access_granted", icon: Users },
       { key: "community_access_removed", icon: Users },
       { key: "portal_login", icon: UserCog },
+      { key: "lesson_watched", icon: Timer },
+      { key: "member_inactive", icon: Hourglass },
+      { key: "level_reached", icon: Trophy },
     ],
   },
   {
