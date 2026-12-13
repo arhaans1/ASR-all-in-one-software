@@ -11,11 +11,10 @@ import {
   dashboardLeads,
   dashboardSlots,
   dashboardTasks,
-  formatMoney,
   visibleModules,
   type DashboardWidget,
 } from "@asr/core";
-import { LayoutDashboard } from "lucide-react";
+import { ArrowRight, LayoutDashboard } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StatTile } from "@/components/charts";
@@ -26,6 +25,7 @@ import {
   CardBody,
   CardHeader,
   EmptyState,
+  formatMoney,
 } from "@/components/ui";
 import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs";
 import { asUser, getShellData, requireSubAccount } from "@/lib/session";
@@ -36,7 +36,8 @@ import { dashboardReports, describeReport, runCustomReport, type CustomReportRes
 
 export const metadata = { title: "Dashboard" };
 const num = (v: number) => v.toLocaleString("en-IN");
-const rupees = (v: number) => formatMoney(v * 100, "INR");
+// Whole rupees, as the Payments, Deals and Revenue pages show them ("₹0", not "₹0.00").
+const rupees = (v: number) => formatMoney(v, "INR");
 
 /** GHL's home screen: today's work and the account's numbers, as widgets each person arranges (docs/REPORTING.md "Dashboard"). */
 export default async function DashboardPage({
@@ -114,9 +115,10 @@ export default async function DashboardPage({
   const more = (href: string, label: string) => (
     <Link
       href={href}
-      className="text-sm font-medium text-brand hover:underline"
+      className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-brand underline decoration-brand/40 underline-offset-4 hover:decoration-brand"
     >
       {label}
+      <ArrowRight className="size-3.5" aria-hidden />
     </Link>
   );
   const empty = (text: string) => <p className="text-sm text-muted">{text}</p>;
@@ -180,7 +182,7 @@ export default async function DashboardPage({
               />
               <StatTile
                 label="Revenue"
-                value={formatMoney(k.revenue?.amount ?? 0, currency)}
+                value={formatMoney((k.revenue?.amount ?? 0) / 100, currency)}
                 current={k.revenue?.amount ?? 0}
                 previous={report.previous.revenue}
               />

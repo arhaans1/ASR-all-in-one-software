@@ -33,18 +33,20 @@ export function ProjectPulse({ ws, base, updates, readAt, client }: { ws: Client
   return (
     <div className={cn("mb-6 grid gap-6", project && "lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]")} data-testid="project-pulse">
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center gap-5 bg-gradient-to-br from-brand/10 to-transparent p-5">
+        {/* Stacked on phones (ring, text, actions); one row from sm up. */}
+        <div className="flex flex-col items-start gap-4 bg-gradient-to-br from-brand/10 to-transparent p-5 sm:flex-row sm:items-center sm:gap-5">
           <div className="relative size-20 shrink-0">
             <svg viewBox="0 0 36 36" className="size-20 -rotate-90" aria-hidden>
               <circle cx="18" cy="18" r="15.5" fill="none" className="stroke-line" strokeWidth="3" />
-              <circle cx="18" cy="18" r="15.5" fill="none" className="stroke-brand" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(ratio * 97.4).toFixed(1)} 97.4`} />
+              {/* Nothing done yet draws no arc: a round cap on a zero-length dash would show as a stray dot. */}
+              {ratio > 0 ? <circle cx="18" cy="18" r="15.5" fill="none" className="stroke-brand" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(ratio * 97.4).toFixed(1)} 97.4`} data-testid="pulse-arc" /> : null}
             </svg>
             <span className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-lg font-bold text-ink tabular-nums">{onboarding || !summary ? `${done}/${ws.checklist.length}` : `${summary.percent}%`}</span>
               <span className="text-[10px] font-medium text-muted uppercase">{onboarding || !summary ? "onboarding" : "done"}</span>
             </span>
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 sm:w-auto sm:flex-1">
             <p className="text-lg font-semibold text-ink">{title}</p>
             <p className="mt-1 text-sm text-muted">
               {onboarding
@@ -58,7 +60,7 @@ export function ProjectPulse({ ws, base, updates, readAt, client }: { ws: Client
                     : "Our team is on it."}
             </p>
           </div>
-          <div className="flex flex-col items-end gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
             {waiting ? <Badge tone="warning">{waiting} waiting on {client ? "you" : "the client"}</Badge> : <Badge tone="success">Nothing waiting on {client ? "you" : "the client"}</Badge>}
             <Link href={href} className={buttonClass("primary", "sm")}>
               {onboarding ? (client ? "Continue onboarding" : "See onboarding") : "Project overview"} <ArrowRight className="size-4" />
