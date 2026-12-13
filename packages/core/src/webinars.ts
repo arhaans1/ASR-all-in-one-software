@@ -5,6 +5,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { deliverMessage } from "./conversations";
+import { assertNoNewDriveVideo } from "./drive-video";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { storedPhone } from "./phone";
 import type { TransportFactory } from "./messaging-providers";
@@ -120,6 +121,11 @@ export async function updateWebinar(tx: UserTx, subAccountId: string, id: string
     new Intl.DateTimeFormat("en", { timeZone: d.timezone });
   } catch {
     throw new UserFacingError("Unknown time zone");
+  }
+  // No new Google Drive videos (docs/FUNNELS.md "Videos for VSLs and webinars"); the one already saved can stay.
+  if (d.videoUrl) {
+    const [current] = await tx.select({ videoUrl: webinars.videoUrl }).from(webinars).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, id)));
+    assertNoNewDriveVideo(d.videoUrl, [current?.videoUrl]);
   }
   await tx
     .update(webinars)

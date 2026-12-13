@@ -299,6 +299,53 @@ describe("several WhatsApp (QR) numbers", () => {
     ]);
   });
 
+  it("automation steps can send from the booked closer's number", async () => {
+    // A calendar the owner (no number) owns; its bookings go to Sam as the closer.
+    const calendarId = await as(owner, (tx) => createCalendar(tx, scope(), "Strategy call"));
+    const cal = (await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!;
+    const allDay = [{ start: "00:00", end: "23:45" }];
+    await as(owner, (tx) =>
+      updateCalendar(tx, subAccountId, calendarId, {
+        ...cal,
+        minNoticeMinutes: 0,
+        bufferMinutes: 0,
+        slotIntervalMinutes: 15,
+        weeklyHours: { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay, sat: allDay, sun: allDay },
+      }),
+    );
+    const step = (body: string) => ({ id: "a", type: "send_whatsapp" as const, channel: "qr" as const, body, qrFrom: "closer" as const });
+    const booked = await as(owner, (tx) => createWorkflow(tx, scope(), "Call booked"));
+    await as(owner, (tx) => saveWorkflow(tx, subAccountId, booked, { name: "Call booked", trigger: { type: "appointment_booked", calendarId, calendarIds: [] }, steps: [step("From your closer")] }));
+    const followUp = await as(owner, (tx) => createWorkflow(tx, scope(), "Follow up"));
+    await as(owner, (tx) => saveWorkflow(tx, subAccountId, followUp, { name: "Follow up", trigger: { type: "tag_added", tag: "follow-up" }, steps: [step("Still with you")] }));
+    for (const wf of [booked, followUp]) await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
+
+    const pub = (await withAnon(t.admin, (tx) => getPublicCalendar(tx, calendarId)))!;
+    const busy = await withAnon(t.admin, (tx) => getBusyTimes(tx, calendarId, new Date(), new Date(Date.now() + 40 * 86_400_000)));
+    const slot = [...availableSlots(pub, busy).values()].flat()[6]!;
+    const { appointmentId } = await withAnon(t.admin, (tx) => bookAppointment(tx, calendarId, { startsAt: slot.toISOString(), name: "Kiran", email: "kiran@example.com", phone: "+919800000031", notes: "" }));
+    await t.admin.update(appointments).set({ assignedUserId: sam }).where(eq(appointments.id, appointmentId));
+    const [kiran] = await t.admin.execute<{ id: string }>(sql`select contact_id as id from public.appointments where id = ${appointmentId}::uuid`);
+    // Priya owns the contact (no number of hers) and the thread sticks to the shared line: the closer still sends.
+    await as(owner, (tx) => setContactOwner(tx, subAccountId, kiran!.id, priya));
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), kiran!.id));
+    await t.admin.update(conversations).set({ whatsappQrChannelId: shared }).where(eq(conversations.id, conv));
+    expect(await runDueWorkflows(run, { fetch: worker })).toMatchObject({ completed: 1 });
+    expect(sends.filter((s) => s.to === "+919800000031").map((s) => [s.channel, s.text])).toEqual([[samQr, "From your closer"]]);
+
+    // Not started by a booking: the contact's next upcoming appointment gives the closer.
+    await as(owner, (tx) => tx.execute(sql`update public.contacts set tags = array['follow-up'] where id = ${kiran!.id}::uuid`));
+    // No appointment at all: the contact owner's number (Sam), not the thread's shared line.
+    const ravi = await contactWithThread("Ravi", "+919800000032", sam);
+    await t.admin.update(conversations).set({ whatsappQrChannelId: shared }).where(eq(conversations.id, ravi.conv));
+    await as(owner, (tx) => tx.execute(sql`update public.contacts set tags = array['follow-up'] where id = ${ravi.contactId}::uuid`));
+    expect(await runDueWorkflows(run, { fetch: worker })).toMatchObject({ completed: 2 });
+    expect(sends.filter((s) => s.text === "Still with you").map((s) => [s.to, s.channel]).sort()).toEqual([
+      ["+919800000031", samQr],
+      ["+919800000032", samQr],
+    ]);
+  });
+
   it("caps an account at 5 numbers", async () => {
     const extra: string[] = [];
     for (const who of [priya, owner]) extra.push((await as(who, (tx) => createWhatsAppQrChannel(tx, scope(who), { ownerUserId: who })))!);

@@ -9,6 +9,7 @@ import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
+import { VSL_VIDEO_SOURCES, VslVideoHint } from "@/components/video/vsl-video-hint";
 
 type Obj = Record<string, unknown>;
 
@@ -475,8 +476,8 @@ function SectionFields({
             <Input aria-label="Video link" value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="{{funnel.video_url}} or https://youtu.be/…" />
             <MediaPicker kind="video" onPick={(url) => set("videoUrl", url)} />
           </div>
-          <p className="mt-1 text-xs text-muted">YouTube (unlisted), Vimeo, Google Drive, an .mp4 link or a video from the Library. {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
-          <VideoLinkCheck url={section.videoUrl} />
+          <p className="mt-1 text-xs text-muted">{VSL_VIDEO_SOURCES} {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
+          <VslVideoHint url={section.videoUrl} />
         </div>
         {bookDelay ? (
           <FunnelBookDelay delay={bookDelay} />

@@ -36,7 +36,7 @@ A webinar page has five tabs: **Setup**, **Moments**, **Questions**, **Analytics
 - **Title** and **Description (registration page)**.
 - **Type**: **Evergreen (a recording that plays as if live)** or **Live (you stream at a set time)**.
 - **Registration**: **Closed (draft)** or **Open**.
-- **Video link**: for evergreen, a YouTube (unlisted is fine), Vimeo, Bunny, Google Drive (shared as "Anyone with the link") or .mp4 link; for live, your YouTube Live link. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead. Google Drive and .mp4 videos also play in your own player and stay at the session's time with no skipping. If Google won't stream a Drive file (not shared publicly, or too many recent views), attendees see "The video can't play right now" and **Try again** rather than Drive's own player, which would start from 0:00 with a seek bar. For busy webinars use unlisted YouTube or Bunny.
+- **Video link**: for evergreen, a video from your Library (click **Add from Library** next to the field; MP4 or MOV, up to 50 MB), or a YouTube (unlisted is fine) or Vimeo link; for live, your YouTube Live link. Longer videos: upload them to YouTube (unlisted) or Vimeo. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead. Library videos also play in your own player and stay at the session's time with no skipping. Google Drive links can't be added any more: Google limits how often a Drive file can be played, so attendees of a busy webinar get stuck. A Drive video saved earlier still plays, with a warning under the field to replace it.
 - **Length (minutes)**: 5 to 600.
 - **Time zone**.
 - **Live session** (live only): the date and time.
@@ -158,5 +158,6 @@ Questions and chat messages attendees send from the room show here, with the ses
 - **"This is an evergreen webinar; it runs by itself."** The host console is for live webinars only.
 - **Visitors see "Registration is closed for now."** Set **Registration** to **Open** and save.
 - **"That Google account has no YouTube channel."** Create a channel at youtube.com, then connect again.
-- **Attendees see "The video can't play right now"** (Google Drive video): in Google Drive, click **Share** and set **General access** to **Anyone with the link** (Viewer); the note under the video link says whether it's shared. If many people watched it recently, Google pauses downloads for up to a day: use unlisted YouTube or Bunny for busy webinars.
+- **Attendees see "The video can't play right now"** (a Google Drive video saved earlier): Google pauses a Drive file after many recent views. Replace the video link with a Library video, or a YouTube (unlisted) or Vimeo link.
+- **"Google Drive videos aren't supported for VSLs and webinars"** when saving: upload the video to the Library (MP4 or MOV, up to 50 MB) and pick it with **Add from Library**, or use a YouTube (unlisted) or Vimeo link.
 - **Watch time is empty with Zoom or Meet**: watch time is only counted on the built-in webinar page. Attendance through the tracked join link is still recorded.

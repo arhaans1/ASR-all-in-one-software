@@ -10,8 +10,8 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { cn } from "@/components/ui/cn";
 import { ConfirmButton } from "@/components/confirm-button";
 import type { WebinarForm } from "../actions";
-import { VideoLinkCheck } from "@/components/video/video-link-check";
 import { LibraryPicker } from "@/components/library-picker";
+import { VSL_VIDEO_SOURCES, VslVideoHint } from "@/components/video/vsl-video-hint";
 
 export type EditorWebinar = {
   title: string;
@@ -74,7 +74,7 @@ export function WebinarEditor({ initial, joinLink, tab, onSave }: { initial: Edi
     <div className="space-y-6 pb-20">
       {tab === "setup" ? (
         <>
-          <Setup w={w} joinLink={joinLink} set={set} setSchedule={setSchedule} setRoom={setRoom} password={password} setPassword={(p) => { setPassword(p); setDirty(true); }} />
+          <Setup w={w} savedVideoUrl={initial.videoUrl} joinLink={joinLink} set={set} setSchedule={setSchedule} setRoom={setRoom} password={password} setPassword={(p) => { setPassword(p); setDirty(true); }} />
           <Reminders value={w.reminders} onChange={(reminders) => set({ reminders })} />
         </>
       ) : (
@@ -96,6 +96,7 @@ export function WebinarEditor({ initial, joinLink, tab, onSave }: { initial: Edi
 
 function Setup({
   w,
+  savedVideoUrl,
   joinLink,
   set,
   setSchedule,
@@ -104,6 +105,7 @@ function Setup({
   setPassword,
 }: {
   w: EditorWebinar;
+  savedVideoUrl: string;
   joinLink: string;
   set: (p: Partial<EditorWebinar>) => void;
   setSchedule: (p: Partial<EditorWebinar["schedule"]>) => void;
@@ -149,7 +151,7 @@ function Setup({
             </Select>
           </div>
           <div className="sm:col-span-2">
-            <Label htmlFor="v" hint={w.kind === "live" ? "Your YouTube Live link (unlisted is fine)" : "YouTube (unlisted is fine), Vimeo, Bunny, Google Drive, an .mp4 or a video from the Library"}>
+            <Label htmlFor="v" hint={w.kind === "live" ? "Your YouTube Live link (unlisted is fine)" : VSL_VIDEO_SOURCES}>
               Video link
             </Label>
             <div className="flex items-center gap-2">
@@ -157,7 +159,7 @@ function Setup({
               {w.kind === "live" ? null : <LibraryPicker kind="video" onPick={(f) => set({ videoUrl: f.url })} />}
             </div>
             {/youtu/.test(w.videoUrl) ? <p className="mt-1 text-xs text-muted">✓ Plays in your own player: no YouTube logo, links or suggested videos, and no skipping ahead.</p> : null}
-            <VideoLinkCheck url={w.videoUrl} />
+            <VslVideoHint url={w.videoUrl} saved={savedVideoUrl} />
           </div>
           <div>
             <Label htmlFor="len">Length (minutes)</Label>

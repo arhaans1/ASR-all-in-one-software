@@ -9,8 +9,8 @@ import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
 import { createFunnelAction } from "./actions";
 import { EventTimeField } from "./funnel-fields";
-import { VideoLinkCheck } from "@/components/video/video-link-check";
 import { LibraryPicker } from "@/components/library-picker";
+import { VSL_VIDEO_SOURCES, VslVideoHint } from "@/components/video/vsl-video-hint";
 
 /** "Create funnel": pick a type, name it, and set the basics. Everything is created as a draft. */
 export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultStart }: { subAccountId: string; available: FunnelKind[]; scaffolds?: FunnelKind[]; defaultStart: string }) {
@@ -122,12 +122,13 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
                 </div>
               </div>
               <div>
-                <Label htmlFor="pvsl-video">Video link (YouTube unlisted, Vimeo, Google Drive, .mp4 or the Library)</Label>
+                <Label htmlFor="pvsl-video">Video link</Label>
                 <div className="flex items-center gap-2">
                   <Input id="pvsl-video" type="url" className="min-w-0 flex-1" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} maxLength={1000} placeholder="https://youtu.be/…" />
                   <LibraryPicker kind="video" subAccountId={subAccountId} onPick={(f) => setVideoUrl(f.url)} />
                 </div>
-                <VideoLinkCheck url={videoUrl} />
+                <p className="mt-1 text-xs text-muted">{VSL_VIDEO_SOURCES}</p>
+                <VslVideoHint url={videoUrl} />
               </div>
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink">
                 Buyers pay into your own payment gateway: connect one (Razorpay, PayU, Cashfree, Instamojo or Stripe) in Payments → Connect before going live. The funnel uses the one connected; you can change it in the funnel&apos;s settings.
