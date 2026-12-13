@@ -1,9 +1,10 @@
 "use client";
 
-import { buttonEventOf, mapLinks, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
+import { buttonEventOf, mapLinks, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
 import { pageFonts } from "@asr/core/fonts";
 import { cleanPageTokens, isDarkHex, pageTokenVars } from "@asr/core/page-tokens";
 import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
+import { pagePopups, popupIdFromHref } from "@asr/core/page-popup-links";
 import { SOCIAL_NETWORKS } from "@asr/core/social-networks";
 import {
   Award, Calendar, Check, ChevronLeft, ChevronRight, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
@@ -71,15 +72,17 @@ function Button({ label, href, path, labelKey, variant = "primary" }: { label: s
     variant === "primary" ? "bg-[var(--p)] [background-image:var(--btn-bg,none)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
   );
   const text = <T value={label} path={[...path, labelKey]} optional={variant === "ghost"} placeholder="Button text" />;
-  // "#popup" opens the page's popup form; without one it goes to the last section instead.
-  if (!editing && href?.trim() === POPUP_HREF) {
-    return popup.enabled ? (
+  // "#popup" opens the page's main pop-up and "#popup:<id>" another one (docs/FUNNELS.md "Pop-ups"); without it the
+  // button goes to the last section instead.
+  const popupId = popupIdFromHref(href);
+  if (!editing && popupId) {
+    return popup.has(popupId) ? (
       <button
         type="button"
         className={cls}
         onClick={() => {
           onTrack?.();
-          popup.open();
+          popup.open(popupId);
         }}
       >
         {text}
@@ -143,14 +146,15 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
   const popup = usePopup();
   const text = <T value={label} path={path} placeholder="Link text" />;
   if (editing) return <span>{text}</span>;
-  if (href.trim() === POPUP_HREF && popup.enabled) {
+  const popupId = popupIdFromHref(href);
+  if (popupId && popup.has(popupId)) {
     return (
-      <button type="button" className="text-left hover:text-[var(--p-text)]" onClick={() => popup.open()}>
+      <button type="button" className="text-left hover:text-[var(--p-text)]" onClick={() => popup.open(popupId)}>
         {text}
       </button>
     );
   }
-  const safe = safeHref(href.trim() === POPUP_HREF ? "#contact" : href);
+  const safe = safeHref(popupId ? "#contact" : href);
   if (!safe) return <span>{text}</span>;
   return (
     <a href={safe} className="hover:text-[var(--p-text)]" {...(safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
@@ -1158,7 +1162,7 @@ export function PageRenderer({
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
     <VslContext.Provider value={vsl}>
     <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
-    <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
+    <PopupProvider popups={pagePopups(content)} forms={forms} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}
       // Visitors always see the page's own colours, never the app's dark mode (globals.css).

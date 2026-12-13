@@ -889,3 +889,19 @@ at `/account/notifications`.
 | `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
+
+## Forms, pop-ups, calendars and order forms on pages
+
+Made and placed on a section page in one go, without leaving the page (docs/FUNNELS.md "Pop-ups" and "Create in
+place"; `packages/core/src/page-embeds.ts`, `page-popups.ts`). The same functions as the page builder's "Create new
+form / calendar / order form" drawers and "Build with AI". They change the page's draft; `publish_page` makes it live.
+
+| Tool | What it does |
+|---|---|
+| `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
+| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`). Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent. |
+| `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. Read-only. |
+| `set_page_popups` | Replaces all of a page's pop-ups (up to 10; keep ids to keep them). A pop-up without a form shows a message (heading, text, image and a button). |
+| `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
+| `embed_calendar` | Puts a calendar on a page (a booking section). On a funnel page a booking goes on to the next step. |
+| `embed_order_form` | Puts an order form (checkout section) on a page, for an existing product or a new one-time product (`product`: name, price), with an optional order bump and upsell. Charges nothing itself. |

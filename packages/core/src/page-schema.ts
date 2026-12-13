@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isFontName } from "./fonts";
 import { cleanPopupImage } from "./popup-header";
+import { pagePopupsSchema, type PagePopupEntry } from "./page-popups";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 
@@ -550,6 +551,8 @@ export type PageContent = {
   seo: z.infer<typeof storedSeoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
+  /** More pop-ups (docs/FUNNELS.md "Pop-ups"; page-popups.ts): "#popup:<id>" links open them. */
+  popups?: PagePopupEntry[];
   /** A whole HTML document (a website page, e.g. built by an AI): served as-is in a sandbox, sections unused. */
   html?: string;
   /** Code for this page only (head and end of body), after the site's and the funnel's. Needs funnels.custom_code to change. */
@@ -579,6 +582,7 @@ export const pageContentSchema = z.object({
   seo: storedSeoSchema,
   sections: z.array(storedSectionSchema).max(MAX_PAGE_SECTIONS),
   popup: popupSchema.nullable().optional(),
+  popups: pagePopupsSchema.optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),
   bodyCode: trackingCodeSchema.optional(),
@@ -626,6 +630,7 @@ export function readPageContent(value: unknown): { content: PageContent; issues:
   const content: Record<string, unknown> = { theme: theme ?? { ...FALLBACK_THEME }, seo: seo ?? { title: "", description: "" }, sections };
   for (const [key, schema, label] of [
     ["popup", popupSchema.nullable(), "pop-up"],
+    ["popups", pagePopupsSchema, "pop-ups"],
     ["html", pageHtmlSchema, "HTML"],
     ["headCode", trackingCodeSchema, "head code"],
     ["bodyCode", trackingCodeSchema, "body code"],

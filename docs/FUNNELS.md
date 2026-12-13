@@ -725,6 +725,42 @@ Buttons still open it any time. The choice is stored on the page's `popup` (`aut
 (`asr_popup_<form id>` in session and local storage). The AI connector sets it with `set_page_popup` (`auto_open`,
 `auto_delay_seconds`, `auto_scroll_percent`, `auto_repeat`).
 
+## Pop-ups
+
+A page can have up to 10 pop-ups (`popups` on the page's content; `packages/core/src/page-popups.ts`). Each shows a
+form, or a short message with a heading, text, image and a button (an exit offer, a notice). The first one is the
+page's **main pop-up**, opened by `#popup` links (on older pages it's the single `popup` field, kept as it was); the
+others are opened by `#popup:<id>` links, where the id is `pp-` and letters (never a form id, so the forms script's
+`#popup:<form id>` keeps working on its own). Each pop-up has:
+
+- a **name** for the team, and the header above its form (as in "Pop-up header" in docs/FORMS.md);
+- **when it opens by itself** (as in "Pop-up triggers" below): only from buttons and links, after some seconds, after
+  scrolling, or on exit intent; and **how often**;
+- its **size** (small, medium, large) and **position** on computers: centred, or in a bottom corner without a dark
+  backdrop. Phones always get a sheet from the bottom.
+
+Two pop-ups never open by themselves at once, and one never opens by itself again on a browser that sent its form
+(remembered per pop-up: `asr_popup_<id>`, and for the main one `asr_popup_<form id>` as before). The forms of all
+pop-ups load with the page (`loadPageForms`).
+
+## Create in place
+
+Forms, calendars and order forms can be made from the page builder without leaving it (the drawers in
+`apps/web/src/components/page-embeds/`), from "Build with AI" and from the MCP tools (docs/MCP-TOOLS.md "Forms,
+pop-ups, calendars and order forms on pages"). They're the normal records: a form shows up under Forms, a calendar
+under Calendars, a product under Payments.
+
+- **After a form is sent** people go to the funnel's **next step** by default (on a page that is a funnel step): the
+  form is added to the funnel (`assets.forms`, listed with its forms) so it keeps following the steps when they're
+  reordered, like the template's forms. It can show a message or go to a link instead. On a page outside a funnel it
+  shows its message.
+- **Calendars** made here get the usual Monday to Friday hours in the account's time zone, slots as long as the call,
+  and on a funnel page a booking goes on to the next step (docs/CALENDARS.md "Booking calendar in a funnel").
+- **Order forms** use an existing product or create a one-time product with its price; the order bump and upsell are
+  other products of the account.
+- `embedForm` puts a form on a page **inline** (a form section), as a **pop-up**, or as a pop-up the page's buttons
+  open (**cta**); doing it again updates what's there instead of adding a second one.
+
 ## Page fonts
 
 Section pages use the **Modern** (sans) or **Classic** (serif) font by default. **Google fonts** in the page editor's

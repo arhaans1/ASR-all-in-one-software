@@ -17,6 +17,8 @@
     "./custom-field-sections": "./src/custom-field-sections.ts",
     "./merge-fields": "./src/merge-fields.ts",
     "./page-schema": "./src/page-schema.ts",
+    "./page-popups": "./src/page-popups.ts",
+    "./page-popup-links": "./src/page-popup-links.ts",
     "./doc-format": "./src/doc-format.ts",
     "./sheet-format": "./src/sheet-format.ts",
     "./sheet-merge": "./src/sheet-merge.ts",
