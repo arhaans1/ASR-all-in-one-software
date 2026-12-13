@@ -31,13 +31,15 @@ chat on the left, a live preview of every step or page on the right, version his
   for the model only (`buildContextNote`: the account, the target, the build's pages, the brand kit), runs the agent with
   the system prompt (`prompts.ts`: custom HTML by default, how to wire forms, pop-ups, calendars, checkout and funnels),
   then saves a version of every page the turn changed, sets the build's target the first time (its funnel, else its
-  page, else "website") and records usage. Events: `text` (streamed), `assistant`, `tool_start`, `tool_end` (with
+  website, else its page, else "website" for loose pages; loose pages give way to a funnel or website made later) and
+  records usage. Events: `text` (streamed), `assistant`, `tool_start`, `tool_end` (with
   `meta.pageId`, `funnelId`, `formId`…, so the preview follows), `status`, `version`, `done` (`stop`: `done`,
   `tool_limit`, `time`, `refusal`, `max_tokens`) or `error`. After `time` or `tool_limit` the browser sends
   `{ continue: true }` (no new message from the person). `GET /api/ai-build/<account>/<build>` returns the session,
   the thread (tool results summarised), the versions and the pages.
 - **Tools** (`apps/web/src/lib/ai-builder/tools.ts`, `buildTools`): the app's own MCP tools for pages, funnels and steps,
-  forms, custom fields, calendars, products, tracking and media (the list in `ALLOWED`: nothing that deletes, sends
+  websites (`create_website`, `add_page_to_website`, `update_website`…: a website build makes a real website, its pages
+  in it, home page first, shown in Websites), forms, custom fields, calendars, products, tracking and media (the list in `BUILDER_TOOLS`: nothing that deletes, sends
   messages or changes account settings), registered through the same functions as the MCP server, so a build in the app
   and one from Claude Code or ChatGPT make the same records the same way. They run as the signed-in person with their
   verified claims (row-level security, "log in as" included) and only in the build's own client account
@@ -54,7 +56,7 @@ chat on the left, a live preview of every step or page on the right, version his
   blocks build gets the page tree tools (`list_element_types`, `get_page_tree`, `insert_node`, `update_node`,
   `move_node`, `duplicate_node`, `remove_node`; docs/MCP-TOOLS.md "Page builder") and the prompt's tree mode, so its pages
   open in the drag-and-drop editor. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
-- **Publishing**: `publish_funnel` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
+- **Publishing**: `publish_funnel`, `publish_website` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
   new message from the person and the assistant's previous message asked about going live. The prompt tells the model to
   say exactly what will go live and ask first.
 - **Restoring** (`restoreBuildCheckpoint`): every page the build touched gets its draft from that version (version 0: as
@@ -79,7 +81,7 @@ chat on the left, a live preview of every step or page on the right, version his
   server refused before saving it (no AI key, the plan's limit) goes back into the composer.
 - **Select**: click an element in the preview; the chip sends the element (its label, CSS path and HTML) with the next
   message, and the model changes only that element. Custom HTML pages only (blocks pages follow with the page tree).
-- **Preview** (right): the draft of each funnel step in order (else each page of the build), through a signed preview
+- **Preview** (right): the draft of each funnel step in order (else each page of its website, home first, and the build's other pages), through a signed preview
   address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
   and reloads the page a tool just changed, keeping the scroll position. The new version loads hidden over the one on
   screen and replaces it once loaded (`PreviewFrame`), so a change appears in place instead of a blank reload; pop-ups and forms work as on the live page
@@ -118,5 +120,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   the visitor by name).
 - `apps/e2e/tests/234-build-with-ai-booking-funnel.spec.ts`: a call funnel whose booking step is a custom HTML page with
   its own booking form (`callFunnelScript`); live, booking a time goes on to the funnel's next step.
+- `apps/e2e/tests/235-build-with-ai-website.spec.ts`: a website from the chat (`websiteScript`): the website with its pages
+  (home first), the build about it (top bar link, preview), Websites, and `publish_website` after the person confirms.
 - `apps/e2e/tests/229-html-page-editor.spec.ts`: the custom HTML page editor (code view, click-to-edit, Find in code,
   history).
