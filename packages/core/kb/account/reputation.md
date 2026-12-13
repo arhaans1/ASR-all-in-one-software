@@ -149,6 +149,7 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
 - `update_review_settings`: change the review link, message or email subject.
 - `send_review_request`: ask one contact now by email, WhatsApp (QR) or WhatsApp API.
 - `set_review_shown`: show or hide an allowed review in the widget.
+- `send_review_requests`: ask up to 200 contacts at once; contacts who can't be asked are skipped.
 
 The same permissions apply as in the app.
 

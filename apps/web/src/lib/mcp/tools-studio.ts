@@ -4,6 +4,17 @@ import {
   camInputsPatch,
   cancelJob,
   canManage,
+  contentToText,
+  createReviewLink,
+  createStudioItem,
+  listStudioItems,
+  listStudioVersions,
+  restoreStudioVersion,
+  reviewComment,
+  reviewEditCopy,
+  revokeReviewLink,
+  textToContent,
+  updateStudioItem,
   createNurtureAutomations,
   NURTURE_FLOWS,
   enqueueJob,
@@ -262,5 +273,140 @@ export function studioTools(tool: ToolFn, ctx: McpCtx) {
         next: "They're off. Check each automation, fill in the link custom values, then turn them on.",
       };
     },
+  );
+
+  // ── Project Studio documents (drafts, reviews, guest links, versions) ──
+  const docUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/project-studio/${id}`;
+  /** The document must be in this client account. */
+  const ownDoc = async (subAccountId: string | undefined, itemId: string) => {
+    const a = await studio(subAccountId);
+    const doc = await ctx.as((tx) => getStudioItem(tx, a.scope.subAccountId, itemId));
+    if (!doc) throw new UserFacingError("No Project Studio document with that id in this client account.");
+    return { a, sub: a.scope.subAccountId, doc };
+  };
+  const inReview = (doc: NonNullable<Awaited<ReturnType<typeof getStudioItem>>>) => {
+    if (doc.current?.status !== "in_review") throw new UserFacingError("This document isn't in review. Send it for review first (send_document_for_review).");
+    return doc.current;
+  };
+  const textArg = z.string().max(200_000).describe("Plain text; a blank line starts a new paragraph, and a line that's only an image link (png, jpg, webp, gif) becomes an image");
+
+  tool(
+    "list_studio_documents",
+    "Project Studio's documents in this client account (drafts, copy the generators wrote, imported documents), newest first, with their status.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await studio(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return (await ctx.as((tx) => listStudioItems(tx, sub))).map((i) => ({ id: i.id, title: i.title, status: i.status, type: i.itemType, approved: !!i.approvedReviewId, updatedAt: iso(i.updatedAt), url: docUrl(sub, i.id) }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_studio_document",
+    "A Project Studio document: its title and text, the current review (status, message, the frozen copy under review) with its comments, its guest review links (never the link itself; make a new one with create_studio_review_link) and its saved versions.",
+    { ...subArg, item_id: z.uuid() },
+    async ({ sub_account_id, item_id }) => {
+      const { sub, doc } = await ownDoc(sub_account_id, item_id);
+      const versions = await ctx.as((tx) => listStudioVersions(tx, item_id));
+      const c = doc.current;
+      return {
+        id: doc.item.id,
+        title: doc.item.title,
+        status: doc.item.status,
+        text: contentToText(doc.item.content),
+        review: c ? { id: c.id, status: c.status, message: c.message, text: contentToText(c.content), sentAt: iso(c.createdAt) } : null,
+        comments: doc.comments.map((x) => ({ id: x.id, kind: x.kind, body: x.body, author: x.author, at: iso(x.at), quote: x.anchor && "quote" in x.anchor ? x.anchor.quote : null })),
+        reviewLinks: doc.links.map((l) => ({ id: l.id, expiresAt: iso(l.expiresAt), revoked: !!l.revokedAt, lastUsedAt: iso(l.lastUsedAt), hasPassword: l.hasPassword, olderVersion: l.older })),
+        versions: versions.map((v) => ({ version: v.version, title: v.title, savedAt: iso(v.created_at), author: v.author })),
+        url: docUrl(sub, item_id),
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_studio_document",
+    "Create a Project Studio draft document with a title and, optionally, its text.",
+    { ...subArg, title: z.string().trim().min(1).max(200), text: textArg.optional() },
+    async ({ sub_account_id, title, text }) => {
+      const a = await studio(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const id = await ctx.as(async (tx) => {
+        const id = await createStudioItem(tx, a.scope, title);
+        if (text?.trim()) await updateStudioItem(tx, id, { title, content: textToContent(text) });
+        return id;
+      });
+      return { id, url: docUrl(sub, id) };
+    },
+  );
+
+  tool(
+    "update_studio_document",
+    "Change a Project Studio document's title and/or replace its text (the earlier version is kept: get_studio_document versions). Only what you pass changes.",
+    { ...subArg, item_id: z.uuid(), title: z.string().trim().min(1).max(200).optional(), text: textArg.optional() },
+    async ({ sub_account_id, item_id, title, text }) => {
+      if (title === undefined && text === undefined) throw new UserFacingError("Pass a new title or text.");
+      const { sub, doc } = await ownDoc(sub_account_id, item_id);
+      await ctx.as((tx) => updateStudioItem(tx, item_id, { title: title ?? doc.item.title, content: text === undefined ? doc.item.content : textToContent(text) }));
+      return { ok: true, url: docUrl(sub, item_id) };
+    },
+  );
+
+  tool(
+    "restore_studio_version",
+    "Bring back an earlier version of a Project Studio document (version from get_studio_document). The current text is kept as a version too.",
+    { ...subArg, item_id: z.uuid(), version: z.number().int().min(1) },
+    async ({ sub_account_id, item_id, version }) => {
+      const { sub } = await ownDoc(sub_account_id, item_id);
+      await ctx.as((tx) => restoreStudioVersion(tx, item_id, version));
+      return { ok: true, url: docUrl(sub, item_id) };
+    },
+  );
+
+  tool(
+    "comment_on_studio_review",
+    "Add a general comment to a Project Studio document that is in review (comments on a highlighted passage or an image area are added in the app).",
+    { ...subArg, item_id: z.uuid(), comment: z.string().trim().min(1).max(5000) },
+    async ({ sub_account_id, item_id, comment }) => {
+      const { sub, doc } = await ownDoc(sub_account_id, item_id);
+      const id = await ctx.as((tx) => reviewComment(tx, inReview(doc).id, comment, null));
+      return { id, url: docUrl(sub, item_id) };
+    },
+  );
+
+  tool(
+    "edit_studio_review_copy",
+    "Edit the copy of a Project Studio document while it's in review (replaces the text under review; reviewers see the change).",
+    { ...subArg, item_id: z.uuid(), text: textArg },
+    async ({ sub_account_id, item_id, text }) => {
+      const { sub, doc } = await ownDoc(sub_account_id, item_id);
+      await ctx.as((tx) => reviewEditCopy(tx, inReview(doc).id, textToContent(text)));
+      return { ok: true, url: docUrl(sub, item_id) };
+    },
+  );
+
+  tool(
+    "create_studio_review_link",
+    "Make a guest review link for a Project Studio document in review: anyone with the link can read it, comment and approve or ask for changes without signing in, for 14 days. Links with a password are made in the app. Share it only with the people the user names.",
+    { ...subArg, item_id: z.uuid() },
+    async ({ sub_account_id, item_id }) => {
+      const { sub, doc } = await ownDoc(sub_account_id, item_id);
+      const token = await ctx.as((tx) => createReviewLink(tx, inReview(doc).id, {}));
+      return { guestUrl: `${ctx.origin}/review/${token}`, expiresInDays: 14, url: docUrl(sub, item_id) };
+    },
+  );
+
+  tool(
+    "revoke_studio_review_link",
+    "Turn off a guest review link of a Project Studio document (link_id from get_studio_document reviewLinks). Anyone using it loses access at once.",
+    { ...subArg, item_id: z.uuid(), link_id: z.uuid() },
+    async ({ sub_account_id, item_id, link_id }) => {
+      const { sub, doc } = await ownDoc(sub_account_id, item_id);
+      if (!doc.links.some((l) => l.id === link_id)) throw new UserFacingError("No review link with that id on this document.");
+      await ctx.as((tx) => revokeReviewLink(tx, link_id));
+      return { revoked: true, url: docUrl(sub, item_id) };
+    },
+    { destructive: true },
   );
 }

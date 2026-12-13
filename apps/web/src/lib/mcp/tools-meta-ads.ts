@@ -3,6 +3,15 @@ import {
   adsManagerUrl,
   AdsError,
   agencyMetaAdsSummary,
+  agencyMetaClient,
+  canManage,
+  deleteMetaLaunchDraft,
+  linkVisibleMetaAdAccount,
+  listCustomConversions,
+  pickableMetaAdAccounts,
+  removeMetaAdAccount,
+  saveMetaIdentity,
+  updateMetaAdAccountSettings,
   getAgencyAccess,
   getMetaLaunch,
   getMetaLink,
@@ -29,6 +38,7 @@ import {
   UserFacingError,
   visibleModules,
   type LaunchView,
+  type MetaAccountSource,
 } from "@asr/core";
 import { metaLaunchInput } from "@asr/core/meta-ads-launch-spec";
 import { z } from "zod";
@@ -57,6 +67,21 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
     if (a.level !== "platform_admin" && !a.permissions.includes("meta_ads.launch")) throw new UserFacingError("You don't have permission to create Meta campaigns in this client account.");
     return a;
   };
+  /** Meta Ads → Settings: admins only, as in the app. */
+  const settingsAdmin = async (subAccountId?: string) => {
+    const a = await viewer(subAccountId);
+    if (!canManage(a.level)) throw new UserFacingError("Only admins can change the Meta Ads settings.");
+    return a;
+  };
+  /** The connections this person may link ad accounts with: the account's own, and (for agency members) the agency's. */
+  const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
+  const linkClients = (subAccountId: string, a: { level: string; scope: { agencyId: string } }) =>
+    ctx.as(async (tx) => {
+      const link = await getMetaLink(tx, subAccountId);
+      const [client, agency] = await Promise.all([link?.tokenHint ? metaAccountClient(tx, subAccountId, "client") : null, AGENCY_LEVELS.includes(a.level) ? agencyMetaClient(tx, a.scope.agencyId) : null]);
+      if (!client && !agency) throw new UserFacingError(link?.tokenHint ? "Couldn't use the saved Meta token." : "Connect this account's own Meta in the app (Meta Ads → Settings), or ask the agency to link the ad account.");
+      return { client, agency };
+    });
   /** One linked ad account (the first when none is asked for) and a Meta client with the connection it was linked with. */
   const connection = (subAccountId: string, adAccountId?: string) =>
     ctx.as(async (tx) => {
@@ -300,6 +325,126 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
       const a = await launcher(sub_account_id);
       const l = await setMetaLaunchActive(ctx.as, a.scope.subAccountId, launch_id, active);
       return withUrl(a.scope.subAccountId, l);
+    },
+    { destructive: true },
+  );
+
+  // ── Meta Ads → Settings (admins) and deleting drafts ──
+  tool(
+    "list_linkable_meta_ad_accounts",
+    "Ad accounts that can be linked to this client account (admins): the ones the account's own Meta connection sees (source client) and, for agency members, the agency's (source agency), each with linked true when it already is. Link one with link_meta_ad_account.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await settingsAdmin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const clients = await linkClients(sub, a);
+      const [pickable, linked] = await Promise.all([metaErrors(() => pickableMetaAdAccounts(clients, true)), ctx.as((tx) => listMetaAdAccounts(tx, sub))]);
+      return pickable.map((p) => ({ id: p.id, name: p.name, currency: p.currency, business: p.business, source: p.source, linked: linked.some((l) => l.adAccountId === p.id) }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "link_meta_ad_account",
+    "Link one more Meta ad account to this client account (admins): ad_account_id and source from list_linkable_meta_ad_accounts. The connection must see it. Reports and the launcher can then use it.",
+    { ...subArg, ad_account_id: z.string().min(1).max(40), source: z.enum(["client", "agency"]) },
+    async ({ sub_account_id, ad_account_id, source }) => {
+      const a = await settingsAdmin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (source === "agency" && !AGENCY_LEVELS.includes(a.level)) throw new UserFacingError("Only your agency can link ad accounts with its Meta connection.");
+      await metaErrors(() =>
+        ctx.as(async (tx) => {
+          const client = source === "client" ? ((await getMetaLink(tx, sub))?.tokenHint ? await metaAccountClient(tx, sub, "client") : null) : await agencyMetaClient(tx, a.scope.agencyId);
+          return linkVisibleMetaAdAccount(tx, a.scope, { adAccountId: ad_account_id, source: source as MetaAccountSource }, client);
+        }),
+      );
+      const link = await ctx.as((tx) => getMetaLink(tx, sub));
+      return { linked: (await ctx.as((tx) => listMetaAdAccounts(tx, sub))).map((x) => linkedView(x, link)) };
+    },
+  );
+
+  tool(
+    "unlink_meta_ad_account",
+    "Unlink a Meta ad account from this client account (admins; ad_account_id from list_meta_ad_accounts). Nothing changes in Meta, and campaigns made with the launcher stay listed. Ask the user first.",
+    { ...subArg, ad_account_id: z.string().min(1).max(40) },
+    async ({ sub_account_id, ad_account_id }) => {
+      const a = await settingsAdmin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        const account = requireMetaAdAccount(await listMetaAdAccounts(tx, sub), ad_account_id);
+        await removeMetaAdAccount(tx, sub, account.id);
+      });
+      return { unlinked: ad_account_id };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "list_meta_custom_conversions",
+    "Custom conversions of a linked ad account (admins; ad_account_id, else the first), to count as results: pass them as cc:<id> in update_meta_ad_account_settings result_events.",
+    { ...subArg, ...adAccountArg },
+    async ({ sub_account_id, ad_account_id }) => {
+      const a = await settingsAdmin(sub_account_id);
+      const { account, client } = await connection(a.scope.subAccountId, ad_account_id);
+      const list = await metaErrors(() => listCustomConversions(client, account.adAccountId));
+      return list.map((c) => ({ id: c.id, name: c.name, event: c.event, resultEvent: `cc:${c.id}` }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "update_meta_ad_account_settings",
+    "What counts as a result for one linked ad account in reports (admins): result_type auto, purchase (sales) or schedule (appointments); for sales and appointments, result_events lists standard (the standard event) and/or cc:<id> custom conversions (list_meta_custom_conversions); campaign_filter only counts campaigns whose name contains it (\"\" for all). Only what you pass changes.",
+    {
+      ...subArg,
+      ...adAccountArg,
+      result_type: z.enum(["auto", "purchase", "schedule"]).optional(),
+      result_events: z.array(z.string().regex(/^(standard|cc:\d{1,30})$/)).max(30).optional(),
+      campaign_filter: z.string().max(200).optional(),
+    },
+    async ({ sub_account_id, ad_account_id, result_type, result_events, campaign_filter }) => {
+      const a = await settingsAdmin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if ([result_type, result_events, campaign_filter].every((v) => v === undefined)) throw new UserFacingError("Pass at least one setting to change.");
+      return ctx.as(async (tx) => {
+        const account = requireMetaAdAccount(await listMetaAdAccounts(tx, sub), ad_account_id);
+        const next = {
+          resultType: result_type ?? ((["auto", "purchase", "schedule"] as const).find((t) => t === account.resultType) ?? "auto"),
+          resultEvents: result_events ?? account.resultEvents,
+          campaignFilter: campaign_filter ?? account.campaignFilter ?? "",
+        };
+        await updateMetaAdAccountSettings(tx, sub, account.id, next);
+        return { adAccountId: account.adAccountId, ...next };
+      });
+    },
+  );
+
+  tool(
+    "set_meta_ad_identity",
+    "The Facebook Page (and optionally Instagram account) a linked ad account's ads run as by default (admins): page_id and instagram_user_id from list_meta_pages with the same ad_account_id; leave instagram_user_id out to run on Facebook only.",
+    { ...subArg, ...adAccountArg, page_id: z.string().regex(/^\d{1,30}$/), instagram_user_id: z.string().regex(/^\d{1,30}$/).nullable().optional() },
+    async ({ sub_account_id, ad_account_id, page_id, instagram_user_id }) => {
+      const a = await settingsAdmin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const { account, client } = await connection(sub, ad_account_id);
+      const d = await metaErrors(() => launchBuilderData(client, account.adAccountId));
+      const page = d.pages.find((p) => p.id === page_id);
+      if (!page) throw new UserFacingError(`That Page isn't one this ad account can advertise as. Pages: ${d.pages.map((p) => `${p.name} (${p.id})`).join(", ") || "none"}.`);
+      const ig = instagram_user_id ? (d.instagram.find((i) => i.id === instagram_user_id) ?? (page.instagram?.id === instagram_user_id ? page.instagram : null)) : null;
+      if (instagram_user_id && !ig) throw new UserFacingError("That Instagram account isn't one this ad account can advertise as (list_meta_pages).");
+      await ctx.as((tx) => saveMetaIdentity(tx, sub, { pageId: page.id, pageName: page.name, instagramUserId: ig?.id ?? null, instagramUsername: ig?.username ?? null }, account.adAccountId));
+      return { adAccountId: account.adAccountId, page: { id: page.id, name: page.name }, instagram: ig ? { id: ig.id, username: ig.username } : null };
+    },
+  );
+
+  tool(
+    "delete_meta_campaign_draft",
+    "Delete a launcher campaign that is still only a draft (never created in Meta; launch_id from list_meta_campaigns). Campaigns already in Meta are paused instead (set_meta_campaign_active). Ask the user first.",
+    { ...subArg, launch_id: z.uuid() },
+    async ({ sub_account_id, launch_id }) => {
+      const a = await launcher(sub_account_id);
+      await ctx.as((tx) => deleteMetaLaunchDraft(tx, a.scope.subAccountId, launch_id));
+      return { deleted: true };
     },
     { destructive: true },
   );

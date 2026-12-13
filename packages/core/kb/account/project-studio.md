@@ -198,6 +198,12 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
 - `send_document_for_review` and `review_document`: send a generated document for review, or approve or request
   changes.
 - `create_nurture_automations`: draft (off) automations from a nurture document.
+- `list_studio_documents`, `get_studio_document`, `create_studio_document` and `update_studio_document`: read, write
+  and edit documents.
+- `restore_studio_version`: bring back an earlier version.
+- `comment_on_studio_review` and `edit_studio_review_copy`: comment on or edit a document in review.
+- `create_studio_review_link` and `revoke_studio_review_link`: make or turn off a guest review link (links with a
+  password are made in the app).
 
 The same permissions and budget apply, and runs use your agency's AI keys.
 

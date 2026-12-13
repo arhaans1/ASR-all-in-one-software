@@ -1,8 +1,10 @@
 import "server-only";
 import {
+  bulkReviewRequests,
   deliverMessage,
   getReviewSettings,
   listReviewRequests,
+  REVIEW_BULK_LIMIT,
   REVIEW_CHANNELS,
   reviewsEmbedCode,
   reviewStats,
@@ -95,6 +97,22 @@ export function reputationTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       await ctx.as((tx) => setReviewShown(tx, sub, request_id, shown));
       return { request_id, shown, ...widget(sub) };
+    },
+  );
+
+  tool(
+    "send_review_requests",
+    `Ask up to ${REVIEW_BULK_LIMIT} contacts for a review at once (contact ids from search_contacts), like "Ask for a review" on the contacts list: channel email, whatsapp_qr or whatsapp. Contacts asked in the last 7 days, without an email (or unsubscribed) or phone, or outside WhatsApp's 24-hour window are skipped and counted. Needs "Send review requests" and the review link set. Ask the user first.`,
+    { ...subArg, contact_ids: z.array(z.uuid()).min(1).max(REVIEW_BULK_LIMIT), channel: z.enum(REVIEW_CHANNELS) },
+    async ({ sub_account_id, contact_ids, channel }) => {
+      const a = await account(sub_account_id);
+      const r = await ctx.as((tx) => bulkReviewRequests(tx, a.scope, { ids: contact_ids, channel, origin: ctx.origin }));
+      let failed = 0;
+      for (let i = 0; i < r.queued.length; i += 5) {
+        const results = await Promise.all(r.queued.slice(i, i + 5).map((q) => ctx.service((tx) => deliverMessage(tx, q)).catch(() => "failed" as const)));
+        failed += results.filter((x) => x === "failed").length;
+      }
+      return { sent: r.queued.length - failed, failed, skipped: { askedInLastWeek: r.recent, unreachable: r.unreachable, outsideWhatsAppWindow: r.outsideWindow } };
     },
   );
 }

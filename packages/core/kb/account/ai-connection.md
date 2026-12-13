@@ -48,6 +48,10 @@ The **Connected AI apps (MCP)** card on the same page is where you connect Claud
 this account. The recommended way is to sign in from the app (your profile › **Connected AI apps**), which works as you in
 every account you can open. For apps that can't sign in, **Advanced: connection links** on this page makes a private link (**New connection**) for this one client account, pages only.
 
+From an AI app, `get_ai_settings` shows this page (never a key or a link), `set_ai_model` changes a key's model,
+`delete_ai_key` removes a key and `revoke_ai_connection_link` turns off a connection link. Adding keys and links stays
+here.
+
 ## Common problems
 
 - **"Add your AI key first (Settings → AI)"**: the account has no key and your agency's AI isn't included. Add one here.

@@ -2,6 +2,11 @@ import "server-only";
 import {
   applyBoardOp,
   applyIntakeToCamInputs,
+  applyProjectTemplate,
+  intakeLinkRecipients,
+  normalizeFunnelKey,
+  teamApplyIntakeTaxProfile,
+  teamConnectIntakeGateway,
   changeFunnelType,
   launchProject,
   getIntakeOverview,
@@ -35,6 +40,8 @@ import { PROJECT_STATUSES } from "@asr/core/project-templates";
 /** A funnel type key: one of the agency's (list_agency_funnel_types); the old VSL / Webinar / CAM spellings still work. */
 const funnelKey = z.string().min(2).max(64).describe("A funnel type key from list_agency_funnel_types (built-in keys like vsl_call, or the agency's own agency_… keys)");
 import { z } from "zod";
+import { sendSignInLink } from "@/lib/supabase/sign-in-link";
+import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
 const PROJECT_STATUS_VALUES = PROJECT_STATUSES.map((s) => s.value) as [string, ...string[]];
@@ -108,6 +115,75 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       assertTeamSide(a);
       return ctx.as((tx) => applyIntakeToCamInputs(tx, a.scope, funnel_id ?? null));
+    },
+  );
+
+  /** The team's side of a client account's onboarding (the project's Intake tab): Projects, and never the client side. */
+  const teamSide = async (subAccountId?: string) => {
+    const a = await ctx.account(subAccountId);
+    requireModuleAccess(a, "projects");
+    assertTeamSide(a);
+    return a;
+  };
+
+  tool(
+    "apply_intake_gst_details",
+    "Copy the GST details the client gave in the onboarding form (GSTIN, legal name and address) into the account's GST invoice profile, when the client couldn't save them themselves (get_client_intake waitingForTeam.taxProfile). Team only.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await teamSide(sub_account_id);
+      const result = await ctx.as((tx) => teamApplyIntakeTaxProfile(tx, a.scope));
+      if (!result) throw new UserFacingError("The client hasn't given a GSTIN and legal name yet.");
+      return { saved: true };
+    },
+  );
+
+  tool(
+    "connect_intake_razorpay",
+    "Connect the client's Razorpay with the Key ID and Key Secret they shared in the onboarding form (get_client_intake waitingForTeam.gatewayKey). Razorpay checks the keys first; the shared copy of the secret is then removed. The secret is never shown. Needs permission to see shared logins and to connect payment accounts. Ask the user first.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await teamSide(sub_account_id);
+      await ctx.as((tx) => teamConnectIntakeGateway(tx, a.scope));
+      return { connected: "razorpay" };
+    },
+  );
+
+  tool(
+    "send_onboarding_form_link",
+    "Email one of the client account's own people (user_id from list_account_people: an admin, or someone with Client onboarding) a one-time sign-in link that opens their onboarding form. It never creates an account. Ask the user first.",
+    { ...subArg, user_id: z.uuid() },
+    async ({ sub_account_id, user_id }) => {
+      const a = await teamSide(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const people = (await ctx.as((tx) => intakeLinkRecipients(tx, sub))) ?? [];
+      const person = people.find((p) => p.userId === user_id);
+      if (!person) {
+        throw new UserFacingError(
+          people.length ? `That person can't be sent the form link. People who can: ${people.map((p) => `${p.name ?? p.email} (${p.userId})`).join(", ")}.` : "No one in this client account can be sent the form link yet. Invite the client from Team first.",
+        );
+      }
+      const result = await sendSignInLink(person.email, `/s/${sub}/dashboard/onboarding`);
+      if (result === "rate_limited") throw new UserFacingError("Too many links were sent just now. Try again in a minute.");
+      if (result === "no_account") throw new UserFacingError("That person hasn't finished setting up their sign-in yet. Resend their invitation from Team.");
+      if (result === "failed") throw new UserFacingError("The link couldn't be sent. Try again in a minute.");
+      return { sent: true, to: person.email };
+    },
+  );
+
+  tool(
+    "apply_project_template",
+    "Add a funnel type's phases and tasks (template: a key from list_agency_funnel_types) to an existing project, after the Client Onboarding phase. replace true deletes the project's current phases and tasks first: ask the user before that.",
+    { ...subArg, project_id: z.uuid(), template: funnelKey, replace: z.boolean().default(false) },
+    async ({ sub_account_id, project_id, template, replace }) => {
+      const a = await teamSide(sub_account_id);
+      const type = normalizeFunnelKey(template);
+      if (!type) throw new UserFacingError("Pick a template: a funnel type key from list_agency_funnel_types.");
+      await ctx.as(async (tx) => {
+        if (!(await getProject(tx, a.scope.subAccountId, project_id))) throw new UserFacingError("No project with that id in this client account.");
+        await applyProjectTemplate(tx, a.scope, project_id, type, replace === true);
+      });
+      return { ok: true, url: projectUrl(a.scope.subAccountId, project_id) };
     },
   );
 

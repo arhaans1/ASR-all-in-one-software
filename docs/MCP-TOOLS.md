@@ -773,6 +773,9 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 - `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
+- `send_review_requests`: asks up to 200 contacts at once (`contact_ids`, `channel`), like "Ask for a review" on the
+  contacts list. Contacts asked in the last 7 days, without an email or phone, or outside WhatsApp's 24-hour window are
+  skipped; returns how many were `sent`, `failed` and `skipped`.
 
 ## Appointments, deals, team invitations, webinars and course structure
 
@@ -1032,6 +1035,82 @@ at `/account/notifications`.
 | `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
+
+## My profile, alerts and connections
+
+Your own pages under My profile (`/account`), as you (only your own rows). Connecting a calendar, Zoom or an AI app
+needs the browser, and your password and two-step sign-in are changed in the app.
+
+| Tool | What it does |
+|---|---|
+| `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`. Read-only. |
+| `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. |
+| `set_my_theme` | `light`, `dark` or `system`; follows you to every device. |
+| `list_my_connections` | Your calendar (direct Google / Outlook, or Google through Composio) with account and error, Zoom, and the AI apps connected to your sign-in (`id`, name, last used). Read-only. |
+| `disconnect_my_calendar` | `which`: `google_or_outlook` (default) or `google_via_composio`. Refused when that one isn't connected. Ask first. |
+| `disconnect_my_zoom` | Disconnects your Zoom. Ask first. |
+| `disconnect_my_ai_app` | Disconnects an AI app (`app_id` from `list_my_connections`); it loses access at once. Ask first. |
+| `list_my_alerts` | Your unread alerts in a client account (the banners at the top of every page). Read-only. |
+| `dismiss_my_alert` | Marks one alert read (`alert_id`). |
+
+## Account settings: GST and AI
+
+| Tool | What it does |
+|---|---|
+| `get_tax_profile` | Settings → GST: `gstin`, `legalName`, `address`, `hsnSac`, `gstRate`, `invoicePrefix`, `emailBuyers`, `complete` and the next invoice number. Read-only. |
+| `update_tax_profile` | Any of those fields; only what's passed changes (null clears GSTIN, legal name, address or HSN/SAC). A GSTIN needs the legal name and address; the prefix is 1 to 3 letters or numbers. |
+| `get_ai_settings` | Settings → AI (admins): providers with the account's own key (provider, model, when saved), the agency's AI, which one is used now, each provider's models, and the AI app connection links (name, owner, last used). Never a key or a link. Read-only. |
+| `set_ai_model` | Changes the model used with a saved key (`provider`, `model`). Keys are pasted in the app. |
+| `delete_ai_key` | Removes the account's key for a `provider`. Ask first. |
+| `revoke_ai_connection_link` | Turns off an AI app connection link (`link_id`). New links are made in the app. Ask first. |
+
+## Client onboarding form and project templates
+
+The client's own side (Client onboarding turned on for the person) and the agency team's side (Projects, never the
+client side), with the same checks as the app.
+
+| Tool | What it does |
+|---|---|
+| `get_onboarding_form` | Every section that applies with its questions (`key`, label, kind, options or table columns, required) and the current answers, status, completion and uploaded files (with ids). Logins and secret keys are listed without a value. Read-only. |
+| `save_onboarding_answers` | Saves answers in one section (`section_key`, `answers` by question key); only the questions passed change. GST details also go to the GST profile when they can. Steps the answers complete are ticked. Logins are entered in the app. |
+| `submit_onboarding_form` | Marks the form done (answers can still change). Ask first. |
+| `remove_onboarding_file` | Takes a file back out (`file_id`); it's archived in the Library. |
+| `set_onboarding_step` | Ticks or unticks one of the client's own onboarding steps (`task_id` from `get_project`). |
+| `apply_intake_gst_details` | Team: copies the client's GST details from the form into the GST profile. |
+| `connect_intake_razorpay` | Team: connects Razorpay with the keys the client shared (checked with Razorpay first; the shared secret is then removed and never shown). Ask first. |
+| `send_onboarding_form_link` | Team: emails one of the client's own people (`user_id`) a one-time sign-in link to the form. Ask first. |
+| `apply_project_template` | Team: adds a funnel type's phases and tasks to a project (`template`); `replace: true` deletes the current ones first. |
+
+## Meta Ads settings
+
+Meta Ads → Settings (admins with Meta Ads) and deleting drafts (the "Create and activate Meta ad campaigns"
+permission). Connecting Meta itself (Facebook Login or a token) stays in the app.
+
+| Tool | What it does |
+|---|---|
+| `list_linkable_meta_ad_accounts` | Ad accounts the account's own connection (`source: client`) or, for agency members, the agency's (`source: agency`) can see, with `linked`. Read-only. |
+| `link_meta_ad_account` | Links one more (`ad_account_id`, `source`); the connection must see it. |
+| `unlink_meta_ad_account` | Unlinks one (`ad_account_id`); nothing changes in Meta. Ask first. |
+| `list_meta_custom_conversions` | A linked ad account's custom conversions, each with its `resultEvent` (`cc:<id>`). Read-only. |
+| `update_meta_ad_account_settings` | What counts as a result: `result_type` (`auto`, `purchase`, `schedule`), `result_events` (`standard`, `cc:<id>`), `campaign_filter`. Only what's passed changes. |
+| `set_meta_ad_identity` | The Page (`page_id`) and optional Instagram account (`instagram_user_id`) ads run as; checked against the ad account's own Pages. |
+| `delete_meta_campaign_draft` | Deletes a launcher campaign that was never created in Meta (`launch_id`). Ask first. |
+
+## Project Studio documents
+
+Documents in Project Studio (Project Studio turned on for the person; the database checks each permission).
+
+| Tool | What it does |
+|---|---|
+| `list_studio_documents` | Documents, newest first, with status and whether one is approved. Read-only. |
+| `get_studio_document` | Title and text, the current review (status, message, the copy under review) with comments, guest review links (never the link itself) and saved versions. Read-only. |
+| `create_studio_document` | A draft with `title` and optional `text` (a blank line starts a paragraph; a line that's only an image link becomes an image). |
+| `update_studio_document` | New `title` and/or `text`; only what's passed changes. The earlier text is kept as a version. |
+| `restore_studio_version` | Brings back a `version`; the current text is kept too. |
+| `comment_on_studio_review` | A general comment on a document in review. |
+| `edit_studio_review_copy` | Replaces the copy under review (`text`). |
+| `create_studio_review_link` | A 14-day guest link to review without signing in (links with a password are made in the app). |
+| `revoke_studio_review_link` | Turns off a guest link (`link_id`). |
 
 ## Build with AI (docs/AI-BUILDER.md)
 
