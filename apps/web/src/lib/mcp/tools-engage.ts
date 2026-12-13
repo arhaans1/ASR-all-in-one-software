@@ -18,6 +18,8 @@ import {
   appointmentStatus,
   deleteAppointment,
   pushAppointment,
+  appointmentMeetingUrl,
+  reassignAppointment,
   rescheduleAppointment,
   createSnippet,
   deleteSnippet,
@@ -281,6 +283,25 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const { moved } = await ctx.as((tx) => rescheduleAppointment(tx, { subAccountId: a.scope.subAccountId, userId: a.scope.userId }, appointment_id, new Date(starts_at)));
       return { moved, calendar_sync: moved ? await syncAppointment(appointment_id, true) : "unchanged" };
+    },
+  );
+
+  tool(
+    "change_appointment_host",
+    "Change who a booked round robin appointment is with, at the same time (like Change who it's with in the app). `host_user_id` must be on the calendar's team (get_calendar lists it); a time that person already has booked on the calendar is refused. A note is added to the contact. The Google / Outlook event and the Zoom meeting move to the new person when they were in the previous person's own calendar or Zoom, which gives the visitor a new meeting link (`link_changed`: send it to them).",
+    { ...subArg, appointment_id: z.uuid(), host_user_id: z.uuid() },
+    async ({ sub_account_id, appointment_id, host_user_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const { changed, meetingUrl } = await ctx.as((tx) => reassignAppointment(tx, { subAccountId: a.scope.subAccountId, userId: a.scope.userId }, appointment_id, host_user_id));
+      if (!changed) return { changed, calendar_sync: "unchanged", link_changed: false };
+      let calendarSync: string;
+      try {
+        calendarSync = await ctx.service((tx) => pushAppointment(tx, appointment_id, fetch, { rehost: true }));
+      } catch {
+        calendarSync = "failed";
+      }
+      const now = await ctx.as((tx) => appointmentMeetingUrl(tx, a.scope.subAccountId, appointment_id));
+      return { changed, calendar_sync: calendarSync, link_changed: !!meetingUrl && now !== meetingUrl, meeting_url: now };
     },
   );
 

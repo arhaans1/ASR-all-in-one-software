@@ -21,13 +21,27 @@ The Calendars page has three tabs: **Calendar view** (the default once a calenda
   search by contact name, email or phone (4+ digits match the number however it's written). Sort by clicking a column
   header; 50 a page. **Export CSV** downloads every row matching the filters (up to 20,000).
 - **Details panel.** Clicking an appointment in either tab opens its details (contact, email, phone, calendar, person,
-  meeting link, location, notes, booking answers, source, created). From there: **Reschedule**, mark completed,
+  meeting link, location, notes, booking answers, source, created). From there: **Reschedule**, **Change who it's with** (round robin), mark completed,
   no-show, cancel or booked again, and Start Zoom for the host.
 - **Reschedule by the team** (`rescheduleAppointment` in `packages/core/src/appointment-search.ts`) keeps the length,
   and isn't held to the booking hours or notice (the team can move a booking anywhere), but the database still refuses
   a clash with another booking on that calendar or a full group time. Reminders go out again for the new time, the
   Google / Outlook event and Zoom meeting move, and a contact note records it (skipped when the person can't see the
   contact's notes). Only booked appointments can be moved.
+- **Changing who it's with** (round robin calendars only; `reassignAppointment` in
+  `packages/core/src/appointment-search.ts`). **Change who it's with** in the details panel moves a booked appointment
+  to another member of the calendar's team, at the same time. The database refuses a person who already has a booking
+  on that calendar then (`appointments_no_overlap`), and only the calendar's team can be picked. A contact note records
+  it ("…" on <time> is now with <name>), and the round robin lead assignment follows, as for any move to another member
+  ("Assigning the lead" below). The Google / Outlook event and the Zoom meeting follow the new person
+  (`pushAppointment` with `rehost`):
+  - An event in the previous person's own calendar is removed there and made in the new person's (or the calendar's
+    connection). An event in the calendar's own connection stays where it is.
+  - A Zoom meeting in the previous person's Zoom is deleted and a new one made in the new person's Zoom.
+  - When that gives the visitor a new meeting link, the team is told to send it ("The meeting link changed too");
+    nothing is sent to the visitor automatically, and reminders carry the new link.
+  The visitor's reschedule link already moves a booking to another free member; that move uses the same path, so its
+  event and Zoom meeting follow too. MCP: `change_appointment_host`.
 - **Times** are in the client account's time zone (Settings), not the viewer's device.
 - **Who sees what.** Everything is read with the person's own session, so row-level security applies: people whose data
   scope is "assigned" see and move only their own bookings and those of contacts they can see.
