@@ -66,7 +66,7 @@ describe("page pop-ups (data)", () => {
   });
 
   it("reads the old single pop-up as 'main' and writes it back there, the rest in popups", () => {
-    const content = { popup: { formId: FORM_ID, heading: "Join", subheading: null, autoOpen: "exit" as const, autoRepeat: "week" as const } };
+    const content: Pick<PageContent, "popup" | "popups"> = { popup: { formId: FORM_ID, heading: "Join", subheading: null, autoOpen: "exit", autoRepeat: "week" } };
     const list = pagePopups(content);
     expect(list).toEqual([expect.objectContaining({ id: "main", formId: FORM_ID, heading: "Join", trigger: "exit", frequency: "week" })]);
     const two = withPagePopups(content, [...list, { id: "pp-exit0001", name: "Exit offer", formId: null, message: { heading: "Wait!", body: "Take 10% off", ctaLabel: "Claim", ctaHref: "/offer" }, trigger: "exit" }]);
