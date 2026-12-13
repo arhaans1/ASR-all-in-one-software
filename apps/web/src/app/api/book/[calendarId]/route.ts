@@ -1,6 +1,8 @@
 import { bookAppointment, bookingAnswersByName, bookingPrice, contactLinkPerson, externalBusy, getManagedAppointment, getPublicCalendar, isAccountPage, manageToken, manageUrl, memberExternalBusy, pushAppointment, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
+import { after } from "next/server";
 import { ZodError } from "zod";
+import { sendBookingMessagesNow } from "@/lib/booking-messages";
 import { corsPreflight, PUBLIC_CORS } from "@/lib/cors";
 import { requestTracking } from "@/lib/tracker";
 
@@ -110,6 +112,8 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
       await pushAppointment(tx, appointmentId); // also makes the Google Meet link when the calendar asks for one
       return (await getManagedAppointment(tx, manageToken(appointmentId)))?.meetingUrl ?? null;
     });
+    // The confirmation email goes out now (with the Meet link made above), not at the next jobs tick.
+    after(() => sendBookingMessagesNow(appointmentId));
     // booking.js: the page to go to next (data-asr-redirect, else the calendar's page after booking), on this account's
     // own pages only, with the contact link passed on.
     const nextUrl = typeof body.next === "string" && body.next.length < 2000 ? body.next : null;

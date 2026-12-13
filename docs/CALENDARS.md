@@ -340,3 +340,22 @@ two team members.
   or one on a collective calendar they're on. Round robin's `pick_calendar_member` and
   `calendar_team_busy` use it too.
 - Tests: `packages/core/test/collective-calendars.test.ts`.
+
+## Booking messages
+
+`runAppointmentReminders` (`packages/core/src/calendar-reminders.ts`) sends a calendar's booking messages by email and
+WhatsApp, as the calendar's **Booking messages** card sets them: from the jobs tick for every booking, and for one
+booking right after the visitor books (`/api/book`), moves or cancels it through the manage link (`after()`, via
+`sendBookingMessagesNow` in `apps/web/src/lib/booking-messages.ts`), so a quick book / move / cancel still gets each email.
+`app.appointment_messages_due` lists what's due (migration 0975):
+
+- `confirmation` for a new booking, or `rescheduled` once it was moved (any move clears `reminders_sent`): one of the
+  two per booking or move, within a day. "Rescheduled" uses the calendar's confirmation subject and text when they were
+  changed, else "Rescheduled: … / Your booking has moved."
+- `cancelled` (email only) within an hour of a cancellation by anyone, still in the future, and only for a booking that
+  had its confirmation, so unpaid holds that are given back are never told. No manage link, and no cancel reason.
+- `r:<minutes>` reminders, as before.
+
+Each message is claimed first (`app.appointment_claim_message`, true only for the caller that marked it), so a crash
+never sends twice and the tick and the visitor's request never both send it.
+
