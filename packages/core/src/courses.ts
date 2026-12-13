@@ -439,6 +439,13 @@ export function verifyStudentPreviewToken(token: string | undefined, subAccountI
 
 export const PREVIEW_TTL = 2 * 3_600_000;
 
+/**
+ * "View as" → "Preview as a new member who has nothing" (docs/COURSES.md "Preview as member"): a preview session for
+ * no contact. Every portal read for it finds nothing (no courses, groups or community), so the portal shows what someone
+ * signed in with nothing bought sees: locked courses with their prices and the groups they can join. Nothing is created.
+ */
+export const PREVIEW_NEW_MEMBER = "00000000-0000-0000-0000-000000000000";
+
 export const LINK_TTL = 24 * 3_600_000;
 export const SESSION_TTL = 30 * 24 * 3_600_000;
 
@@ -528,7 +535,7 @@ export type StudentHome = {
   business_name: string;
   branding: { primaryColor?: string; logoUrl?: string } | null;
   student: { first_name: string | null; email: string | null } | null;
-  courses: { id: string; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
+  courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
   /** Unread notifications for the portal's bell (added by the portal loader). */
   unread_notifications?: number;
   /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */
@@ -538,6 +545,8 @@ export type StudentHome = {
 };
 export type StudentCourse = {
   id: string;
+  /** "draft" only for the team's own enrollment (docs/COURSES.md "Team in the portal"). */
+  status?: "draft" | "published";
   title: string;
   description: string | null;
   enrolled_at: string;

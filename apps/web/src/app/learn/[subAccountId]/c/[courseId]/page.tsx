@@ -16,6 +16,7 @@ import { LessonVideo, WatchToEnd } from "./lesson-video";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
+import { DraftBadge } from "../../_ui/draft-badge";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -174,7 +175,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
           <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 lg:sticky lg:top-28">
             <div className="border-b border-black/5 p-4">
               <Link href={`/learn/${subAccountId}/learning`} className="inline-flex items-center gap-1 text-xs font-medium text-black/50 hover:text-black"><ArrowLeft className="size-3.5" /> All courses</Link>
-              <p className="mt-2 leading-snug font-semibold">{course.title}</p>
+              <p className="mt-2 leading-snug font-semibold">{course.title}{course.status === "draft" ? <DraftBadge className="ml-2 align-middle" /> : null}</p>
               <div className="mt-3 flex items-center gap-2">
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/5"><div className="h-full rounded-full transition-all" style={{ width: `${pctDone}%`, backgroundColor: color }} /></div>
                 <span className="text-xs font-semibold tabular-nums">{pctDone}%</span>
