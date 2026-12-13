@@ -94,16 +94,22 @@ when the action runs, through RLS.
 ## Manage tags
 
 Contacts › **Tags** (admins only, `/s/<account>/contacts/tags`; GHL's Settings › Tags) lists every tag in the account
-with how many contacts have it. Pick one to see what else uses it (automations, smart lists, broadcasts not sent yet,
+with how many contacts have it. **New tag** adds a tag before any contact has it, so it can be picked in automations,
+forms and smart lists straight away (it's listed with 0 contacts; a tag that already exists in any case is just
+selected). Those tags are kept in `contact_tags` (read with the contacts module, added, renamed and removed with
+"Edit contacts"; names unique per account in any case, 1–50 characters); tags on contacts stay in `contacts.tags`.
+Pick a tag to see what else uses it (automations, smart lists, broadcasts not sent yet,
 forms, calendars, products, webinars, each linked), and to:
 
 - **Rename** it: on every contact and in everything listed. Renaming into a tag that already exists merges the two
   (a contact with both keeps one). Only the case can change too ("vip" → "VIP"). Sent broadcasts keep the old name
   (they're history).
-- **Delete** it: it comes off every contact. What uses it keeps the tag until you change it there.
+- **Delete** it: it comes off every contact and out of the tag list. What uses it keeps the tag until you change it
+  there.
 
 Neither counts as a tag being added or removed for automations: nobody is enrolled or taken out because of it (the
-same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/tag-manager.ts`.
+same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/tag-manager.ts`. MCP: `create_tag`,
+`update_tag` / `rename_tag`, `delete_tag`, `get_tag_uses`, `list_tags`.
 
 ## Duplicates
 

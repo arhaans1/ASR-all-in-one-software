@@ -65,4 +65,16 @@ test("pages: the pop-up opens by itself after a delay, once per visit, never aft
   const again = page.getByRole("dialog", { name: "Pop-ups" });
   await expect(again.locator("[data-popup-numbers]")).toHaveText(/Last 30 days: \d+ saw it · 1 sent/);
   await expect(again.getByRole("link", { name: "Edit form" })).toHaveAttribute("href", `/s/${subAccountId}/forms/${form!.id}`);
+
+  // Preview shows it over the page in the editor; sending is off.
+  await again.getByRole("button", { name: "Preview" }).click();
+  const preview = page.getByRole("dialog", { name: "Get the guide" });
+  await expect(preview.getByText("Preview · sending is off")).toBeVisible();
+  await preview.getByLabel("Your email").fill("preview.only@gmail.com");
+  await preview.getByRole("button", { name: "Submit" }).click();
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeHidden();
+  await expect(again).toBeVisible();
+  const [sentCount] = await db`select count(*)::int as n from form_submissions where form_id = ${form!.id}`;
+  expect(sentCount!.n).toBe(1);
 });

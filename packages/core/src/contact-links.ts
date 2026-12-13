@@ -7,7 +7,7 @@ import { appOrigin } from "./trigger-links";
 /**
  * Contact links (docs/CUSTOM-PAGES.md "The visitor's name on the next page"). After a form, the page it sends people to
  * gets `asr_c=<token>` in its address: the contact's id, the account and an expiry, signed with a key of its own. The
- * token never holds the person's details. With it the next page can show their first name (`/api/contact-link`), and a
+ * token never holds the person's details. With it the next page can show their first name (`/api/forms/contact-link`), and a
  * booking form books them without asking for their email or phone again (the server looks them up). Only pages of the
  * same account get it: the app's own addresses and the account's connected domains, never outside sites.
  */

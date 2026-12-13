@@ -66,7 +66,7 @@ designs where usage (AI, sending) is billed to the client.
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),
   the OAuth server for the MCP connector (`oauth_register_client`, `oauth_client_secret`, `oauth_take_code`, `oauth_issue_tokens`,
   `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),
-  booking messages and the visitor's manage link (`appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
+  booking messages and the visitor's manage link (`appointment_messages_due` and `appointment_claim_message`, also right after the visitor books, moves or cancels; formerly `appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
   `appointment_set_origin`, `appointment_set_after_url` and `appointment_after` (a paid booking on a funnel page goes on to its next step once paid), `public_appointment`, `cancel_appointment_public`, `reschedule_appointment_public`, after checking the signed link),
   website chat replies and the visitor's next messages (`chat_visitor_messages`, `chat_visitor_send`, after checking the signed chat session),
   AI replies on website chat and WhatsApp with the account's own AI key (`conversation_ai_claim`, `conversation_ai_reply`),
@@ -87,7 +87,9 @@ designs where usage (AI, sending) is billed to the client.
 - Business logic goes in `packages/core` (takes a `UserTx`), not in pages or actions.
 - Server actions use `runAction` and the `ActionForm` component for inline errors.
 - Schema changes: edit `packages/db/src/schema`, run `pnpm db:generate`; policies, functions
-  and triggers go in custom SQL migrations.
+  and triggers go in custom SQL migrations. Right before you create a migration, fetch the latest `main` and take the
+  next unused migration number and journal slot from it (no reserved ranges); if `main` moves first, renumber yours.
+  Never rename an applied migration. See `AGENTS.md`.
 - `pnpm-workspace.yaml` blocks package versions published in the last 7 days.
 - Vercel builds `main` only (`git.deploymentEnabled` in `vercel.json`); PR branches get no preview deploys. Every push to
   `main` is a production deploy against the daily deploy limit, so batch merges and keep one push to `main` at a time.
