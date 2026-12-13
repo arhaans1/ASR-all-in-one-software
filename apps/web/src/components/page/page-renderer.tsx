@@ -1122,6 +1122,7 @@ export function PageRenderer({
   images,
   tree,
   treeStyle,
+  plainFooter = true,
 }: {
   content: PageContent;
   businessName: string;
@@ -1142,6 +1143,8 @@ export function PageRenderer({
   tree?: { editor?: NonNullable<TreeRender["editor"]> };
   /** The page tree's style sheet (treeCss from @asr/core/page-tree/style), drawn in a <style>; null when it's elsewhere. */
   treeStyle?: string | null;
+  /** The "© year business" line at the end of a page without a Footer section; off on a website's pages, which get the site's footer. */
+  plainFooter?: boolean;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -1256,7 +1259,7 @@ export function PageRenderer({
           </Fragment>
         );
       })}
-      {content.sections.some((s) => s.type === "footer") ? null : (
+      {!plainFooter || content.sections.some((s) => s.type === "footer") ? null : (
         <footer className="border-t border-current/10 py-10 text-center text-sm opacity-60">
           © {new Date().getFullYear()} {businessName}
         </footer>

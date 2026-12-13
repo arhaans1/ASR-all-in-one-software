@@ -1,6 +1,8 @@
+import type { ResolvedSiteChrome } from "@asr/core";
 import type { PageContent } from "@asr/core/page-schema";
 import { FormFontLinks } from "@/components/forms/font-links";
 import { PageRenderer } from "@/components/page/page-renderer";
+import { SiteFooter, SiteHeader } from "@/components/site-chrome-view";
 
 /**
  * A published page built from sections, light (docs/FUNNELS.md "Speed"): the app's own PageRenderer built with Preact
@@ -16,13 +18,17 @@ export type LitePageData = {
   reviews: Parameters<typeof PageRenderer>[0]["reviews"];
   vsl: Parameters<typeof PageRenderer>[0]["vsl"];
   images?: Parameters<typeof PageRenderer>[0]["images"];
+  /** The header menu and footer of the published website the page is in (docs/FUNNELS.md "Websites"). */
+  chrome?: ResolvedSiteChrome | null;
 };
 
 export function LitePage({ data }: { data: LitePageData }) {
   // Page and form fonts come with the document, from this site (lib/page-lite-document.ts): no Google <link>s.
   return (
     <FormFontLinks.Provider value={false}>
-      <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} images={data.images} fontLinks={false} />
+      {data.chrome ? <SiteHeader chrome={data.chrome} /> : null}
+      <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} images={data.images} fontLinks={false} plainFooter={!data.chrome} />
+      {data.chrome ? <SiteFooter chrome={data.chrome} /> : null}
     </FormFontLinks.Provider>
   );
 }

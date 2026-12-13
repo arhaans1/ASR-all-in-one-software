@@ -1,5 +1,6 @@
 "use client";
 
+import type { ResolvedSiteChrome } from "@asr/core";
 import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
@@ -28,6 +29,7 @@ import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
 import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, pageStampAction, renameSavedAction, saveTemplateAction, saveTreeAction, type GlobalNodeItem, type TemplateItem } from "./actions";
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
+import { SiteChromeFrame } from "./site-chrome-frame";
 import { DEVICE_ICONS } from "./fields";
 import { Inspector, type InspectorTab } from "./inspector";
 import { AddPanel, LayersPanel, MediaPanel, PagesPanel, RAIL_TABS, SavedPanel, type RailTab, type SavedItem } from "./left-rail";
@@ -85,6 +87,7 @@ export function PageBuilder({
   stamp,
   bookDelay: initialBookDelay = null,
   classicHref,
+  siteChrome = null,
 }: {
   subAccountId: string;
   pageId: string;
@@ -112,6 +115,8 @@ export function PageBuilder({
   bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
   /** The classic (section) editor for this page. */
   classicHref: string;
+  /** The website's draft menu and footer when this page is in a website, drawn read-only around the page. */
+  siteChrome?: ResolvedSiteChrome | null;
 }) {
   const router = useRouter();
   const [content, setContent] = useState<Tree>(initial);
@@ -875,7 +880,9 @@ export function PageBuilder({
             onFrameKey={onKey}
           >
             <EditContext.Provider value={editApi}>
-              <PageRenderer content={content} businessName={businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} tree={{ editor: {} }} treeStyle={css} />
+              {siteChrome ? <SiteChromeFrame part="header" chrome={siteChrome} editHref={`/s/${subAccountId}/websites/${siteChrome.websiteId}`} /> : null}
+              <PageRenderer content={content} businessName={businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} tree={{ editor: {} }} treeStyle={css} plainFooter={!siteChrome} />
+              {siteChrome ? <SiteChromeFrame part="footer" chrome={siteChrome} editHref={`/s/${subAccountId}/websites/${siteChrome.websiteId}`} /> : null}
             </EditContext.Provider>
           </Canvas>
         </main>
