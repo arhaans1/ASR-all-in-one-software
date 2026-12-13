@@ -1,5 +1,6 @@
-import type { UserTx } from "@asr/db";
-import { sql } from "drizzle-orm";
+import { funnels, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
+import { funnelListHealth } from "./funnels";
 import { z } from "zod";
 import { isFunnelKind, FUNNEL_KINDS } from "./funnel-settings";
 
@@ -39,6 +40,7 @@ export type FunnelListItem = {
   /** The first page step (thumbnail, link). */
   firstPageId: string | null;
   firstSlug: string | null;
+  firstIsHtml: boolean;
   /** A connected domain whose home page is one of the funnel's pages. */
   domain: string | null;
   visitors: number;
@@ -68,6 +70,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
     steps: number;
     first_page_id: string | null;
     first_slug: string | null;
+    first_html: boolean | null;
     domain: string | null;
     pages: { title: string; slug: string }[] | null;
     visitors: number;
@@ -80,7 +83,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
         (((now() at time zone ${tz})::date - (${q.days}::int - 1))::timestamp at time zone ${tz}) as since),
     f as (select * from public.funnels where sub_account_id = ${subAccountId}),
     st as (select s.funnel_id, s.page_id, s.position from public.funnel_steps s where s.sub_account_id = ${subAccountId} and s.funnel_id in (select id from f)),
-    pg as (select p.id, p.title, p.slug, lower(p.slug) as lslug from public.pages p where p.sub_account_id = ${subAccountId} and p.id in (select page_id from st)),
+    pg as (select p.id, p.title, p.slug, lower(p.slug) as lslug, (p.content ->> 'html') is not null as is_html from public.pages p where p.sub_account_id = ${subAccountId} and p.id in (select page_id from st)),
     v as materialized (
       select x.page_id, x.visitor_id::text as vid, x.first_at from public.page_visits x
       where x.sub_account_id = ${subAccountId} and x.page_id in (select id from pg) and x.day >= (select first_day from w)),
@@ -109,7 +112,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
     sales_n as (select funnel_id, count(*)::int as n from bf group by funnel_id)
     select f.id, f.name, f.type, f.status, f.folder_id, f.created_at, f.updated_at, f.published_at,
       (select count(*)::int from st where st.funnel_id = f.id) as steps,
-      first.page_id as first_page_id, first.slug as first_slug,
+      first.page_id as first_page_id, first.slug as first_slug, first.is_html as first_html,
       (select d.hostname from public.domains d join st on st.page_id = d.home_page_id where st.funnel_id = f.id and d.sub_account_id = ${subAccountId} order by d.status = 'active' desc limit 1) as domain,
       (select jsonb_agg(jsonb_build_object('title', pg.title, 'slug', pg.slug) order by st.position) from st join pg on pg.id = st.page_id where st.funnel_id = f.id) as pages,
       coalesce((select count(*)::int from fv where fv.funnel_id = f.id), 0) as visitors,
@@ -117,7 +120,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
       coalesce(sales_n.n, 0) as sales,
       sales.revenue
     from f
-    left join lateral (select st.page_id, pg.slug from st join pg on pg.id = st.page_id where st.funnel_id = f.id order by st.position limit 1) first on true
+    left join lateral (select st.page_id, pg.slug, pg.is_html from st join pg on pg.id = st.page_id where st.funnel_id = f.id order by st.position limit 1) first on true
     left join opt on opt.funnel_id = f.id
     left join sales on sales.funnel_id = f.id
     left join sales_n on sales_n.funnel_id = f.id`);
@@ -135,6 +138,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
     steps: Number(r.steps ?? 0),
     firstPageId: r.first_page_id,
     firstSlug: r.first_slug,
+    firstIsHtml: !!r.first_html,
     domain: r.domain,
     pages: r.pages ?? [],
     visitors: Number(r.visitors ?? 0),
@@ -182,4 +186,10 @@ export function funnelListTotals(list: FunnelListItem[]) {
   const visitors = list.reduce((s, f) => s + f.visitors, 0);
   const optIns = list.reduce((s, f) => s + f.optIns, 0);
   return { funnels: list.length, live: list.filter((f) => f.status === "published").length, visitors, optIns, optInRate: visitors ? optIns / visitors : 0, sales: list.reduce((s, f) => s + f.sales, 0), revenue };
+}
+
+/** Problems of the account's live funnels (funnelListHealth), loading what it needs: funnel id → messages. */
+export async function funnelListHealthAll(tx: UserTx, subAccountId: string, opts: { gateways?: boolean } = {}): Promise<Record<string, string[]>> {
+  const rows = await tx.select({ id: funnels.id, status: funnels.status, settings: funnels.settings, assets: funnels.assets }).from(funnels).where(eq(funnels.subAccountId, subAccountId));
+  return funnelListHealth(tx, subAccountId, rows, opts);
 }
