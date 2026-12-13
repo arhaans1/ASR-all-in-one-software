@@ -1,8 +1,9 @@
 # Courses
 
 Courses live in each client account (**Courses** in the sidebar, module key `courses`). Students open them in the
-student portal at `/learn/<account>` after signing in with an emailed link. Videos are links (unlisted YouTube, Vimeo,
-Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
+student portal at `/learn/<account>` after signing in with an emailed link. Videos are video files from the Library (the
+lesson's **Add from Library**) or links (unlisted YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4); the new-course
+dialog says both.
 
 - **Content**: modules hold lessons. A module can unlock some days after the student enrols ("drip").
 - **Access**: an enrolment comes from a payment for a product linked to the course, an automation's "Give course
@@ -55,6 +56,12 @@ own identity in that account's member portal: a contact linked to them (`contact
 Courses & Community opens the portal in a new tab, signed in as them. It isn't a preview: what they post, like or
 complete is saved, as them.
 
+- **Draft courses** open in their portal with a **Draft** badge (on the course card and in the course outline), so they
+  can check a course before launch. Students never see a draft, even one they're enrolled in. One rule for every portal
+  read and write (`app.course_visible(status, source)`, 0944: published, or a draft for a `team` enrollment) in
+  `student_home`, `student_space`, `student_course`, `student_lesson`, `student_save_video_position`,
+  `student_submit_quiz`, `student_submit_assignment` and `student_comment_enrollment`; the first three also return the
+  course's `status`.
 - Linked automatically: a client-account member when their membership, role or permissions change (and, once, for
   everyone already on the team when 0926 was applied); an agency-wide person the first time they press **Open member
   portal** (`app.team_portal_contact`). The contact with their email is used if there is one (it keeps its tags and
@@ -155,6 +162,12 @@ or sent" and **Exit preview** (back to the list). It lasts 2 hours.
   the like aren't recorded.
 - Minted by `startPortalPreview` (`apps/web/src/lib/learn-preview.ts`) after the module check and the team member's own
   read of the contact (RLS). Signing in for real ends a preview in that browser.
+- **View as** (the Circle and Mighty Networks pattern), at the top of Courses & Community next to **Open member portal**:
+  search members by name or email (`viewAsSearchAction`: `listPortalMembers` as the team member, RLS, up to 8) and
+  **View** one, or **Preview as a new member who has nothing**. That one previews no contact (`PREVIEW_NEW_MEMBER`, the
+  all-zero id): every portal read finds nothing, so it shows what someone signed in with nothing bought sees (locked
+  courses with prices, groups they can join) and nothing is created; the bar says "Preview as a new member". **Exit
+  preview** goes back to Courses & Community.
 
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.

@@ -34,6 +34,7 @@ import {
   setMemberStatus,
   setPollClosed,
   setPostPinned,
+  setCommunityStatus,
   updateCommunity,
   UserFacingError,
 } from "@asr/core";
@@ -61,10 +62,21 @@ export async function createCommunityAction(sub: string, _: ActionState, form: F
   redirect(path(sub, id));
 }
 
+/** The page's one Publish / Unpublish button (docs/COMMUNITY.md "Publishing"). */
+export async function publishCommunityAction(sub: string, id: string, publish: boolean, _: ActionState, __: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => setCommunityStatus(tx, sub, id, publish ? "published" : "draft"));
+    revalidatePath(path(sub, id));
+    revalidatePath(`/s/${sub}/learning/community`);
+    return { message: publish ? "Published. Members can see it in the portal now." : "Back to Draft. Members can't see it until you publish it again." };
+  });
+}
+
 export async function updateCommunityAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
-    await asUser((tx) => updateCommunity(tx, sub, id, { name: formText(form, "name"), description: formText(form, "description"), status: formText(form, "status") === "published" ? "published" : "draft", ...(form.has("coverImageUrl") ? { coverImageUrl: formText(form, "coverImageUrl") } : {}) }));
+    await asUser((tx) => updateCommunity(tx, sub, id, { name: formText(form, "name"), description: formText(form, "description"), ...(form.has("status") ? { status: formText(form, "status") === "published" ? ("published" as const) : ("draft" as const) } : {}), ...(form.has("coverImageUrl") ? { coverImageUrl: formText(form, "coverImageUrl") } : {}) }));
     revalidatePath(path(sub, id));
     return { message: "Saved." };
   });
