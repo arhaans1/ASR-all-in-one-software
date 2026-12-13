@@ -3,6 +3,7 @@ import { getDatabase, withAnon, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Script from "next/script";
+import { treeCss } from "@asr/core/page-tree/style";
 import { PageRenderer } from "@/components/page/page-renderer";
 import { TrackerScript } from "@/components/tracker-script";
 import { onClientDomain } from "@/lib/cdn-internal";
@@ -31,9 +32,9 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
     <>
       <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} cached={cached} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
-      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} />
+      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} treeStyle={page.content.root ? treeCss(page.content.root) : null} />
       {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
-      {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
+      {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
     </>
   );

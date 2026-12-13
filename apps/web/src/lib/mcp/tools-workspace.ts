@@ -8,6 +8,8 @@ import {
   getAgencyBillingPause,
   getWorkspaces,
   isPlatformAdmin,
+  platformAgencyId,
+  setPlatformAgency,
   listAgencyTeam,
   listAllAgencies,
   listArchivedSubAccounts,
@@ -193,6 +195,19 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
     const admin = await ctx.as((tx) => isPlatformAdmin(tx));
     if (!admin) throw new UserFacingError("Only super admins can list every agency.");
     // billingPaused: ASR's billing paused the agency for a failed renewal (its client accounts are closed until it pays).
-    return (await ctx.as((tx) => listAllAgencies(tx))).map(({ billingPausedAt, ...a }) => ({ ...a, billingPaused: billingPausedAt !== null, billingPausedAt }));
+    const [agencies, platformId] = await ctx.as(async (tx) => [await listAllAgencies(tx), await platformAgencyId(tx)] as const);
+    return agencies.map(({ billingPausedAt, ...a }) => ({ ...a, platformAgency: a.id === platformId, billingPaused: billingPausedAt !== null, billingPausedAt }));
   }, { readOnly: true });
+
+  tool(
+    "set_platform_agency",
+    "Super admin only: mark (on true) or unmark (on false) the platform's own agency (ASR Media Pro). Its sign-in emails always look like ASR Media Pro's, from noreply@asrmediapro.com with links on the platform, even with its own app domain. Marking one unmarks any other.",
+    { agency_id: z.uuid(), on: z.boolean().default(true) },
+    async ({ agency_id, on }) => {
+      const admin = await ctx.as((tx) => isPlatformAdmin(tx));
+      if (!admin) throw new UserFacingError("Only super admins can mark the platform's agency.");
+      await ctx.as((tx) => setPlatformAgency(tx, agency_id, on));
+      return { agencyId: agency_id, platformAgency: (await ctx.as((tx) => platformAgencyId(tx))) === agency_id };
+    },
+  );
 }

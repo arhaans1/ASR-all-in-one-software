@@ -81,7 +81,9 @@ export function authLinkTarget(redirectTo: string | undefined, platformOrigin: s
 const confirmUrl = (origin: string, tokenHash: string, type: string, next: string) =>
   `${origin}/auth/confirm?${new URLSearchParams({ token_hash: tokenHash, type, next }).toString()}`;
 
-const PLATFORM_NAME = "ASR All-in-One";
+/** The name on every sign-in email that isn't a white-label agency's. */
+export const PLATFORM_EMAIL_NAME = "ASR Media Pro";
+const PLATFORM_NAME = PLATFORM_EMAIL_NAME;
 
 /** One branded email: a heading, a line, an optional button (with the link written out) or code. */
 export function brandedEmail(p: {
@@ -94,7 +96,7 @@ export function brandedEmail(p: {
   brand: EmailBrand | null;
 }): PlatformEmail {
   const name = p.brand?.name ?? PLATFORM_NAME;
-  const signoff = p.brand?.name ?? "ASR Media Pro";
+  const signoff = name;
   const rendered = renderAppEmail({
     subject: p.subject,
     heading: p.subject,
@@ -110,7 +112,7 @@ export function brandedEmail(p: {
     reason: `You're receiving this because of your ${name} account.`,
   });
   const text = [rendered.text, signoff].filter(Boolean).join("\n\n");
-  return { to: p.to, subject: p.subject.slice(0, 200), text, html: rendered.html, ...(p.brand ? { fromName: p.brand.name } : {}) };
+  return { to: p.to, subject: p.subject.slice(0, 200), text, html: rendered.html, fromName: name };
 }
 
 const IGNORE = "If you didn't ask for this, you can ignore this email.";

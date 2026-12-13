@@ -1,0 +1,2 @@
+ALTER TABLE "agencies" ADD COLUMN "is_platform" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "agencies_one_platform" ON "agencies" USING btree ("is_platform") WHERE "agencies"."is_platform";

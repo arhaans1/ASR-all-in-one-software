@@ -3911,15 +3911,29 @@
     {
       "idx": 558,
       "version": "7",
-      "when": 1797164856481,
-      "tag": "0940_lesson_thumbnails",
+      "when": 1797163460953,
+      "tag": "0940_agency_is_platform",
       "breakpoints": true
     },
     {
       "idx": 559,
       "version": "7",
-      "when": 1797164856482,
-      "tag": "0941_cc_covers_fns",
+      "when": 1797163460954,
+      "tag": "0941_auth_email_white_label_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 560,
+      "version": "7",
+      "when": 1797167149029,
+      "tag": "0942_lesson_thumbnails",
+      "breakpoints": true
+    },
+    {
+      "idx": 561,
+      "version": "7",
+      "when": 1797167149030,
+      "tag": "0943_cc_covers_fns",
       "breakpoints": true
     }
   ]
