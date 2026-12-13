@@ -31,6 +31,7 @@ import {
   FolderOpen,
   FolderPlus,
   LayoutGrid,
+  Link2,
   List,
   Lock,
   MoreVertical,
@@ -691,7 +692,7 @@ function SearchResults({
   if (found.error || (!files.length && !natives.length)) {
     return (
       <EmptyState icon={Search} title={found.error ? "The search didn't load" : `Nothing matches "${query}"`}>
-        {found.error ?? "Search looks at file names and at the titles and text of docs and sheets, in every folder."} {clear}
+        {found.error ?? "Search looks at the words in file names, file tags and types (like video or png), and the titles and text of docs and sheets, in every folder."} {clear}
       </EmptyState>
     );
   }
@@ -874,6 +875,15 @@ function FileItem({
       if (!failed(res)) window.location.assign(res.data.url);
       return res;
     });
+  // Public files (the media bucket) have a lasting link; private Library files get a signed one that works for 10 minutes.
+  const copyLink = () => {
+    if (item.url) return void copyText(item.url, "Link copied");
+    run(async () => {
+      const res = await fileLinkAction(subAccountId, item.id, false);
+      if (!failed(res)) await copyText(res.data.url, "Link copied. It works for 10 minutes.");
+      return res;
+    });
+  };
   const menu = (
     <DropdownMenu
       trigger={
@@ -887,6 +897,9 @@ function FileItem({
       </DropdownItem>
       <DropdownItem onSelect={download}>
         <Download /> Download
+      </DropdownItem>
+      <DropdownItem onSelect={copyLink}>
+        <Link2 /> Copy link
       </DropdownItem>
       <DropdownSeparator />
       {item.archived ? (
@@ -1086,4 +1099,14 @@ function NameDialog({
       </form>
     </Dialog>
   );
+}
+
+/** Puts a link on the clipboard and says so (or says it couldn't, e.g. when the browser blocks the clipboard). */
+async function copyText(text: string, done: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(done);
+  } catch {
+    toast.error("Couldn't copy the link: the browser blocked the clipboard.");
+  }
 }

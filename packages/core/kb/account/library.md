@@ -138,8 +138,13 @@ the Library, and links to a single doc or sheet still open it.
 
 ## Search
 
-Type in **Search the Library** at the top right. It looks in every folder: file names, and the titles and text of
-docs and sheets. Click **Clear search** to go back to the folder you were in.
+Type in **Search the Library** at the top right. It looks in every folder: the words in file names (dashes and
+underscores count as spaces, so "lesson video" finds sample-lesson-video.mp4), file tags and file types (like "video"
+or "png"), and the titles and text of docs and sheets. Click **Clear search** to go back to the folder you were in.
+
+Each file's menu (the three dots) has **Preview**, **Download**, **Copy link**, **Rename**, **Move** and **Delete**.
+**Copy link** puts the file's link on your clipboard: a lasting link for images and videos, and a link that works for
+10 minutes for private documents.
 
 The page header's **Generate images** button (if you have Project Studio) opens [Project Studio](/help/project-studio).
 
