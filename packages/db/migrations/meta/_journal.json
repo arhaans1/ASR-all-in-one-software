@@ -3844,6 +3844,20 @@
       "when": 1797071030877,
       "tag": "0930_pipeline_duplicate_deals_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 549,
+      "version": "7",
+      "when": 1797071031877,
+      "tag": "0931_community_course_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 550,
+      "version": "7",
+      "when": 1797071032877,
+      "tag": "0932_community_course_access_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -126,6 +126,16 @@ A bundle sells several courses as one. Make a course (with or without its own le
 - Bundles can't include other bundles.
 - In the portal, a bundle shows "Bundle · N courses" with each included course's progress.
 
+### Courses in a group
+
+A group can give courses to its members. Open the group (Courses & Community → **Community** → the group) and go to **Courses in this group**, or open a course's **Settings** tab and use **Groups that give this course**. For each course pick:
+
+- **Everyone in the group gets it**: members get the course while they're in the group. Leaving the group takes away only what the group gave; a course they bought or got another way stays.
+- **Unlocks at level N**: members get it when they reach that level in the community (2 to 9).
+- **Paid (shows the price)**: the course shows in the group with its price.
+
+Choose the empty option and click **Save** to stop the group giving the course. Members see these on the group's page in the portal under **Courses in this group**.
+
 ## Give students access
 
 Students get a course in any of these ways:
@@ -134,6 +144,7 @@ Students get a course in any of these ways:
 - An automation's **Give course access** step. See [Automations](/help/automations).
 - **Add a student** on the course's **Students** tab: enter **Name** and **Email** and click **Give access**. The contact is created if they're new.
 - Reaching the course's community level, if **Unlock at a community level** is on.
+- Being in a group that gives the course (see Courses in a group).
 
 On the **Students** tab, each student shows their progress, when they joined and when they were last seen. **Remove access** closes the course for them (and its group, unless they were added to the group by hand); **Restore access** gives it back.
 
@@ -196,6 +207,7 @@ Click **Open member portal** at the top of **Courses & Community** to open your 
 - `create_course`, `update_course`: build or change a course in one call (modules with drip, lessons with video, notes, quiz, assignment, free preview, settings) and publish it.
 - `duplicate_course`: copy a course as a new draft.
 - `enroll_student`: give someone access to a course by email.
+- `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting

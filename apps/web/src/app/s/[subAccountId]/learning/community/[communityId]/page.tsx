@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
+import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { AddGroupCourse, GROUP_COURSES_HELP, GroupCourseRow } from "../../group-courses";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
@@ -30,7 +31,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           const c = await getCommunity(tx, subAccountId, communityId);
           if (!c) return null;
           const settings = tab === "settings";
-          const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked] = await oneByOne(
+          const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked, groupCourses] = await oneByOne(
             () => tab === "feed" ? listPosts(tx, communityId, channelId) : [],
             () => tab === "feed" ? listScheduledPosts(tx, subAccountId, communityId) : [],
             () => tab === "feed" ? listPendingPosts(tx, subAccountId, communityId) : [],
@@ -45,8 +46,9 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             () => tab === "members" ? portalTarget(tx, subAccountId, { communityId }) : null,
             () => tab === "members" ? canRemoveMembers(tx, subAccountId) : false,
             () => tab === "members" ? listBlockedMembers(tx, subAccountId) : [],
+            () => settings && c.kind === "group" ? listGroupCourses(tx, communityId).catch(() => []) : [],
           );
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, portalProblem: portal?.problem ?? null };
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -54,7 +56,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked } = data;
+  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
@@ -353,6 +355,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             {[
               ["details", "Details"],
               c.kind === "group" ? ["course", "Course"] : ["main", "Main community"],
+              ...(c.kind === "group" ? [["courses", "Courses in this group"]] : []),
               ...(c.kind === "group" && !c.courseId ? [["joining", "Joining"]] : []),
               ["posts", "Posts"],
               ["access", "Who gets access"],
@@ -404,6 +407,18 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </CardBody>
             </Card>
           )}
+          {c.kind === "group" ? (
+            <Card className="relative" data-testid="group-courses"><span id="courses" aria-hidden className="pointer-events-none absolute -top-6" />
+              <CardHeader title="Courses in this group" description={GROUP_COURSES_HELP} />
+              <ul className="divide-y divide-line">
+                {groupCourses.length === 0 ? <li className="px-5 py-3 text-sm text-muted">This group doesn&apos;t give any other course yet.</li> : null}
+                {groupCourses.map((g) => (
+                  <GroupCourseRow key={g.courseId} subAccountId={subAccountId} communityId={communityId} courseId={g.courseId} title={g.courseTitle} hint={g.courseStatus === "published" ? undefined : "Draft: members see it once you publish it"} mode={g.mode} level={g.level} />
+                ))}
+              </ul>
+              <AddGroupCourse subAccountId={subAccountId} communityId={communityId} options={courses.filter((x) => x.id !== c.courseId && !groupCourses.some((g) => g.courseId === x.id)).map((x) => ({ id: x.id, label: x.status === "published" ? x.title : `${x.title} (draft)` }))} />
+            </Card>
+          ) : null}
           {c.kind === "group" && !c.courseId ? (
             <Card className="relative"><span id="joining" aria-hidden className="pointer-events-none absolute -top-6" />
               <CardHeader title="Joining" description="Members who are signed in to the portal see this group in Groups." />
