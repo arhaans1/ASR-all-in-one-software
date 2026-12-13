@@ -84,7 +84,7 @@ describe("postgres.js reads the array types once per pool, not on every new conn
     await sql`select 1`;
     // Three at once: two more connections open, with no lookup of their own.
     const rows = await Promise.all([1, 2, 3].map((n) => sql`select ${[String(n)]}::text[] as v, pg_sleep(0.05)`));
-    expect(rows.map((r) => r[0].v)).toEqual([["1"], ["2"], ["3"]]);
+    expect(rows.map((r) => r[0]!.v)).toEqual([["1"], ["2"], ["3"]]);
     expect(lookups - before).toBe(1);
   });
 
