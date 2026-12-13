@@ -4257,6 +4257,13 @@
       "when": 1797199100000,
       "tag": "1004_member_invite",
       "breakpoints": true
+    },
+    {
+      "idx": 610,
+      "version": "7",
+      "when": 1797199200000,
+      "tag": "1008_access_generic_plans",
+      "breakpoints": true
     }
   ]
 }

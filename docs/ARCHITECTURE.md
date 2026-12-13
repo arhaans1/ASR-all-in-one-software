@@ -264,6 +264,12 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   (`patches/postgres@3.4.9.patch`) remembers the answer per query text in each client, so later runs send the types with
   the query and take one. If a column's type changes while the app runs, a query using it can fail once before it asks
   again (migrations are additive, so this should not happen). When upgrading postgres.js, port the patch or drop it.
+- **Generic plans for the access helpers.** PL/pgSQL keeps each query's plan, but by default it re-plans a query with
+  parameters on every call when it guesses a custom plan is better. The permission and access helpers
+  (`app.my_permissions`, `app.sub_account_feature_states`, the `*_uncached` checks and the membership checks) are set to
+  `plan_cache_mode = force_generic_plan` (migration 1008), so they plan once per connection: every page's access check
+  went from about 8 ms to 4.5 ms in production. A `CREATE OR REPLACE` of one of them must repeat that `SET`
+  (`packages/db/test/access-plans.test.ts` fails otherwise).
 - **Each transaction sets its claims and role in one statement**: `withUser`, `withAnon` and `withService` use
   `set_config('role', ..., true)`, which is `SET LOCAL ROLE` (same permission check: only logins granted `app_service` can
   use it; `packages/db/test/role-helpers.test.ts`).
