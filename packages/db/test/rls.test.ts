@@ -6532,12 +6532,13 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
       // Email to the client comes from the agency, not ASR. (Earlier tests may rename agency A.)
       const agencyName = (await t.admin.select({ name: agencies.name }).from(agencies).where(eq(agencies.id, ids.agencyA)))[0]!.name;
       const claimed = await withService(t.admin, (tx) => tx.execute<{ thread_id: string; kind: string; to_email: string; desk: string; team_name: string; author_name: string }>(sql`select * from app.support_email_claim(50)`));
-      expect(claimed.filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.desk, c.team_name])).toEqual([
+      // The claim functions return their rows in no set order (UPDATE … RETURNING): compare them sorted.
+      expect(claimed.filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.desk, c.team_name]).sort()).toEqual([
         ["opened", "client-user@example.com", "agency", `${agencyName} Support`],
         ["reply", "client-user@example.com", "agency", `${agencyName} Support`],
       ]);
       // The agency is told about the client's messages: its owners until it sets a support email.
-      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name])).toEqual([
+      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name]).sort()).toEqual([
         ["new", "owner-a@example.com", "Client One"],
         ["reply", "owner-a@example.com", "Client One"],
       ]);
