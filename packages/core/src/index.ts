@@ -163,6 +163,7 @@ export * from "./community";
 export * from "./portal-settings";
 export * from "./community-polls";
 export * from "./community-events";
+export * from "./portal-words";
 export * from "./module-unlocks";
 export * from "./community-scheduled";
 export * from "./community-approval";

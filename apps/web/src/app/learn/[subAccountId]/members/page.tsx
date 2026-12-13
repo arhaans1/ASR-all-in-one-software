@@ -1,4 +1,4 @@
-import { safeHref, studentMembers } from "@asr/core";
+import { portalWords, safeHref, studentMembers } from "@asr/core";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { requirePortal } from "../_ui/load";
@@ -21,19 +21,20 @@ export default async function Members({ params, searchParams }: { params: Promis
   const dir = await portalTx((tx) => studentMembers(tx, sub, portal.contactId, q || null));
   // Member chat is on: each member gets a Message button.
   const chatOn = portal.home.unread_chats != null;
+  const words = portalWords(portal.home.branding);
   return (
     <PortalShell sub={sub} tab="members" home={portal.home}>
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-xl font-bold">
-            {portal.home.branding?.memberAlias ?? "Members"} <span className="text-base font-normal text-black/50">{dir?.total ?? 0}</span>
+            {words.Members} <span className="text-base font-normal text-black/50">{dir?.total ?? 0}</span>
           </h1>
           <form className="relative w-full sm:w-64" role="search">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-black/40" aria-hidden="true" />
-            <input name="q" defaultValue={q} placeholder="Search members" aria-label="Search members" className="w-full rounded-xl border border-black/10 bg-white py-2 pr-3 pl-9 text-[15px] outline-none" />
+            <input name="q" defaultValue={q} placeholder={`Search ${words.members}`} aria-label={`Search ${words.members}`} className="w-full rounded-xl border border-black/10 bg-white py-2 pr-3 pl-9 text-[15px] outline-none" />
           </form>
         </div>
-        {!dir?.members.length ? <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">{q ? "No members match that name." : "No members yet."}</p> : null}
+        {!dir?.members.length ? <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">{q ? `No ${words.members} match that name.` : `No ${words.members} yet.`}</p> : null}
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {dir?.members.map((m) => {
             const link = m.link ? safeHref(m.link) : null;

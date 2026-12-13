@@ -1,4 +1,4 @@
-import { studentSearch, type PortalSearch } from "@asr/core";
+import { portalWords, studentSearch, type PortalSearch } from "@asr/core";
 import { BookOpen, FileText, MessageSquare, PlayCircle, Search, UserRound } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -22,7 +22,8 @@ export default async function PortalSearchPage({ params, searchParams }: { param
   const portal = await requirePortal(sub, q ? `/search?q=${encodeURIComponent(q)}` : "/search");
   const found = q.length >= 2 ? await portalTx((tx) => studentSearch(tx, sub, portal.contactId, q)) : null;
   const total = found ? found.posts.length + found.comments.length + found.members.length + found.courses.length + found.lessons.length : 0;
-  const memberLabel = portal.home.branding?.memberAlias ?? "Members";
+  const words = portalWords(portal.home.branding);
+  const memberLabel = words.Members;
   return (
     <PortalShell sub={sub} tab="search" home={portal.home}>
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-5">
@@ -34,7 +35,7 @@ export default async function PortalSearchPage({ params, searchParams }: { param
             autoFocus={!q}
             minLength={2}
             maxLength={100}
-            placeholder="Search posts, comments, members, courses and lessons"
+            placeholder={`Search posts, comments, ${words.members}, courses and lessons`}
             aria-label="Search the community"
             className="w-full rounded-2xl border border-black/10 bg-white py-3 pr-4 pl-11 text-[15px] shadow-sm outline-none focus:border-black/30"
           />

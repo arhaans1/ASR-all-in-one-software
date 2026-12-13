@@ -1,4 +1,4 @@
-import { communityFeed, studentGroupCourses, studentJoinInfo } from "@asr/core";
+import { communityFeed, portalWords, studentGroupCourses, studentJoinInfo } from "@asr/core";
 import { Lock, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,6 +25,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   const sp = await searchParams;
   const portal = await requirePortal(sub, `/groups${path?.[0] ? `/${path[0]}` : ""}`);
   const { space, color, home } = portal;
+  const words = portalWords(home.branding);
   const groups = space.groups;
   const selected = path?.[0] ? groups.find((g) => g.id === path[0]) : (groups.find((g) => g.access) ?? groups[0]);
   if (path?.[0] && !selected) notFound();
@@ -76,7 +77,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                   <h1 className="text-xl font-bold">{selected.name}</h1>
                   <p className="mt-0.5 text-sm text-black/60">
                     {selected.description ? `${selected.description} · ` : ""}
-                    {selected.members} {selected.members === 1 ? "member" : "members"}
+                    {selected.members} {selected.members === 1 ? words.member : words.members}
                   </p>
                 </div>
               </div>
@@ -108,13 +109,13 @@ export default async function Groups({ params, searchParams }: { params: Promise
               {selected.access && feed ? (
                 <Feed sub={sub} contactId={portal.contactId} feed={feed} base={href(selected.id)} channel={ch} color={color} me={(home.student.first_name ?? home.student.email ?? "You").trim() || "You"} />
               ) : join && !join.removed ? (
-                <JoinGroup sub={sub} communityId={selected.id} info={join} />
+                <JoinGroup sub={sub} communityId={selected.id} info={join} words={words} />
               ) : (
                 <Locked sub={sub} message={LOCKED_GROUP} offers={selected.offers} from={href(selected.id)} color={color} business={home.business_name} />
               )}
             </>
           ) : (
-            <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">Groups will show here once the team adds them.</p>
+            <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">Groups will show here once the {words.team} {words.teamPlural ? "add" : "adds"} them.</p>
           )}
         </section>
       </div>

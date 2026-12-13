@@ -52,7 +52,7 @@ kit, then the agency, so with nothing set the portal looks as it always did:
 | Brand colour, accent colour | Buttons, tabs, badges; the accent colours progress bars | Brand kit colours 1 and 2, else the agency's colour |
 | Theme | Light, dark, or the member's device ("system") | Light |
 | Font | One of ten Google Fonts (Inter, Poppins, Montserrat, Lato, Open Sans, Roboto, Nunito, DM Sans, Playfair Display, Merriweather) | The app's own |
-| What you call members / your team | The Members tab and page title; the "Team" badge on posts | "Members", "Team" |
+| What you call members / your team | Across the portal (`portalWords` in `packages/core/src/portal-words.ts`): the Members tab, page and search, member counts (About page, community, groups), chats, My account, joining and approval notes, assignment feedback, and the badge on the team's posts and lesson replies. Entered as plurals ("Students", "Coaches"); the singular ("Student", "Coach" on the badge) comes from the ending, and words are lower-cased inside sentences ("the coaches look at each request") unless written like "VIPs" | "Members", "Team" |
 | Portal name, logos, brand colour (again) | Emails from the portal: sign-in links, reply and chat notices, event reminders | The account's usual email look (Settings → Logo, business name) |
 
 The tab has one **Save branding** button, recommended sizes under each image (upload, or pick from the Library), and a

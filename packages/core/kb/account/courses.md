@@ -219,7 +219,7 @@ Open **Courses & Community → Branding** (account admins) to make the portal lo
 - **Brand colour** (buttons, tabs, badges) and **Accent colour** (progress bars): tick **Use my own colour**, otherwise your brand kit's colours are used.
 - **Theme**: Light, Dark, or **Follow the member's device**.
 - **Font**: one of ten Google Fonts, or the app's own.
-- **What you call members** (e.g. Students) and **What you call your team** (e.g. Coaches): the Members tab and the badge on your team's posts.
+- **What you call members** (e.g. Students) and **What you call your team** (e.g. Coaches): used across the portal, including the Members tab, member counts, search, chats, joining notes and the badge on your team's posts and replies. Enter them as plurals; the portal uses the singular where it means one person (a "Coach" badge, "Already a student?").
 
 Each image can be uploaded or picked from your Library. Use https image links.
 
