@@ -4047,6 +4047,34 @@
       "when": 1797178796732,
       "tag": "0952_default_websites",
       "breakpoints": true
+    },
+    {
+      "idx": 578,
+      "version": "7",
+      "when": 1797181649760,
+      "tag": "0975_saved_section_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 579,
+      "version": "7",
+      "when": 1797183007514,
+      "tag": "0976_booking_change_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 580,
+      "version": "7",
+      "when": 1797184769753,
+      "tag": "0973_contact_tags",
+      "breakpoints": true
+    },
+    {
+      "idx": 581,
+      "version": "7",
+      "when": 1797184769754,
+      "tag": "0974_contact_tags_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -50,7 +50,16 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
   const onDomain = siteDomain?.status === "active";
   const liveUrl = (p: { slug: string; isHome: boolean }) => (onDomain ? `https://${siteDomain!.hostname}/${p.isHome ? "" : p.slug}` : `${origin}/p/${subAccountId}/${p.slug}`);
   const home = w.pages.find((p) => p.isHome) ?? null;
-  const changed = w.pages.filter((p) => p.status === "changed").length + (w.chromeChanged ? 1 : 0);
+  const pagesChanged = w.pages.filter((p) => p.status === "changed").length;
+  // Say what's waiting: the menu and footer (published on the Navigation tab) or pages (each page's own Publish).
+  const pending =
+    w.chromeChanged && pagesChanged
+      ? `Menu and ${pagesChanged} page${pagesChanged === 1 ? "" : "s"} not published`
+      : w.chromeChanged
+        ? "Menu changes not published"
+        : pagesChanged
+          ? `${pagesChanged} page${pagesChanged === 1 ? " has" : "s have"} unpublished changes`
+          : null;
   const pages: SitePage[] = w.pages.map((p) => ({ ...p, updatedAt: p.updatedAt.toISOString(), liveUrl: liveUrl(p) }));
 
   return (
@@ -62,7 +71,7 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
         title={w.name}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            {w.status !== "published" ? <Badge>Draft: menu and footer not live</Badge> : changed ? <Badge tone="warning">Unpublished changes</Badge> : <Badge tone="success">Live</Badge>}
+            {w.status !== "published" ? <Badge>Draft: menu and footer not live</Badge> : <span data-site-pending>{pending ? <Badge tone="warning">{pending}</Badge> : <Badge tone="success">Live</Badge>}</span>}
             <span className="text-muted">{w.domain ? w.domain : "No domain yet"}</span>
             <span className="text-muted">
               · {w.pages.length} page{w.pages.length === 1 ? "" : "s"}
@@ -82,7 +91,7 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
               </a>
             ) : null}
             {edit ? <AiButton href={home ? aiEditHref(subAccountId, home.id) : null} label="Edit with AI" /> : null}
-            {edit ? <PublishSiteButton subAccountId={subAccountId} websiteId={w.id} live={w.status === "published"} pending={changed} /> : null}
+            {edit ? <PublishSiteButton subAccountId={subAccountId} websiteId={w.id} live={w.status === "published"} pending={pagesChanged + (w.chromeChanged ? 1 : 0)} /> : null}
           </span>
         }
       />

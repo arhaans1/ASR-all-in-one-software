@@ -53,6 +53,19 @@ test("Funnel Steps tab: switch steps without a reload, quick settings drawer, mo
   await expect(page.getByRole("dialog").getByText(/will send visitors here \(308\)/)).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
 
+  // The pencil on a published step: the old address answers 308 to the new one, keeping the query string.
+  const [firstPage] = await db<{ id: string; slug: string }[]>`
+    select p.id, p.slug from funnel_steps s join pages p on p.id = s.page_id where s.funnel_id = ${funnelId} order by s.position limit 1`;
+  await db`update pages set published_content = content, published_at = now() where id = ${firstPage!.id}`;
+  await steps(page).nth(0).getByRole("button", { name: 'Change the address of "Get the guide"' }).click();
+  await steps(page).nth(0).getByLabel("Web address").fill("habits-guide");
+  await steps(page).nth(0).getByLabel("Web address").press("Enter");
+  await expect(page.getByText("Address changed. The old one now sends visitors here.")).toBeVisible();
+  const moved308 = await page.request.get(`/p/${subAccountId}/${firstPage!.slug}?utm_source=ad&fbclid=x1`, { maxRedirects: 0 });
+  expect(moved308.status()).toBe(308);
+  expect(moved308.headers().location).toContain(`/p/${subAccountId}/habits-guide?utm_source=ad&fbclid=x1`);
+  expect((await page.request.get(`/p/${subAccountId}/habits-guide`)).status()).toBe(200);
+
   // Move the second step to the other funnel.
   await steps(page).nth(1).getByRole("button", { name: `More actions for "${second}"` }).click();
   await page.getByRole("menuitem", { name: "Move to another funnel" }).click();

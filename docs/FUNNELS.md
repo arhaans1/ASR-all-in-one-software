@@ -99,7 +99,10 @@ search (name or domain), pages and 30-day views. A website has six tabs:
   (`createWebsitePage`) or adds pages that are in no website and no funnel.
 - **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
   any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
-  keeps it as a draft; "Save and publish" puts it on every page.
+  keeps it as a draft; "Save and publish" puts it on every page. That publishes the menu and footer only: a page with its
+  own unpublished edits keeps them, and the toast and the site's header badge say so ("1 page has unpublished changes";
+  "Menu changes not published" when only the menu waits). The menu's draft and published copy are compared as JSON
+  values, not as text, since jsonb reorders keys (`sameJson`).
 - **Stats** (`websiteStats`: views and visitors per day and per page), **Tracking** (the account's dataset and code,
   and which pages have their own code), **Settings** (name, home page, logo, colour, light or dark, delete) and
   **Domain** (connect, switch or disconnect one of the account's domains).
@@ -113,7 +116,8 @@ nothing changed for visitors.
 The Pages & websites item in the sidebar is now **All pages** (`/s/<account>/pages`): every page of the account,
 grouped by the funnel it's a step of (`pageFunnels`), the website it's in (`pageWebsites`), or "Not in a funnel or
 website", with one search over page names, addresses and funnel or website names and a filter (In funnels, In
-websites, Unassigned). Domains, Tracking, New page and New HTML page stay on this page.
+websites, Unassigned). A funnel's group says when some of its steps aren't pages ("4 pages of 5 steps (Checkout isn't
+a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). Domains, Tracking, New page and New HTML page stay on this page.
 
 ## Steps tab
 
@@ -836,7 +840,10 @@ pop-ups load with the page (`loadPageForms`).
 In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
 the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
 **Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was
-opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them.
+opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them. **Preview**
+shows a pop-up over the page in the editor as it stands, unsaved changes included, with sending off (the form doesn't
+submit and its links don't leave the editor; `previewPagePopup` in `components/page/page-popups.tsx`). A form chosen
+since the last save loads once the page is saved.
 
 ## Create in place
 
@@ -1198,9 +1205,10 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
 
 ### The builder (editor)
 
-`apps/web/src/app/s/[subAccountId]/pages/[pageId]/builder/`. It opens instead of the classic section editor when
-`PAGE_BUILDER` is `all` or lists the client account's id (comma-separated); `?builder=new` / `?builder=classic` choose
-for one visit, and both editors link to each other. A page is saved as content v2 on its first change in the builder.
+`apps/web/src/app/s/[subAccountId]/pages/[pageId]/builder/`. It is the page editor; the classic section editor is still
+there (More → Classic editor, or `?builder=classic`), and links back. `PAGE_BUILDER` set to `off` gives everyone the
+classic editor, or to client account ids (comma-separated) gives only those the builder; `?builder=new` opens the
+builder for one visit either way (the e2e run sets `off`, so the older specs keep the classic editor). A page is saved as content v2 on its first change in the builder.
 
 - **Top bar:** back to Pages, the page switcher, Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
   breakpoints apply), zoom (Fit, 50–125 %), Undo / Redo, "Saved · just now", History (page versions), Preview, Save,
@@ -1226,6 +1234,20 @@ for one visit, and both editors link to each other. A page is saved as content v
   keep 100 steps (typing in one field is one step). Ctrl/Cmd+Z, Shift+Z or Y, Ctrl/Cmd+D duplicate, Delete removes,
   Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Esc selects the part around it,
   Ctrl/Cmd+S saves.
+
+### Saved sections
+
+Saved parts of pages live in `global_sections`, with `kind`: `global` (a global section, above: every page holds a
+linked copy that changes with it) or `template` (a saved section: any page-tree node, from a whole section down to a
+row, column, element or block, kept under a name and copied onto pages with new ids; copies are the page's own, so
+nothing syncs). In the builder, a part's Advanced tab has **Save as template** and, for ready-made blocks, **Make
+global** (a global block shows **Detach** instead); the Saved panel lists both kinds, to drag onto the page or click to
+add, with **Rename** (the pencil, or right-click) and **Delete** (asks first) on each. Deleting a template leaves its
+copies alone; deleting a global section makes every page's copy its own section (this page's too, at once). Templates
+are checked like a page's tree when saved and when read, and lose links to global sections. The global section
+functions only touch `kind = 'global'` rows and the template ones only templates. MCP: `save_section_template`,
+`list_section_templates`, `rename_section_template`, `delete_section_template`, `insert_node` with `template_id`
+(`packages/core/src/global-sections.ts`).
 
 ## Speed (edge cache)
 
