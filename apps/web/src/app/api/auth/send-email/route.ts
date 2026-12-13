@@ -1,4 +1,4 @@
-import { authEmails, authEmailSender, authLinkTarget, resolveAppDomain, sendAuthEmail, verifyAuthHook, type AuthEmailSender, type AuthHookPayload, type EmailBrand } from "@asr/core";
+import { authEmails, authEmailSender, authLinkTarget, resolveAppDomain, sendAuthEmail, verifyAuthHook, type AuthEmailSender, type AuthHookPayload } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 
 export const dynamic = "force-dynamic";
@@ -6,11 +6,13 @@ export const dynamic = "force-dynamic";
 const fail = (status: number, message: string) => Response.json({ error: { http_code: status, message } }, { status });
 
 /**
- * Supabase Auth "Send Email Hook" (docs/ARCHITECTURE.md "Branded sign-in emails"): Supabase calls this
- * instead of sending its own emails. Signed with SEND_EMAIL_HOOK_SECRET. Sign-ins that started on an agency's app
- * domain get the agency's name, logo and colour, and their links open on that domain; people who work in one agency
- * (its team or client accounts) or were invited by it get its look too. With the agency's verified sending domain the
- * email comes from noreply@<that domain> (Amazon SES), else from the platform's address with the agency's name.
+ * Supabase Auth "Send Email Hook" (docs/ARCHITECTURE.md "Branded sign-in emails"): Supabase calls this instead of
+ * sending its own emails. Signed with SEND_EMAIL_HOOK_SECRET. Only a white-label agency (its own app domain is active,
+ * not the platform's agency) with a verified default sending domain brands them: its name, logo and colour, from
+ * noreply@<that domain> through Amazon SES, with links on its app domain (even when the sign-in started on the
+ * platform's address). Which agency: the one whose app domain the sign-in started on, else the single white-label agency
+ * the person works in or was invited to. Everyone else, and anyone whose branded email SES refuses, gets ASR Media Pro's
+ * email from the platform's address with links on the platform.
  */
 export async function POST(request: Request) {
   const secret = process.env.SEND_EMAIL_HOOK_SECRET;
@@ -29,38 +31,37 @@ export async function POST(request: Request) {
 
   const appUrl = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
   const platformOrigin = /^https?:\/\/[^/\s]+$/.test(appUrl) ? appUrl : new URL(request.url).origin;
-  const trusted = [new URL(platformOrigin).host.toLowerCase()];
-  let brand: EmailBrand | null = null;
-  let hostAgencyId: string | null = null;
+  const platformHost = new URL(platformOrigin).host.toLowerCase();
+  const redirectTo = payload.email_data.redirect_to;
   let redirectHost = "";
   try {
-    redirectHost = new URL(payload.email_data.redirect_to ?? "").host.toLowerCase();
+    redirectHost = new URL(redirectTo ?? "").host.toLowerCase();
   } catch {
     /* none */
   }
   const db = getDatabase();
-  if (redirectHost && !trusted.includes(redirectHost)) {
+  // Started on an agency's (active) app domain: that agency wins.
+  let hostAgencyId: string | null = null;
+  if (redirectHost && redirectHost !== platformHost) {
     const agency = await withAnon(db, (tx) => resolveAppDomain(tx, redirectHost)).catch(() => null);
-    if (agency) {
-      brand = { name: agency.name, logoUrl: agency.logoUrl, primaryColor: agency.primaryColor };
-      hostAgencyId = agency.agencyId;
-      trusted.push(redirectHost);
-    }
+    if (agency) hostAgencyId = agency.agencyId;
   }
-  // The agency's look and sending domain: the app domain's agency, else the one the person works in or was invited to.
   let sender: AuthEmailSender | null = null;
   try {
     sender = await withService(db, (tx) => authEmailSender(tx, { userId: payload.user.id, email: payload.user.email, agencyId: hostAgencyId }));
   } catch (error) {
     console.warn("auth email: agency lookup failed", error instanceof Error ? error.message : error);
   }
-  if (!brand && sender?.brand) brand = sender.brand;
-  else if (brand && sender?.brand?.logoDarkUrl) brand = { ...brand, logoDarkUrl: sender.brand.logoDarkUrl };
 
-  const emails = authEmails(payload, authLinkTarget(payload.email_data.redirect_to, platformOrigin, trusted), brand);
+  // The page to land on comes from redirect_to when it's on the platform or a known app domain; the link's host is
+  // always ours: the white-label agency's app domain when branded, else the platform (never anything from the request).
+  const known = [platformHost, ...(hostAgencyId ? [redirectHost] : []), ...(sender ? [sender.appDomain] : [])];
+  const { next } = authLinkTarget(redirectTo, platformOrigin, known);
+  const asr = authEmails(payload, { origin: platformOrigin, next }, null);
+  const emails = sender ? authEmails(payload, { origin: `https://${sender.appDomain}`, next }, sender.brand) : asr;
   try {
-    for (const e of emails) {
-      const sent = await sendAuthEmail(e, brand ? (sender?.domain ?? null) : null);
+    for (const [i, e] of emails.entries()) {
+      const sent = await sendAuthEmail(e, sender?.domain ?? null, {}, sender ? asr[i] : undefined);
       if (sent.id === null) return fail(503, "Platform email is not set up");
     }
   } catch (error) {

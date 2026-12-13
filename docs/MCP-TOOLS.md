@@ -379,12 +379,13 @@ Agency owners (`agency_id`; changes need the White-label branding and domains pe
 
 | Tool | What it does |
 | --- | --- |
-| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `branded`, `brand`, `from`, `sendingDomain`. |
+| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `whiteLabel` (active app domain, not the platform's agency), `platformAgency`, `appDomain`, `appDomainStatus`, `branded` (white label + verified default domain + SES ready), `look`, `from`, `linkHost`, `sendingDomain`, `note` (why). |
 | `add_agency_email_domain` | `domain` (a subdomain like mail.youragency.com). Returns the DNS records. Idempotent (`created: false`). |
 | `verify_agency_email_domain` | `domain_id` or `domain`: asks Amazon SES now; returns the domain, `problem` and `signInEmails`. |
 | `set_agency_default_email_domain` | `domain_id` or `domain` (verified): client accounts without their own domain and sign-in emails use it (`noreply@`). Neither, or `domain_id: null`: back to the platform's. |
 | `remove_agency_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES. |
 | `send_test_sign_in_email` | `kind` magiclink / recovery / invite / email (code), optional `to` (default: your own email). A marked sample whose link and code don't work, sent the way real ones are; returns `via` (ses / resend) and `from`. The smoke test for branded sign-in emails. Only when the user asks. |
+| `set_platform_agency` | Super admins only: `agency_id`, `on` (default true). Marks the platform's own agency (ASR Media Pro): its sign-in emails always look like ASR Media Pro's, even with its own app domain. Marking one unmarks any other. `list_all_agencies` shows `platformAgency`. |
 
 ## Brand kit
 

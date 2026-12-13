@@ -2806,10 +2806,10 @@ describe("built-in email (SES)", () => {
     await t.admin.update(taxProfiles).set({ logoUrl: null, logoUrlDark: null }).where(eq(taxProfiles.subAccountId, ids.subA2));
   });
 
-  it("branded sign-in emails: the server finds the one agency a person works in or was invited by, with its verified default domain", async () => {
+  it("branded sign-in emails: only a white-label agency (active app domain, not the platform's) with a verified default domain; the one a person works in or was invited by", async () => {
     const { agencySendingDomains, invitations, agencies } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
-    type Row = { agency_id: string; name: string; sending_domain: string | null };
+    type Row = { agency_id: string; name: string; sending_domain: string | null; app_domain: string | null };
     const who = (userId: string | null, email: string, agencyId: string | null = null) =>
       service((tx) => tx.execute<Row>(sql`select * from app.auth_email_agency(${userId}::uuid, ${email}, ${agencyId}::uuid)`));
     const q = sql`select * from app.auth_email_agency(${ids.clientAdmin}::uuid, 'x@example.com', null)`;
@@ -2824,33 +2824,80 @@ describe("built-in email (SES)", () => {
       { subAccountId: sx!.id, agencyId: x!.id, userId: xPerson, role: "user" },
       { subAccountId: sy!.id, agencyId: y!.id, userId: yPerson, role: "user" },
     ]);
-    expect(await who(xPerson, "auth-email-x@example.com")).toMatchObject([{ agency_id: x!.id, name: "Auth X", sending_domain: null }]);
-    expect(await who(yPerson, "auth-email-y@example.com")).toMatchObject([{ agency_id: y!.id }]);
-    // Nobody: no row (ASR's look). The app domain's agency wins when given.
+    const brand = (id: string, b: Record<string, unknown>) => t.admin.update(agencies).set({ branding: b }).where(eq(agencies.id, id));
+    // A logo alone doesn't brand: no app domain, no row (ASR Media Pro's email).
+    await brand(x!.id, { logoUrl: "https://cdn.test/x.png", logoUrlDark: "https://cdn.test/x-dark.png" });
+    const [dx] = await t.admin.insert(agencySendingDomains).values({ agencyId: x!.id, domain: "mail.auth-x.example", status: "verified", isDefault: true }).returning({ id: agencySendingDomains.id });
+    expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
+    // A pending app domain doesn't count; an active one does (with the verified default domain).
+    await brand(x!.id, { logoUrl: "https://cdn.test/x.png", logoUrlDark: "https://cdn.test/x-dark.png", appDomain: "App.Auth-X.example", appDomainStatus: "pending" });
+    expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
+    await brand(x!.id, { logoUrl: "https://cdn.test/x.png", logoUrlDark: "https://cdn.test/x-dark.png", appDomain: "App.Auth-X.example", appDomainStatus: "active" });
+    expect(await who(xPerson, "auth-email-x@example.com")).toMatchObject([
+      { agency_id: x!.id, name: "Auth X", sending_domain: "mail.auth-x.example", app_domain: "app.auth-x.example", logo_url: "https://cdn.test/x.png", logo_url_dark: "https://cdn.test/x-dark.png" },
+    ]);
+    // White label without a verified default domain: no row (fully ASR's).
+    await t.admin.update(agencySendingDomains).set({ status: "pending" }).where(eq(agencySendingDomains.id, dx!.id));
+    expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
+    await t.admin.update(agencySendingDomains).set({ status: "verified" }).where(eq(agencySendingDomains.id, dx!.id));
+    // Agency Y isn't white label: its person gets ASR's; nobody gets ASR's. The app domain's agency wins when given.
+    expect(await who(yPerson, "auth-email-y@example.com")).toEqual([]);
     expect(await who(null, "stranger@example.com")).toEqual([]);
     expect(await who(yPerson, "auth-email-y@example.com", x!.id)).toMatchObject([{ agency_id: x!.id }]);
-    // Someone invited by an agency who hasn't signed up yet gets it; invited by two agencies: ambiguous, none.
+    expect(await who(xPerson, "auth-email-x@example.com", y!.id)).toEqual([]);
+    // Someone invited by a white-label agency who hasn't signed up yet gets it.
     const invite = (agencyId: string, hash: string) => ({ agencyId, email: "Newbie@Example.com", agencyRole: "staff" as const, tokenHash: hash, expiresAt: new Date(Date.now() + 86_400_000) });
     await t.admin.insert(invitations).values(invite(x!.id, "auth-email-x"));
     expect(await who(null, "newbie@example.com")).toMatchObject([{ agency_id: x!.id }]);
-    // In agency X's client account and invited by agency Y: ambiguous.
+    // Also invited by Y (not white label): X is still the only white-label one.
+    await t.admin.insert(invitations).values(invite(y!.id, "auth-email-y"));
+    expect(await who(null, "newbie@example.com")).toMatchObject([{ agency_id: x!.id }]);
+    // Two white-label agencies: ambiguous, none (unless the app domain picks one).
+    await brand(y!.id, { appDomain: "app.auth-y.example", appDomainStatus: "active" });
+    const [dy] = await t.admin.insert(agencySendingDomains).values({ agencyId: y!.id, domain: "mail.auth-y.example", status: "verified", isDefault: true }).returning({ id: agencySendingDomains.id });
+    expect(await who(null, "newbie@example.com")).toEqual([]);
+    expect(await who(null, "newbie@example.com", y!.id)).toMatchObject([{ agency_id: y!.id, sending_domain: "mail.auth-y.example" }]);
     await t.admin.insert(invitations).values({ ...invite(y!.id, "auth-email-y2"), email: "auth-email-x@example.com" });
     expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
-    await t.admin.insert(invitations).values(invite(y!.id, "auth-email-y"));
-    expect(await who(null, "newbie@example.com")).toEqual([]);
     await t.admin.delete(invitations).where(sql`${invitations.tokenHash} like 'auth-email-%'`);
-    // The agency's default sending domain, only while verified.
-    const [d] = await t.admin.insert(agencySendingDomains).values({ agencyId: x!.id, domain: "mail.auth-x.example", status: "pending", isDefault: true }).returning({ id: agencySendingDomains.id });
-    expect((await who(xPerson, "auth-email-x@example.com"))[0]!.sending_domain).toBeNull();
-    await t.admin.update(agencySendingDomains).set({ status: "verified" }).where(eq(agencySendingDomains.id, d!.id));
-    expect((await who(xPerson, "auth-email-x@example.com"))[0]!.sending_domain).toBe("mail.auth-x.example");
-    // The agency's dark-mode logo comes along (https only is checked by the app).
-    await t.admin.update(agencies).set({ branding: { logoUrl: "https://cdn.test/x.png", logoUrlDark: "https://cdn.test/x-dark.png" } }).where(eq(agencies.id, x!.id));
-    expect(await who(xPerson, "auth-email-x@example.com")).toMatchObject([{ logo_url: "https://cdn.test/x.png", logo_url_dark: "https://cdn.test/x-dark.png" }]);
+    await t.admin.delete(agencySendingDomains).where(eq(agencySendingDomains.id, dy!.id));
+    // The platform's own agency never brands; only platform admins (not support staff) can mark it, and only one.
+    await t.admin.update(agencies).set({ isPlatform: true }).where(eq(agencies.id, x!.id));
+    expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
+    expect(await pgError(t.admin.update(agencies).set({ isPlatform: true }).where(eq(agencies.id, y!.id)))).toBe("23505");
+    await t.admin.update(agencies).set({ isPlatform: false }).where(eq(agencies.id, x!.id));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_platform_agency(${x!.id}::uuid, true)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencies).set({ isPlatform: true }).where(eq(agencies.id, ids.agencyA))))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.execute<{ id: string | null }>(sql`select app.platform_agency_id() as id`))).toEqual([{ id: null }]);
+    const { platformAdmins } = await import("../src/schema");
+    const pAdmin = await t.createUser("auth-email-padmin@example.com");
+    const pSupport = await t.createUser("auth-email-psupport@example.com");
+    await t.admin.insert(platformAdmins).values([{ userId: pAdmin, role: "admin" }, { userId: pSupport, role: "support" }]);
+    expect(await pgError(as(pSupport, (tx) => tx.execute(sql`select app.set_platform_agency(${x!.id}::uuid, true)`)))).toBe("42501");
+    await as(pAdmin, (tx) => tx.execute(sql`select app.set_platform_agency(${x!.id}::uuid, true)`));
+    await as(pAdmin, (tx) => tx.execute(sql`select app.set_platform_agency(${y!.id}::uuid, true)`));
+    expect((await t.admin.select({ id: agencies.id }).from(agencies).where(eq(agencies.isPlatform, true))).map((r) => r.id)).toEqual([y!.id]);
+    expect(await as(pSupport, (tx) => tx.execute<{ id: string | null }>(sql`select app.platform_agency_id() as id`))).toEqual([{ id: y!.id }]);
+    await as(pAdmin, (tx) => tx.execute(sql`select app.set_platform_agency(${y!.id}::uuid, false)`));
+    expect(await as(pAdmin, (tx) => tx.execute<{ id: string | null }>(sql`select app.platform_agency_id() as id`))).toEqual([{ id: null }]);
+    expect(await pgError(as(pAdmin, (tx) => tx.execute(sql`select app.set_platform_agency(gen_random_uuid(), true)`)))).toBe("P0002");
+    await t.admin.delete(platformAdmins).where(sql`${platformAdmins.userId} in (${pAdmin}, ${pSupport})`);
     // An archived agency doesn't brand.
     await t.admin.update(agencies).set({ deletedAt: new Date() }).where(eq(agencies.id, x!.id));
     expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
     await t.admin.delete(agencies).where(sql`${agencies.id} in (${x!.id}, ${y!.id})`);
+  });
+
+  it("app domains: the sign-in page and email hook only see active ones of live agencies", async () => {
+    const { agencies } = await import("../src/schema");
+    const [a] = await t.admin.insert(agencies).values({ name: "Dom Co", slug: "dom-co", branding: { appDomain: "app.dom-co.example", appDomainStatus: "pending" } }).returning({ id: agencies.id });
+    const look = () => withAnon(t.admin, (tx) => tx.execute<{ agency_id: string }>(sql`select * from app.resolve_app_domain('APP.dom-co.example')`));
+    expect(await look()).toEqual([]);
+    await t.admin.update(agencies).set({ branding: { appDomain: "app.dom-co.example", appDomainStatus: "active" } }).where(eq(agencies.id, a!.id));
+    expect(await look()).toMatchObject([{ agency_id: a!.id }]);
+    await t.admin.update(agencies).set({ deletedAt: new Date() }).where(eq(agencies.id, a!.id));
+    expect(await look()).toEqual([]);
+    await t.admin.delete(agencies).where(eq(agencies.id, a!.id));
   });
 });
 

@@ -50,7 +50,7 @@ designs where usage (AI, sending) is billed to the client.
   people's own calendars (`get_user_calendar_connection`, `save_user_calendar_tokens`, `calendar_host_connections`),
   Zoom via Composio (`get_user_meeting_connection`, `set_meeting_connection_error`, `calendar_zoom_hosts`, `set_appointment_meeting`),
   Google Calendar via Composio while ASR's own Google app awaits verification (`calendar_google_composio_hosts`; `GOOGLE_CALENDAR_VIA_COMPOSIO=off` turns it off, a direct connection always wins),
-  branded sign-in emails from the Supabase Send Email Hook after checking its signature (`auth_email_agency`: the one agency the person works in or was invited by, and its verified default sending domain; docs/ARCHITECTURE.md "Branded sign-in emails"),
+  branded sign-in emails from the Supabase Send Email Hook after checking its signature (`auth_email_agency`: the one white-label agency (active app domain, not the platform's agency) the person works in or was invited by, only with its verified default sending domain; docs/ARCHITECTURE.md "Branded sign-in emails"),
   a client account's email logo and dark-mode logo for sends (`sub_account_email_logos`; docs/ARCHITECTURE.md "Email logos in dark mode"),
   the visitor's tracking on webinar registrations, bookings, orders, subscriptions and trigger-link clicks (`save_conversion_tracking`),
   `get_messaging_channel`, `message_dnd` (Do not disturb, asked before every send), `messages_scheduled_due` ("Send later" messages that are due), `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`, incoming WhatsApp files (`set_inbound_media`, `inbound_media_due`, `set_inbound_media_files`),
