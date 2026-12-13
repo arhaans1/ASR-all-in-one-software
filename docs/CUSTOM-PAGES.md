@@ -229,7 +229,7 @@ pages that use it; elsewhere `<script src="https://crm.asrmediapro.com/booking.j
 ```
 
 - Times: `GET /api/book/<calendar>/slots?tz=<visitor's time zone>&days=<n>` (also MCP `get_calendar_slots`): the
-  same open times and questions as the booking page, grouped by date. A `<select data-asr-slots>` gets `<option>`s.
+  same open times and questions as the booking page, grouped by date (each question with the `inputName` to use). A `<select data-asr-slots>` gets `<option>`s.
 - Questions: the calendar's booking questions (`set_calendar_booking_questions`), each input named by its label in
   snake_case or its id. Answers are saved on the appointment and in the contact's booking note.
 - Booking: `POST /api/book/<calendar>` (CORS) with the page's input names; `contact_token` (the page's `asr_c`) fills
