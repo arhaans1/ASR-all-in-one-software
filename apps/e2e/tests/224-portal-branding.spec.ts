@@ -54,5 +54,9 @@ test("Branding sets the portal's name, colours, theme, images and words", async 
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(portal.getByRole("link", { name: "Students" })).toBeVisible();
   await expect(portal.getByTestId("portal-welcome")).toContainText("Welcome, ");
+  // The words are used across the portal: the members page and its search.
+  await portal.getByRole("link", { name: "Students" }).first().click();
+  await expect(portal.getByRole("heading", { level: 1 })).toContainText("Students");
+  await expect(portal.getByLabel("Search students")).toBeVisible();
   await portal.close();
 });

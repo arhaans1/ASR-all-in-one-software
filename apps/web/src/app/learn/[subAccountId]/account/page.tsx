@@ -1,4 +1,4 @@
-import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, priceLabel, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
+import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, portalWords, priceLabel, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
 import { KIND_LABEL } from "@asr/core/document-math";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -65,7 +65,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
             <h2 className="font-semibold">Profile</h2>
             <label className="block text-sm font-medium">
               About you
-              <textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio ?? ""} placeholder="A line or two other members will see" className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2 text-[15px] font-normal outline-none" />
+              <textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio ?? ""} placeholder={`A line or two other ${portalWords(home.branding).members} will see`} className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2 text-[15px] font-normal outline-none" />
             </label>
             <label className="block text-sm font-medium">
               Website or social link
@@ -79,8 +79,11 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="notifyAnnouncements" defaultChecked={profile.notify_announcements} className="size-4" /> {home.business_name} posts an announcement
               </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="notifyUnlocks" defaultChecked={profile.notify_unlocks ?? true} className="size-4" /> a new module of my course opens
+              </label>
             </fieldset>
-            <p className="text-xs text-black/50">Other members see your first name, last initial, level, and what you write here. Never your email.</p>
+            <p className="text-xs text-black/50">Other {portalWords(home.branding).members} see your first name, last initial, level, and what you write here. Never your email.</p>
             <SubmitButton size="sm">Save</SubmitButton>
           </ActionForm>
         ) : null}

@@ -52,8 +52,7 @@ import {
   setPortalSlug,
   UserFacingError,
   listCommunityRoles,
-  setCommunityRole,
-} from "@asr/core";
+  setCommunityRole, makeCoursePrivate, listCourseGroups } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
@@ -528,7 +527,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_group_courses",
-    "The courses a group gives its members (docs/COURSES.md \"Courses in a group\"): mode included (everyone in the group gets it), level (unlocks at that community level) or paid (shown in the group with its price).",
+    "The courses a group gives its members (docs/COURSES.md \"Courses in a group\"): mode included (everyone in the group gets it straight away), after_days (that many days after joining the group), on_date (from opens_on), level (unlocks at that community level) or paid (shown in the group with its price).",
     { ...subArg, community_id: z.uuid() },
     async ({ sub_account_id, community_id }) => {
       const a = await account(sub_account_id);
@@ -536,23 +535,44 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const c = await getCommunity(tx, sub, community_id);
         if (!c || c.kind !== "group") throw new UserFacingError("No group with that id in this client account (list_communities shows them).");
-        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, status: g.courseStatus, mode: g.mode, level: g.level })) };
+        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, status: g.courseStatus, mode: g.rule, level: g.level, afterDays: g.afterDays, opensOn: g.opensOn })) };
       });
     },
   );
 
   tool(
     "set_group_course",
-    "Set how a group gives a course (needs courses edit and community moderate). mode included: everyone in the group is enrolled while they're in it, and leaving removes only that access (not a purchase, another group or a bundle); level: unlocks when the member reaches level 2-9; paid: shows in the group with its price; null: the group stops giving it. Not the group's own course.",
-    { ...subArg, community_id: z.uuid(), course_id: z.uuid(), mode: z.enum(["included", "level", "paid"]).nullable(), level: z.number().int().min(2).max(9).optional() },
-    async ({ sub_account_id, community_id, course_id, mode, level }) => {
+    "Set how a group gives a course (needs courses edit and community moderate). mode included: everyone in the group is enrolled while they're in it, and leaving removes only that access (not a purchase, another group or a bundle); level: unlocks when the member reaches level 2-9; paid: shows in the group with its price (Buy now); after_days: everyone in the group, after_days (1-365) days after they joined it; on_date: everyone in the group from opens_on (YYYY-MM-DD, midnight in the account's time zone); null: the group stops giving it. Not the group's own course.",
+    {
+      ...subArg,
+      community_id: z.uuid(),
+      course_id: z.uuid(),
+      mode: z.enum(["included", "after_days", "on_date", "level", "paid"]).nullable(),
+      level: z.number().int().min(2).max(9).optional(),
+      after_days: z.number().int().min(1).max(365).optional(),
+      opens_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    },
+    async ({ sub_account_id, community_id, course_id, mode, level, after_days, opens_on }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const c = await getCommunity(tx, sub, community_id);
         if (!c || c.kind !== "group") throw new UserFacingError("No group with that id in this client account (list_communities shows them).");
-        await setGroupCourse(tx, a.scope, { communityId: community_id, courseId: course_id, mode, level: level ?? null });
-        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, mode: g.mode, level: g.level })) };
+        await setGroupCourse(tx, a.scope, { communityId: community_id, courseId: course_id, mode, level: level ?? null, afterDays: after_days ?? null, opensOn: opens_on ?? null });
+        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, mode: g.rule, level: g.level, afterDays: g.afterDays, opensOn: g.opensOn })) };
+      });
+    },
+  );
+
+  tool(
+    "make_course_private",
+    "Make a course private (docs/COURSES.md \"Who gets a course\"): no group gives, shows or unlocks it any more and its community unlock level is turned off, so only people you add (or who buy through a link, a subscription or an automation) get it. People who got it only through a group lose it; everyone else keeps it. Needs courses edit and community moderate.",
+    { ...subArg, course_id: z.uuid() },
+    async ({ sub_account_id, course_id }) => {
+      const a = await account(sub_account_id);
+      return ctx.as(async (tx) => {
+        await makeCoursePrivate(tx, a.scope.subAccountId, course_id);
+        return { ok: true, groups: await listCourseGroups(tx, course_id) };
       });
     },
   );

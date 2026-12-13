@@ -4173,6 +4173,41 @@
       "when": 1797184783754,
       "tag": "0992_portal_onboarding_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 596,
+      "version": "7",
+      "when": 1797184784754,
+      "tag": "0993_portal_search_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 597,
+      "version": "7",
+      "when": 1797184785754,
+      "tag": "0994_module_unlock_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 598,
+      "version": "7",
+      "when": 1797184786754,
+      "tag": "0995_module_unlock_notices_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 599,
+      "version": "7",
+      "when": 1797184787754,
+      "tag": "0996_course_access_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 600,
+      "version": "7",
+      "when": 1797184788754,
+      "tag": "0997_course_access_schedule_fns",
+      "breakpoints": true
     }
   ]
 }
