@@ -793,6 +793,8 @@ never hand out keys they don't hold. Nobody changes their own access.
 | Tool | What it does |
 |---|---|
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
+| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. |
+| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts. |
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
@@ -903,7 +905,7 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | Tool | What it does |
 |---|---|
 | `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
-| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`). Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent. |
+| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`, and `"all"` includes every button element). Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent. |
 | `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. Read-only. |
 | `set_page_popups` | Replaces all of a page's pop-ups (up to 10; keep ids to keep them). A pop-up without a form shows a message (heading, text, image and a button). |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |

@@ -857,8 +857,8 @@ In the editor:
   position and the link that opens it) and adds new ones: a new form, a form the account has, or a message.
 - A button's link (in a section's settings) is a **When clicked** choice: go to a link, open a pop-up (one of the
   page's, a form the account has, or **Create new form**), scroll to a section, or go to another funnel step. A pop-up
-  made from a button is wired to that button on the server (call to action, hero and pricing buttons; other links
-  choose one of the page's pop-ups).
+  made from a button is wired to that button on the server (call to action, hero and pricing buttons, and on a page
+  tree its button elements; other links choose one of the page's pop-ups).
 - Form, booking calendar and order form sections have **Create new form / calendar / product** under their picker.
 
 Each drawer first saves the editor's changes, then the server creates the record, puts it in the page's draft and
