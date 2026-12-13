@@ -807,6 +807,8 @@ In the editor:
   made from a button is wired to that button on the server (call to action, hero and pricing buttons, and on a page
   tree its button elements; other links choose one of the page's pop-ups).
 - Form, booking calendar and order form sections have **Create new form / calendar / product** under their picker.
+  Once one is chosen, a link next to it opens it in a new tab: **Edit form**, **Edit calendar**, or **See checkout**
+  (the product's checkout page).
 
 Each drawer first saves the editor's changes, then the server creates the record, puts it in the page's draft and
 the editor reloads with it (`apps/web/src/components/page-embeds/actions.ts`, as the signed-in person: RLS applies).
