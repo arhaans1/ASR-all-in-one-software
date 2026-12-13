@@ -186,7 +186,8 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "11mb" },
     // Client router cache: a page visited in the last 30 s opens instantly when you click back to it.
     // Saving anything still refreshes it (server actions revalidate), so data you change is never stale.
-    staleTimes: { dynamic: 30, static: 180 },
+    // `static` also bounds a page fetched ahead on hover (components/intent-link.tsx): kept 30 s (the lowest allowed).
+    staleTimes: { dynamic: 30, static: 30 },
     // `next start` loads every route's code after it starts; Vercel's servers skip that. apps/e2e/perf/cold-start.ts
     // turns it off (COLD_NO_PRELOAD) so a local cold start is measured as Vercel runs one.
     ...(process.env.COLD_NO_PRELOAD ? { preloadEntriesOnStart: false } : {}),

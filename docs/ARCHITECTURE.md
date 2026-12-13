@@ -23,7 +23,11 @@ a Suspense fallback up for at least 300 ms before it shows the content, so a loa
 ~360 ms however fast the server was. Without one, a page shows as soon as it arrives, usually in about 100 ms.
 `components/nav-feedback.tsx` gives the instant feedback instead: the clicked item lights up at once, and a centred
 spinner shows over the old page after 150 ms (a cold start). Don't add a `loading.tsx` there, and don't wrap a whole
-page in `<Suspense>`. `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
+page in `<Suspense>`. Menu items and page tabs are `IntentLink`s (`components/intent-link.tsx`): when the pointer rests
+on one for 90 ms (or a finger touches it, or it gets keyboard focus), the whole page, data included, is fetched ahead,
+so the click usually shows it at once; the router keeps it 30 s (`staleTimes.static`). They don't fetch on sight: a
+plain `Link` asks the server about every app link that scrolls into view (about 25 menu items on each page load, one
+server request each) and gets only the layout. `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
 grows to hundreds of client accounts (synthetic data, local).
 
 **Cold starts.** A fresh server instance spends most of its first request compiling and running the server code it
