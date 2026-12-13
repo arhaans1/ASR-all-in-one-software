@@ -461,6 +461,7 @@ export function Board({
   workflows,
   lostReasons,
   products = [],
+  allowDuplicates = false,
 }: {
   /** A deal to open on arrival (`?deal=`). */
   openDealId?: string;
@@ -488,15 +489,17 @@ export function Board({
   lostReasons?: string[];
   /** Products a new deal can be for (empty without Payments). */
   products?: DealProductOption[];
+  /** The pipeline's "Allow duplicate deals" setting: off, a contact has at most one open deal here. */
+  allowDuplicates?: boolean;
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<BoardDeal | null>(() => (openDealId ? stages.flatMap((st) => st.opportunities).find((d) => d.id === openDealId) ?? null : null));
   const [addTo, setAddToState] = useState<string | null>(null);
   // The contact picked in New deal ("" = the first one, the select's default), and a deal the server said is a second
-  // open one for the contact in this pipeline (asked again with "Add anyway").
+  // open one for the contact in this pipeline (asked again with "Add anyway" when the pipeline allows duplicates).
   const [addContact, setAddContact] = useState("");
-  const [dupe, setDupe] = useState<{ form: FormData; message: string; link?: string } | null>(null);
+  const [dupe, setDupe] = useState<{ form: FormData; message: string; link?: string; canAddAnyway: boolean } | null>(null);
   const setAddTo = (stageId: string | null) => {
     setAddContact("");
     setAddToState(stageId);
@@ -625,7 +628,7 @@ export function Board({
       else {
         setColumns((cols) => place(cols, false));
         // An open deal the board didn't show (e.g. added by someone else meanwhile): ask before adding another.
-        if (result?.code === "duplicate_deal") setDupe({ form, message: result.error ?? "", link: result.link });
+        if (result?.code === "duplicate_deal" || result?.code === "duplicate_deal_only") setDupe({ form, message: result.error ?? "", link: result.link, canAddAnyway: result.code === "duplicate_deal" });
         else toast.error(result?.error ?? "Couldn't add the deal.");
       }
     });
@@ -772,13 +775,27 @@ export function Board({
                     {openOfContact[0]!.title}
                   </button>
                 )}{" "}
-                ({columns.find((c) => c.id === openOfContact[0]!.stageId)?.name}). Add another only if it&apos;s a separate sale.
+                ({columns.find((c) => c.id === openOfContact[0]!.stageId)?.name}).{" "}
+                {allowDuplicates ? "Add another only if it's a separate sale." : "This pipeline allows one open deal per contact, so open that one instead."}
               </p>
             </div>
           ) : null}
-          {openOfContact.length ? <input type="hidden" name="allowDuplicate" value="1" /> : null}
+          {openOfContact.length && allowDuplicates ? <input type="hidden" name="allowDuplicate" value="1" /> : null}
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="submit">{openOfContact.length ? "Add anyway" : "Add deal"}</Button>
+            {openOfContact.length && !allowDuplicates ? (
+              <Button
+                type="button"
+                disabled={openOfContact[0]!.id.startsWith(PENDING)}
+                onClick={() => {
+                  setSelected(openOfContact[0]!);
+                  setAddTo(null);
+                }}
+              >
+                Open that deal
+              </Button>
+            ) : (
+              <Button type="submit">{openOfContact.length ? "Add anyway" : "Add deal"}</Button>
+            )}
           </div>
         </form>
       </Dialog>
@@ -791,16 +808,22 @@ export function Board({
               Open that deal
             </a>
           ) : null}
-          <Button
-            onClick={() => {
-              const form = dupe!.form;
-              form.set("allowDuplicate", "1");
-              setDupe(null);
-              addDeal(form);
-            }}
-          >
-            Add anyway
-          </Button>
+          {allowDuplicates && dupe?.canAddAnyway ? (
+            <Button
+              onClick={() => {
+                const form = dupe!.form;
+                form.set("allowDuplicate", "1");
+                setDupe(null);
+                addDeal(form);
+              }}
+            >
+              Add anyway
+            </Button>
+          ) : (
+            <Button variant={dupe?.link ? "ghost" : "primary"} onClick={() => setDupe(null)}>
+              Close
+            </Button>
+          )}
         </div>
       </Dialog>
     </>

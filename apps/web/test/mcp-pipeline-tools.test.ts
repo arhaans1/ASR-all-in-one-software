@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // admin-only and module checks, idempotent creates, position handling and the reply.
 vi.mock("server-only", () => ({}));
 type Stage = { id: string; name: string; position: number };
-let pipes: { id: string; name: string; stages: Stage[] }[] = [];
+let pipes: { id: string; name: string; stages: Stage[]; allowDuplicateDeals?: boolean }[] = [];
 const calls: unknown[] = [];
 const P1 = "11111111-1111-4111-8111-111111111111";
 const S = (n: number) => `22222222-2222-4222-8222-00000000000${n}`;
@@ -14,7 +14,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   const order = (p: { stages: Stage[] }) => [...p.stages].sort((a, b) => a.position - b.position);
   return {
     ...real,
-    listPipelineSummaries: async () => pipes.map((p) => ({ id: p.id, name: p.name, openDeals: 0, stageCount: p.stages.length })),
+    listPipelineSummaries: async () => pipes.map((p) => ({ id: p.id, name: p.name, allowDuplicateDeals: p.allowDuplicateDeals ?? false, openDeals: 0, stageCount: p.stages.length })),
     listStages: async (_tx: unknown, _s: string, id: string) => order(find(id)),
     createPipeline: async (_tx: unknown, _scope: unknown, input: { name: string; stages?: string[] }) => {
       calls.push(["create", input]);
@@ -23,6 +23,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     },
     renamePipeline: async (_tx: unknown, _s: string, id: string, name: string) => void (calls.push(["rename", id, name]), (find(id).name = name)),
     deletePipeline: async (_tx: unknown, _s: string, id: string) => void calls.push(["delete", id]),
+    setPipelineAllowDuplicates: async (_tx: unknown, _s: string, id: string, allow: boolean) =>
+      void (calls.push(["duplicates", id, allow]), (find(id).allowDuplicateDeals = allow)),
     addStage: async (_tx: unknown, _scope: unknown, id: string, name: string) => {
       calls.push(["add", id, name]);
       const p = find(id);
@@ -106,6 +108,15 @@ describe("MCP pipeline tools", () => {
     expect(await t("delete_pipeline")({ pipeline_id: P1 })).toEqual({ ok: true, deletedPipelineId: P1 });
     expect(calls).toEqual([["rename_stage", S(2), "Strategy call"], ["delete_stage", S(2), S(1)], ["rename", P1, "Sales 2"], ["delete", P1]]);
     await expect(t("delete_pipeline_stage")({ stage_id: "44444444-4444-4444-8444-444444444444" })).rejects.toThrow("That stage doesn't exist");
+  });
+
+  it("turns Allow duplicate deals on and off (off by default), also when creating a pipeline", async () => {
+    const t = setup("admin");
+    expect(await t("set_pipeline_duplicate_deals")({ pipeline_id: P1, allow: true })).toMatchObject({ id: P1, allowDuplicateDeals: true });
+    expect(await t("set_pipeline_duplicate_deals")({ pipeline_id: P1, allow: false })).toMatchObject({ id: P1, allowDuplicateDeals: false });
+    await t("create_pipeline")({ name: "Renewals", allow_duplicate_deals: true });
+    expect(calls).toEqual([["duplicates", P1, true], ["duplicates", P1, false], ["create", { name: "Renewals", stages: undefined, allowDuplicateDeals: true }]]);
+    await expect(setup("user")("set_pipeline_duplicate_deals")({ pipeline_id: P1, allow: true })).rejects.toThrow("Only admins can change pipelines.");
   });
 
   it("is admin-only and needs Opportunities, like the app", async () => {

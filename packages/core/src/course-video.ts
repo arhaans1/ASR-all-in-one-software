@@ -69,7 +69,7 @@ export function videoEmbed(raw: string | null | undefined): VideoEmbed | null {
   }
   const drive = driveFileId(raw);
   if (drive) return { kind: "video", provider: "Google Drive", src: driveVideoSrc(drive), fallback: drivePreviewSrc(drive) };
-  if (/\.(mp4|webm|m3u8)$/i.test(u.pathname)) return { kind: "video", src: u.toString() };
+  if (/\.(mp4|m4v|mov|webm|m3u8)$/i.test(u.pathname)) return { kind: "video", src: u.toString() };
   return { kind: "link", href: u.toString() };
 }
 

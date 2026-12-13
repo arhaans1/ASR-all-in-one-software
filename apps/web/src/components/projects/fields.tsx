@@ -1,5 +1,6 @@
 import { PROJECT_STATUSES, type FunnelTypeChoice } from "@asr/core/project-templates";
-import { Field, SelectField } from "@/components/ui";
+import { MediaUrlInput } from "@/components/library-picker";
+import { Field, Label, SelectField } from "@/components/ui";
 
 type Defaults = {
   name?: string;
@@ -49,7 +50,10 @@ export function ProjectFields({ operators, defaults = {}, templates }: { operato
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Drive folder" name="driveFolderUrl" type="url" defaultValue={defaults.driveFolderUrl ?? ""} placeholder="https://drive.google.com/…" />
         <Field label="Assets folder" name="assetsFolderUrl" type="url" defaultValue={defaults.assetsFolderUrl ?? ""} placeholder="Logo, photos, testimonials" />
-        <Field label="Start Here video" name="startVideoUrl" type="url" defaultValue={defaults.startVideoUrl ?? ""} placeholder="YouTube, Loom, Drive…" />
+        <div>
+          <Label htmlFor="project-start-video">Start Here video</Label>
+          <MediaUrlInput kind="video" id="project-start-video" name="startVideoUrl" defaultValue={defaults.startVideoUrl ?? ""} placeholder="YouTube, Loom, Drive…" pickerLabel="Library" />
+        </div>
         <Field label="Onboarding worksheet" name="worksheetUrl" type="url" defaultValue={defaults.worksheetUrl ?? ""} placeholder="Google Doc or form" />
       </div>
     </div>

@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  setPipelineAllowDuplicates,
   addNote,
   addStage,
   bulkAssignDealOwner,
@@ -80,7 +81,8 @@ export async function createOpportunityAction(subAccountId: string, _: ActionSta
     } catch (error) {
       // The contact already has an open deal here: the board asks before adding another (with a link to that deal).
       if (error instanceof DuplicateDealError) {
-        return { ok: false, error: error.message, code: error.code, link: `${boardPath(subAccountId)}?deal=${error.existing.id}` };
+        // "duplicate_deal_only": the pipeline allows one open deal per contact, so there's no "Add anyway".
+        return { ok: false, error: error.message, code: error.canAddAnyway ? error.code : `${error.code}_only`, link: `${boardPath(subAccountId)}?deal=${error.existing.id}` };
       }
       throw error;
     }
@@ -161,6 +163,16 @@ export async function renamePipelineAction(subAccountId: string, pipelineId: str
     await asUser((tx) => renamePipeline(tx, subAccountId, pipelineId, formText(form, "name")));
     revalidatePath(boardPath(subAccountId));
     return { message: "Pipeline renamed." };
+  });
+}
+
+/** Edit pipeline's "Allow duplicate deals" switch (docs/CONTACTS.md "Duplicate deals"). */
+export async function setPipelineDuplicatesAction(subAccountId: string, pipelineId: string, allow: boolean): Promise<ActionState> {
+  return runAction(async () => {
+    await requirePipelineManager(subAccountId);
+    await asUser((tx) => setPipelineAllowDuplicates(tx, subAccountId, pipelineId, allow));
+    revalidatePath(boardPath(subAccountId));
+    return { message: allow ? "Duplicate deals allowed in this pipeline." : "One open deal per contact in this pipeline." };
   });
 }
 

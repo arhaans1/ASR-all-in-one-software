@@ -41,7 +41,7 @@ afterAll(async () => {
 
 describe("pipeline report", () => {
   it("counts deals reaching each stage, moving on and won, from the stage history", async () => {
-    const pipelineId = await as(owner, (tx) => createPipeline(tx, scope(), { name: "IVF leads", stages: ["New", "Call booked", "Consult done"] }));
+    const pipelineId = await as(owner, (tx) => createPipeline(tx, scope(), { name: "IVF leads", stages: ["New", "Call booked", "Consult done"], allowDuplicateDeals: true }));
     const [s1, s2, s3] = await as(owner, (tx) => listStages(tx, subAccountId, pipelineId));
     const deal = (title: string, value: number) =>
       as(owner, (tx) => createOpportunity(tx, { ...scope(), userId: owner }, { pipelineId, stageId: s1!.id, contactId, title, value }, undefined, { allowDuplicate: true }));

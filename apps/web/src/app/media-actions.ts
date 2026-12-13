@@ -1,10 +1,10 @@
 "use server";
 
-import { archiveMedia, dimensions, folderCategory, libraryStorage, limitLabel, listMedia, MEDIA_FOLDERS, MEDIA_MIME, MEDIA_VIDEO_MIME, mediaFileUrl, mediaUploadPath, registerMediaUpload, updateMedia, UPLOAD_LIMITS, UserFacingError, type FileStorage, type MediaItem } from "@asr/core";
+import { archiveMedia, dimensions, folderCategory, libraryStorage, limitLabel, listLibraryFolders, listMedia, MEDIA_FOLDERS, MEDIA_MIME, MEDIA_VIDEO_MIME, mediaFileUrl, mediaUploadPath, registerMediaUpload, pickLibraryMedia, updateMedia, UPLOAD_LIMITS, UserFacingError, type FileStorage, type LibraryFile, type LibraryFolder, type LibraryPickKind, type MediaItem } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { checkDirectUpload, putServerFile, removeFile, startDirectUpload, type DirectUpload } from "@/lib/library-storage";
-import { asUser, requireMediaLibrary } from "@/lib/session";
+import { asUser, canUseLibrary, requireMediaLibrary, requireSubAccount } from "@/lib/session";
 
 /**
  * The Library's images and videos (docs/ONBOARDING-REVAMP.md §4). Files go to Cloudflare R2 when it's set up, else
@@ -122,4 +122,29 @@ export async function listMediaAction(subAccountId: string, folder: string | nul
     await requireMediaLibrary(subAccountId);
     return asUser((tx) => listMedia(tx, subAccountId, { folder, kind }));
   });
+}
+
+const PICK_KINDS: readonly LibraryPickKind[] = ["image", "video", "media"];
+
+/**
+ * "Add from Library" on media fields (components/library-picker.tsx): one page of the account's images and/or videos
+ * (public media only), as the signed-in person (RLS), plus the folders on the first page. `folderId`: a folder,
+ * "unfiled", or "all".
+ */
+export async function pickLibraryMediaAction(
+  subAccountId: string,
+  input: { kind: LibraryPickKind; folderId?: string; query?: string; before?: string | null },
+): Promise<DataResult<{ files: LibraryFile[]; next: string | null; folders: LibraryFolder[] | null }>> {
+  return runDataAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    if (!canUseLibrary(ctx)) throw new UserFacingError("You don't have access to this account's Library.");
+    const kind = PICK_KINDS.includes(input.kind) ? input.kind : "media";
+    const folderId = input.folderId === "unfiled" ? null : uuidOrNull(input.folderId) ?? undefined;
+    const query = typeof input.query === "string" ? input.query : "";
+    const before = typeof input.before === "string" && input.before ? input.before : null;
+    return asUser(async (tx) => {
+      const page = await pickLibraryMedia(tx, subAccountId, { kind, folderId, query, before });
+      return { ...page, folders: before ? null : (await listLibraryFolders(tx, subAccountId)).filter((f) => !f.hidden) };
+    });
+  }, "pickLibraryMedia");
 }

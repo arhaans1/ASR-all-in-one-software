@@ -39,8 +39,8 @@ beforeAll(async () => {
   owner = await t.createUser("owner@example.com");
   agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Studio" }));
-  await as((tx) => createPipeline(tx, scope(), { name: "Sales", stages: ["New", "Paid"] }));
-  await as((tx) => createPipeline(tx, scope(), { name: "Support", stages: ["New", "Done"] }));
+  await as((tx) => createPipeline(tx, scope(), { name: "Sales", stages: ["New", "Paid"], allowDuplicateDeals: true }));
+  await as((tx) => createPipeline(tx, scope(), { name: "Support", stages: ["New", "Done"], allowDuplicateDeals: true }));
   const all = await as((tx) => listPipelineSummaries(tx, subAccountId));
   sales = all.find((p) => p.name === "Sales")!.id;
   support = all.find((p) => p.name === "Support")!.id;

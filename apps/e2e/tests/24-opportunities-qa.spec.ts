@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-test("opportunities: Add deal shows the card at once, every stage fits on a wide screen, drag announcements use names", async ({ page }) => {
+test("opportunities: Add deal shows the card at once, one open deal per contact unless allowed, every stage fits on a wide screen, drag announcements use names", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Deals");
   await page.goto(`/s/${subAccountId}/contacts`);
   await page.getByRole("button", { name: "Add contact" }).first().click();
@@ -22,21 +22,40 @@ test("opportunities: Add deal shows the card at once, every stage fits on a wide
     if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 4000));
     await route.continue();
   });
-  for (const title of ["Braces", "Implants package"]) {
+  const addDeal = async (title: string) => {
     await page.getByRole("button", { name: "Add deal" }).first().click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Deal name").fill(title);
     await dialog.getByLabel("Contact").selectOption({ label: "Anita" });
     await dialog.getByLabel("Value (₹)").fill("1200");
-    if (title === "Braces") await dialog.getByRole("button", { name: "Add deal" }).click();
-    else {
-      // Anita already has an open deal here (still being saved): the form says so and asks to add another anyway.
-      await expect(dialog.getByRole("alert")).toContainText("Anita already has an open deal in this pipeline: Braces");
-      await dialog.getByRole("button", { name: "Add anyway" }).click();
-    }
-    await expect(dialog).toBeHidden({ timeout: 1000 });
-    await expect(page.getByRole("region", { name: "New lead" }).getByText(title)).toBeVisible({ timeout: 1000 });
-  }
+    return dialog;
+  };
+  let dialog = await addDeal("Braces");
+  await dialog.getByRole("button", { name: "Add deal" }).click();
+  await expect(dialog).toBeHidden({ timeout: 1000 });
+  await expect(page.getByRole("region", { name: "New lead" }).getByText("Braces")).toBeVisible({ timeout: 1000 });
+
+  // Duplicate deals are off by default: Anita already has an open deal here (still being saved), so the form says so
+  // and offers only that deal, no "Add anyway".
+  dialog = await addDeal("Implants package");
+  await expect(dialog.getByRole("alert")).toContainText("Anita already has an open deal in this pipeline: Braces");
+  await expect(dialog.getByRole("alert")).toContainText("This pipeline allows one open deal per contact");
+  await expect(dialog.getByRole("button", { name: "Open that deal" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Add anyway" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect.poll(async () => (await db`select title from opportunities where sub_account_id = ${subAccountId}`).length, { timeout: 15_000 }).toBe(1);
+
+  // Edit pipeline → Allow duplicate deals: now a second one can be added deliberately, and the card shows at once.
+  await page.getByRole("button", { name: "Edit pipeline" }).click();
+  await page.getByRole("dialog").getByLabel("Allow duplicate deals").check();
+  await expect(page.getByText("Duplicate deals allowed in this pipeline.")).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.press("Escape");
+  dialog = await addDeal("Implants package");
+  await expect(dialog.getByRole("alert")).toContainText("Add another only if it's a separate sale.");
+  await dialog.getByRole("button", { name: "Add anyway" }).click();
+  await expect(dialog).toBeHidden({ timeout: 1000 });
+  await expect(page.getByRole("region", { name: "New lead" }).getByText("Implants package")).toBeVisible({ timeout: 1000 });
   await expect(page.getByRole("region", { name: "New lead" })).toContainText("₹2,400");
   await expect.poll(async () => (await db`select title from opportunities where sub_account_id = ${subAccountId} order by title`).map((r) => r.title), { timeout: 15_000 }).toEqual(["Braces", "Implants package"]);
   await page.unrouteAll({ behavior: "ignoreErrors" });

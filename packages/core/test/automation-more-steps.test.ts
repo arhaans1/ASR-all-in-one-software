@@ -189,7 +189,7 @@ describe("Assign owner", () => {
 
 describe("Set deal status", () => {
   it("marks the latest deal in the pipeline and fires deal-status automations", async () => {
-    await as(owner, (tx) => createPipeline(tx, scope(), { name: "Sales", stages: ["New", "Paid"] }));
+    await as(owner, (tx) => createPipeline(tx, scope(), { name: "Sales", stages: ["New", "Paid"], allowDuplicateDeals: true }));
     await as(owner, (tx) => createPipeline(tx, scope(), { name: "Support", stages: ["Open"] }));
     const pipes = await as(owner, (tx) => listPipelineSummaries(tx, subAccountId));
     const sales = pipes.find((p) => p.name === "Sales")!;

@@ -44,7 +44,13 @@ Above the deals:
    - Any **deal fields** the account has.
 3. Click **Add deal**. You see "Deal added."
 
-If the contact already has an open deal in this pipeline, the form says so, for example "Anita already has an open deal in this pipeline: Braces (New lead). Add another only if it's a separate sale.", and the button becomes **Add anyway**. Click the deal's name to open it instead. If someone else added one meanwhile, you're asked again after clicking, with **Open that deal** and **Add anyway**.
+### One open deal per contact
+
+By default a contact has only one open deal in a pipeline. If the contact already has one, the form says so, for example "Anita already has an open deal in this pipeline: Braces (New lead). This pipeline allows one open deal per contact, so open that one instead.", and the button becomes **Open that deal**. Won, lost and abandoned deals don't count: once Braces is won or lost, Anita can get a new deal.
+
+The same rule applies everywhere deals are made: a **Create deal** automation step (also from forms, bookings and funnels) updates the contact's open deal instead of adding another. It moves the deal forward to the step's stage (never back) and fills in the value only if the deal has none. An import updates (or skips) the open deal, and a won or lost deal can't be set back to open while the contact has another open deal.
+
+To allow more than one open deal per contact in a pipeline, turn on **Allow duplicate deals** in **Edit pipeline**. Then the form shows "Add another only if it's a separate sale." and the button **Add anyway**, and the Create deal step adds a new deal every time.
 
 You can also add deals from the Contacts list (**Add to pipeline** for many contacts at once), from an automation (**Create deal** step) or through import.
 
@@ -134,6 +140,7 @@ Click **Edit pipeline**:
 - **Reorder stages**: drag a stage by its handle. You see "Stage order saved."
 - **Add stage**: type a **New stage name** and click **Add stage**.
 - **Delete a stage**: click its delete icon. If it has deals, choose **Move its deals to** another stage, then **Delete stage**. A pipeline keeps at least one stage.
+- **Allow duplicate deals**: off by default, so each contact has one open deal in this pipeline. Turn it on to allow several. Turning it off again doesn't merge or delete any deals; if some contacts already have more than one open deal, it says how many, so you can mark the extra ones won, lost or abandoned, or delete them.
 - **Delete pipeline**: "Only possible when it has no deals." The last pipeline can't be deleted.
 
 ### Deal fields
@@ -148,7 +155,7 @@ Click **Deal fields** to add custom fields to deals, such as budget, expected cl
 4. Check how columns are matched: deal name, stage, status, value, currency, lost reason, the contact's name (or first and last name), email, phone and company, and deal fields. Choose **Don't import** for columns you don't need. You must match the contact's email, phone or name column.
 5. Choose the options:
    - **Add contacts that don't exist yet**: deals find their contact by email, then by phone; otherwise the row adds a new contact (with source "Deal import" and the tag you choose). This needs **Import contacts** and counts toward the plan's contact limit.
-   - **When the contact already has a deal with the same name in this pipeline**: **Skip that row** (keep the existing deal) or **Update the deal** (change its stage, status, value and fields to what the file says; empty cells change nothing).
+   - **When the contact already has a deal with the same name in this pipeline** (or, unless the pipeline allows duplicate deals, any open deal there): **Skip that row** (keep the existing deal) or **Update the deal** (change its stage, status, value and fields to what the file says; empty cells change nothing).
 6. Import, and keep the page open until it finishes.
 
 Rules: the stage is matched by name (any case); a row with no stage goes to the first stage; a stage the pipeline doesn't have is a problem row. Status is open (default), won, lost or abandoned. Values can be written like `₹1,25,000`. A row without a deal name is named after the contact. Problem rows are listed with their row number and can be downloaded. Each imported deal starts the same automations as one added by hand.
@@ -169,9 +176,9 @@ Click **Export** to download the deals of the pipeline and status on screen as a
 
 - `list_pipelines`: pipelines with their stages.
 - `list_opportunities`: deals by stage (open by default), for one pipeline or all.
-- `create_opportunity`: add a deal for a contact in a stage. It's refused when the contact already has an open deal in that pipeline unless `allow_duplicate` is true; with `product_id` and no value, the deal takes the product's price.
+- `create_opportunity`: add a deal for a contact in a stage. It's refused when the contact already has an open deal in that pipeline (naming that deal); `allow_duplicate: true` adds it anyway only in a pipeline that allows duplicate deals. With `product_id` and no value, the deal takes the product's price.
 - `update_opportunity`: move a deal and/or mark it won, lost (with a reason) or abandoned.
-- `create_pipeline`, `rename_pipeline`, `delete_pipeline`: manage pipelines.
+- `create_pipeline`, `rename_pipeline`, `delete_pipeline`: manage pipelines. `set_pipeline_duplicate_deals` turns **Allow duplicate deals** on or off.
 - `add_pipeline_stage`, `rename_pipeline_stage`, `reorder_pipeline_stages`, `delete_pipeline_stage`: manage stages.
 
 ## Troubleshooting
@@ -180,6 +187,8 @@ Click **Export** to download the deals of the pipeline and status on screen as a
 - **"Add a contact first; every deal belongs to one."**: add a contact, then the deal.
 - **"Only admins can change pipelines."**: ask an admin of the account.
 - **"This pipeline still has N deals. Move or delete them first."**: deals can't be moved between pipelines, so delete the pipeline's deals first (won, lost and abandoned ones count too). Use **Export** first if you want a copy.
+- **"… This pipeline allows one open deal per contact, so open that one instead."**: open the contact's deal, or close it (won, lost or abandoned) first. To allow several open deals per contact, turn on **Allow duplicate deals** in **Edit pipeline**.
+- **"… can't be open: its contact already has an open deal in this pipeline …"**: close the contact's other open deal first, or allow duplicate deals in the pipeline.
 - **"You need at least one pipeline."**: the last pipeline can't be deleted.
 - **"A pipeline needs at least one stage."**: add another stage before deleting this one.
 - **"Choose a stage to move this stage's deals to."**: pick a stage under **Move its deals to**.

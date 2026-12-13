@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm
 import { z } from "zod";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import { UserFacingError } from "./errors";
-import { childFolders, folderTrail, isLibraryDocMime, LIBRARY_DOC_MAX_BYTES, LIBRARY_DOC_MIMES, type LibraryDocMime, type LibraryFile, type LibraryFolder } from "./library-client";
+import { childFolders, folderTrail, isLibraryDocMime, LIBRARY_DOC_MAX_BYTES, LIBRARY_DOC_MIMES, type LibraryDocMime, type LibraryFile, type LibraryFolder, type LibraryPickKind } from "./library-client";
 
 export * from "./library-client";
 
@@ -113,6 +113,38 @@ export async function listLibraryFilesPage(
 /** Files in one folder (`null`: Unfiled), newest first, up to 1000; or the archived ones of the whole account. */
 export async function listLibraryFiles(tx: UserTx, subAccountId: string, opts: { folderId: string | null; archived?: boolean }): Promise<LibraryFile[]> {
   return (await listLibraryFilesPage(tx, subAccountId, { ...opts, limit: 1000 })).files;
+}
+
+/**
+ * Files for "Add from Library" (components/library-picker.tsx): live files in the public media bucket only (images
+ * and videos have a public address that plays on published pages and the member portal; private documents don't),
+ * of `kind`, newest first. `folderId`: one folder (`null`: Unfiled; `undefined`: every folder). `query` searches
+ * names in every folder. Paged like {@link listLibraryFilesPage}. Runs as the person: RLS decides what they see.
+ */
+export async function pickLibraryMedia(
+  tx: UserTx,
+  subAccountId: string,
+  opts: { kind: LibraryPickKind; folderId?: string | null; query?: string; before?: string | null; limit?: number },
+): Promise<LibraryFilesPage> {
+  const limit = Math.min(Math.max(opts.limit ?? 60, 1), 200);
+  const where = [eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt), eq(mediaAssets.bucket, "media")];
+  if (opts.kind === "image") where.push(sql`${mediaAssets.mime} like 'image/%'`);
+  else if (opts.kind === "video") where.push(sql`${mediaAssets.mime} like 'video/%'`);
+  else where.push(sql`(${mediaAssets.mime} like 'image/%' or ${mediaAssets.mime} like 'video/%')`);
+  const q = (opts.query ?? "").trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`);
+  if (q) where.push(sql`${mediaAssets.name} ilike ${`%${q}%`}`);
+  else if (opts.folderId !== undefined) where.push(opts.folderId ? eq(mediaAssets.folderId, opts.folderId) : isNull(mediaAssets.folderId));
+  const cursor = opts.before ? readCursor(opts.before) : null;
+  if (opts.before && !cursor) throw new UserFacingError("That page of files doesn't exist.");
+  if (cursor) where.push(sql`(${mediaAssets.createdAt}, ${mediaAssets.id}) < (${cursor[1]}::timestamptz, ${cursor[2]}::uuid)`);
+  const rows = await tx
+    .select({ row: mediaAssets, at: sql<string>`${mediaAssets.createdAt}::text` })
+    .from(mediaAssets)
+    .where(and(...where))
+    .orderBy(desc(mediaAssets.createdAt), desc(mediaAssets.id))
+    .limit(limit + 1);
+  const last = rows.length > limit ? rows[limit - 1] : undefined;
+  return { files: rows.slice(0, limit).map((r) => toLibraryFile(r.row)), next: last ? Buffer.from(`${last.at}|${last.row.id}`).toString("base64url") : null };
 }
 
 /** Live files whose name contains `query` (the Library's search), newest first, up to 100. */

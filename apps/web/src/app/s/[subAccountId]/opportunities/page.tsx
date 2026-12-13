@@ -1,4 +1,4 @@
-import { canExportDeals, canManage, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, dealProductOptions, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactsWithDuplicateOpenDeals, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, dealProductOptions, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -98,6 +98,8 @@ export default async function OpportunitiesPage({
   if (!data) {
     return <EmptyState icon={KanbanSquare} title="No pipelines yet">An admin can create one.</EmptyState>;
   }
+  // Edit pipeline shows how many contacts have more than one open deal here, to tidy up by hand.
+  const duplicateContacts = manager ? await asUser((tx) => contactsWithDuplicateOpenDeals(tx, subAccountId, data.pipeline.id)).catch(() => 0) : 0;
   const { pipelines, pipeline, board, openBoard, contacts, dealFields, cardFields, canExport, lostReasons } = data;
   const total = board.reduce((sum, s) => sum + s.total, 0);
   const count = board.reduce((n, s) => n + s.opportunities.length, 0);
@@ -140,6 +142,7 @@ export default async function OpportunitiesPage({
               <PipelineEditor
                 subAccountId={subAccountId}
                 pipeline={pipeline}
+                duplicateContacts={duplicateContacts}
                 canDelete={pipelines.length > 1}
                 stages={openBoard.map((s) => ({ id: s.id, name: s.name, deals: s.opportunities.length }))}
               />
@@ -164,6 +167,7 @@ export default async function OpportunitiesPage({
         workflows={bulk?.[2].map((w) => ({ value: w.id, label: w.name }))}
         lostReasons={lostReasons}
         products={dealProducts}
+        allowDuplicates={pipeline.allowDuplicateDeals ?? false}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>

@@ -27,7 +27,8 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | Tool | What it does |
 |---|---|
 | `list_pipelines` | Pipelines with their stages (ids). |
-| `create_pipeline` | `name` and optional `stages` (names in order; up to 20; default stages if left out). If a pipeline with that name exists (any case) it is returned unchanged with `created: false`. |
+| `create_pipeline` | `name` and optional `stages` (names in order; up to 20; default stages if left out), optional `allow_duplicate_deals` (default false). If a pipeline with that name exists (any case) it is returned unchanged with `created: false`. |
+| `set_pipeline_duplicate_deals` | `pipeline_id`, `allow`. Off (the default): a contact has at most one open deal in the pipeline; `create_opportunity` is refused naming that deal, and the Create deal step updates it. Existing deals are left as they are. See docs/CONTACTS.md "Duplicate deals". |
 | `rename_pipeline` | New `name` for `pipeline_id`. |
 | `delete_pipeline` | Only a pipeline with no deals; never the last one. |
 | `add_pipeline_stage` | `pipeline_id`, `name`, optional 1-based `position` (past the end = last). A stage with the same name is reused (`created: false`) and moved to `position`. |
@@ -36,7 +37,7 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
 | `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
 
-Every pipeline reply is `{ id, name, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
+Every pipeline reply is `{ id, name, allowDuplicateDeals, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
 `move_opportunity`.
 
@@ -417,6 +418,7 @@ The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the t
 | Tool | What it does |
 |---|---|
 | `list_library` | Without `path`: every folder (with `fixed` for the agency's fixed folders) and the Unfiled count. With `path` (or `Unfiled`): its folders and files. `archived: true`: deleted files. Images show `pageCopies`: the widths of the WebP copies published pages load, `pending` until made (within a minute), or `none`. |
+| `pick_library_media` | "Add from Library" for media fields: the account's live images and/or videos with a public address (`kind`: image, video or media), by folder `path` or `search` (every folder), newest first, 60 at a time. Put a file's `url` in a cover, lesson video, VSL or page image / video field. Never private documents. |
 | `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
 | `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
 | `delete_library_folder` | `path` of an empty custom folder. |

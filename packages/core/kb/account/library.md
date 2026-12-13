@@ -158,7 +158,18 @@ Google Docs can be imported into [Docs](/help/docs), and Google Docs, Sheets and
 - **Onboarding**: the client's logo, photos and testimonials land in Logos, Coach Images and Testimonials. See
   [Client onboarding and projects](/help/client-onboarding-and-projects).
 - **Project Studio**: mockups, LMS banners and image ads are saved here.
-- **Pages, emails, courses, social posts and Meta ads**: every image picker has a **Library** button.
+- **Add from Library**: every field that asks for an image or video link has an **Add from Library** button beside the link box. This includes:
+  - course covers and lesson videos;
+  - Paid VSL and webinar videos;
+  - page and funnel images and videos, and pop-up images;
+  - webinar offer images;
+  - email images;
+  - the calendar host photo;
+  - the project's Start Here video;
+  - Project Studio inputs.
+
+  Search by name or pick a folder, then click a file: its address fills the field. Only images and videos are offered, and they show and play on your pages and in the member portal. You can still paste a YouTube, Vimeo or Drive link instead.
+- **Social posts and Meta ads**: choose images and videos from the Library in the composer.
 - **Funnels**: making a funnel makes its folder under the funnels tab.
 
 ## Use it from AI apps (MCP)
@@ -169,6 +180,7 @@ Folders are addressed by path from the top tab, for example `05 Strategy and Cop
   (`docsAndSheets`) and files, or the archived files, docs and sheets.
 - `create_doc` and `create_sheet` with `folder_id` make a doc or sheet in a folder; `update_doc` and `update_sheet` with
   `folder_id` move one.
+- `pick_library_media`: the images and videos you can put in a media field (cover image, lesson video, VSL, page image), with the address to use.
 - `create_library_folder`: make a folder by path (missing parents too).
 - `update_library_folder`: rename, move or hide a folder (fixed folders: only agency people, and they can't move).
 - `delete_library_folder`: delete an empty custom folder.

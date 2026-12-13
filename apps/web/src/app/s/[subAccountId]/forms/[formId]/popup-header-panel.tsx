@@ -2,6 +2,7 @@
 
 import { DEFAULT_POPUP_KICKER, formatPopupPrice, type PopupHeader } from "@asr/core/popup-header";
 import { useId } from "react";
+import { LibraryPicker } from "@/components/library-picker";
 import { Card, CardBody, CardHeader, Input, Label } from "@/components/ui";
 
 /**
@@ -30,7 +31,10 @@ export function PopupHeaderPanel({ header, onChange }: { header: PopupHeader; on
         </div>
         <div>
           <Label htmlFor={`${id}-image`} hint="https link; a transparent PNG of the bundle or collage">Image</Label>
-          <Input id={`${id}-image`} type="url" placeholder="https://…" value={header.image ?? ""} onChange={(e) => set("image", e.target.value.trim())} />
+          <div className="flex items-center gap-2">
+            <Input id={`${id}-image`} type="url" className="min-w-0 flex-1" placeholder="https://…" value={header.image ?? ""} onChange={(e) => set("image", e.target.value.trim())} />
+            <LibraryPicker kind="image" onPick={(f) => set("image", f.url)} />
+          </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>

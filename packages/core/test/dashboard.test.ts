@@ -146,8 +146,8 @@ describe("dashboard widgets", () => {
   });
 
   it("sums open deals per pipeline and the deals won this month", async () => {
-    const sales = await as(owner, (tx) => createPipeline(tx, { agencyId, subAccountId }, { name: "Sales" }));
-    const implants = await as(owner, (tx) => createPipeline(tx, { agencyId, subAccountId }, { name: "Implants" }));
+    const sales = await as(owner, (tx) => createPipeline(tx, { agencyId, subAccountId }, { name: "Sales", allowDuplicateDeals: true }));
+    const implants = await as(owner, (tx) => createPipeline(tx, { agencyId, subAccountId }, { name: "Implants", allowDuplicateDeals: true }));
     const [s1] = await as(owner, (tx) => listStages(tx, subAccountId, sales));
     const [i1] = await as(owner, (tx) => listStages(tx, subAccountId, implants));
     const deal = (pipelineId: string, stageId: string, contactId: string, title: string, value: number) =>
