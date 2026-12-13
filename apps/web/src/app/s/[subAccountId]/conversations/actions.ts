@@ -2,6 +2,7 @@
 
 import {
   bulkUpdateConversations,
+  setContactMessagesBlocked,
   createAiClient,
   loadReplyContext,
   prepareAiRequest,
@@ -152,6 +153,17 @@ export async function setStarredAction(subAccountId: string, conversationId: str
     await asUser((tx) => setConversationStarred(tx, subAccountId, conversationId, starred));
     revalidatePath(path(subAccountId));
     return null;
+  });
+}
+
+/** "Block messages from this contact" / "Unblock" (docs/CONVERSATIONS.md "Blocking a contact"). */
+export async function setContactBlockedAction(subAccountId: string, contactId: string, blocked: boolean): Promise<DataResult<boolean>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    const changed = await asUser((tx) => setContactMessagesBlocked(tx, contactId, blocked));
+    revalidatePath(path(subAccountId), "layout");
+    revalidatePath(`/s/${subAccountId}/contacts/${contactId}`);
+    return changed;
   });
 }
 

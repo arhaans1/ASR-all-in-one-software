@@ -135,6 +135,7 @@ export * from "./courses";
 export * from "./learning";
 export * from "./team-portal";
 export * from "./member-block";
+export * from "./contact-messages-block";
 export * from "./course-ai";
 export * from "./contact-access";
 export * from "./lesson-comments";

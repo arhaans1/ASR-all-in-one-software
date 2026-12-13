@@ -211,12 +211,14 @@ export async function startChat(tx: UserTx, channelId: string, input: z.input<ty
   if (!UUID.test(channelId)) throw new UserFacingError("Chat isn't available right now.");
   const d = chatStartInput.parse(input);
   const [row] = await tx
-    .execute<{ conversation_id: string; started_at: string | Date }>(
+    .execute<{ conversation_id: string; started_at: string | Date | null }>(
       sql`select * from app.chat_start(${channelId}::uuid, ${JSON.stringify({ name: d.name, email: d.email, phone: d.phone })}::jsonb, ${d.message})`,
     )
     .catch(friendly);
-  // The session starts at the first message (to the millisecond, rounded down so it's included).
-  return chatToken(channelId, row!.conversation_id, new Date(row!.started_at));
+  // The session starts at the first message (to the millisecond, rounded down so it's included). A blocked contact's
+  // message isn't stored (docs/CONVERSATIONS.md "Blocking a contact"), so there is no time: the session starts now, never
+  // at an empty time that would show them the thread's history.
+  return chatToken(channelId, row!.conversation_id, row!.started_at ? new Date(row!.started_at) : new Date());
 }
 
 /** The chat's messages since the session started (withService, after the token is checked here). */

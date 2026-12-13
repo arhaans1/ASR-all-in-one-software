@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Avatar } from "./avatar";
+import { BlockedBanner, ThreadMenu } from "./thread-menu";
 import { fillSnippetAction } from "./snippets/actions";
 import { assignConversationAction, requestPaymentAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, summarizeConversationAction, uploadAttachmentAction } from "./actions";
 
@@ -373,7 +374,9 @@ export function Thread({
         >
           {c.status === "open" ? "Close" : "Reopen"}
         </Button>
+        <ThreadMenu subAccountId={subAccountId} contactId={c.contactId} name={c.name} blocked={!!c.messagesBlockedAt} />
       </header>
+      {c.messagesBlockedAt ? <BlockedBanner subAccountId={subAccountId} contactId={c.contactId} name={c.name} /> : null}
       {c.messages.some((m) => m.direction === "inbound" && aiChannels.includes(m.channel)) ? <AiBanner subAccountId={subAccountId} c={c} /> : null}
       <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/40 p-4">
         {c.messages.length === 0 ? <p className="py-10 text-center text-sm text-muted">No messages yet. Say hello below.</p> : null}

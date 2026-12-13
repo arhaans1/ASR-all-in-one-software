@@ -5,7 +5,7 @@ import { subAccountMembers, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * Roles and moderation in the portal (0934/0935, docs/COMMUNITY.md "Roles and moderation"): the account's owner is
+ * Roles and moderation in the portal (0936/0937, docs/COMMUNITY.md "Roles and moderation"): the account's owner is
  * owner, other team contacts with "Moderate the community" are admins, the team can make a member a moderator of one
  * community, and owners, admins and moderators moderate in the portal through app.student_mod_*.
  */

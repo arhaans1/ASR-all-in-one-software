@@ -6683,3 +6683,16 @@ describe("One AI connection per client account (docs/AI-CONNECTION.md)", () => {
     expect(await pgError(as(owner, (tx) => tx.execute(sql`select * from app.ai_key_resolve(${sub}, null)`)))).toBe("42501");
   });
 });
+
+describe("blocking a contact's messages (app.set_contact_messages_blocked)", () => {
+  it("only people with \"Send messages\" who can see the contact; another agency can't; anon and the service can't call it", async () => {
+    const [aContact] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.subAccountId, ids.subA1)).limit(1);
+    const block = (uid: string) => as(uid, (tx) => tx.execute(sql`select app.set_contact_messages_blocked(${aContact!.id}::uuid, true)`));
+    expect(await pgError(block(ids.ownerB))).toBe("42501");
+    expect(await pgError(block(ids.clientUser))).toBe("42501"); // contacts only, no "Send messages"
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.set_contact_messages_blocked(${aContact!.id}::uuid, true)`)))).toBe("42501");
+    expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.set_contact_messages_blocked(${aContact!.id}::uuid, true)`)))).toBe("42501");
+    const [row] = await t.admin.select({ at: contacts.messagesBlockedAt }).from(contacts).where(eq(contacts.id, aContact!.id));
+    expect(row!.at).toBeNull();
+  });
+});

@@ -1,5 +1,7 @@
 import "server-only";
 import {
+  listMessageBlockedContacts,
+  setContactMessagesBlocked,
   addFormToFunnel,
   idleAutomationText,
   idleFormAutomations,
@@ -214,6 +216,28 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       });
       return { ok: true };
     },
+  );
+
+  tool(
+    "set_contact_messages_blocked",
+    "Block (or unblock with blocked: false) messages from a contact. While blocked, their new WhatsApp, email, website chat, Facebook and Instagram messages (DMs, story replies, comments) are dropped: not kept, not shown, no unread count, notification, automation or AI reply. Nothing is sent to them and nothing changes at Meta; you can still message them. Needs \"Send messages\". Only when the user asks.",
+    { ...subArg, contact_id: z.uuid(), blocked: z.boolean() },
+    async ({ sub_account_id, contact_id, blocked }) => {
+      await ctx.account(sub_account_id);
+      const changed = await ctx.as((tx) => setContactMessagesBlocked(tx, contact_id, blocked));
+      return { contact_id, blocked, changed };
+    },
+  );
+
+  tool(
+    "list_blocked_contacts",
+    "Contacts whose messages are blocked in the account (newest first): contact_id, name, email, phone, when and by whom.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => listMessageBlockedContacts(tx, a.scope.subAccountId));
+    },
+    { readOnly: true },
   );
 
   tool("cancel_scheduled_message", "Cancel a message scheduled to send later (yours, or anyone's if you're an admin). Get its id from get_conversation (status \"scheduled\").", { ...subArg, message_id: z.uuid() }, async ({ sub_account_id, message_id }) => {

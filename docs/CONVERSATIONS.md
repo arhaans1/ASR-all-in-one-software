@@ -276,6 +276,48 @@ signed-in person, so row-level security decides which threads change (`bulkUpdat
 - Both are plain updates under the conversations RLS policy (`markConversationUnread`, `setConversationStarred` in `packages/core/src/conversations.ts`).
 - MCP connector: `list_conversations` takes `status: "starred"` and shows `starred`; `update_conversation` stars, unstars or marks unread.
 
+## Blocking a contact
+
+**Block messages from this contact** stops someone reaching the inbox (spam, abuse) without touching anything outside
+the app. It's in a thread's ⋯ menu and on the contact page (**Block contact**); **Conversations → Blocked**
+(`/s/<account>/conversations/blocked`) lists blocked contacts with **Unblock contact**.
+
+- **Who:** people with "Send messages" in the account (admins have it) who can see the contact
+  (`app.set_contact_messages_blocked`, which checks `app.can(..., 'conversations.send')` and `app.contact_in_scope`).
+  A team member's own contact (`team_user_id`) can't be blocked.
+- **What blocking does:** stamps `contacts.messages_blocked_at` / `messages_blocked_by`, clears the thread's unread
+  count and pending AI reply, and adds a contact note saying who blocked them. The thread leaves the inbox list and the
+  dashboard; it still opens from the contact page or a link, with a red "Messages from … are blocked" banner and
+  **Unblock**. Earlier messages stay. You can still send to them.
+- **Dropped, not stored:** while blocked, every new inbound message from them is dropped by the database before it is
+  written (trigger `drop_blocked_inbound` BEFORE INSERT on `messages`, inbound only; `drop_blocked_comment` on
+  `social_comments`). So nothing raises an unread count, push or email notification, "Customer replied" or social
+  automations, keyword DND, or an AI reply: all of those run after a message row is written. Messages sent while
+  blocked aren't kept, so unblocking doesn't bring them back.
+  - Email (IMAP and replies by Amazon SES): `record_inbound_email` / `record_ses_inbound` return nothing, as for a
+    duplicate; no forward copy is sent. (Attachments IMAP already uploaded before recording can be left in Storage.)
+  - Website chat: the visitor's chat opens and their messages are accepted, but nothing is kept or shown to the team.
+    A blocked contact's chat session starts at that moment, so it never shows them the earlier thread.
+  - Facebook and Instagram DMs, story replies and comments: `social_record_inbound` stops as for a duplicate and starts
+    no comment / DM / story automations.
+  - WhatsApp (Cloud API, QR numbers and groups): `record_inbound_message` and `wa_group_inbound` return NULL as for a
+    duplicate as soon as the contact is found blocked, before the conversation upsert, so the conversation's QR
+    number and assignee don't change either (the trigger stays as the backstop). Any new inbound path that doesn't
+    write to `messages` must check `contacts.messages_blocked_at` itself.
+  - WhatsApp edge cases: the phone number matches the oldest contact with that number, so if a newer duplicate contact
+    is blocked but the older one isn't, their messages land on the older one (block that one, or merge them). In a
+    WhatsApp group, blocking a person doesn't hide their group messages; only blocking the group's contact drops the
+    whole group.
+- **No new contact:** the blocked contact keeps their phone, email and Facebook / Instagram identity, so their later
+  messages match them and are dropped instead of creating someone new. Limit: Facebook and Instagram identities are per
+  connected Page or Instagram account; if the same person writes to a different connected Page for the first time, that
+  is a new identity and may create a new contact (block that one too).
+- **Nothing is sent and nothing changes at Meta or WhatsApp:** they aren't told, and they aren't blocked on Facebook,
+  Instagram or WhatsApp themselves.
+- **Unblock:** clears both columns and adds a note; their next message arrives as usual.
+- MCP connector: `set_contact_messages_blocked`, `list_blocked_contacts`; `get_contact` and `get_conversation` show
+  `messagesBlockedAt`.
+
 ## Website chat widget
 
 A chat bubble for any website, like GoHighLevel's chat widget. Visitors type a message and the team answers from the same Conversations inbox.

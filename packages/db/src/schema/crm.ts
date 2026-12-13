@@ -106,6 +106,9 @@ export const contacts = pgTable(
      */
     portalBlockedAt: timestamp("portal_blocked_at", { withTimezone: true }),
     portalBlockedBy: uuid("portal_blocked_by").references(() => profiles.id, { onDelete: "set null" }),
+    // "Block messages from this contact" (docs/CONVERSATIONS.md "Blocking a contact"): their inbound messages are dropped.
+    messagesBlockedAt: timestamp("messages_blocked_at", { withTimezone: true }),
+    messagesBlockedBy: uuid("messages_blocked_by").references(() => profiles.id, { onDelete: "set null" }),
     /** Set when the contact unsubscribes from marketing email (broadcasts and automation emails skip them). */
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
     /** Email deliverability: "bounced" (hard bounce) or "complained" (marked as spam) stop all email to them. */
@@ -141,6 +144,7 @@ export const contacts = pgTable(
     uniqueIndex("contacts_team_user_key").on(t.subAccountId, t.teamUserId).where(sql`${t.teamUserId} is not null`),
     index("contacts_team_user_idx").on(t.teamUserId).where(sql`${t.teamUserId} is not null`),
     index("contacts_portal_blocked_idx").on(t.subAccountId).where(sql`${t.portalBlockedAt} is not null`),
+    index("contacts_messages_blocked_idx").on(t.subAccountId).where(sql`${t.messagesBlockedAt} is not null`),
     check("contacts_dnd_channels_check", sql`${t.dndChannels} <@ array['email', 'whatsapp']::text[]`),
     index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
     index("contacts_search_idx").using("gin", t.search),

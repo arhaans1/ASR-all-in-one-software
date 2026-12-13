@@ -808,6 +808,13 @@ never hand out keys they don't hold. Nobody changes their own access.
 
 `update_conversation` also takes `mark_read` (unread count to 0, as opening it does).
 
+## Blocking a contact's messages
+
+| Tool | What it does |
+|---|---|
+| `set_contact_messages_blocked` | Blocks (`blocked: true`) or unblocks a contact's messages: new WhatsApp, email, chat, Facebook and Instagram messages from them are dropped (docs/CONVERSATIONS.md "Blocking a contact"). Returns `changed` (false when it already was). Needs "Send messages"; team members' contacts can't be blocked. |
+| `list_blocked_contacts` | The account's blocked contacts with when and by whom. `get_contact` and `get_conversation` show `messagesBlockedAt`. |
+
 ## More deletes and pins
 
 | Tool | What it does |
