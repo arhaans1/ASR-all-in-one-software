@@ -117,6 +117,30 @@ describe("MCP get_free_slots", () => {
   });
 });
 
+describe("MCP get_free_slots: visitors pick who they meet", () => {
+  it("lists the team by name and one member's times on request", async () => {
+    const A = "aaaaaaaa-1111-4111-8111-111111111111";
+    const B = "bbbbbbbb-1111-4111-8111-111111111111";
+    const hours = (start: string, end: string) => Object.fromEntries(["mon", "tue", "wed", "thu", "fri"].map((d) => [d, [{ start, end }]]));
+    pageData = { ...pageData!, kind: "round_robin", team: [
+      { id: A, name: "Asha Rao", weeklyHours: hours("10:00", "11:00"), busy: [] },
+      { id: B, name: "Ravi Menon", weeklyHours: hours("11:00", "12:00"), busy: [] },
+    ] };
+    const range = { sub_account_id: SUB, calendar_id: CAL, from: ymdInZone(new Date(), "Asia/Kolkata"), to: ymdInZone(new Date(Date.now() + 6 * 86_400_000), "Asia/Kolkata") };
+    const times = (out: unknown) => [...new Set((out as { days: { slots: { time: string }[] }[] }).days.flatMap((d) => d.slots.map((x) => x.time)))].sort();
+    const all = (await setup()("get_free_slots")(range)) as { team?: unknown };
+    expect(all.team).toEqual([{ id: A, name: "Asha Rao" }, { id: B, name: "Ravi Menon" }]);
+    expect(times(all)).toEqual(["10:00", "10:30", "11:00", "11:30"]);
+    const asha = await setup()("get_free_slots")({ ...range, team_member_id: A });
+    expect(asha).toMatchObject({ teamMemberId: A });
+    expect(times(asha)).toEqual(["10:00", "10:30"]);
+    await expect(setup()("get_free_slots")({ ...range, team_member_id: SUB })).rejects.toThrow(/isn't on this calendar/);
+    pageData = { ...pageData!, team: pageData!.team.map(({ name: _n, ...m }: { name?: string }) => m) };
+    expect((await setup()("get_free_slots")(range)) as object).not.toHaveProperty("team");
+    await expect(setup()("get_free_slots")({ ...range, team_member_id: A })).rejects.toThrow(/doesn't let visitors pick/);
+  });
+});
+
 describe("MCP book_appointment", () => {
   it("books through the public path and returns the manage and Meet links", async () => {
     const input = { sub_account_id: SUB, calendar_id: CAL, starts_at: "2026-12-15T10:30:00+05:30", name: "Asha Rao", email: "asha@example.test", phone: "", notes: "", answers: {} };
@@ -127,6 +151,12 @@ describe("MCP book_appointment", () => {
     expect(calls[1]!.args.slice(0, 2)).toEqual([CAL, { startsAt: "2026-12-15T10:30:00+05:30", name: "Asha Rao", email: "asha@example.test", phone: "", notes: "", answers: {} }]);
     // The manage link (confirmation and reminder emails) points at the app.
     expect(calls[2]!.args).toEqual(["appt-1", "https://crm.example.test"]);
+  });
+
+  it("passes the chosen team member on", async () => {
+    const A = "aaaaaaaa-1111-4111-8111-111111111111";
+    await setup()("book_appointment")({ sub_account_id: SUB, calendar_id: CAL, starts_at: "2026-12-15T10:30:00+05:30", name: "Asha Rao", email: "asha@example.test", phone: "", notes: "", answers: {}, team_member_id: A });
+    expect(calls[1]!.args[1]).toMatchObject({ hostId: A });
   });
 
   it("refuses paid calendars before booking", async () => {

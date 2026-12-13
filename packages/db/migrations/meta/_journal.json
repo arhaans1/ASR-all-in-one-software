@@ -4327,6 +4327,20 @@
       "when": 1797214864237,
       "tag": "1103_calendar_blocks_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 620,
+      "version": "7",
+      "when": 1797216303330,
+      "tag": "1100_calendar_visitor_picks_host",
+      "breakpoints": true
+    },
+    {
+      "idx": 621,
+      "version": "7",
+      "when": 1797216311612,
+      "tag": "1101_calendar_visitor_picks_host_fns",
+      "breakpoints": true
     }
   ]
 }

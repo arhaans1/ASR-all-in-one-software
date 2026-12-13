@@ -108,6 +108,8 @@ A team member is busy whenever they have a booking on any calendar, so nobody ge
 
 A contact note records each change, for example "Round robin: Asha Rao is now the contact's owner ...". Cancelling a booking doesn't take the lead back. When a visitor reschedules, the same person keeps it if they are free.
 
+- **Visitors pick who they meet**: the booking page asks "Who would you like to meet?" with **Anyone available** and each team member's name (never their email). Picking someone shows only their open times, and the booking goes to them.
+
 Click **Save** on the team card when done.
 
 ### Collective calendars

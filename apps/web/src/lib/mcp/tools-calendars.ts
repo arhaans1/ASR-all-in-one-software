@@ -77,6 +77,7 @@ const settings = {
       distribution: z.enum(["availability", "equal"]).optional(),
       assign_lead: z.enum(["always", "if_unowned", "off"]).optional(),
       lead_pipeline_id: z.uuid().nullable().optional(),
+      visitors_pick_host: z.boolean().optional().describe("round_robin: the booking page lists the team by name and the visitor picks one or anyone available (names only, never emails); left out = unchanged"),
       members: z
         .array(z.object({ user: z.string().describe("User id or email"), priority: z.number().int().min(1).max(3).optional(), weekly_hours: weekly.nullable().optional() }))
         .max(50)
@@ -155,6 +156,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       hostPhotoUrl: c.hostPhotoUrl,
       kind: c.kind,
       distribution: c.distribution,
+      visitorsPickHost: c.visitorPicksHost,
       hostUserId: c.ownerUserId,
       team: team.map((m) => ({ userId: m.userId, name: m.name, email: m.email, priority: m.priority, weeklyHours: m.weeklyHours })),
       notifications: parseNotifications(c.notifications),
@@ -244,6 +246,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
         distribution: s.team.distribution,
         assignLead: s.team.assign_lead,
         leadPipelineId: s.team.lead_pipeline_id ?? null,
+        ...(s.team.visitors_pick_host !== undefined ? { visitorPicksHost: s.team.visitors_pick_host } : {}),
         members: (s.team.members ?? []).map((m) => ({ userId: who(m.user), priority: m.priority ?? 2, weeklyHours: m.weekly_hours ?? null })),
       });
     }

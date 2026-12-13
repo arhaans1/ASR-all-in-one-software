@@ -30,8 +30,11 @@ export type BookingCalendarData = AvailabilitySettings & {
   status: string;
   /** Booked times as [startISO, endISO] (on a team calendar: times that block everyone). */
   busy: [string, string][];
-  /** Team calendar (round robin or collective): each member's hours and busy times (opaque ids, no names). */
-  team?: { id: string; weeklyHours: WeeklyHours; busy: [string, string][] }[];
+  /**
+   * Team calendar (round robin or collective): each member's hours and busy times (opaque ids; a `name` only on round
+   * robin with "Visitors pick who they meet", when the visitor chooses who they meet).
+   */
+  team?: { id: string; weeklyHours: WeeklyHours; busy: [string, string][]; name?: string }[];
   /** "collective": a time is open only when every team member is free (all attend). */
   kind?: string;
   /** Extra questions on the booking form. */
@@ -171,6 +174,10 @@ export function BookingWidget({
   // Moving a booking keeps its own length (the page passes the calendar with it).
   const lengths = useMemo(() => (reschedule ? [base.durationMinutes] : bookingLengths(base)), [base, reschedule]);
   const [length, setLength] = useState(base.durationMinutes);
+  // Round robin with "Visitors pick who they meet": the team member they chose ("" = anyone available).
+  const hosts = useMemo(() => (reschedule ? [] : (base.team ?? []).flatMap((m) => (m.name ? [{ id: m.id, name: m.name }] : []))), [base, reschedule]);
+  const [hostId, setHostId] = useState("");
+  const chosenHost = hosts.find((h) => h.id === hostId) ?? null;
   const calendar = useMemo(() => withLength(base, lengths.includes(length) ? length : base.durationMinutes), [base, length, lengths]);
   const detectedTz = useViewerTimeZone(calendar.timezone);
   // The visitor can pick another time zone (searchable); times, the month and the confirmation follow it.
@@ -180,7 +187,7 @@ export function BookingWidget({
   const byDay = useMemo(() => {
     const toBusy = (list: [string, string][]) => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
     const busy = toBusy(calendar.busy);
-    const team = calendar.team?.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) })) ?? [];
+    const team = (calendar.team ?? []).filter((m) => !chosenHost || m.id === chosenHost.id).map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
     const out = new Map<string, Date[]>();
     for (const t of bookingPageSlots(calendar, busy, team)) {
       const k = ymdIn(t, viewerTz);
@@ -189,7 +196,7 @@ export function BookingWidget({
       else out.set(k, [t]);
     }
     return new Map([...out.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
-  }, [calendar, viewerTz]);
+  }, [calendar, viewerTz, chosenHost]);
   const dayKeys = useMemo(() => [...byDay.keys()], [byDay]);
   const [picked, setPicked] = useState<string | null>(null);
   const day = picked && byDay.has(picked) ? picked : (dayKeys[0] ?? null);
@@ -273,7 +280,7 @@ export function BookingWidget({
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
+        body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), ...(chosenHost ? { hostId: chosenHost.id } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
       if (res.ok) onBooked?.();
@@ -354,6 +361,34 @@ export function BookingWidget({
       ) : null}
     </aside>
   ) : null;
+
+  // Visitors pick who they meet: anyone available, or one team member by name, above the days.
+  const hostPicker =
+    hosts.length > 0 ? (
+      <div className="mb-4 max-w-xs" data-bk="hosts">
+        <label htmlFor="bk-host" className="mb-2 block text-sm font-semibold">
+          Who would you like to meet?
+        </label>
+        <select
+          id="bk-host"
+          value={hostId}
+          onChange={(e) => {
+            setHostId(e.target.value);
+            setPicked(null);
+            setMonth(null);
+            setSlot(null);
+          }}
+          className={inputCls}
+        >
+          <option value="">Anyone available</option>
+          {hosts.map((h) => (
+            <option key={h.id} value={h.id}>
+              {h.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    ) : null;
 
   // Lengths to choose from: one button per length, above the days.
   const lengthPicker =
@@ -477,9 +512,10 @@ export function BookingWidget({
     return frame(
       0,
       <>
+        {hostPicker}
         {lengthPicker}
         <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">
-          {lengths.length > 1 ? "No times are available for this length right now. Try another length, or check back later." : "No times are available right now. Please check back later."}
+          {chosenHost ? `${chosenHost.name} has no open times right now. Try anyone available, or check back later.` : lengths.length > 1 ? "No times are available for this length right now. Try another length, or check back later." : "No times are available right now. Please check back later."}
         </p>
       </>,
     );
@@ -505,6 +541,7 @@ export function BookingWidget({
   return frame(
     0,
     <>
+      {hostPicker}
       {lengthPicker}
       <div className="grid min-w-0 gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem]">
       <div className="min-w-0">

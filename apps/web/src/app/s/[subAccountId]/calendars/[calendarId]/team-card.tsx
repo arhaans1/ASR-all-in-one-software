@@ -51,6 +51,7 @@ export function TeamCard({
     distribution: string;
     assignLead: string;
     leadPipelineId: string | null;
+    visitorPicksHost?: boolean;
     members: Member[];
     ownerUserId: string | null;
   };
@@ -74,6 +75,7 @@ export function TeamCard({
   const [leadPipelineId, setLeadPipelineId] = useState(
     initial.leadPipelineId ?? "",
   );
+  const [visitorPicksHost, setVisitorPicksHost] = useState(!!initial.visitorPicksHost);
   const [members, setMembers] = useState(initial.members);
   const [owner, setOwner] = useState(initial.ownerUserId ?? "");
   const [dirty, setDirty] = useState(false);
@@ -95,6 +97,7 @@ export function TeamCard({
         distribution,
         assignLead,
         leadPipelineId: leadPipelineId || null,
+        visitorPicksHost,
         ownerUserId: owner || null,
         members: members.map((m) => ({
           userId: m.userId,
@@ -197,6 +200,23 @@ export function TeamCard({
                       the last 30 days
                     </option>
                   </Select>
+                </div>
+
+                <div className="max-w-2xl">
+                  <label className="flex items-center gap-2 text-ink">
+                    <input
+                      type="checkbox"
+                      className="accent-brand"
+                      checked={visitorPicksHost}
+                      onChange={(e) => (setVisitorPicksHost(e.currentTarget.checked), touch())}
+                    />
+                    Visitors pick who they meet
+                  </label>
+                  <p className="mt-1 text-xs text-muted">
+                    {visitorPicksHost
+                      ? "The booking page lists the team by name with \"Anyone available\" first; a visitor who picks someone sees only that person's times. Names show, never emails."
+                      : "The booking page doesn't name the team; the calendar picks who takes each booking."}
+                  </p>
                 </div>
 
                 <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
