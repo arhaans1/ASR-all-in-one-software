@@ -274,6 +274,36 @@ export function startMocks(port: number) {
     res.end(events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join(""));
   }
 
+  /** A whole funnel (spec 232): the next tool call of a "masterclass funnel" message, from the results so far in this
+   * turn (null when it's built). Ids come from the earlier results: the funnel, the form, then each page. */
+  function funnelScript(done: string[]): { name: string; args: Record<string, unknown> } | null {
+    const id = (i: number) => /"id":"([0-9a-f-]{36})"/.exec(done[i] ?? "")?.[1] ?? "00000000-0000-4000-8000-000000000000";
+    const page = (title: string, body: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+    const steps: (() => { name: string; args: Record<string, unknown> })[] = [
+      () => ({ name: "create_funnel_from_template", args: { type: "blank", name: "Free masterclass" } }),
+      () => ({ name: "create_form", args: { name: "Masterclass registration", funnel_id: id(0), fields: [{ kind: "first_name", required: true }, { kind: "email", required: true }] } }),
+      () => ({
+        name: "create_website_page",
+        args: {
+          title: "Masterclass opt-in",
+          slug: "masterclass",
+          html: page("Free masterclass", `<h1>Grow your coaching business</h1><p>Free masterclass, Saturday 7 PM.</p>
+<form data-asr-form="${id(1)}"><input name="first_name" aria-label="First name" required><input name="email" type="email" aria-label="Email" required>
+<div data-asr-error=""></div><button type="submit">Save my seat</button><div data-asr-success hidden>Saved!</div></form>`),
+        },
+      }),
+      () => ({ name: "add_funnel_step", args: { funnel_id: id(0), page_id: id(2), page_type: "optin", name: "Opt-in" } }),
+      () => ({
+        name: "create_website_page",
+        args: { title: "Masterclass thank you", slug: "masterclass-thanks", html: page("You're in", `<h1>You're in, <span data-asr-contact="first_name">there</span>!</h1><p><a href="https://chat.whatsapp.com/e2eGroup">Join the WhatsApp group</a></p>`) },
+      }),
+      () => ({ name: "add_funnel_step", args: { funnel_id: id(0), page_id: id(4), page_type: "thank_you", name: "Thank you" } }),
+      () => ({ name: "create_website_page", args: { title: "Masterclass replay", slug: "masterclass-replay", html: page("Replay", `<h1>Watch the replay</h1><p>The Coaching Growth Program, ₹4,999.</p>`) } }),
+      () => ({ name: "add_funnel_step", args: { funnel_id: id(0), page_id: id(6), page_type: "sales", name: "Replay sales page" } }),
+    ];
+    return done.length < steps.length ? steps[done.length]!() : null;
+  }
+
   /** OpenAI's streamed chat completions, scripted for the Build with AI test (see the header). */
   const busyFailures = new Map<string, number>();
   function openAiChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
@@ -293,17 +323,31 @@ export function startMocks(port: number) {
     }
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({ id: "chatcmpl-e2e", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] });
     const out: unknown[] = [];
-    if (last.role === "tool") {
-      const reply = text(last.content).startsWith("Error") ? "That didn't work: " + text(last.content).slice(0, 200) : "Done. Have a look at the preview.";
+    const say = (reply: string) => {
       for (const part of reply.match(/.{1,12}/g) ?? []) out.push(chunk({ role: "assistant", content: part }));
       out.push(chunk({}, "stop"));
-    } else {
-      const results = body.messages.filter((m) => m.role === "tool").map((m) => text(m.content));
-      const call = buildScript(text(last.content), results);
-      out.push(chunk({ role: "assistant", content: "On it. " }));
+    };
+    const callTool = (call: { name: string; args: Record<string, unknown> }, note = "On it. ") => {
+      out.push(chunk({ role: "assistant", content: note }));
       out.push(chunk({ tool_calls: [{ index: 0, id: `call_${randomBytes(4).toString("hex")}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }));
       out.push(chunk({}, "tool_calls"));
-    }
+    };
+    const results = body.messages.filter((m) => m.role === "tool").map((m) => text(m.content));
+    // This turn: the person's latest message and the tool results after it.
+    const asked = body.messages.map((m) => m.role).lastIndexOf("user");
+    const askedText = text(body.messages[asked]?.content);
+    const turnResults = body.messages.slice(asked + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
+    if (last.role === "tool" && text(last.content).startsWith("Error")) say("That didn't work: " + text(last.content).slice(0, 200));
+    else if (/masterclass funnel/i.test(askedText)) {
+      const next = funnelScript(turnResults);
+      if (next) callTool(next, turnResults.length ? "Next step. " : "On it. ");
+      else say("Done. Have a look at the preview.");
+    } else if (/Publish it\.\s*$/.test(askedText)) say("This will make the Free masterclass funnel live: Opt-in, Thank you and Replay sales page, and switch on its form. Shall I publish it?");
+    else if (/Yes, publish\.\s*$/.test(askedText)) {
+      if (turnResults.length) say("It's live.");
+      else callTool({ name: "publish_funnel", args: { funnel_id: /"id":"([0-9a-f-]{36})"/.exec(results[0] ?? "")?.[1], person_confirmed: true } }, "Publishing. ");
+    } else if (last.role === "tool") say("Done. Have a look at the preview.");
+    else callTool(buildScript(text(last.content), results));
     out.push({ id: "chatcmpl-e2e", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: body.model, choices: [], usage: { prompt_tokens: 1200, completion_tokens: 80, total_tokens: 1280 } });
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.end(out.map((o) => `data: ${JSON.stringify(o)}\n\n`).join("") + "data: [DONE]\n\n");

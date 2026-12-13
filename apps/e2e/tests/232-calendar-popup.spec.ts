@@ -56,3 +56,53 @@ test("pages: a Book a call pop-up shows a calendar, and a visitor books in it", 
   expect(appt).toMatchObject({ status: "booked" });
   await visitor.close();
 });
+
+// A button's "When clicked → Open a pop-up → Book a call": a calendar the account has, or a new one, in a pop-up that
+// button opens, without leaving the editor.
+test("pages: a button's When clicked opens a Book a call pop-up with an existing or a new calendar", async ({ page }) => {
+  const { agencyId, subAccountId } = await newWorkspace(page, "CallButton");
+  const [cal] = await db<{ id: string }[]>`insert into calendars (agency_id, sub_account_id, name) values (${agencyId}, ${subAccountId}, 'Intro call') returning id`;
+  const [p] = await db<{ id: string }[]>`insert into pages (agency_id, sub_account_id, title, slug, content) values (${agencyId}, ${subAccountId}, 'Calls', 'calls', ${db.json({
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "", description: "" },
+    sections: [
+      { id: "c1", type: "cta", heading: "First offer", subheading: null, ctaLabel: "Book intro", ctaHref: "" },
+      { id: "c2", type: "cta", heading: "Second offer", subheading: null, ctaLabel: "Book strategy", ctaHref: "" },
+    ],
+  })}) returning id`;
+  const pageId = p!.id;
+  const content = async () => (await db<{ content: { sections: { id: string; ctaHref: string }[]; popups?: { id: string; calendarId?: string }[] } }[]>`select content from pages where id = ${pageId}`)[0]!.content;
+  const hrefOf = async (id: string) => (await content()).sections.find((s) => s.id === id)?.ctaHref;
+
+  await page.goto(`/s/${subAccountId}/pages/${pageId}`);
+  const open = async (heading: string) => {
+    const section = page.locator("div.group\\/section").filter({ has: page.getByRole("heading", { name: heading }) });
+    await section.getByRole("button", { name: "Links, images & items" }).click();
+    const settings = page.getByRole("dialog", { name: /settings/ });
+    await settings.getByLabel("Button link: when clicked").selectOption("popup");
+    return settings;
+  };
+
+  // An existing calendar.
+  let settings = await open("First offer");
+  await settings.getByLabel("Book a call with a calendar I have").selectOption(cal!.id);
+  await expect(page.getByText("The button now opens that calendar in a pop-up.")).toBeVisible();
+  await expect.poll(() => hrefOf("c1")).toMatch(/^#popup:pp-/);
+  const first = (await content()).popups!.find((x) => x.calendarId === cal!.id)!;
+  expect(await hrefOf("c1")).toBe(`#popup:${first.id}`);
+  expect(await hrefOf("c2")).toBe("");
+
+  // A new calendar, made in the drawer.
+  await page.keyboard.press("Escape");
+  settings = await open("Second offer");
+  await settings.getByRole("button", { name: "Book a call: new calendar" }).click();
+  const drawer = page.getByRole("dialog", { name: "Create a new calendar" });
+  await drawer.getByLabel("Name").fill("Strategy session");
+  await drawer.getByRole("button", { name: "Save calendar" }).click();
+  await expect(drawer).toBeHidden({ timeout: 20_000 });
+  const [made] = await db<{ id: string }[]>`select id from calendars where sub_account_id = ${subAccountId} and name = 'Strategy session'`;
+  await expect.poll(async () => (await content()).popups?.find((x) => x.calendarId === made!.id)?.id ?? null).not.toBeNull();
+  const second = (await content()).popups!.find((x) => x.calendarId === made!.id)!;
+  expect(await hrefOf("c2")).toBe(`#popup:${second.id}`);
+  expect(await hrefOf("c1")).toBe(`#popup:${first.id}`);
+});

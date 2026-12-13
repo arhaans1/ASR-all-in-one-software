@@ -1,5 +1,5 @@
 import "server-only";
-import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, pagePlace, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
 import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
 import {
@@ -110,12 +110,15 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_page_tree",
-    "A section page as the page builder's tree (content v2): every node with its id, type, props, children, per-device changes (responsive) and per-device hiding. v1 pages come back upgraded (each section a block) and are stored as v2 on their next change. outline: true gives one short line per node instead (fewer tokens); node_id: only that part of the page.",
+    "A section page as the page builder's tree (content v2): every node with its id, type, props, children, per-device changes (responsive) and per-device hiding. v1 pages come back upgraded (each section a block) and are stored as v2 on their next change. outline: true gives one short line per node instead (fewer tokens); node_id: only that part of the page. place: the page's funnel (with the step showing it and the funnel's pages in step order) or website (with its pages), or null.",
     { ...subArg, page_id: z.uuid(), outline: z.boolean().optional(), node_id: z.string().max(64).optional() },
     async ({ sub_account_id, page_id, outline, node_id }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
-      const page = await ctx.as((tx) => getPageTree(tx, sub, page_id));
+      const [page, place] = await ctx.as(async (tx) => {
+        const p = await getPageTree(tx, sub, page_id);
+        return [p, p ? await pagePlace(tx, sub, page_id) : null] as const;
+      });
       if (!page) throw new UserFacingError("No page with that id.");
       let root = page.content.root;
       if (node_id) {
@@ -136,6 +139,8 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
         popup: popup ?? null,
         ...(outline ? { outline: treeOutline(root) } : { root }),
         ...(page.contentIssues.length ? { contentIssues: page.contentIssues } : {}),
+        // Its funnel (in step order) or website, with that place's other pages.
+        place,
         editorUrl: editorUrl(sub, page.id),
       };
     },
