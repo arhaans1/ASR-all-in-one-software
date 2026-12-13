@@ -1,5 +1,5 @@
 import "server-only";
-import { ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getDatabase, withService } from "@asr/db";
@@ -59,7 +59,9 @@ export const portalFor = cache(async function portalFor(sub: string, contactId: 
     const unread = await studentNotifications(tx, sub, contactId).then((n) => n.unread).catch(() => 0);
     // Member chat: the Chats tab and its badge (null: chat is off).
     const unreadChats = await studentChatUnread(tx, sub, contactId).catch(() => null);
-    return { home: { ...home, unread_notifications: unread, unread_chats: unreadChats } as Portal["home"], space };
+    // Welcome pop-up, guidelines and first-week checklist (docs/COURSES.md "Onboarding"); never for the blank preview.
+    const onboarding = contactId === PREVIEW_NEW_MEMBER ? null : await studentOnboarding(tx, sub, contactId).catch(() => null);
+    return { home: { ...home, unread_notifications: unread, unread_chats: unreadChats, onboarding } as Portal["home"], space };
   });
   if (!data) return null;
   // The account's own name, logo and colour, over the agency's (student_home's branding).

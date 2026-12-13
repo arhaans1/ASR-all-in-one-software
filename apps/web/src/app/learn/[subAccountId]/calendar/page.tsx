@@ -82,7 +82,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                       {e.location && !link ? <p className="mt-2 flex items-center gap-1.5 text-sm text-black/70"><MapPin className="size-4 shrink-0" aria-hidden="true" />{e.location}</p> : null}
                       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                         {link ? (
-                          <a href={e.location!} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-semibold ${live || soon ? "text-white" : ""}`} style={live || soon ? { backgroundColor: color } : { color }}>
+                          <a href={`${base}/calendar/${e.id}/join`} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-semibold ${live || soon ? "text-white" : ""}`} style={live || soon ? { backgroundColor: color } : { color }}>
                             <Video className="size-4" aria-hidden="true" /> {live || soon ? "Join now" : "Meeting link"}
                           </a>
                         ) : null}

@@ -1,4 +1,5 @@
 import type { PortalAbout } from "@asr/core";
+import { portalWords } from "@asr/core/portal-words";
 import { BookOpen, CalendarDays, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -11,7 +12,8 @@ const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 tex
  * The portal's public About page (docs/COURSES.md "About page"): for signed-out visitors with Branding → About page on.
  * What's inside on the left; joining the main community (open or by request) and signing in on the right.
  */
-export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: string; about: PortalAbout; brand: { businessName: string; timeZone?: string | null }; color: string; header: ReactNode; signIn: ReactNode }) {
+export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: string; about: PortalAbout; brand: { businessName: string; timeZone?: string | null; memberAlias?: string | null; teamAlias?: string | null }; color: string; header: ReactNode; signIn: ReactNode }) {
+  const words = portalWords(brand);
   const when = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: brand.timeZone ?? undefined });
   return (
     <div data-testid="portal-about" className="mx-auto grid w-full max-w-5xl gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -20,7 +22,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
           {header}
           {about.text ? <p data-testid="about-text" className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-black/75">{about.text}</p> : null}
           <p data-testid="about-members" className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-3 py-1 text-sm font-medium text-black/70">
-            <Users className="size-4" aria-hidden="true" /> {about.members.toLocaleString("en-IN")} {about.members === 1 ? "member" : "members"}
+            <Users className="size-4" aria-hidden="true" /> {about.members.toLocaleString("en-IN")} {about.members === 1 ? words.member : words.members}
           </p>
         </section>
         {about.courses.length ? (
@@ -98,7 +100,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
           <section data-testid="about-join" className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
             <h2 className="text-lg font-bold tracking-tight">{about.joinMode === "open" ? `Join ${brand.businessName}` : `Ask to join ${brand.businessName}`}</h2>
             <p className="mt-1 text-sm text-black/55">
-              {about.joinMode === "open" ? "Free to join. We'll email you a link to sign in." : "The team looks at each request. Once you're approved, we'll email you a link to sign in."}
+              {about.joinMode === "open" ? "Free to join. We'll email you a link to sign in." : `The ${words.team} ${words.teamPlural ? "look" : "looks"} at each request. Once you're approved, we'll email you a link to sign in.`}
             </p>
             <ActionForm action={joinCommunityAction.bind(null, sub)} className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
@@ -121,7 +123,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
           </section>
         ) : null}
         <section className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-          <h2 className="text-lg font-bold tracking-tight">Already a member?</h2>
+          <h2 className="text-lg font-bold tracking-tight">Already a {words.member}?</h2>
           {signIn}
         </section>
       </aside>

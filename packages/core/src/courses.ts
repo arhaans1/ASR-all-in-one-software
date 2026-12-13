@@ -8,6 +8,7 @@ import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, assignmentSchema, type 
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { memberPortalUrl, safePortalNext } from "./portal-address";
+import type { MemberOnboarding } from "./portal-onboarding";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
 
@@ -93,6 +94,8 @@ export const courseDetailsInput = z.object({
   commentsEnabled: z.boolean().optional(),
   /** Each lesson opens once the ones before it are complete (docs/COURSES.md "Drip"). */
   lessonsInOrder: z.boolean().optional(),
+  /** Email members when a module opens for them by drip (docs/COURSES.md "When a module opens"). */
+  unlockEmails: z.boolean().optional(),
   /** How lessons with a video are completed (docs/COURSES.md "Completing with the video"). */
   videoCompletion: z.enum(VIDEO_COMPLETION).optional(),
   /** A video lesson is complete once this share of it has been watched (50-100); null turns it off (docs/COURSES.md "Watch time"). */
@@ -114,12 +117,19 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
       ...(d.commentsEnabled === undefined ? {} : { commentsEnabled: d.commentsEnabled }),
       ...(d.lessonsInOrder === undefined ? {} : { lessonsInOrder: d.lessonsInOrder }),
+      ...(d.unlockEmails === undefined ? {} : { unlockEmails: d.unlockEmails }),
       ...(d.videoCompletion === undefined ? {} : { videoCompletion: d.videoCompletion }),
       ...(d.unlockLevel === undefined ? {} : { unlockLevel: d.unlockLevel }),
       ...(d.completeAtPercent === undefined ? {} : { completeAtPercent: d.completeAtPercent }),
     })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
     .catch(denied);
+}
+
+/** Members open the course themselves at this community level (2-9), or not (null); docs/COURSES.md "Who gets a course". */
+export async function setCourseUnlockLevel(tx: UserTx, subAccountId: string, courseId: string, level: number | null) {
+  const v = courseDetailsInput.shape.unlockLevel.parse(level);
+  await tx.update(courses).set({ unlockLevel: v ?? null }).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId))).catch(denied);
 }
 
 export async function deleteCourse(tx: UserTx, subAccountId: string, courseId: string) {
@@ -552,6 +562,8 @@ export type StudentHome = {
   unread_notifications?: number;
   /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */
   unread_chats?: number | null;
+  /** What the member still has to see of onboarding (added by the portal loader; docs/COURSES.md "Onboarding"). */
+  onboarding?: MemberOnboarding | null;
   /** The business's own privacy and terms links (added by the portal loader from app.portal_brand). */
   legal?: { privacyUrl: string | null; termsUrl: string | null };
 };

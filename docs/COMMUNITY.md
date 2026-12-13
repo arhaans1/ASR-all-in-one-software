@@ -306,6 +306,7 @@ that page marks them all as seen. Notifications come from the last 30 days (newe
 - the team posted in a community or group you're in;
 - a new event was added in a space you're in (until it ends);
 - the team approved your assignment answer or asked for changes (docs/COURSES.md "Assignments");
+- a module of your course opened by drip (docs/COURSES.md "When a module opens");
 - someone mentioned you: `@` and your community name (first name and last initial, as shown on posts, any letter
   case) in a post or comment in a space you're in. Comments on your own posts already come as "commented on your
   post", and team posts as "posted in…", so they aren't repeated as mentions. Whole words only, so `@Priya Sx` or

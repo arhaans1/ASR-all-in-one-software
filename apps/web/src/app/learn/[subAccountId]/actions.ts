@@ -36,11 +36,11 @@ import {
   studentCancelJoin,
   studentChangePlan,
   studentJoinGroup,
+  studentOnboardingDone,
   studentUnlockCourse,
   toggleLike,
   votePoll,
-  UserFacingError,
-} from "@asr/core";
+  UserFacingError, studentSaveNotifyUnlocks } from "@asr/core";
 import type { QuizResult } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
@@ -211,6 +211,18 @@ async function member(subAccountId: string) {
   return contactId;
 }
 
+/**
+ * The member closed the welcome pop-up, accepted the guidelines or hid the checklist (docs/COURSES.md "Onboarding"). In
+ * a team member's preview there's no student session: nothing is saved, and the pop-up just closes on their screen.
+ */
+export async function onboardingDoneAction(subAccountId: string, what: "welcome" | "guidelines" | "checklist"): Promise<void> {
+  if (!["welcome", "guidelines", "checklist"].includes(what)) return;
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) return;
+  await withService(getDatabase(), (tx) => studentOnboardingDone(tx, subAccountId, contactId, what));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
 export async function memberPostAction(subAccountId: string, communityId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   // An attached image: checked (images only, up to 5 MB), compressed and stored by the server, since
@@ -265,14 +277,15 @@ async function notifyReply(commentId: string) {
 export async function saveProfileAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   return runAction(async () => {
-    await withService(getDatabase(), (tx) =>
-      saveStudentProfile(tx, subAccountId, contactId, {
+    await withService(getDatabase(), async (tx) => {
+      await saveStudentProfile(tx, subAccountId, contactId, {
         bio: String(form.get("bio") ?? ""),
         link: String(form.get("link") ?? ""),
         notifyReplies: form.get("notifyReplies") === "on",
         notifyAnnouncements: form.get("notifyAnnouncements") === "on",
-      }),
-    );
+      });
+      await studentSaveNotifyUnlocks(tx, subAccountId, contactId, form.get("notifyUnlocks") === "on");
+    });
     revalidatePath(`/learn/${subAccountId}`, "layout");
     return { message: "Saved." };
   }, "saveMemberProfile");

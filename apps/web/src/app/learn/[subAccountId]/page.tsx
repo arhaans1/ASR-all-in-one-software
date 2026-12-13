@@ -1,4 +1,4 @@
-import { communityFeed, portalAbout, recordAboutVisit, safePortalNext } from "@asr/core";
+import { communityFeed, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
@@ -13,6 +13,7 @@ import { CommunityBanner } from "./_ui/community-banner";
 import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
+import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
 import { requestLinkAction } from "./actions";
 import { portalBase, portalHome } from "@/lib/portal-base";
@@ -171,7 +172,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
           {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
           {feed ? (
-            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} teamLabel={portal.home.branding?.teamAlias} />
+            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} words={portalWords(portal.home.branding)} />
           ) : (
             <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-10">
               <span className="mx-auto flex size-14 items-center justify-center rounded-2xl" style={{ backgroundColor: `${color}14` }}>
@@ -186,6 +187,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           )}
         </div>
         <aside className="space-y-4">
+          {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
           {feed ? (
             <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="About this community">
               <div className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
@@ -194,7 +196,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                 {feed.community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/60">{feed.community.description}</p> : null}
                 <dl className="mt-4 grid grid-cols-3 divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center">
                   {[
-                    [general?.members ?? 0, general?.members === 1 ? "Member" : "Members"],
+                    [general?.members ?? 0, general?.members === 1 ? portalWords(portal.home.branding).Member : portalWords(portal.home.branding).Members],
                     [space.courses.length, space.courses.length === 1 ? "Course" : "Courses"],
                     [space.groups.length, space.groups.length === 1 ? "Group" : "Groups"],
                   ].map(([n, label]) => (
