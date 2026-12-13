@@ -3921,6 +3921,20 @@
       "when": 1797163460954,
       "tag": "0941_auth_email_white_label_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 560,
+      "version": "7",
+      "when": 1797167070525,
+      "tag": "0950_asset_folders_websites",
+      "breakpoints": true
+    },
+    {
+      "idx": 561,
+      "version": "7",
+      "when": 1797167084543,
+      "tag": "0951_asset_folders_websites_fns",
+      "breakpoints": true
     }
   ]
 }

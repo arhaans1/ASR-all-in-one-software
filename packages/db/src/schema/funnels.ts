@@ -45,11 +45,14 @@ export const funnels = pgTable(
     /** Setup checklist items the user ticked off by hand: key → true. */
     checklist: jsonb("checklist").$type<Record<string, boolean>>().notNull().default({}),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** Its folder on the Funnels list (asset_folders, kind 'funnel'); FK ON DELETE SET NULL (folder_id) in migration 0950. */
+    folderId: uuid("folder_id"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("funnels_folder_idx").on(t.subAccountId, t.folderId),
     foreignKey({ name: "funnels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("funnels_id_sub_account_key").on(t.id, t.subAccountId),
     unique("funnels_name_key").on(t.subAccountId, t.name),
