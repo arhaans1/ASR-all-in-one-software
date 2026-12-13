@@ -377,7 +377,7 @@ When a module opens for a member by drip (days after enrolling, or on its date),
   portal and aren't team members.
 - Members turn the email off in **My account** ("Email me when a new module of my course opens";
   `member_profiles.notify_unlocks`, `app.student_save_notify_unlocks`, audited). The team turns it off per course:
-  Settings → **Email members when a module opens** (`courses.unlock_emails`, on by default; MCP `unlock_emails`).
+  Settings → **Tell members when a module opens** (`courses.unlock_emails`, on by default; MCP `unlock_emails`).
 - No push: push notifications are for team members' devices only, so members get the bell and the email.
 - Migrations 0994 (table and columns) and 0995 (RLS, functions; additive).
 
