@@ -35,7 +35,7 @@ import { answerText, signaturePath } from "./form-signature";
 import { cleanPageUrl, cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
-import { accountTimeZones } from "./custom-values";
+import { accountMergeDetails, accountTimeZones, locationMergeFields, type AccountMergeDetails } from "./custom-values";
 import { renderTemplate } from "./merge-fields";
 import { descNullsLast } from "./sql-order";
 
@@ -556,6 +556,9 @@ type DueConfirmation = {
   answers: { label: string; value: string }[] | null;
   subject: string;
   body: string;
+  /** Business phone and address (app.account_merge_details), added before sending. */
+  location_phone?: string | null;
+  location_address?: string | null;
 };
 
 /** The confirmation's subject and text: merge tags filled ({{contact.first_name}}, {{form.answers}}, …). */
@@ -563,7 +566,7 @@ export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" |
   const answers = (c.answers ?? []).map((a) => `${a.label}: ${answerText(a.value)}`).join("\n");
   const ctx = {
     contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name: [c.first_name, c.last_name].filter(Boolean).join(" "), email: c.email },
-    location: { name: c.account_name },
+    location: locationMergeFields(c.account_name, c.location_phone, c.location_address),
     form: { name: c.form_name, answers },
     timeZone,
   };
@@ -576,10 +579,11 @@ export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" |
 export async function runFormConfirmations(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2] } = {}) {
   const due = await run((tx) => tx.execute<DueConfirmation>(sql`select * from app.form_confirmations_due(${opts.limit ?? 50}::int)`));
   let sent = 0;
-  const zones = await accountTimeZones(run, due.map((c) => c.sub_account_id)).catch(() => new Map<string, string>());
+  const accounts = await accountMergeDetails(run, due.map((c) => c.sub_account_id)).catch(() => new Map<string, AccountMergeDetails>());
   for (const c of due) {
     try {
-      const email = formConfirmationEmail(c, zones.get(c.sub_account_id));
+      const a = accounts.get(c.sub_account_id);
+      const email = formConfirmationEmail({ ...c, location_phone: a?.phone, location_address: a?.address }, a?.timezone);
       const status = await run(async (tx) => {
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${c.sub_account_id}::uuid, ${c.contact_id}::uuid, ${email.subject}, ${email.text}) as id`);
         if (!row?.id) return "failed" as const;
