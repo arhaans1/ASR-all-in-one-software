@@ -10,7 +10,8 @@ import { teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
 import { CommunityBanner } from "./_ui/community-banner";
 import { brandFor, portalFor } from "./_ui/load";
-import { brandColor, LegalLinks, PaidBanner, PortalShell } from "./_ui/shell";
+import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
+import { WelcomeCard } from "./_ui/welcome";
 import { requestLinkAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -48,18 +49,26 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal`);
     const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]" style={{ "--brand": color } as CSSProperties}>
-        <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-sm ring-1 ring-black/5">
+      <main className="relative isolate flex min-h-screen flex-col items-center justify-center bg-[var(--portal-canvas,#f6f6f8)] px-4 py-10 text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
+        {brand.loginBackgroundUrl ? (
+          // Branding → Sign-in background, behind the box (its own layer, so the box keeps the theme's colours).
+          <div aria-hidden="true" data-testid="login-background" className="absolute inset-0 -z-10 bg-cover bg-center" style={{ backgroundImage: `url("${brand.loginBackgroundUrl.replace(/"/g, "%22")}")` }} />
+        ) : null}
+        <div className="w-full max-w-sm overflow-hidden rounded-3xl bg-white p-8 shadow-sm ring-1 ring-black/5">
+          {brand.coverUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={brand.coverUrl} alt="" data-testid="portal-cover" className="-mx-8 -mt-8 mb-6 aspect-[16/5] w-[calc(100%+4rem)] max-w-none object-cover" />
+          ) : null}
           <div className="flex flex-col items-center text-center">
             {brand.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={brand.logoUrl} alt={brand.businessName} className="h-14 max-w-[200px] object-contain" />
+              <PortalLogo logo={brand.logoUrl} dark={brand.logoDarkUrl} alt={brand.businessName} className="h-14 max-w-[200px] object-contain" />
             ) : (
               <span className="flex size-14 items-center justify-center rounded-2xl text-xl font-bold text-white" style={{ backgroundColor: color }}>
                 {brand.businessName.trim().charAt(0).toUpperCase() || "?"}
               </span>
             )}
             <h1 className="mt-5 text-xl font-bold tracking-tight">Sign in to {brand.businessName}</h1>
+            {brand.tagline ? <p className="mt-1 text-sm font-medium text-black/70">{brand.tagline}</p> : null}
             <p className="mt-1 text-sm text-black/55">Use the Google account or email address you signed up with.</p>
           </div>
           {sp.expired ? <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">That link has expired. Request a new one below.</p> : null}
@@ -98,6 +107,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch)) : null;
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
+  // Each course's next lesson (student_home, 0948) for "Continue learning".
+  const nextLesson = new Map(portal.home.courses.map((c) => [c.id, c.next_lesson ?? null]));
   const firstName = portal.home.student.first_name;
   const me = (firstName ?? portal.home.student.email ?? "You").trim() || "You";
   return (
@@ -105,9 +116,11 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
       <div className="mx-auto grid max-w-5xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <PaidBanner show={sp.paid === "1"} what="your purchase" />
-          {feed ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
+          <WelcomeCard branding={portal.home.branding} name={firstName} color={color} />
+          {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
+          {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
           {feed ? (
-            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} me={me} />
+            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} me={me} teamLabel={portal.home.branding?.teamAlias} />
           ) : (
             <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-10">
               <span className="mx-auto flex size-14 items-center justify-center rounded-2xl" style={{ backgroundColor: `${color}14` }}>
@@ -156,17 +169,22 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               <ul className="mt-3 space-y-3">
                 {myCourses.slice(0, 4).map((c) => {
                   const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
+                  // The next lesson's own thumbnail when it has one (docs/COURSES.md "Lesson thumbnails"), else the course cover.
+                  const next = nextLesson.get(c.id) ?? null;
+                  const image = next?.thumbnail_url ?? c.cover_image_url;
                   return (
                     <li key={c.id}>
-                      <Link href={`/learn/${subAccountId}/c/${c.id}`} className="group flex items-center gap-3">
+                      <Link href={next ? `/learn/${subAccountId}/c/${c.id}?l=${next.id}` : `/learn/${subAccountId}/c/${c.id}`} className="group flex items-center gap-3">
                         <span
-                          className="size-11 shrink-0 rounded-lg bg-cover bg-center"
-                          style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}14)` }}
+                          data-continue-thumb
+                          className={`shrink-0 rounded-lg bg-cover bg-center ${next?.thumbnail_url ? "aspect-video h-11" : "size-11"}`}
+                          style={image ? { backgroundImage: `url(${JSON.stringify(image)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}14)` }}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium group-hover:underline">{c.title}</span>
+                          {next ? <span className="block truncate text-xs text-black/50">Next: {next.title}</span> : null}
                           <span className="mt-1.5 flex items-center gap-2">
-                            <span className="block h-1.5 flex-1 overflow-hidden rounded-full bg-black/5"><span className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} /></span>
+                            <span className="block h-1.5 flex-1 overflow-hidden rounded-full bg-black/5"><span className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: portal.home.branding?.accentColor ?? color }} /></span>
                             <span className="text-[11px] text-black/45 tabular-nums">{pct}%</span>
                           </span>
                         </span>

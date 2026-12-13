@@ -94,16 +94,22 @@ when the action runs, through RLS.
 ## Manage tags
 
 Contacts › **Tags** (admins only, `/s/<account>/contacts/tags`; GHL's Settings › Tags) lists every tag in the account
-with how many contacts have it. Pick one to see what else uses it (automations, smart lists, broadcasts not sent yet,
+with how many contacts have it. **New tag** adds a tag before any contact has it, so it can be picked in automations,
+forms and smart lists straight away (it's listed with 0 contacts; a tag that already exists in any case is just
+selected). Those tags are kept in `contact_tags` (read with the contacts module, added, renamed and removed with
+"Edit contacts"; names unique per account in any case, 1–50 characters); tags on contacts stay in `contacts.tags`.
+Pick a tag to see what else uses it (automations, smart lists, broadcasts not sent yet,
 forms, calendars, products, webinars, each linked), and to:
 
 - **Rename** it: on every contact and in everything listed. Renaming into a tag that already exists merges the two
   (a contact with both keeps one). Only the case can change too ("vip" → "VIP"). Sent broadcasts keep the old name
   (they're history).
-- **Delete** it: it comes off every contact. What uses it keeps the tag until you change it there.
+- **Delete** it: it comes off every contact and out of the tag list. What uses it keeps the tag until you change it
+  there.
 
 Neither counts as a tag being added or removed for automations: nobody is enrolled or taken out because of it (the
-same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/tag-manager.ts`.
+same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/tag-manager.ts`. MCP: `create_tag`,
+`update_tag` / `rename_tag`, `delete_tag`, `get_tag_uses`, `list_tags`.
 
 ## Duplicates
 
@@ -214,7 +220,8 @@ Column `contact_notes.pinned_at` (migration 0816); same access as editing notes.
 
 The **Activity** card on a contact's page lists everything that happened with them, newest first (the latest 50):
 messages sent and received (and internal notes), logged calls, notes, tasks added and done, appointments booked
-(with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
+(with when they are), deals added and won, deal stage and pipeline moves, value and owner changes, lost and
+reopened deals (with who made them; see "Deal history"), payments, form submissions and automations they were added to. Chips
 filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
 in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
 Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
@@ -477,3 +484,15 @@ Like GoHighLevel's lost reasons: when a deal is marked lost (its panel's "Why wa
 same reason typed differently ("budget", " Budget ") counted once. A new reason can still be typed (up to 500
 characters). They feed the "Deals closed" report's top lost reasons (docs/REPORTING.md). `listLostReasons`
 (`packages/core/src/opportunities.ts`), as the signed-in person (RLS).
+
+## Deal history
+The deal window (click a card on the board) has a **History** section under the deal's fields, newest first: when the
+deal was added (pipeline and stage), each stage or pipeline move, and each change of **value**, **owner** and
+**status** (Open, Won, Lost, Abandoned), with the time and who made it ("Automatic" for automations, imports, forms
+and the AI connector without a person). Stage moves come from `deal_stage_moves` (docs/REPORTING.md); the other
+changes from `deal_changes`, written by the `app.opportunity_change` trigger (migration 0972) on every update of
+`value`, `owner_user_id` or `status`, however it was made. Nobody writes either table by hand; both are read as the
+person with the Opportunities module (RLS, the deal's own data scope) and go with the deal when it's deleted
+(audited). `dealHistory` in `packages/core/src/deal-history.ts`; the app's `dealHistoryAction`; MCP:
+`get_deal_history`. The contact's **Activity** shows the same moves and changes as "Deal moved: …", "Deal updated:
+…", "Deal lost: …" and "Deal reopened: …" (won stays "Deal won").

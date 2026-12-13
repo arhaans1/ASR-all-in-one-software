@@ -400,12 +400,14 @@ export function meetLinkOf(event: { hangoutLink?: string; conferenceData?: { ent
  * Brings the external calendar in line with one appointment: creates the event when it's booked
  * (in the booking calendar's connected calendar, else the host's own; with a Google Meet link when
  * the calendar asks for one), moves it when the booking moves, and removes it when cancelled
- * (completed / no-show keep the event as a record). Never throws; problems are noted on the
+ * (completed / no-show keep the event as a record; `removing`: it's about to be deleted). Never throws; problems are noted on the
  * connection.
  */
-export async function pushAppointment(tx: UserTx, appointmentId: string, f: typeof fetch = fetch, opts: { moved?: boolean } = {}): Promise<"created" | "moved" | "removed" | "unchanged"> {
+export async function pushAppointment(tx: UserTx, appointmentId: string, f: typeof fetch = fetch, opts: { moved?: boolean; removing?: boolean } = {}): Promise<"created" | "moved" | "removed" | "unchanged"> {
   const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
   if (!a) return "unchanged";
+  // About to be deleted: take its event (and Zoom meeting) away as for a cancellation.
+  if (opts.removing) a.status = "cancelled";
   // Zoom first (in the host's own Zoom account), so a new calendar event can carry its link.
   const zoomUrl = await syncZoomMeeting(tx, a, !!opts.moved, f);
   if (zoomUrl !== null || a.meeting_provider === "zoom") a.meeting_url = zoomUrl;

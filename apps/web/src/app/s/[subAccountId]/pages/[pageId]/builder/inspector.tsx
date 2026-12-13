@@ -8,6 +8,7 @@ import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, Ey
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import { MediaPicker } from "@/components/media-picker";
+import { ClickActionField } from "@/components/page-embeds";
 import { cn } from "@/components/ui/cn";
 import { BoxInput, ColorInput, DEVICE_ICONS, Field, Group, NumberInput, Segmented, SelectInput, TextInput, Toggle, type Overrides } from "./fields";
 import { kindColor } from "./canvas";
@@ -33,6 +34,7 @@ export function Inspector({
   onClearOverride,
   onHidden,
   onRename,
+  saved,
   blockContent,
 }: {
   node: PageNode;
@@ -47,6 +49,8 @@ export function Inspector({
   onClearOverride: (key: string) => void;
   onHidden: (device: Device, hidden: boolean) => void;
   onRename: (name: string) => void;
+  /** Saving this part for later (Advanced tab): as a template, or a block as a global section; detaching a global copy. */
+  saved: SaveFor;
   /** A block's (ready-made section's) settings: the section settings form. */
   blockContent: ReactNode;
 }) {
@@ -80,7 +84,7 @@ export function Inspector({
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
         ) : (
-          <AdvancedFields node={node} onProps={onProps} onHidden={onHidden} onRename={onRename} />
+          <AdvancedFields node={node} onProps={onProps} onHidden={onHidden} onRename={onRename} saved={saved} />
         )}
       </div>
     </div>
@@ -162,7 +166,8 @@ function ContentFields({ node, onProps }: { node: PageNode; onProps: (patch: Pro
           <Field label="Second line" htmlFor={id("sub")}>
             <TextInput id={id("sub")} value={str(p.sublabel)} onChange={set("sublabel")} placeholder="optional" />
           </Field>
-          {href}
+          {/* Go to a link, open one of the page's pop-ups, scroll to a section or go to the next funnel step. */}
+          <ClickActionField value={str(p.href)} onChange={(v) => onProps({ href: v || null }, { key: "href" })} sectionId={node.id} path="href" />
           <Toggle id={id("nt")} label="Open in a new tab" checked={p.newTab === true} onChange={(v) => set("newTab")(v || null)} />
           <Field label="Look" htmlFor={id("variant")}>
             <SelectInput id={id("variant")} value={p.variant as "primary" | undefined} onChange={set("variant")} options={[["primary", "Filled"], ["outline", "Outline"], ["ghost", "Soft"], ["link", "Text link"]]} empty="Filled (default)" />
@@ -377,7 +382,54 @@ function StyleFields({
   );
 }
 
-function AdvancedFields({ node, onProps, onHidden, onRename }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onHidden: (device: Device, hidden: boolean) => void; onRename: (name: string) => void }) {
+export type SaveFor = {
+  onTemplate: (name: string) => Promise<boolean>;
+  onGlobal: (name: string) => Promise<boolean>;
+  onDetach: () => void;
+};
+
+function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
+  const [name, setName] = useState(() => node.name ?? nodeLabel(node));
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: (name: string) => Promise<boolean>) => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      await fn(name.trim());
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (node.globalId)
+    return (
+      <Group title="Saved section">
+        <p className="text-xs text-muted">This is a global section: changes here change it on every page that uses it.</p>
+        <button type="button" onClick={saved.onDetach} className="mt-2 rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted">
+          Detach (make this copy this page&apos;s own)
+        </button>
+      </Group>
+    );
+  return (
+    <Group title="Save for later">
+      <Field label="Name" htmlFor={`a-${node.id}-saved-name`}>
+        <TextInput id={`a-${node.id}-saved-name`} value={name} onChange={setName} />
+      </Field>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => run(saved.onTemplate)} className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
+          Save as template
+        </button>
+        {isBlockType(node.type) ? (
+          <button type="button" disabled={busy} onClick={() => run(saved.onGlobal)} className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
+            Make global
+          </button>
+        ) : null}
+      </div>
+      <p className="mt-1.5 text-xs text-muted">Templates are copied onto pages from Saved. A global section stays the same on every page that uses it.</p>
+    </Group>
+  );
+}
+
+function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onHidden: (device: Device, hidden: boolean) => void; onRename: (name: string) => void; saved: SaveFor }) {
   const [attrText, setAttrText] = useState(() => Object.entries((node.props.attrs as Record<string, string> | undefined) ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"));
   const block = isBlockType(node.type);
   return (
@@ -433,6 +485,7 @@ function AdvancedFields({ node, onProps, onHidden, onRename }: { node: PageNode;
           </Field>
         </Group>
       )}
+      <SaveForLater node={node} saved={saved} />
     </div>
   );
 }

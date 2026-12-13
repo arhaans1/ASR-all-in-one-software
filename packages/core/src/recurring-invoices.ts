@@ -4,7 +4,7 @@ import { z } from "zod";
 import { contactBilling } from "./billing-details";
 import { contactDisplayName } from "./contacts";
 import { deliverMessage } from "./conversations";
-import { buildMergeContext, renderTemplate, type CustomValue } from "./custom-values";
+import { accountMergeDetails, buildMergeContext, renderTemplate, type AccountMergeDetails, type CustomValue } from "./custom-values";
 import { todayInIndia } from "./document-math";
 import { documentClientFrom, documentLink } from "./documents";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -231,15 +231,20 @@ type DueRecurring = {
   business: string;
   agency: string;
   timezone: string;
+  /** Business phone and address (app.account_merge_details), added before making the invoice. */
+  business_phone?: string | null;
+  business_address?: string | null;
 };
 type Issued = { document_id: string | null; number: string; total: number; currency: string; due_date: string | null; sent: boolean };
 
 /** The template's text with merge fields filled for the client, as of the invoice's date. */
-export function fillRecurringTemplate(t: TemplateText, v: Pick<DueRecurring, "contact" | "custom_values" | "business" | "agency" | "timezone" | "next_on">): TemplateText {
+export function fillRecurringTemplate(t: TemplateText, v: Pick<DueRecurring, "contact" | "custom_values" | "business" | "agency" | "timezone" | "next_on" | "business_phone" | "business_address">): TemplateText {
   const ctx = buildMergeContext({
     contact: { ...v.contact, customFields: {} },
     values: Object.entries(v.custom_values).map(([key, value]) => ({ id: key, key, name: key, value, folder: null }) satisfies CustomValue),
     locationName: v.business,
+    locationPhone: v.business_phone,
+    locationAddress: v.business_address,
     agencyName: v.agency,
     timeZone: v.timezone,
   });
@@ -288,9 +293,10 @@ export async function runRecurringInvoices(run: <T>(fn: (tx: UserTx) => Promise<
   );
   let made = 0;
   let sent = 0;
+  const accounts = await accountMergeDetails(run, due.map((r) => r.sub_account_id)).catch(() => new Map<string, AccountMergeDetails>());
   for (const r of due) {
     try {
-      const doc = fillRecurringTemplate(r.template, r);
+      const doc = fillRecurringTemplate(r.template, { ...r, business_phone: accounts.get(r.sub_account_id)?.phone, business_address: accounts.get(r.sub_account_id)?.address });
       const result = await run(async (tx) => {
         const [d] = await tx.execute<Issued>(
           sql`select document_id, number, total, currency, due_date::text as due_date, sent from app.recurring_invoice_issue(${r.id}::uuid, ${r.next_on}::date, ${JSON.stringify(doc)}::jsonb)`,

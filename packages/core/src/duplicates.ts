@@ -151,7 +151,7 @@ export async function duplicateCourse(tx: UserTx, scope: Scope, courseId: string
     for (const m of modules) {
       const [row] = await tx
         .insert(courseModules)
-        .values({ ...base, courseId: id, title: m.title, position: m.position, dripDays: m.dripDays, dripOn: m.dripOn })
+        .values({ ...base, courseId: id, title: m.title, position: m.position, dripDays: m.dripDays, dripOn: m.dripOn, thumbnailUrl: m.thumbnailUrl })
         .returning({ id: courseModules.id });
       moduleIds.set(m.id, row!.id);
     }

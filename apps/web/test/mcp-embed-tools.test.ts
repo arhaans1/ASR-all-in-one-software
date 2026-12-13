@@ -13,9 +13,16 @@ vi.mock("@asr/core", async (importOriginal) => {
     createFormForPage: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["create", input]), { form, redirectUrl: "https://x.test/p/s/thanks", nextStep: "Thanks", followsFunnel: true, funnelId: "f1", note: null }),
     embedForm: async (_tx: unknown, _scope: unknown, input: { pageId: string; mode: string }) => (
       calls.push(["embed", input]),
-      { pageId: input.pageId, formId: "form-1", mode: input.mode, sectionId: null, popup: { id: "pp-abcd1234", href: "#popup:pp-abcd1234" }, buttons: [{ sectionId: "s1", path: "ctaHref", label: "Go" }], changed: ["added"], redirectUrl: null, funnel: null, followsFunnel: false }
+      { pageId: input.pageId, formId: "form-1", mode: input.mode, sectionId: null, popup: { id: "pp-abcd1234", href: "#popup:pp-abcd1234" }, buttons: [{ sectionId: "s1", path: "ctaHref", label: "Go" }], skippedButtons: [{ sectionId: "s2", path: "ctaHref", label: "Pricing" }], changed: "created", updated: false, changes: ["added the pop-up"], redirectUrl: null, funnel: null, followsFunnel: false }
     ),
-    setPagePopups: async (_tx: unknown, _s: string, pageId: string, list: unknown) => (calls.push(["popups", pageId, list]), []),
+    listPagePopups: async () => [
+      { id: "main", name: "Guide", formId: "AAAAAAAA-2222-4333-8444-555555555555", href: "#popup" },
+      { id: "pp-msg00001", name: "Exit", formId: null, href: "#popup:pp-msg00001" },
+    ],
+    popupFormNumbers: async (_tx: unknown, _s: string, ids: string[], days: number) => (
+      calls.push(["numbers", ids, days]), { "aaaaaaaa-2222-4333-8444-555555555555": { views: 12, visitors: 9, submissions: 3 } }
+    ),
+    setPagePopups: async (_tx: unknown, _s: string, pageId: string, list: unknown, opts: unknown) => (calls.push(["popups", pageId, list, opts]), []),
     createCalendarQuick: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["calendar", input]), { calendarId: "c1", name: "Discovery call", created: true, bookingUrl: "/book/c1" }),
     embedCalendar: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["embed_calendar", input]), { sectionId: "b1", added: true }),
     embedOrderForm: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["order", input]), { pageId: "p", productId: "pr1", productCreated: true, price: 9, currency: "INR", sectionId: "k1", added: true, checkoutUrl: "/pay/pr1" }),
@@ -54,7 +61,7 @@ describe("MCP embed tools", () => {
     })) as Record<string, unknown>;
     expect(calls[0]).toEqual(["create", expect.objectContaining({ name: "Guide", pageId: PAGE, settings: { tags: ["guide"], theme: { matchPage: true } }, fields: expect.arrayContaining([expect.objectContaining({ kind: "phone", label: "WhatsApp" })]) })]);
     expect(calls[1]).toEqual(["embed", { pageId: PAGE, formId: "form-1", mode: "cta", popup: { name: "Get the guide", trigger: "delay", delaySeconds: 5 } }]);
-    expect(out).toMatchObject({ form_id: "form-1", after_submit: { redirect_url: "https://x.test/p/s/thanks", next_step: "Thanks" }, follows_funnel: true, placed: { popup: { href: "#popup:pp-abcd1234" } } });
+    expect(out).toMatchObject({ form_id: "form-1", after_submit: { redirect_url: "https://x.test/p/s/thanks", next_step: "Thanks" }, follows_funnel: true, placed: { popup: { href: "#popup:pp-abcd1234" }, changed: "created", updated: false, changes: ["added the pop-up"], skipped_buttons: [{ sectionId: "s2" }] } });
     await expect(setup("admin")("create_form_from_spec")({ name: "X", fields: [{ kind: "email" }], embed: "inline" })).rejects.toThrow(/page_id/);
   });
 
@@ -62,8 +69,20 @@ describe("MCP embed tools", () => {
     await setup("admin")("embed_form")({ page_id: PAGE, form_id: "form-1", mode: "cta", buttons: [{ section_id: "s1", path: "plans.0.ctaHref" }] });
     expect(calls[0]![1]).toMatchObject({ buttons: [{ sectionId: "s1", path: "plans.0.ctaHref" }] });
     await setup("admin")("set_page_popups")({ page_id: PAGE, popups: [{ name: "Exit", trigger: "exit", message: { heading: "Wait", cta_label: "Claim", cta_href: "/offer" } }] });
-    expect(calls[1]).toEqual(["popups", PAGE, [{ name: "Exit", trigger: "exit", formId: null, message: { heading: "Wait", body: null, imageUrl: null, ctaLabel: "Claim", ctaHref: "/offer" } }]]);
+    expect(calls[1]).toEqual(["popups", PAGE, [{ name: "Exit", trigger: "exit", formId: null, message: { heading: "Wait", body: null, imageUrl: null, ctaLabel: "Claim", ctaHref: "/offer" } }], { removeMain: false }]);
+    await setup("admin")("set_page_popups")({ page_id: PAGE, popups: [], remove_main: true });
+    expect(calls[2]).toEqual(["popups", PAGE, [], { removeMain: true }]);
     await expect(setup("admin", ["contacts"])("embed_form")({ page_id: PAGE, form_id: "form-1", mode: "inline" })).rejects.toThrow(/isn't turned on/);
+  });
+
+  it("list_page_popups adds each form pop-up's numbers only when asked", async () => {
+    const plain = (await setup("user")("list_page_popups")({ page_id: PAGE })) as Record<string, unknown>[];
+    expect(plain[0]).not.toHaveProperty("numbers");
+    expect(calls).toEqual([]);
+    const out = (await setup("user")("list_page_popups")({ page_id: PAGE, with_numbers: true, days: 7 })) as Record<string, unknown>[];
+    expect(calls).toEqual([["numbers", ["AAAAAAAA-2222-4333-8444-555555555555"], 7]]);
+    expect(out[0]).toMatchObject({ numbers: { views: 12, visitors: 9, submissions: 3 } });
+    expect(out[1]).not.toHaveProperty("numbers");
   });
 
   it("create_calendar_quick and embed_order_form", async () => {

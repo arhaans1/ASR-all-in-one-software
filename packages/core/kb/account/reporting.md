@@ -120,6 +120,7 @@ With the [MCP connector](/help/mcp-connector), an AI app can use:
 - `get_appointment_report`: appointments by what happened to them, with the show rate.
 - `get_conversation_report`: messages received and sent, reply rate and median first reply, by channel.
 - `get_email_report`: emails sent, delivered, opened, clicked, bounced, failed and unsubscribed.
+- `get_email_events`: each email with when it was opened and clicked, or why it bounced, for one contact, broadcast or automation.
 - `get_team_report`: what each team member did.
 - `list_custom_reports`, `run_custom_report`: list saved custom reports, or build, run and optionally save one.
 

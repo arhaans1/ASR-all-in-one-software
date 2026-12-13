@@ -41,12 +41,14 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    setAppointmentStatus: rec("setAppointmentStatus"),
+    setAppointmentStatus: rec("setAppointmentStatus", (_tx: unknown, _s: string, id: string) => id === APPT),
+    appointmentStatus: rec("appointmentStatus", (_tx: unknown, _s: string, id: string) => (id === APPT ? "booked" : null)),
+    deleteAppointment: rec("deleteAppointment", true),
     rescheduleAppointment: rec("rescheduleAppointment", () => ({ moved })),
     pushAppointment: async (...args: unknown[]) => {
       calls.push({ name: "pushAppointment", args });
       if (syncFails) throw new Error("google down");
-      return "moved";
+      return (args[3] as { removing?: boolean } | undefined)?.removing ? "removed" : "moved";
     },
     moveOpportunity: rec("moveOpportunity"),
     setOpportunityStatus: rec("setOpportunityStatus"),
@@ -119,6 +121,26 @@ describe("MCP appointments", () => {
     syncFails = true;
     expect(await setup()("set_appointment_status")({ appointment_id: APPT, status: "cancelled" })).toEqual({ ok: true, calendar_sync: "failed" });
     expect(called("setAppointmentStatus")).toHaveLength(1);
+  });
+
+  it("refuses a status change for an appointment it can't find", async () => {
+    await expect(setup()("set_appointment_status")({ appointment_id: DEAL, status: "cancelled" })).rejects.toThrow(/No appointment with that id/);
+    expect(called("pushAppointment")).toHaveLength(0);
+  });
+
+  it("deletes an appointment after taking its calendar event away", async () => {
+    expect(await setup()("delete_appointment")({ appointment_id: APPT })).toEqual({ deleted: true, calendar_sync: "removed" });
+    expect(calls.map((c) => c.name)).toEqual(["appointmentStatus", "pushAppointment", "deleteAppointment"]);
+    expect(called("pushAppointment")[0]!.args).toEqual([{ service: true }, APPT, fetch, { removing: true }]);
+    expect(called("deleteAppointment")[0]!.args.slice(1)).toEqual([SUB, APPT]);
+    // One it can't see: nothing is removed anywhere.
+    calls.length = 0;
+    await expect(setup()("delete_appointment")({ appointment_id: DEAL })).rejects.toThrow(/No appointment with that id/);
+    expect(calls.map((c) => c.name)).toEqual(["appointmentStatus"]);
+    // A sync error doesn't stop the delete.
+    calls.length = 0;
+    syncFails = true;
+    expect(await setup()("delete_appointment")({ appointment_id: APPT })).toEqual({ deleted: true, calendar_sync: "failed" });
   });
 });
 

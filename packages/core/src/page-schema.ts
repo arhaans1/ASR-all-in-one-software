@@ -850,6 +850,12 @@ function parseTree(raw: unknown, mode: TreeMode, issues: string[]): PageNode[] {
   return parseList(raw, null, 0);
 }
 
+/** Checks a list of nodes as if at the top of a page (lenient: bad nodes are left out and named in `issues`). */
+export function parseTreeNodes(raw: unknown): { root: PageNode[]; issues: string[] } {
+  const issues: string[] = [];
+  return { root: parseTree(raw, "lenient", issues), issues };
+}
+
 /** Equal JSON, whatever the key order (jsonb reorders keys). */
 function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
