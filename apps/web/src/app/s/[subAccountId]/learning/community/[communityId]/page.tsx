@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
+import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -14,7 +14,7 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
-import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -31,7 +31,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           const c = await getCommunity(tx, subAccountId, communityId);
           if (!c) return null;
           const settings = tab === "settings";
-          const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked, groupCourses] = await oneByOne(
+          const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked, groupCourses, roles] = await oneByOne(
             () => tab === "feed" ? listPosts(tx, communityId, channelId) : [],
             () => tab === "feed" ? listScheduledPosts(tx, subAccountId, communityId) : [],
             () => tab === "feed" ? listPendingPosts(tx, subAccountId, communityId) : [],
@@ -47,8 +47,9 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             () => tab === "members" ? canRemoveMembers(tx, subAccountId) : false,
             () => tab === "members" ? listBlockedMembers(tx, subAccountId) : [],
             () => settings && c.kind === "group" ? listGroupCourses(tx, communityId).catch(() => []) : [],
+            () => tab === "members" ? listCommunityRoles(tx, subAccountId, communityId) : [],
           );
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, portalProblem: portal?.problem ?? null };
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -56,7 +57,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses } = data;
+  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
@@ -301,7 +302,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 {members.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={4}>No members yet.</td></tr> : null}
                 {members.map((m) => (
                   <tr key={m.id} className={table.row}>
-                    <td className={table.td}><Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="font-medium text-ink hover:underline">{m.name}</Link><p className="text-xs text-muted">{m.email} · {m.source}{m.status === "removed" ? " · removed" : ""}</p></td>
+                    <td className={table.td}><Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="font-medium text-ink hover:underline">{m.name}</Link>{m.role ? <Badge tone="brand" className="ml-1.5">{m.role === "admin" ? "Admin" : "Moderator"}</Badge> : null}<p className="text-xs text-muted">{m.email} · {m.source}{m.status === "removed" ? " · removed" : ""}</p></td>
                     <td className={table.td}>{m.posts}</td>
                     <td className={`${table.td} text-muted`}>{zoneTime(m.joinedAt, ctx.subAccount.timezone, SHORT_TIME)}</td>
                     <td className={`${table.td} text-right`}>
@@ -316,6 +317,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                             <SubmitButton variant="ghost" size="sm" aria-label={`Send sign-in link to ${m.name}`}>Send sign-in link</SubmitButton>
                           </ActionForm>
                         ) : null}
+                        {moderator && m.status === "active" ? (
+                          <ActionForm action={setModeratorAction.bind(null, subAccountId, communityId, m.contactId, !m.role)}>
+                            <SubmitButton variant="ghost" size="sm" aria-label={`${m.role ? "Remove" : "Make"} ${m.name} ${m.role ? "as moderator" : "a moderator"}`}>{m.role ? "Remove moderator" : "Make moderator"}</SubmitButton>
+                          </ActionForm>
+                        ) : null}
                         <ActionForm action={setMemberAction.bind(null, subAccountId, communityId, m.id, m.status === "active" ? "removed" : "active")}><SubmitButton variant="ghost" size="sm">{m.status === "active" ? "Remove" : "Restore"}</SubmitButton></ActionForm>
                         {canRemove && m.status === "active" ? <RemoveMemberButton subAccountId={subAccountId} contactId={m.contactId} name={m.name} back={base} /> : null}
                       </div>
@@ -327,6 +333,27 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           </div>
           </div>
           <div className="space-y-6">
+            <Card data-testid="community-roles">
+              <CardHeader title="Roles" description={`They moderate right in the member portal: pin and delete posts, remove comments, approve what waits and close polls. The account owner is Owner and team members who can moderate the community are Admins of every ${c.kind === "general" ? "group and the main community" : "group"}, without setting anything.`} />
+              <CardBody>
+                {roles.length ? (
+                  <ul className="space-y-2 text-sm">
+                    {roles.map((r) => (
+                      <li key={r.contactId} className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate"><Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="font-medium text-ink hover:underline">{r.name}</Link> <span className="text-xs text-muted">{r.role === "admin" ? "Admin" : "Moderator"}{r.team ? " · team" : ""}</span></span>
+                        {moderator ? (
+                          <ActionForm action={setModeratorAction.bind(null, subAccountId, communityId, r.contactId, false)}>
+                            <SubmitButton variant="ghost" size="sm" className="h-7 text-xs" aria-label={`Remove ${r.name} as moderator`}>Remove</SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted">No moderators yet. Use &ldquo;Make moderator&rdquo; next to a member{c.kind === "general" ? "" : " of this group"}.</p>
+                )}
+              </CardBody>
+            </Card>
             {canRemove ? <BlockedMembersCard subAccountId={subAccountId} blocked={blocked} timeZone={tz} back={base} /> : null}
             <Card>
               <CardHeader title="Add a member" />
