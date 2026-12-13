@@ -68,7 +68,8 @@ chat on the left, a live preview of every step or page on the right, version his
 
 ## The builder screen
 
-`/s/<account>/build` starts a build (describe it; custom HTML by default, or builder blocks) and lists earlier ones;
+`/s/<account>/build` starts a build (describe it; custom HTML by default, or builder blocks) and lists earlier ones
+(`?target=funnel|website`, `?page=<id>`: see "Build with AI buttons" below);
 `/s/<account>/build/<build>` is the builder (`apps/web/src/components/ai-builder/builder.tsx`), full screen:
 
 - **Chat** (left, 450px): the thread with each tool call as a card (what it did, a link to the record), the assistant's
@@ -92,8 +93,11 @@ chat on the left, a live preview of every step or page on the right, version his
 - **Top bar**: the target (funnel, page or website, linked), the version (vN) with the history panel and Restore (v0:
   before the build), Open in editor, Share preview (a 24-hour link anyone can open) and Publish, which asks in the chat:
   the assistant says what will go live and publishes only after the person confirms.
-- **Build with AI buttons**: `components/ai-builder/build-with-ai-button.tsx` (`BuildWithAiButton`, optional target and
-  first message) for the Funnels and Pages lists, a funnel and the page editor.
+- **Build with AI buttons**: the Funnels and Websites lists' "Build with AI" and the "Edit with AI" of a funnel step and
+  a website (`AiButton`, links from `lib/ai-builder-links.ts`) open the start page: `?target=funnel|website` focuses
+  it, `?page=<id>` starts a build about that page (`buildSubjectForPage`; from a website's home page, about the whole
+  website), in the page's own mode, and lists the earlier builds about it. `components/ai-builder/build-with-ai-button.tsx`
+  (`BuildWithAiButton`, optional target and first message) starts one directly.
 
 ## MCP
 
@@ -121,6 +125,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
 - `apps/e2e/tests/234-build-with-ai-booking-funnel.spec.ts`: a call funnel whose booking step is a custom HTML page with
   its own booking form (`callFunnelScript`); live, booking a time goes on to the funnel's next step.
 - `apps/e2e/tests/235-build-with-ai-website.spec.ts`: a website from the chat (`websiteScript`): the website with its pages
-  (home first), the build about it (top bar link, preview), Websites, and `publish_website` after the person confirms.
+  (home first), the build about it (top bar link, preview), Websites, and `publish_website` after the person confirms;
+  then the website's "Edit with AI" starts a new build about the site (its pages in the context) that edits the home page.
 - `apps/e2e/tests/229-html-page-editor.spec.ts`: the custom HTML page editor (code view, click-to-edit, Find in code,
   history).

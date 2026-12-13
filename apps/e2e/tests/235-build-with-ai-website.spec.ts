@@ -3,7 +3,7 @@ import { db, newWorkspace } from "./helpers";
 
 // docs/AI-BUILDER.md: a website from the chat (servers/mocks.ts `websiteScript`) is a real website: the pages are in
 // it (home page first), the build is about it (top bar, preview), it shows in Websites, and Publish goes live with
-// publish_website only after the person confirms.
+// publish_website only after the person confirms. The website's "Edit with AI" then starts a build about the whole site.
 test("Build with AI: a website is made as a Website and published as one", async ({ page, browser }) => {
   test.setTimeout(240_000);
   const { subAccountId } = await newWorkspace(page, "BuildWebsite");
@@ -48,6 +48,23 @@ test("Build with AI: a website is made as a Website and published as one", async
 
   await page.goto(`/s/${subAccountId}/websites`);
   await expect(page.getByRole("link", { name: "Smile Dental" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Build with AI" })).toHaveAttribute("href", `/s/${subAccountId}/build?target=website`);
+
+  // The website's "Edit with AI" starts a build about the whole site, listing the earlier one; its context has the pages.
+  await page.goto(`/s/${subAccountId}/websites/${site!.id}`);
+  await page.getByRole("link", { name: "Edit with AI" }).click();
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/build\\?page=${site!.home_page_id}`));
+  await expect(page.getByRole("heading", { name: "Edit “Smile Dental” with AI" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /A dental website for Smile Dental/ })).toBeVisible();
+  await page.getByLabel("What should change?").fill("Make the home page warmer.");
+  await page.getByRole("button", { name: "Start editing" }).click();
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/build/[0-9a-f-]{36}`));
+  const editId = /build\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  expect(editId).not.toBe(sessionId);
+  await expect(chat.getByText("Done. Have a look at the preview.")).toBeVisible({ timeout: 60_000 });
+  const [edit] = await db<{ target_kind: string; target_id: string; title: string }[]>`select target_kind, target_id, title from ai_build_sessions where id = ${editId}`;
+  expect(edit).toEqual({ target_kind: "website", target_id: site!.id, title: "Edit Smile Dental" });
+  await expect.poll(async () => (await db<{ html: string }[]>`select content->>'html' as html from pages where id = ${site!.home_page_id}`)[0]!.html).toContain("Gentle, unhurried dental care in Pune");
 
   // Live: both pages, linked by their own menu.
   const visitor = await browser.newPage();

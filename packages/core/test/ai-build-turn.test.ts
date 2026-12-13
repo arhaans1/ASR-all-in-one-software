@@ -6,6 +6,7 @@ import {
   addPagesToWebsite,
   applyHtmlEdits,
   buildPages,
+  buildSubjectForPage,
   createAgency,
   createBuildSession,
   createHtmlPage,
@@ -265,5 +266,17 @@ describe("runBuildTurn", () => {
     expect((await as((tx) => buildPages(tx, s))).map((p) => p.title)).toEqual(["Home", "About"]);
     // The version records the website it made (Restore lists it, never deletes it silently).
     expect((await as((tx) => listBuildCheckpoints(tx, subAccountId, session.id))).at(-1)!.assets).toEqual([{ kind: "website", id: s.targetId, name: "Smile Dental site" }]);
+  });
+
+  it("Edit with AI on a page is about the page, or about the whole website from its home page", async () => {
+    const [home, about] = await as(async (tx) => [await createHtmlPage(tx, scope(), { title: "Clinic home", html: PAGE }), await createHtmlPage(tx, scope(), { title: "Clinic about", html: PAGE })]);
+    const siteId = await as(async (tx) => {
+      const w = await createWebsite(tx, scope(), { name: "Clinic site" });
+      await addPagesToWebsite(tx, subAccountId, w, [home.id, about.id], { inMenu: true });
+      return w;
+    });
+    expect(await as((tx) => buildSubjectForPage(tx, subAccountId, home.id))).toEqual({ kind: "website", id: siteId, name: "Clinic site", mode: "html" });
+    expect(await as((tx) => buildSubjectForPage(tx, subAccountId, about.id))).toEqual({ kind: "page", id: about.id, name: "Clinic about", mode: "html" });
+    expect(await as((tx) => buildSubjectForPage(tx, subAccountId, "00000000-0000-4000-8000-000000000000"))).toBeNull();
   });
 });
