@@ -215,4 +215,28 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(tree!.content.root.map((n) => n.type)).toEqual(["hero", "section", "booking"]);
     expect(tree!.content.root[2]!.props.calendarId).toBe(cal.calendarId);
   });
+
+  it("on a v2 page wires a button element (and with 'all' every button) to a new pop-up", async () => {
+    const page = await as((tx) => createPage(tx, scope(), { title: "Tree buttons", content: { ...emptyPage(), sections: [{ ...blankSection("cta"), id: "cta1" } as StoredSection] } }));
+    await as((tx) =>
+      changePageTree(tx, subAccountId, page.id, (r) => {
+        const section = createFromCatalog("section");
+        const next = insertNode(r, { parentId: null, node: section }).root;
+        return insertNode(next, { parentId: section.children![0]!.children![0]!.id, node: { ...createFromCatalog("button"), id: "btn1" } }).root;
+      }),
+    );
+    const made = await as((tx) => createFormForPage(tx, scope(), { name: "Tree pop-up", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    const one = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: made.form.id, mode: "cta", buttons: [{ sectionId: "btn1", path: "href" }] }));
+    expect(one.buttons).toEqual([{ sectionId: "btn1", path: "href", label: "Get started" }]);
+    let tree = await as((tx) => getPageTree(tx, subAccountId, page.id));
+    expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(one.popup!.href);
+    expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).not.toBe(one.popup!.href);
+
+    const other = await as((tx) => createFormForPage(tx, scope(), { name: "Tree pop-up 2", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    const all = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: other.form.id, mode: "cta", buttons: "all" }));
+    expect(all.buttons.map((b) => b.sectionId).sort()).toEqual(["btn1", "cta1"]);
+    tree = await as((tx) => getPageTree(tx, subAccountId, page.id));
+    expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(all.popup!.href);
+    expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).toBe(all.popup!.href);
+  });
 });
