@@ -140,6 +140,7 @@ Connecting your own SMTP or mailbox needs its password, so that stays in the app
 - `disconnect_channel`: disconnect your SMTP (`email`), mailbox (`imap`) or website chat (`chat`).
 - `send_message` with `channel: "email"` sends an email from a contact's thread.
 - `get_email_report`: sent, delivered, opened, clicked, bounced, failed and unsubscribed over 7, 30 or 90 days.
+- `get_email_events`: each email with its opens, clicks and bounces, for one contact, broadcast or automation.
 
 ## Troubleshooting
 

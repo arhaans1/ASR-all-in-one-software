@@ -114,6 +114,9 @@ export const pageVersions = pgTable(
  * A global section (docs/FUNNELS.md "Global sections"; GHL's global sections): a page section saved once and used on
  * several pages. Pages hold a copy with `globalId` set; saving a page that changed it updates this row and the drafts
  * of every other page using it, and publishing pushes it to their live versions too.
+ *
+ * `kind` "template" is a saved section (docs/FUNNELS.md "Saved sections"): a part of a page (a page-tree node: a
+ * section, row, column, element or ready-made block) kept to copy onto pages. Copies are the page's own; nothing syncs.
  */
 export const globalSections = pgTable(
   "global_sections",
@@ -121,7 +124,9 @@ export const globalSections = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
     name: text("name").notNull(),
-    /** The section as stored on pages, without its per-page `id` and `globalId`. */
+    /** "global" (synced to every page using it) or "template" (copied, see above). */
+    kind: text("kind").notNull().default("global"),
+    /** The section as stored on pages, without its per-page `id` and `globalId`; for a template, the page-tree node. */
     section: jsonb("section").$type<Record<string, unknown>>().notNull(),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
@@ -133,6 +138,7 @@ export const globalSections = pgTable(
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
     check("global_sections_name_check", sql`char_length(btrim(${t.name})) between 1 and 80`),
+    check("global_sections_kind_check", sql`${t.kind} in ('global', 'template')`),
     check("global_sections_section_check", sql`jsonb_typeof(${t.section}) = 'object' and ${t.section} ? 'type' and pg_column_size(${t.section}) <= 200000`),
     index("global_sections_sub_account_idx").on(t.subAccountId, t.name),
   ],

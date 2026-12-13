@@ -317,6 +317,7 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
       endsAt: appointments.endsAt,
       status: appointments.status,
       notes: appointments.notes,
+      cancelReason: appointments.cancelReason,
       answers: appointments.answers,
       source: appointments.source,
       calendarId: appointments.calendarId,
@@ -339,16 +340,42 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
     .limit(500);
 }
 
-export async function setAppointmentStatus(tx: UserTx, subAccountId: string, appointmentId: string, status: AppointmentStatus) {
+/** `reason` (optional) is saved with a cancellation; any other status clears it. */
+export async function setAppointmentStatus(tx: UserTx, subAccountId: string, appointmentId: string, status: AppointmentStatus, reason?: string | null) {
+  const next = z.enum(APPOINTMENT_STATUSES).parse(status);
+  const why = (reason ?? "").trim().slice(0, 500) || null;
   try {
-    await tx
+    const rows = await tx
       .update(appointments)
-      .set({ status: z.enum(APPOINTMENT_STATUSES).parse(status) })
-      .where(and(eq(appointments.subAccountId, subAccountId), eq(appointments.id, appointmentId)));
+      .set(next === "cancelled" ? { status: next, ...(why ? { cancelReason: why } : {}) } : { status: next, cancelReason: null })
+      .where(and(eq(appointments.subAccountId, subAccountId), eq(appointments.id, appointmentId)))
+      .returning({ id: appointments.id });
+    return rows.length > 0;
   } catch (error) {
     if ((error as { cause?: { code?: string } }).cause?.code === "23P01") throw new UserFacingError("That time is now taken by another booking.");
     throw error;
   }
+}
+
+/**
+ * Deletes an appointment for good (RLS: people who can see it). Take its Google / Outlook event away first
+ * (pushAppointment with `removing`), since the row it's found by goes. False when there was none to delete.
+ */
+/** An appointment's status, or null when the person can't see it (RLS). */
+export async function appointmentStatus(tx: UserTx, subAccountId: string, appointmentId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ status: appointments.status })
+    .from(appointments)
+    .where(and(eq(appointments.subAccountId, subAccountId), eq(appointments.id, appointmentId)));
+  return row?.status ?? null;
+}
+
+export async function deleteAppointment(tx: UserTx, subAccountId: string, appointmentId: string): Promise<boolean> {
+  const rows = await tx
+    .delete(appointments)
+    .where(and(eq(appointments.subAccountId, subAccountId), eq(appointments.id, appointmentId)))
+    .returning({ id: appointments.id });
+  return rows.length > 0;
 }
 
 // ── Public booking ──────────────────────────────────────────────────────────────────

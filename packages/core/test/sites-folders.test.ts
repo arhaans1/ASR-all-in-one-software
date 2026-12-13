@@ -17,6 +17,7 @@ import {
   listFunnelsOverview,
   listWebsites,
   moveToFolder,
+  pageFunnels,
   publishWebsite,
   recordPageView,
   renameFolder,
@@ -94,6 +95,21 @@ describe("funnels list", () => {
   });
 });
 
+describe("all pages", () => {
+  it("says how many of a funnel's steps aren't pages (a checkout step has no page)", async () => {
+    const f = await funnel("PVSL test");
+    const reg = await page("pvsl-reg");
+    const watch = await page("pvsl-watch");
+    await step(f, 0, reg);
+    await t.admin.execute(sql`insert into funnel_steps (agency_id, sub_account_id, funnel_id, position, key, name, kind)
+      values (${agencyId}, ${sub}, ${f}, 1, 'checkout', 'Checkout', 'checkout')`);
+    await step(f, 2, watch);
+    const map = await as((tx) => pageFunnels(tx, sub));
+    expect(map.get(reg)).toEqual({ id: f, name: "PVSL test", steps: 3, nonPageSteps: ["Checkout"] });
+    expect(map.get(watch)).toMatchObject({ steps: 3, nonPageSteps: ["Checkout"] });
+  });
+});
+
 describe("websites", () => {
   it("groups pages, keeps one menu and footer, and shows them live only after publishing", async () => {
     const home = await page("home");
@@ -121,6 +137,10 @@ describe("websites", () => {
     // Nothing shows to visitors until the site is published.
     expect(await withAnon(t.admin, (tx) => getSiteChrome(tx, about, { base: "" }))).toBeNull();
     expect(await as((tx) => publishWebsite(tx, sub, site))).toEqual({ published: 1 });
+    // Right after publishing nothing is unpublished, even after the menu went through jsonb (which reorders keys).
+    w = (await as((tx) => getWebsite(tx, sub, site)))!;
+    expect(w.chromeChanged).toBe(false);
+    expect(w.pages.filter((p) => p.status !== "live")).toEqual([]);
     const chrome = (await withAnon(t.admin, (tx) => getSiteChrome(tx, about, { base: "" })))!;
     expect(chrome.nav.map((i) => [i.label, i.href, i.active])).toEqual([
       ["home", "/", false],
@@ -139,6 +159,7 @@ describe("websites", () => {
     expect((await as((tx) => getWebsite(tx, sub, site)))!.chromeChanged).toBe(true);
     await as((tx) => publishWebsite(tx, sub, site));
     expect((await withAnon(t.admin, (tx) => getSiteChrome(tx, home, { base: "" })))!.nav.map((i) => i.label)).toEqual(["home", "programs"]);
+    expect((await as((tx) => getWebsite(tx, sub, site)))!.chromeChanged).toBe(false);
 
     // Page folders, and the list.
     const folder = await as((tx) => createFolder(tx, scope(), { kind: "page", name: "Programs", websiteId: site }));

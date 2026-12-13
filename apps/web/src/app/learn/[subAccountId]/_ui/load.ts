@@ -1,19 +1,30 @@
 import "server-only";
-import { ensurePortalCommunity, portalBrand, PREVIEW_NEW_MEMBER, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalBrand, type StudentHome, type StudentSpace } from "@asr/core";
+import { ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getDatabase, withService } from "@asr/db";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { brandColor } from "./shell";
 
+/** The portal's look, plus the names the older brand read used (businessName, primaryColor). */
+export type PortalBrandLook = PortalLook & { businessName: string; primaryColor: string | null };
+
 /**
- * The client account's own brand (name, logo, main colour, its privacy and terms links), signed in or not: the sign-in
- * page, the browser tab and icon, and the portal's header and footer (docs/COURSES.md "Portal branding"). Once per
- * request; a read-only app_service call (app.portal_brand), never the agency's or the platform's brand.
+ * The client account's own look (name, logos, colours, theme, font, images, what members and the team are called, its
+ * privacy and terms links), signed in or not: the sign-in page, the browser tab and icon, link previews and the portal's
+ * header and footer (docs/COURSES.md "Portal branding"). Once per request; a read-only app_service call
+ * (app.portal_look: Branding, then the brand kit, then the agency), never the platform's brand. Until 0946 is in a
+ * database, the older app.portal_brand.
  */
-export const brandFor = cache(async function brandFor(sub: string): Promise<PortalBrand | null> {
+export const brandFor = cache(async function brandFor(sub: string): Promise<PortalBrandLook | null> {
   if (!/^[0-9a-f-]{36}$/i.test(sub)) return null;
-  return withService(getDatabase(), (tx) => portalBrand(tx, sub)).catch(() => null);
+  const look = await withService(getDatabase(), (tx) => portalLook(tx, sub)).catch(() => undefined);
+  if (look) return { ...look, businessName: look.name, primaryColor: look.brandColor };
+  if (look === null) return null;
+  const brand = await withService(getDatabase(), (tx) => portalBrand(tx, sub)).catch(() => null);
+  if (!brand) return null;
+  const none = { tagline: null, logoDarkUrl: null, iconUrl: null, coverUrl: null, welcomeBannerUrl: null, loginBackgroundUrl: null, ogImageUrl: null };
+  return { ...none, ...brand, name: brand.businessName, brandColor: brand.primaryColor, accentColor: null, defaultTheme: "light", font: null, memberAlias: null, teamAlias: null, welcomeMessage: null };
 });
 
 export type Portal = {
@@ -51,7 +62,7 @@ export const portalFor = cache(async function portalFor(sub: string, contactId: 
   // The account's own name, logo and colour, over the agency's (student_home's branding).
   const brand = await brandFor(sub);
   const home = brand
-    ? { ...data.home, business_name: brand.businessName, branding: { logoUrl: brand.logoUrl ?? undefined, primaryColor: brand.primaryColor ?? undefined }, legal: { privacyUrl: brand.privacyUrl, termsUrl: brand.termsUrl } }
+    ? { ...data.home, business_name: brand.businessName, branding: brandingOf(brand), legal: { privacyUrl: brand.privacyUrl, termsUrl: brand.termsUrl } }
     : data.home;
   return { contactId, preview, home, space: data.space, color: brandColor(home) };
 });
@@ -63,4 +74,21 @@ export async function requirePortal(sub: string): Promise<Portal> {
   const portal = viewer ? await portalFor(sub, viewer.contactId, viewer.preview) : null;
   if (!portal) redirect(`/learn/${sub}`);
   return portal;
+}
+
+/** The look fields the portal's pages read from home.branding (null fields left out). */
+export function brandingOf(brand: PortalBrandLook): NonNullable<StudentHome["branding"]> {
+  const v = (x: string | null) => x ?? undefined;
+  return {
+    logoUrl: v(brand.logoUrl),
+    primaryColor: v(brand.primaryColor),
+    logoDarkUrl: v(brand.logoDarkUrl),
+    accentColor: v(brand.accentColor),
+    coverUrl: v(brand.coverUrl),
+    welcomeBannerUrl: v(brand.welcomeBannerUrl),
+    welcomeMessage: v(brand.welcomeMessage),
+    tagline: v(brand.tagline),
+    memberAlias: v(brand.memberAlias),
+    teamAlias: v(brand.teamAlias),
+  };
 }

@@ -50,7 +50,7 @@ const LEVEL_LABEL = {
 const NAV_GROUPS = [
   { label: "", icons: ["dashboard"] },
   { label: "Customers", icons: ["contacts", "opportunities", "conversations", "calendars"] },
-  { label: "Sites", icons: ["pages", "funnels", "forms"] },
+  { label: "Sites", icons: ["pages", "funnels", "websites", "forms"] },
   { label: "Campaigns", icons: ["broadcasts", "automations", "social", "meta_ads", "webinars", "reputation"] },
   { label: "Sell & teach", icons: ["payments", "courses", "community"] },
   { label: "Workspace", icons: ["project_studio", "media", "docs", "reporting"] },
@@ -113,7 +113,8 @@ export default async function SubAccountLayout({
           }] : []),
           ...(m.key === "onboarding" || m.key === "projects" || m.key === "courses" || m.key === "community" || (m.key === "docs" && library) ? [] : [{
             href: `${base}/${modulePath(m.key)}`,
-            label: m.label,
+            // The Pages & websites module's own list is every page, grouped by funnel and website.
+            label: m.key === "funnels" ? "All pages" : m.label,
             icon:
               (
                 {
@@ -144,6 +145,11 @@ export default async function SubAccountLayout({
                   href: `${base}/funnels`,
                   label: "Funnels",
                   icon: "funnels" as NavIcon,
+                },
+                {
+                  href: `${base}/websites`,
+                  label: "Websites",
+                  icon: "websites" as NavIcon,
                 },
                 {
                   href: `${base}/forms`,

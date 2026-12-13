@@ -115,6 +115,12 @@ export const subAccounts = pgTable(
       .references(() => agencies.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
+    /**
+     * The business's phone and address (Settings → Account), for {{location.phone}} / {{location.address}} in messages,
+     * documents and pages (docs/CUSTOM-VALUES.md). Set with app.set_sub_account_business.
+     */
+    businessPhone: text("business_phone"),
+    businessAddress: text("business_address"),
     /** "client": a client business. "internal": the agency's own workspace (later its SaaS billing source). */
     kind: text("kind").notNull().default("client"),
     status: text("status").notNull().default("active"),
