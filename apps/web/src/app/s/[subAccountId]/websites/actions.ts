@@ -9,6 +9,7 @@ import {
   deletePage,
   deletePages,
   deleteWebsite,
+  websitesBulk,
   duplicatePage,
   copyWebsiteToAccount,
   duplicateWebsite,
@@ -159,6 +160,22 @@ export async function deleteSiteFolderAction(subAccountId: string, kind: FolderK
     await asUser((tx) => deleteFolder(tx, subAccountId, folderId));
     refresh(subAccountId, websiteId);
     return null;
+  });
+}
+
+/** The Websites list's bulk Publish / Delete on ticked websites. */
+export async function websitesBulkAction(
+  subAccountId: string,
+  ids: string[],
+  op: { kind: "publish" } | { kind: "delete"; pages?: boolean },
+): Promise<DataResult<{ websites: number; pages: number; kept: string[] }>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const r = await asUser((tx) => websitesBulk(tx, subAccountId, ids, op));
+    purgeAccountPages(subAccountId);
+    refresh(subAccountId);
+    if (op.kind === "delete") revalidatePath(`/s/${subAccountId}/pages`);
+    return r;
   });
 }
 

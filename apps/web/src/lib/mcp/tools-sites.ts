@@ -34,6 +34,7 @@ import {
   setPageInMenu,
   unpublishWebsite,
   updateWebsite,
+  websitesBulk,
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
@@ -301,6 +302,31 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const r = await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id, { pages: !!delete_pages }));
       purgeAccountPages(a.scope.subAccountId);
       return { deleted: true, pages_deleted: r.pagesDeleted, kept: r.kept };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "publish_websites",
+    "Publish several websites at once (the Websites list's bulk Publish): each one's menu, footer and look go live on every page, and their pages with unpublished changes are published. All or none. Ask the user first.",
+    { ...subArg, website_ids: z.array(z.uuid()).min(1).max(100) },
+    async ({ sub_account_id, website_ids }) => {
+      const a = await account(sub_account_id);
+      const r = await ctx.as((tx) => websitesBulk(tx, a.scope.subAccountId, website_ids, { kind: "publish" }));
+      purgeAccountPages(a.scope.subAccountId);
+      return { published: r.websites, pages_published: r.pages };
+    },
+  );
+
+  tool(
+    "delete_websites",
+    "Delete several websites at once (the Websites list's bulk Delete): their page folders, menus and footers go; their pages are kept (in no website) unless `delete_pages` is true, which deletes them for good too (pages that are a funnel step are kept and listed in `kept`). All or none. Ask the user first.",
+    { ...subArg, website_ids: z.array(z.uuid()).min(1).max(100), delete_pages: z.boolean().optional().describe("Also delete the websites' pages for good. Default false.") },
+    async ({ sub_account_id, website_ids, delete_pages }) => {
+      const a = await account(sub_account_id);
+      const r = await ctx.as((tx) => websitesBulk(tx, a.scope.subAccountId, website_ids, { kind: "delete", pages: !!delete_pages }));
+      purgeAccountPages(a.scope.subAccountId);
+      return { deleted: r.websites, pages_deleted: r.pages, kept: r.kept };
     },
     { destructive: true },
   );
