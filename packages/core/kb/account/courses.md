@@ -286,7 +286,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 
 ## How it connects
 
-- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)" and "Signed in to the student portal". Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
+- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)", "Signed in to the student portal", "Member inactive for X days" (no portal visits, lessons or videos; once each time they go quiet), "Watched X% of a lesson's video" (once per lesson) and "Reached a community level" (only levels reached while the automation is on). Team members and previews never start them. Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
 - **Payments**: products give courses; refunds with access removal and ended subscriptions take them away.
 - **Community**: each course has a group that students join with the course.
 
