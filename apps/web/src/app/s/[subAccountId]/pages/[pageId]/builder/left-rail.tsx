@@ -1,5 +1,6 @@
 "use client";
 
+import type { PagePlace } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
 import type { Device, PageNode } from "@asr/core/page-tree/types";
 import { isLayoutType } from "@asr/core/page-tree/walk";
@@ -208,16 +209,35 @@ export function LayersPanel({
   );
 }
 
-export function PagesPanel({ subAccountId, pageId, pages }: { subAccountId: string; pageId: string; pages: { id: string; title: string; slug: string; live: boolean }[] | null }) {
-  if (pages === null) return <p className="flex items-center gap-2 p-3 text-sm text-muted"><Loader className="size-4 animate-spin" /> Loading pages…</p>;
+type PanelPage = { id: string; title: string; slug: string; live: boolean };
+
+/** The Pages panel: the page's own funnel steps or website pages first (`place`), then the account's other pages. */
+export function PagesPanel({ subAccountId, pageId, pages, place = null }: { subAccountId: string; pageId: string; pages: PanelPage[] | null; place?: PagePlace }) {
+  const item = (p: PanelPage) => (
+    <Link key={p.id} href={`/s/${subAccountId}/pages/${p.id}`} aria-current={p.id === pageId ? "page" : undefined} className={cn("block rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted", p.id === pageId && "bg-brand-soft font-medium")}>
+      <span className="block truncate text-ink">{p.title}</span>
+      <span className="block truncate text-xs text-muted">/{p.slug} · {p.live ? "Live" : "Draft"}</span>
+    </Link>
+  );
+  const own = new Set(place?.pages.map((p) => p.id));
+  const others = pages?.filter((p) => !own.has(p.id)) ?? null;
   return (
     <div className="space-y-1 p-2">
-      {pages.map((p) => (
-        <Link key={p.id} href={`/s/${subAccountId}/pages/${p.id}`} aria-current={p.id === pageId ? "page" : undefined} className={cn("block rounded-md px-2 py-1.5 text-sm hover:bg-surface-muted", p.id === pageId && "bg-brand-soft font-medium")}>
-          <span className="block truncate text-ink">{p.title}</span>
-          <span className="block truncate text-xs text-muted">/{p.slug} · {p.live ? "Live" : "Draft"}</span>
-        </Link>
-      ))}
+      {place ? (
+        <section aria-label={place.kind === "funnel" ? "Steps of this funnel" : "Pages of this website"} className="space-y-1">
+          <p className="px-2 pt-1 text-xs font-semibold uppercase tracking-wide text-muted">{place.kind === "funnel" ? "Funnel" : "Website"} · <span className="normal-case">{place.name}</span></p>
+          {place.pages.map(item)}
+          <Link href={`/s/${subAccountId}/${place.kind === "funnel" ? "funnels" : "websites"}/${place.id}`} className="block px-2 pb-2 text-xs font-medium text-brand hover:underline">
+            {place.kind === "funnel" ? "Open the funnel and its steps" : "Open the website"}
+          </Link>
+          <p className="border-t border-line px-2 pt-2 text-xs font-semibold uppercase tracking-wide text-muted">Other pages</p>
+        </section>
+      ) : null}
+      {others === null ? (
+        <p className="flex items-center gap-2 p-1 text-sm text-muted"><Loader className="size-4 animate-spin" /> Loading pages…</p>
+      ) : (
+        others.map(item)
+      )}
       <Link href={`/s/${subAccountId}/pages`} className="mt-2 block px-2 text-xs font-medium text-brand hover:underline">
         All pages and new page
       </Link>

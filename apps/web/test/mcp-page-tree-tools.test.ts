@@ -1,5 +1,5 @@
-import { createAgency, createPage, createSubAccount, emptyPage, getPage, getPageTree, blankSection, listGlobalNodes, type StoredSection } from "@asr/core";
-import { subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { addPagesToWebsite, createAgency, createPage, createWebsite, createSubAccount, emptyPage, getPage, getPageTree, blankSection, listGlobalNodes, type StoredSection } from "@asr/core";
+import { funnels, funnelSteps, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
 
@@ -162,6 +162,30 @@ describe("MCP page tree tools", () => {
     expect(texts(await headlineOf(pageId, section.nodeId as string))).toContain("Changed everywhere");
     expect(texts(await headlineOf(other, second.nodeId as string))).toContain("Changed everywhere");
     await expect(call("update_node", { page_id: other, node_id: first.nodeId, detach: true })).rejects.toThrow(/isn't a copy/);
+  });
+
+  it("says where the page lives: its funnel in step order, or its website", async () => {
+    const call = setup(owner);
+    const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+    const mk = (title: string) => as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title, content: emptyPage() })).then((p) => p.id);
+    const optin = await mk("Opt-in page");
+    const thanks = await mk("Thanks page");
+    expect((await call("get_page_tree", { page_id: optin, outline: true })).place).toBeNull();
+    const [f] = await t.admin.insert(funnels).values({ agencyId, subAccountId, name: "Free guide", type: "blank" }).returning({ id: funnels.id });
+    await t.admin.insert(funnelSteps).values([
+      { agencyId, subAccountId, funnelId: f!.id, position: 2, key: "thank_you", name: "Thank you", kind: "page", pageId: thanks },
+      { agencyId, subAccountId, funnelId: f!.id, position: 1, key: "optin", name: "Opt-in", kind: "page", pageId: optin },
+      { agencyId, subAccountId, funnelId: f!.id, position: 3, key: "offer", name: "Offer", kind: "link", url: "https://example.com" },
+    ]);
+    const inFunnel = (await call("get_page_tree", { page_id: thanks, outline: true })).place as { kind: string; name: string; step: string; pages: { id: string; title: string }[] };
+    expect(inFunnel).toMatchObject({ kind: "funnel", id: f!.id, name: "Free guide", step: "Thank you" });
+    expect(inFunnel.pages.map((p) => [p.id, p.title])).toEqual([[optin, "Opt-in"], [thanks, "Thank you"]]);
+    // A page in a website: the website, with its pages.
+    const site = await as((tx) => createWebsite(tx, { agencyId, subAccountId, userId: owner }, { name: "Smile site" }));
+    await as((tx) => addPagesToWebsite(tx, subAccountId, site, [optin], { inMenu: false }));
+    const inSite = (await call("get_page_tree", { page_id: optin, outline: true })).place as { kind: string; pages: { id: string }[] };
+    expect(inSite).toMatchObject({ kind: "website", id: site, name: "Smile site" });
+    expect(inSite.pages.map((p) => p.id)).toEqual([optin]);
   });
 
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
