@@ -3907,6 +3907,20 @@
       "when": 1797163460952,
       "tag": "0938_community_roles_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 558,
+      "version": "7",
+      "when": 1797163460953,
+      "tag": "0940_agency_is_platform",
+      "breakpoints": true
+    },
+    {
+      "idx": 559,
+      "version": "7",
+      "when": 1797163460954,
+      "tag": "0941_auth_email_white_label_fns",
+      "breakpoints": true
     }
   ]
 }

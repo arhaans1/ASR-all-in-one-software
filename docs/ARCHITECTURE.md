@@ -106,21 +106,28 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   emails (sign-up confirmation, magic link, password reset, invite, email change, codes, security
   notices). The request is checked against `SEND_EMAIL_HOOK_SECRET` (Standard Webhooks signature,
   5-minute window); anything else gets 401.
-- Which agency an email is for, like GoHighLevel's white-label: when the sign-in started on an agency's app domain
-  (the email's `redirect_to` host resolves through `app.resolve_app_domain`), that agency, and the link opens
-  `/auth/confirm` on that domain so the session is set there. Otherwise the one agency the person works in (its team or
-  any of its client accounts, `memberships`) or has a pending invitation from, through `app.auth_email_agency`
-  (app_service, after the hook's signature was checked); none or more than one agency means ASR's look. The link then
-  opens on the address the sign-in started on (`APP_URL` by default). An agency found by membership brands emails once
-  it has a logo or a verified default sending domain (an agency that set up nothing keeps ASR's look); the app domain's
-  agency always does.
-- Branded emails carry the agency's name, logo and colour with no mention of ASR. With the agency's default sending
-  domain verified (Agency → Email sending, "Use for client accounts"), they come from `noreply@<that domain>` through
-  Amazon SES, without the configuration set so sign-in links are never rewritten for click tracking. Otherwise (or when
-  SES refuses, e.g. while the SES account is in the sandbox) they go through Resend from `EMAIL_FROM`'s address with the
-  agency's name. Links use `token_hash`, so they skip Supabase's own verify page. Code in
-  `packages/core/src/auth-emails.ts` (the emails) and `auth-email-sender.ts` (agency, From, sending).
-- Agency → Email sending shows how sign-in emails look now and sends the owner a sample ("Send me a test"). MCP:
+- Only a **white-label** agency brands sign-in emails: its own app domain is active (`branding.appDomain` with
+  `appDomainStatus` `active`, `app.agency_white_label`), it isn't archived, and it isn't the platform's own agency
+  (`agencies.is_platform`, at most one, marked by a super admin on Super admin → the agency → "Mark as platform agency"
+  or with the MCP tool `set_platform_agency`; `app.set_platform_agency`, platform admins but not support staff). It must
+  also have a **verified default sending domain**. A logo alone no longer brands anything.
+- Which agency: when the sign-in started on an agency's active app domain (the email's `redirect_to` host resolves
+  through `app.resolve_app_domain`, which ignores pending domains and archived agencies), that agency. Otherwise the one
+  white-label agency the person works in (its team or any of its client accounts, `memberships`) or has a pending
+  invitation from, through `app.auth_email_agency` (app_service, after the hook's signature was checked). Not white
+  label, no verified domain, or more than one white-label agency: ASR Media Pro's email.
+- A branded email carries the agency's name, logo and colour with no mention of ASR, comes from `noreply@<its domain>`
+  through Amazon SES (without the configuration set, so sign-in links are never rewritten for click tracking), and its
+  link opens `/auth/confirm` on `https://<its app domain>`, even when the reset started on the platform's address, so
+  the session is set there. The page to land on comes from `redirect_to` only when its host is the platform or a known
+  app domain (`authLinkTarget`); the link's host is never taken from the request.
+- Everyone else gets the email fully in ASR Media Pro's look ("ASR Media Pro", its logo), from `EMAIL_FROM`'s address
+  (noreply@asrmediapro.com) through Resend, with the link on `APP_URL` (crm). If SES refuses a branded email (e.g. while
+  the SES account is in the sandbox), that ASR Media Pro email is sent instead, never a half-branded one. Links use
+  `token_hash`, so they skip Supabase's own verify page. Code in `packages/core/src/auth-emails.ts` (the emails) and
+  `auth-email-sender.ts` (agency, From, sending, `authEmailStatus`).
+- Agency → Email sending shows how sign-in emails look now (Look, From, "Links open on" and why) and sends the owner a
+  sample ("Send me a test"). MCP:
   `get_agency_email_settings` (domains and sign-in email status), `add_agency_email_domain`,
   `verify_agency_email_domain`, `set_agency_default_email_domain`, `remove_agency_email_domain` and
   `send_test_sign_in_email` (a marked sample whose link doesn't work, to the person's own address unless `to` is given;
