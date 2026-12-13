@@ -1,0 +1,151 @@
+import { orders, products, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  addPagesToWebsite,
+  createAgency,
+  createFolder,
+  createSubAccount,
+  createWebsite,
+  deleteFolder,
+  funnelListTotals,
+  getSiteChrome,
+  getWebsite,
+  listFolders,
+  listFunnelsOverview,
+  listWebsites,
+  moveToFolder,
+  publishWebsite,
+  recordPageView,
+  renameFolder,
+  setPageInMenu,
+  updateWebsite,
+} from "../src";
+
+let t: TestDb;
+let owner: string;
+let agencyId: string;
+let sub: string;
+const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+const scope = () => ({ agencyId, subAccountId: sub, userId: owner });
+
+async function page(slug: string, published = true) {
+  const [r] = await t.admin.execute<{ id: string }>(sql`insert into pages (agency_id, sub_account_id, title, slug, content, published_content, published_at)
+    values (${agencyId}, ${sub}, ${slug}, ${slug}, '{"sections": []}'::jsonb, ${published ? sql`'{"sections": []}'::jsonb` : null}, ${published ? sql`now()` : null}) returning id`);
+  return r!.id;
+}
+async function funnel(name: string, status = "draft") {
+  const [f] = await t.admin.execute<{ id: string }>(sql`insert into funnels (agency_id, sub_account_id, name, type, status) values (${agencyId}, ${sub}, ${name}, 'blank', ${status}) returning id`);
+  return f!.id;
+}
+async function step(funnelId: string, position: number, pageId: string) {
+  await t.admin.execute(sql`insert into funnel_steps (agency_id, sub_account_id, funnel_id, position, key, name, kind, page_id)
+    values (${agencyId}, ${sub}, ${funnelId}, ${position}, ${`k${position}`}, ${`Step ${position}`}, 'page', ${pageId})`);
+}
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  agencyId = await withUser(t.admin, { sub: owner }, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  sub = await as((tx) => createSubAccount(tx, { agencyId, name: "Clinic" }));
+});
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("funnels list", () => {
+  it("lists funnels with folders, search, filters, sorting and 30-day numbers", async () => {
+    const a = await funnel("Masterclass Jan", "published");
+    const b = await funnel("Masterclass Feb");
+    const c = await funnel("Lead magnet");
+    const pa = await page("jan-optin");
+    const pb = await page("feb-optin", false);
+    await step(a, 0, pa);
+    await step(b, 0, pb);
+    const v1 = randomUUID();
+    const v2 = randomUUID();
+    const service = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+    await recordPageView(service, pa, v1);
+    await recordPageView(service, pa, v2);
+    const [p] = await t.admin.insert(products).values({ agencyId, subAccountId: sub, name: "Course", amount: 69900 }).returning({ id: products.id });
+    await t.admin.insert(orders).values({ id: randomUUID(), agencyId, subAccountId: sub, productId: p!.id, productName: "Course", amount: 69900, currency: "INR", provider: "razorpay", providerRef: "x1", status: "paid", paidAt: new Date(Date.now() + 1000), tracking: { visitor_id: v1 } });
+
+    const all = await as((tx) => listFunnelsOverview(tx, sub));
+    expect(all.map((f) => f.name).sort()).toEqual(["Lead magnet", "Masterclass Feb", "Masterclass Jan"]);
+    const jan = all.find((f) => f.id === a)!;
+    expect(jan).toMatchObject({ visitors: 2, sales: 1, revenue: { INR: 69900 }, steps: 1, firstPageId: pa, firstSlug: "jan-optin", status: "published" });
+    expect(funnelListTotals(all)).toMatchObject({ funnels: 3, live: 1, visitors: 2, sales: 1 });
+
+    const folder = await as((tx) => createFolder(tx, scope(), { kind: "funnel", name: "Masterclasses" }));
+    expect(await as((tx) => moveToFolder(tx, sub, "funnel", [a, b], folder))).toBe(2);
+    expect((await as((tx) => listFolders(tx, sub, "funnel")))[0]).toMatchObject({ name: "Masterclasses", count: 2 });
+    expect((await as((tx) => listFunnelsOverview(tx, sub, { folderId: folder, status: "live" }))).map((f) => f.id)).toEqual([a]);
+    expect((await as((tx) => listFunnelsOverview(tx, sub, { search: "/feb-opt" }))).map((f) => f.id)).toEqual([b]);
+    expect((await as((tx) => listFunnelsOverview(tx, sub, { folderId: "none" }))).map((f) => f.id)).toEqual([c]);
+    expect((await as((tx) => listFunnelsOverview(tx, sub, { sort: "name" }))).map((f) => f.name)).toEqual(["Lead magnet", "Masterclass Feb", "Masterclass Jan"]);
+    expect((await as((tx) => listFunnelsOverview(tx, sub, { sort: "visitors" })))[0]!.id).toBe(a);
+
+    await as((tx) => renameFolder(tx, sub, folder, "Masterclass funnels"));
+    await expect(as((tx) => createFolder(tx, scope(), { kind: "funnel", name: "masterclass funnels" }))).rejects.toThrow(/already a folder/);
+    expect(await as((tx) => deleteFolder(tx, sub, folder))).toEqual({ kept: 2 });
+    expect((await as((tx) => listFunnelsOverview(tx, sub, { folderId: "none" }))).length).toBe(3);
+  });
+});
+
+describe("websites", () => {
+  it("groups pages, keeps one menu and footer, and shows them live only after publishing", async () => {
+    const home = await page("home");
+    const about = await page("about");
+    const programs = await page("programs");
+    const coaching = await page("coaching", false);
+    const site = await as((tx) => createWebsite(tx, scope(), { name: "Clinic website" }));
+    await as((tx) => addPagesToWebsite(tx, sub, site, [home, about, programs, coaching], { inMenu: true }));
+    let w = (await as((tx) => getWebsite(tx, sub, site)))!;
+    expect(w.homePageId).toBe(home);
+    expect(w.pages.map((p) => [p.slug, p.inMenu, p.status])).toEqual([
+      ["about", true, "live"],
+      ["coaching", true, "draft"],
+      ["home", true, "live"],
+      ["programs", true, "live"],
+    ]);
+    // Nest coaching under Programs, add a button and a footer.
+    await as((tx) => setPageInMenu(tx, sub, site, coaching, false));
+    const programsItem = w.nav.items.find((i) => i.pageId === programs)!;
+    await as((tx) => setPageInMenu(tx, sub, site, coaching, true, { parentItemId: programsItem.id, label: "1:1 Coaching" }));
+    w = (await as((tx) => getWebsite(tx, sub, site)))!;
+    await as((tx) => updateWebsite(tx, sub, site, { nav: { ...w.nav, cta: { label: "Book a call", href: "https://example.com/book" } }, footer: { text: "© Clinic", links: [{ label: "About", pageId: about }] } }));
+    await expect(as((tx) => updateWebsite(tx, sub, site, { nav: { items: [{ label: "Bad", href: "javascript:alert(1)" }] } }))).rejects.toThrow();
+
+    // Nothing shows to visitors until the site is published.
+    expect(await withAnon(t.admin, (tx) => getSiteChrome(tx, about, { base: "" }))).toBeNull();
+    expect(await as((tx) => publishWebsite(tx, sub, site))).toEqual({ published: 1 });
+    const chrome = (await withAnon(t.admin, (tx) => getSiteChrome(tx, about, { base: "" })))!;
+    expect(chrome.nav.map((i) => [i.label, i.href, i.active])).toEqual([
+      ["home", "/", false],
+      ["about", "/about", true],
+      ["programs", "/programs", false],
+    ]);
+    expect(chrome.nav[2]!.children.map((c) => [c.label, c.href])).toEqual([["1:1 Coaching", "/coaching"]]);
+    expect(chrome.cta).toMatchObject({ label: "Book a call", href: "https://example.com/book" });
+    expect(chrome.footer).toMatchObject({ text: "© Clinic", links: [{ label: "About", href: "/about" }] });
+    const onApp = (await withAnon(t.admin, (tx) => getSiteChrome(tx, home, { base: `/p/${sub}` })))!;
+    expect(onApp.nav[1]!.href).toBe(`/p/${sub}/about`);
+
+    // "In menu" off: gone from the live menu only after publishing again.
+    await as((tx) => setPageInMenu(tx, sub, site, about, false));
+    expect((await withAnon(t.admin, (tx) => getSiteChrome(tx, home, { base: "" })))!.nav.map((i) => i.label)).toContain("about");
+    expect((await as((tx) => getWebsite(tx, sub, site)))!.chromeChanged).toBe(true);
+    await as((tx) => publishWebsite(tx, sub, site));
+    expect((await withAnon(t.admin, (tx) => getSiteChrome(tx, home, { base: "" })))!.nav.map((i) => i.label)).toEqual(["home", "programs"]);
+
+    // Page folders, and the list.
+    const folder = await as((tx) => createFolder(tx, scope(), { kind: "page", name: "Programs", websiteId: site }));
+    await as((tx) => moveToFolder(tx, sub, "page", [programs, coaching], folder));
+    w = (await as((tx) => getWebsite(tx, sub, site)))!;
+    expect(w.folders).toEqual([expect.objectContaining({ name: "Programs", count: 2 })]);
+    const list = await as((tx) => listWebsites(tx, sub, { search: "coach" }));
+    expect(list).toEqual([expect.objectContaining({ id: site, pageCount: 4, liveCount: 4, status: "published" })]);
+  });
+});

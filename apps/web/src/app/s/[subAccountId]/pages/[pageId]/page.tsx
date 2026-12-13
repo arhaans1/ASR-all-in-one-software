@@ -7,8 +7,22 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { requestOrigin } from "@/lib/actions";
+import { readContentV2 } from "@asr/core/page-tree/ops";
 import { HtmlPageEditor } from "./html-page-editor";
 import { PageEditor } from "./page-editor";
+import { PageBuilder } from "./builder/builder";
+
+/**
+ * The page builder (docs/FUNNELS.md "Page builder") or the classic section editor. `?builder=new` / `?builder=classic`
+ * choose for one visit; otherwise PAGE_BUILDER decides: "all", "off", or a comma-separated list of client account ids.
+ */
+function builderChosen(subAccountId: string, choice: string | string[] | undefined): boolean {
+  if (choice === "classic") return false;
+  if (choice === "new") return true;
+  const flag = (process.env.PAGE_BUILDER ?? "").trim();
+  if (flag === "all") return true;
+  return flag.split(",").map((s) => s.trim()).includes(subAccountId);
+}
 
 
 // The title (generateMetadata) and the editor share one load of the page.
@@ -21,8 +35,9 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: page ? `Edit ${page.title}` : "Page" };
 }
 
-export default async function EditPage({ params }: { params: Promise<{ subAccountId: string; pageId: string }> }) {
+export default async function EditPage({ params, searchParams }: { params: Promise<{ subAccountId: string; pageId: string }>; searchParams: Promise<{ builder?: string | string[] }> }) {
   const { subAccountId, pageId } = await params;
+  const builder = builderChosen(subAccountId, (await searchParams).builder);
   const validId = /^[0-9a-f-]{36}$/i.test(pageId);
   const pageLoad = startLoading(validId ? loadPage(subAccountId, pageId) : Promise.resolve(null));
   // The pickers' forms and calendars load alongside the page (they don't depend on it). Calendars are used only if this
@@ -86,6 +101,33 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
     loadPageReviews(subAccountId, page.content, true),
     hasWatch ? asUser((tx) => watchPageBookDelay(tx, subAccountId, page.id)) : Promise.resolve(null),
   ]);
+
+  if (builder) {
+    return (
+      <PageBuilder
+        key={page.updatedAt.toISOString()}
+        subAccountId={subAccountId}
+        pageId={page.id}
+        initial={readContentV2(page.content)}
+        businessName={ctx.subAccount.name}
+        published={{ at: page.publishedAt?.toISOString() ?? null, inSync }}
+        liveUrl={liveUrl}
+        title={page.title}
+        slug={page.slug}
+        forms={forms}
+        formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
+        calendars={calendars}
+        reviews={reviews}
+        calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
+        checkouts={checkouts}
+        productOptions={productList}
+        brandColors={choices.kit?.colors ?? []}
+        bookDelay={bookDelay}
+        globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
+        classicHref={`/s/${subAccountId}/pages/${page.id}?builder=classic`}
+      />
+    );
+  }
 
   return (
     <>

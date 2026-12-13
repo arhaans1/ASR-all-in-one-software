@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mediaAssets, mediaFolders, type UserTx } from "@asr/db";
 import { docs, sheets } from "@asr/db/schema";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import { UserFacingError } from "./errors";
@@ -147,14 +147,30 @@ export async function pickLibraryMedia(
   return { files: rows.slice(0, limit).map((r) => toLibraryFile(r.row)), next: last ? Buffer.from(`${last.at}|${last.row.id}`).toString("base64url") : null };
 }
 
-/** Live files whose name contains `query` (the Library's search), newest first, up to 100. */
+/**
+ * Files whose name, tags or type match the search, in every folder, newest first, up to 100. Each word (split on spaces)
+ * must match on its own, and "-", "_" and "." count as the same separator in names and in the search, so "lesson video"
+ * finds sample-lesson-video.mp4 and "video" or "png" find files by type. Nothing in the search is a wildcard.
+ */
 export async function searchLibraryFiles(tx: UserTx, subAccountId: string, query: string): Promise<LibraryFile[]> {
-  const q = query.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`);
-  if (!q) return [];
+  const like = (v: string) => `%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const q = query.trim().slice(0, 100);
+  const words = [...new Set(q.toLowerCase().split(/\s+/).filter((w) => /[^-_.]/.test(w)))].slice(0, 8);
+  if (!words.length) return [];
+  const wordMatch = (w: string) => sql`(
+    regexp_replace(${mediaAssets.name}, '[-_.]+', ' ', 'g') ilike ${like(w.replace(/[-_.]+/g, " "))}
+    or ${mediaAssets.mime} ilike ${like(w)}
+    or exists (select 1 from unnest(${mediaAssets.tags}) t where t ilike ${like(w)}))`;
   const rows = await tx
     .select()
     .from(mediaAssets)
-    .where(and(eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt), sql`${mediaAssets.name} ilike ${`%${q}%`}`))
+    .where(
+      and(
+        eq(mediaAssets.subAccountId, subAccountId),
+        isNull(mediaAssets.deletedAt),
+        or(sql`${mediaAssets.name} ilike ${like(q)}`, and(...words.map(wordMatch))),
+      ),
+    )
     .orderBy(desc(mediaAssets.createdAt), desc(mediaAssets.id))
     .limit(100);
   return rows.map(toLibraryFile);

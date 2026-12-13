@@ -34,10 +34,14 @@ vi.mock("@asr/core", async (importOriginal) => {
     paidVslLeads: async (_tx: unknown, _s: string, id: string, opts: unknown) => (calls.push(["leads", id, opts]), { total: 0, leads: [] }),
     paidVslPayments: async (_tx: unknown, _s: string, id: string, opts: unknown) => (calls.push(["payments", id, opts]), { productId: "x", payments: [] }),
     paidVslWatchProgress: async (_tx: unknown, _s: string, id: string, opts: unknown) => (calls.push(["watch", id, opts]), { watchers: [] }),
-    listFunnels: async () => [
-      { id: FUNNEL, name: "VSL", type: "paid_vsl_call", status: "draft" },
-      { id: CAL, name: "Webinar", type: "free_webinar", status: "published" },
-    ],
+    folderNames: async () => new Map([["f1", "Masterclasses"]]),
+    listFunnelsOverview: async (_tx: unknown, _s: string, q: { type?: string }) => {
+      const base = { steps: 2, firstSlug: "vsl", domain: null, visitors: 10, optIns: 4, sales: 1, revenue: { INR: 69900 }, updatedAt: new Date("2026-12-01T00:00:00Z") };
+      return [
+        { ...base, id: FUNNEL, name: "VSL", type: "paid_vsl_call", status: "draft", folderId: "f1" },
+        { ...base, id: CAL, name: "Webinar", type: "free_webinar", status: "published", folderId: null },
+      ].filter((f) => !q.type || f.type === q.type);
+    },
   };
 });
 
@@ -142,9 +146,27 @@ describe("Paid VSL MCP tools", () => {
     expect(calls).toEqual([]);
   });
 
-  it("list_funnels filters by type", async () => {
+  it("list_funnels filters by type and returns folder and 30-day numbers", async () => {
     const s = setup("admin");
-    expect(await s.run("list_funnels")({ type: "paid_vsl_call" })).toEqual([{ id: FUNNEL, name: "VSL", type: "paid_vsl_call", status: "draft", url: `https://crm.example.test/s/${SUB}/funnels/${FUNNEL}` }]);
+    expect(await s.run("list_funnels")({ type: "paid_vsl_call" })).toEqual([
+      {
+        id: FUNNEL,
+        name: "VSL",
+        type: "paid_vsl_call",
+        status: "draft",
+        folder: { id: "f1", name: "Masterclasses" },
+        steps: 2,
+        firstPage: "/vsl",
+        domain: null,
+        visitors30d: 10,
+        optIns30d: 4,
+        optInRate30d: 0.4,
+        sales30d: 1,
+        revenue30d: { INR: 699 },
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        url: `https://crm.example.test/s/${SUB}/funnels/${FUNNEL}`,
+      },
+    ]);
     expect(await s.run("list_funnels")({})).toHaveLength(2);
   });
 });
