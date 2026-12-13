@@ -38,6 +38,15 @@ type Selection = { pageId: string; pageTitle?: string; label?: string; path?: st
 type Device = "desktop" | "tablet" | "mobile";
 type AiKey = { provider: string; label: string; model: string };
 
+/** Whether a build that stopped can go on without a new message: the person's last message was saved (the thread
+ * doesn't end with the assistant's finished answer). */
+function canResume(messages: Message[]) {
+  const last = messages.at(-1);
+  if (!last) return false;
+  if (last.role !== "assistant") return true;
+  return ((last.content as { toolCalls?: unknown[] }).toolCalls ?? []).length > 0;
+}
+
 const DEVICE_WIDTH: Record<Device, string> = { desktop: "100%", tablet: "768px", mobile: "390px" };
 
 const STARTERS = [
@@ -69,6 +78,8 @@ export function Builder({
   const [tools, setTools] = useState<Record<string, ToolStatus>>(() => toolStatuses(initial.messages));
   const [busy, setBusy] = useState(false);
   const [statusLine, setStatusLine] = useState<string | null>(initial.session.lastError);
+  // After an error or Stop, the build can pick up where it stopped when the person's message was saved.
+  const [retry, setRetry] = useState(() => Boolean(initial.session.lastError) && !initial.session.running && canResume(initial.messages));
   const [text, setText] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [docs, setDocs] = useState<{ name: string; text: string }[]>([]);
@@ -138,6 +149,7 @@ export function Builder({
       if (busy && !input.continue) return;
       const docText = docs.map((d) => `\n\n[Attached document "${d.name}"]\n${d.text}`).join("");
       const body = input.continue ? { continue: true } : { text: (input.text ?? "") + docText, images, selection };
+      const sent = { text: input.text ?? "", images, docs, selection };
       if (!input.continue) {
         const turn = (messages.at(-1)?.turn ?? 0) + 1;
         setMessages((m) => [...m, { id: `local-${Date.now()}`, turn, role: "user", content: { text: input.text ?? "", images: images.map((url) => ({ url })), selection: selection ? { pageId: selection.pageId, label: selection.label } : null }, createdAt: new Date().toISOString() }]);
@@ -149,6 +161,8 @@ export function Builder({
       }
       setBusy(true);
       setStatusLine(null);
+      setRetry(false);
+      let failed = false;
       const controller = new AbortController();
       abortRef.current = controller;
       let stop: string | null = null;
@@ -195,6 +209,7 @@ export function Builder({
             else if (ev.type === "version") void refresh();
             else if (ev.type === "done") stop = String(ev.stop ?? "done");
             else if (ev.type === "error") {
+              failed = true;
               setStatusLine(String(ev.message ?? "Something went wrong."));
               toast.error(String(ev.message ?? "Something went wrong."));
             }
@@ -202,7 +217,9 @@ export function Builder({
         }
         await pending;
       } catch (error) {
-        if ((error as Error).name !== "AbortError") {
+        failed = true;
+        if ((error as Error).name === "AbortError") setStatusLine("Stopped.");
+        else {
           setStatusLine((error as Error).message);
           toast.error((error as Error).message);
         }
@@ -212,6 +229,18 @@ export function Builder({
         abortRef.current = null;
         const next = await refresh();
         if (next) setMessages(next.messages), setTools(toolStatuses(next.messages));
+        if (failed && next) {
+          // Saved: "Try again" goes on from there. Not saved (refused before it started): the message goes back into the
+          // composer, so nothing typed is lost.
+          const resumable = canResume(next.messages);
+          setRetry(resumable);
+          if (!resumable && !input.continue) {
+            setText((t) => t || sent.text);
+            setImages((i) => (i.length ? i : sent.images));
+            setDocs((d) => (d.length ? d : sent.docs));
+            setSelection((s) => s ?? sent.selection);
+          }
+        }
       }
       // A turn that ran out of time goes on by itself (a few times at most).
       if (stop === "time" && continues.current < 6) {
@@ -350,9 +379,9 @@ export function Builder({
             {statusLine ? (
               <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 px-3 py-2 text-xs text-ink">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {statusLine}
-                {!busy && /Paused/.test(statusLine) ? (
-                  <button type="button" className="ml-auto font-medium underline" onClick={() => void send({ continue: true })}>
-                    Continue
+                {!busy && (retry || /Paused/.test(statusLine)) ? (
+                  <button type="button" className="ml-auto shrink-0 font-medium underline" onClick={() => void send({ continue: true })}>
+                    {retry && statusLine !== "Stopped." ? "Try again" : "Continue"}
                   </button>
                 ) : null}
               </p>
