@@ -2,6 +2,8 @@
 
 import {
   bulkUpdateConversations,
+  deleteConversationMessage,
+  deleteConversations,
   setContactMessagesBlocked,
   createAiClient,
   loadReplyContext,
@@ -164,6 +166,26 @@ export async function setContactBlockedAction(subAccountId: string, contactId: s
     revalidatePath(path(subAccountId), "layout");
     revalidatePath(`/s/${subAccountId}/contacts/${contactId}`);
     return changed;
+  });
+}
+
+/** "Delete message" (docs/CONVERSATIONS.md "Deleting messages and conversations"): from the app only. */
+export async function deleteMessageAction(subAccountId: string, messageId: string): Promise<DataResult<boolean>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    const done = await asUser((tx) => deleteConversationMessage(tx, messageId));
+    revalidatePath(path(subAccountId));
+    return done;
+  });
+}
+
+/** "Delete conversation": the thread and its messages, from the app only; the contact stays. */
+export async function deleteConversationAction(subAccountId: string, conversationId: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    const n = await asUser((tx) => deleteConversations(tx, subAccountId, [conversationId]));
+    revalidatePath(path(subAccountId));
+    return n;
   });
 }
 
@@ -534,9 +556,13 @@ export async function summarizeConversationAction(subAccountId: string, conversa
 export async function bulkConversationsAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const result = await runAction(async () => {
     await requireModule(subAccountId, "conversations");
+    const ids = form.getAll("ids").map(String);
+    if (formText(form, "action") === "delete") {
+      const n = await asUser((tx) => deleteConversations(tx, subAccountId, ids));
+      return { message: n === 1 ? "1 conversation deleted." : `${n} conversations deleted.` };
+    }
     const action = parseConversationBulkAction(formText(form, "action"));
     if (!action) throw new UserFacingError("Choose an action.");
-    const ids = form.getAll("ids").map(String);
     const n = await asUser((tx) => bulkUpdateConversations(tx, subAccountId, ids, action));
     return { message: n === 1 ? "1 conversation updated." : `${n} conversations updated.` };
   });

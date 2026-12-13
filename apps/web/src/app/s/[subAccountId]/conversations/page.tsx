@@ -84,6 +84,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], [], [], [], null, false, false] as unknown as Awaited<ReturnType<typeof loadThread>>));
   const ctx = await requireModule(subAccountId, "conversations");
   const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
+  const canSend = ctx.level === "platform_admin" || ctx.permissions.includes("conversations.send");
   const [[list, channels, people], [thread, templates, team, snippets, qrNumbers, aiChannels, shareLinks, signature, payable, payOnline]] = await Promise.all([listLoad(), threadLoad()]);
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}/conversations`;
@@ -131,7 +132,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
               </Link>
             ))}
           </nav>
-          {list.length ? <ConversationBulkBar subAccountId={subAccountId} team={people} meId={ctx.userId} /> : null}
+          {list.length ? <ConversationBulkBar subAccountId={subAccountId} team={people} meId={ctx.userId} canDelete={canSend} /> : null}
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {list.length === 0 ? <li className="p-8 text-center text-sm text-muted">{q ? `No conversations match “${q}”.` : "Nothing here."}</li> : null}
             {list.map((row) => (
@@ -160,7 +161,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-h-0 min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinksForContact(shareLinks, thread.contactId).map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} signature={signature} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} aiChannels={aiChannels} canRequestPayment={payable} paymentOnline={payOnline} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinksForContact(shareLinks, thread.contactId).map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} signature={signature} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} canDelete={canSend} qrNumbers={qrNumbers} aiChannels={aiChannels} canRequestPayment={payable} paymentOnline={payOnline} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>
