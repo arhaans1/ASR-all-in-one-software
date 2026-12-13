@@ -232,7 +232,7 @@ Each calendar's settings page also has an **Appointments** card with the next 90
 
 1. Click **Book appointment** on the Calendars page (or in the Appointments card on a contact's page).
 2. Pick the **Calendar** and the **Contact**. On a round robin calendar, pick who it's **With**.
-3. Set the **Date** and **Time** (in the account's time zone) and optional notes.
+3. Set the **Date**, **Time** (in the account's time zone) and **Length (min)**, and add notes if you like. The length starts at the calendar's own; change it for a longer or shorter meeting (5 to 480 minutes). Group calendars keep their own length.
 4. To book a series (weekly sessions, for example), pick how often in **Repeat** (every week, 2 weeks, 4 weeks or month) and how many **Bookings in all** (2 to 12).
 5. Untick **Send them the booking confirmation** if you don't want it sent.
 6. Click **Book**.

@@ -87,6 +87,29 @@ describe("the team books an appointment for a contact", () => {
   });
 });
 
+describe("the team picks the length", () => {
+  it("books any length on a one-per-time calendar, noted on the contact; a group calendar keeps its own", async () => {
+    const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Leela", email: "leela@example.com" }).returning({ id: contacts.id });
+    const when = ist(day, "08:00");
+    const r = await as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: c!.id, startsAt: when, durationMinutes: 75 }));
+    const [row] = await t.admin.select().from(appointments).where(eq(appointments.id, r.appointmentId));
+    expect(row!.endsAt.getTime() - row!.startsAt.getTime()).toBe(75 * 60_000);
+    // 75 minutes from 8:00: 9:00 clashes, 9:15 is free.
+    await expect(as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: c!.id, startsAt: ist(day, "09:00") }))).rejects.toThrow("clashes");
+    await as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: c!.id, startsAt: ist(day, "09:15"), sendConfirmation: false }));
+    const [note] = await t.admin.select({ body: contactNotes.body }).from(contactNotes).where(eq(contactNotes.contactId, c!.id)).orderBy(contactNotes.createdAt).limit(1);
+    expect(note!.body).toMatch(/^Booked "Consultation" \(75 min\) for /);
+    await expect(as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: c!.id, startsAt: ist(day, "12:00"), durationMinutes: 500 }))).rejects.toThrow("up to 480");
+
+    const group = await as(owner, (tx) => createCalendar(tx, { agencyId, subAccountId, userId: owner }, "Group class"));
+    await t.admin.update(calendars).set({ seatsPerSlot: 10 }).where(eq(calendars.id, group));
+    expect((await as(owner, (tx) => teamBookingCalendars(tx, subAccountId))).find((x) => x.id === group)?.seatsPerSlot).toBe(10);
+    await expect(as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: group, contactId: c!.id, startsAt: ist(day, "12:00"), durationMinutes: 60 }))).rejects.toThrow(
+      "Group bookings on this calendar are 30 minutes.",
+    );
+  });
+});
+
 describe("repeat bookings", () => {
   it("works out the same local time every week, 2 weeks, 4 weeks or month", () => {
     const start = ist("2027-01-31", "10:30");

@@ -49,6 +49,8 @@ export const teamBookingInput = z.object({
   hostUserId: z.uuid().nullable().default(null),
   notes: z.string().trim().max(2000).default(""),
   sendConfirmation: z.boolean().default(true),
+  /** How long, in minutes (left out = the calendar's length). Not held to the lengths visitors can pick; group calendars keep their own. */
+  durationMinutes: z.coerce.number().int("The length is whole minutes.").min(5, "The length is at least 5 minutes.").max(480, "The length is up to 480 minutes.").nullable().default(null),
   /** Book the same time again every week / 2 weeks / 4 weeks / month, `times` bookings in all (2 to 12). */
   repeat: z
     .object({ every: z.enum(REPEAT_EVERY), times: z.coerce.number().int().min(2, "Repeat it at least 2 times.").max(REPEAT_TIMES_MAX, `Repeat it at most ${REPEAT_TIMES_MAX} times.`) })
@@ -61,10 +63,13 @@ export async function bookAppointmentForContact(tx: UserTx, scope: { subAccountI
   if (Number.isNaN(d.startsAt.getTime())) throw new UserFacingError("Pick a date and time.");
   if (d.startsAt.getTime() < Date.now() - 86_400_000) throw new UserFacingError("Pick a time from today on.");
   const [cal] = await tx
-    .select({ id: calendars.id, agencyId: calendars.agencyId, name: calendars.name, kind: calendars.kind, durationMinutes: calendars.durationMinutes, timezone: calendars.timezone })
+    .select({ id: calendars.id, agencyId: calendars.agencyId, name: calendars.name, kind: calendars.kind, durationMinutes: calendars.durationMinutes, timezone: calendars.timezone, seatsPerSlot: calendars.seatsPerSlot })
     .from(calendars)
     .where(and(eq(calendars.subAccountId, scope.subAccountId), eq(calendars.id, d.calendarId)));
   if (!cal) throw new UserFacingError("Calendar not found.");
+  const length = d.durationMinutes ?? cal.durationMinutes;
+  // A group time is one shared session: every seat has the calendar's own length.
+  if (cal.seatsPerSlot > 1 && length !== cal.durationMinutes) throw new UserFacingError(`Group bookings on this calendar are ${cal.durationMinutes} minutes.`);
   const [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, scope.subAccountId), eq(contacts.id, d.contactId)));
   if (!contact) throw new UserFacingError("Contact not found.");
 
@@ -93,7 +98,7 @@ export async function bookAppointmentForContact(tx: UserTx, scope: { subAccountI
           calendarId: cal.id,
           contactId: contact.id,
           startsAt,
-          endsAt: new Date(startsAt.getTime() + cal.durationMinutes * 60_000),
+          endsAt: new Date(startsAt.getTime() + length * 60_000),
           status: "booked",
           notes: d.notes || null,
           source: "team",
@@ -123,7 +128,7 @@ export async function bookAppointmentForContact(tx: UserTx, scope: { subAccountI
         subAccountId: scope.subAccountId,
         contactId: contact.id,
         authorUserId: scope.userId,
-        body: `Booked "${cal.name}" ${when} (${cal.timezone}) by the team.${d.notes ? `\n\n${d.notes}` : ""}`,
+        body: `Booked "${cal.name}"${length !== cal.durationMinutes ? ` (${length} min)` : ""} ${when} (${cal.timezone}) by the team.${d.notes ? `\n\n${d.notes}` : ""}`,
       }),
     )
     .catch(() => undefined);
@@ -133,7 +138,7 @@ export async function bookAppointmentForContact(tx: UserTx, scope: { subAccountI
 /** The calendars the team can book on (any status: pausing only closes the booking page), with their kind. */
 export async function teamBookingCalendars(tx: UserTx, subAccountId: string) {
   return tx
-    .select({ id: calendars.id, name: calendars.name, kind: calendars.kind, durationMinutes: calendars.durationMinutes, status: calendars.status })
+    .select({ id: calendars.id, name: calendars.name, kind: calendars.kind, durationMinutes: calendars.durationMinutes, seatsPerSlot: calendars.seatsPerSlot, status: calendars.status })
     .from(calendars)
     .where(eq(calendars.subAccountId, subAccountId))
     .orderBy(calendars.name);

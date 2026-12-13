@@ -93,14 +93,15 @@ describe("MCP team calendar tools", () => {
     const r = await setup()("book_appointment_for_contact")({ calendar_id: CAL, contact_id: CONTACT, starts_at: "2026-12-20T15:30:00+05:30", host_user_id: null, notes: "", send_confirmation: false });
     expect(r).toEqual({ appointment_id: "appt-1", calendar: "Discovery call", calendar_sync: "created" });
     expect(calls).toEqual([
-      ["book", { subAccountId: SUB, userId: "me" }, { calendarId: CAL, contactId: CONTACT, startsAt: new Date("2026-12-20T10:00:00Z"), hostUserId: null, notes: "", sendConfirmation: false, repeat: null }],
+      ["book", { subAccountId: SUB, userId: "me" }, { calendarId: CAL, contactId: CONTACT, startsAt: new Date("2026-12-20T10:00:00Z"), hostUserId: null, notes: "", sendConfirmation: false, durationMinutes: null, repeat: null }],
       ["push", "appt-1"],
     ]);
     calls.length = 0;
-    const s = await setup()("book_appointment_for_contact")({ calendar_id: CAL, contact_id: CONTACT, starts_at: "2026-12-20T15:30:00+05:30", repeat_every: "week", repeat_times: 2 });
+    const s = await setup()("book_appointment_for_contact")({ calendar_id: CAL, contact_id: CONTACT, starts_at: "2026-12-20T15:30:00+05:30", repeat_every: "week", repeat_times: 2, duration_minutes: 45 });
     expect(s).toEqual({ appointment_id: "appt-1", appointment_ids: ["appt-1", "appt-2"], calendar: "Discovery call", calendar_sync: ["created", "created"] });
     expect(calls.map((c) => c[0])).toEqual(["book", "push", "push"]);
     expect((calls[0]![2] as { repeat: unknown }).repeat).toEqual({ every: "week", times: 2 });
+    expect((calls[0]![2] as { durationMinutes: unknown }).durationMinutes).toBe(45);
   });
 
   it("disconnects a calendar's sync", async () => {

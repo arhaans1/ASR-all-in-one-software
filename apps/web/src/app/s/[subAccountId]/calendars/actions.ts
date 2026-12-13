@@ -136,6 +136,7 @@ export async function bookAppointmentAction(subAccountId: string, _: ActionState
         hostUserId: formText(form, "hostUserId") || null,
         notes: formText(form, "notes"),
         sendConfirmation: form.get("sendConfirmation") === "on",
+        durationMinutes: formText(form, "durationMinutes") || null,
         repeat: every ? { every: every as never, times: Number(formText(form, "repeatTimes")) } : null,
       }),
     );

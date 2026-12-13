@@ -128,7 +128,10 @@ typed as "60, 90". The MCP connector sets them with `duration_options` on `creat
   messages and calendar event show it, and the times around it are busy for its whole length.
 - **Limits.** Not for group calendars (more than 1 person per time): saving other lengths on one is refused, and
   turning a calendar into a group one clears them. A paid calendar charges its product's price whatever the length,
-  so use a separate calendar for a different price. Booking for a contact in the app uses the calendar's own length.
+  so use a separate calendar for a different price.
+- **The team picks any length.** **Book appointment** for a contact has a **Length (min)** box (5 to 480), filled
+  with the calendar's length; MCP `book_appointment_for_contact` takes `duration_minutes`. It need not be one of the
+  visitor's lengths, and the times it takes are checked for clashes. Group calendars keep their own length.
 
 ## Booking questions
 
