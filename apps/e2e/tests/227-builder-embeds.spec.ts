@@ -38,6 +38,8 @@ test("page builder: create a form in a form block, then preview its pop-up witho
     const [row] = await db<{ content: { sections: { id: string; formId?: string | null }[] } }[]>`select content from pages where id = ${pageId}`;
     return row!.content.sections.find((s) => s.id === "f1")?.formId === made.id ? true : undefined;
   }, "the new form in the block");
+  // The builder reloads the page after the change (and remounts, clearing the selection): wait until it has.
+  await expect(page.locator("html[data-page-refreshing]")).toHaveCount(0);
   await canvas.locator('[data-node-id="f1"]').click({ position: { x: 8, y: 8 } });
   await expect(settings.getByRole("link", { name: "Edit form" })).toHaveAttribute("href", `/s/${subAccountId}/forms/${made.id}`);
 
