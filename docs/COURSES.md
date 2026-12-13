@@ -53,6 +53,7 @@ kit, then the agency, so with nothing set the portal looks as it always did:
 | Theme | Light, dark, or the member's device ("system") | Light |
 | Font | One of ten Google Fonts (Inter, Poppins, Montserrat, Lato, Open Sans, Roboto, Nunito, DM Sans, Playfair Display, Merriweather) | The app's own |
 | What you call members / your team | The Members tab and page title; the "Team" badge on posts | "Members", "Team" |
+| Portal name, logos, brand colour (again) | Emails from the portal: sign-in links, reply and chat notices, event reminders | The account's usual email look (Settings → Logo, business name) |
 
 The tab has one **Save branding** button, recommended sizes under each image (upload, or pick from the Library), and a
 live preview of the portal header, sign-in box and a course card in light and dark. At the bottom of every portal page
@@ -70,9 +71,85 @@ The platform's own pages are never linked.
 - The dark theme: the portal is drawn in black and white (`bg-white`, `text-black/60`…), so `data-portal-theme="dark"`
   (or `system` on a dark device) swaps Tailwind's `--color-white` and `--color-black`; anything on the business's
   colour (an inline background) keeps white text (`globals.css`).
+- Portal emails: `sendStudentLink`, `sendReplyNotice`, the member chat notice and community event reminders queue their
+  message with `portal: true`. `deliverEmail` then reads `app.portal_look` (these sends run `withService`) and uses the
+  portal's name, https logos and `#rrggbb` brand colour in the shared email layout (header, button colour, "You're
+  receiving this because of your activity with <portal name>"). If the look can't be read, the email goes out with the
+  account's usual look. Designed emails and every other email are unchanged.
 - MCP: `get_portal_branding`, `set_portal_branding` (only the fields passed change; `""` or null clears one). The brand
   kit's own fields: `get_brand_kit` returns `businessName`, `privacyUrl` / `termsUrl`; `update_brand_kit` takes
   `business_name`, `privacy_url` / `terms_url`.
+
+## Portal domain
+
+The portal can run on the client's own domain, like `learn.yourbusiness.com`, instead of `<app>/learn/<account>`.
+**Courses & Community → Domain** (account admins; 0954/0955) shows the portal's link to share (with a QR code), adds the
+domain, shows the DNS record to add with copy buttons, **Check now**, the status and **Remove**, with the usual
+stumbling blocks: use a subdomain, Cloudflare's proxy must be **DNS only** (grey cloud), CAA records must allow
+letsencrypt.org, and DNS can take up to 24 hours. The `/learn/<account>` link keeps working everywhere.
+
+- `domains.purpose` (`site`, the default: pages and websites as before; `portal`: the member portal), at most one portal
+  domain per account (`domains_one_portal_idx`). A portal domain has no home page. It is registered with the host for
+  automatic HTTPS like any domain (Pages & websites → Domains lists both). RLS: `domains_select` (Pages & websites) as
+  before, plus `domains_select_portal` so account admins without Pages & websites see the portal's domain; writing is
+  `domains_write` (account admins) as before.
+- `app.resolve_domain` also returns `purpose` (dropped and created again in 0955 with the same body, security and grants).
+- Routing: the proxy sends a portal domain's visits to the portal: `/` and `/login` to `/learn/<account>` (the sign-in page
+  when signed out), `/<path>` to `/learn/<account>/<path>`, and sets `x-asr-portal: <account>` on the request (removed
+  from every other request, so a visitor can't send it). `/learn/<account>/…` on the portal domain (sign-in links, Google
+  sign-in coming back) is told the same. The pages build their links from `portalBase(sub)` (`apps/web/src/lib/portal-base.ts`:
+  `""` there, else `/learn/<account>`), so members see clean paths. `/api/…` and `/_next/…` stay with the app.
+- The session cookie: signing in on the portal domain sets `asr_learn` for the whole domain (path `/`) and lands on `/`;
+  sign-out removes it there. A visit carrying `asr_learn` goes through the proxy (`NEEDS_PROXY` in next.config.ts and the
+  proxy's matcher, kept equal by `test/edge-routes.test.ts`); without it, the CDN's rewrite for clients' domains sends
+  `/` and `/<slug>` to the edge-cached `/cdn/site` copy, which answers a portal domain with a 307 to `/login`.
+- Links the team shares and the emails use the portal's address (below, "Portal address"): the portal domain first once it's
+  active; their `/access/…` sign-in link works there.
+- MCP: `add_domain` with `purpose: "portal"` (admins with Courses or Community; no `home_page_id` / `funnel_id`),
+  `list_domains` returns each domain's `purpose`, `verify_domain` and `remove_domain` work for it too.
+
+## Portal address
+
+Without its own domain, the portal's link ends with a name instead of the account's id: `<app>/learn/<slug>`, like
+`/learn/smile-dental`. **Courses & Community → Domain → Portal address** (account admins; 0956/0957) sets it, suggested
+from the account's name; empty goes back to the id. Old `/learn/<account>` links keep working.
+
+- `portal_settings.slug`: 3–32 lowercase letters, numbers and hyphens (`portal_settings_slug_check`, so never an id),
+  unique across all accounts (`portal_settings_slug_key`; "That address is taken"). Written by account admins with
+  Courses or Community (`portal_settings_write`), with `setPortalSlug` (`packages/core/src/portal-address.ts`).
+- One address for every link (`app.portal_address_of`, for the server's own sends, `app_service`; `app.portal_address`, the
+  same for a team member with Courses or Community): the account's live portal domain (the portal at its root), else a
+  live site domain with `/learn/<slug>`, else the agency's own live app domain (`branding.appDomain` with
+  `appDomainStatus` active) with `/learn/<slug>`, else the app's address with `/learn/<slug>` (`<slug>` is the id while
+  there's none). In core: `portalUrl(tx, sub, appOrigin)` (as the team member) and `memberPortalUrl` (withService). Used by
+  sign-in links and invitations, reply and chat notices, event reminders, the Overview, Domain, community and course
+  pages' links, "Send sign-in link", and the MCP's `portalUrl`s.
+- Routing: `/learn/<slug>/…` is rewritten by the proxy to `/learn/<account>/…` with `x-asr-portal-slug: <account> <slug>`
+  on the request (removed from every other request), so `portalBase` gives `/learn/<slug>` and the pages' links keep the
+  name. A page visit (GET with `Accept: text/html`, not a React navigation, server action or prefetch) to an old
+  `/learn/<account>/…` of an account with a name gets a 307 to `/learn/<slug>/…`; the visitor's `asr_learn` session and a
+  preview's cookies are set again for the new path, so nobody is signed out. Calendar feeds and the portal domain are
+  left as they are. Which account a name belongs to comes from `app.portal_route(key)` (anon: the same as visiting the
+  address) through the edge-cached `/api/portal-route/<key>`, purged (`portal-route:<key>`) for the old name, the new one
+  and the id when the name changes.
+- Cookies: signing in at `/learn/<slug>` sets `asr_learn` for that path; "Open member portal" and "Preview as member" set
+  theirs for both `/learn/<account>` and `/learn/<slug>`; sign-out and "Exit preview" remove both.
+- MCP: `set_portal_address` (account admins), and `get_portal_branding` returns `portalAddress` and `portalUrl`.
+
+## Share links
+
+**Courses & Community → Overview → Share links** lists a link, with **Copy link** and a **QR code** (PNG and SVG, made in
+the browser), for each published course (`/c/<course>`), each live group (`/groups/<group>`, with who can join) and each
+upcoming event in a live community (`/calendar?e=<event>`, which highlights it; a member who can't see it is told so).
+They start from the portal's own address (`portalUrl`, "Portal address"), and the portal's home link (also on the Domain
+tab) has its own copy and QR code. `portalShareLinks(tx, sub)` (`packages/core/src/portal-address.ts`) reads them as the
+team member (RLS: Courses and Community each show their own).
+
+Someone who opens one signed out goes to the sign-in page with `?next=<path>`, and lands on that page once signed in:
+the email link carries it (`sendStudentLink`'s `next`, `/access/<token>?next=`), and so does "Continue with Google"
+(in the signed state, `t`). `safePortalNext` only lets through a path inside the portal (no other site, `//`, or the
+sign-in steps themselves). Portal pages pass their own path to `requirePortal(sub, next)`; a member already signed in
+who opens the sign-in page with `?next=` goes straight there. MCP: `list_portal_links`.
 
 ## Team in the portal
 
@@ -215,6 +292,11 @@ The Content tab of a course (`content-editor.tsx`) is a drag and drop builder (d
   offered) copies a lesson from another course in the same account to the end of a module. Progress, comments and
   submissions are never copied.
 - MCP: `set_course_order`, `duplicate_lesson`, `import_lesson` (and `move_course_content` for one step up or down).
+- MCP, one module or lesson at a time by id: `create_module`, `update_module`, `create_lesson`, `update_lesson` (rename,
+  drip, module image, video, text, thumbnail, downloads, quiz, assignment, free preview). `create_course` and
+  `update_course` match modules and lessons by title, so they add or update but can't rename. A Library file id
+  (`video_library_file_id`, `thumbnail_library_file_id`) becomes the file's public address (`libraryMediaUrl`: public
+  images and videos of the account only, read as the person).
 
 ## Lesson thumbnails
 

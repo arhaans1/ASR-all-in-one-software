@@ -7,6 +7,7 @@ import { deliverMessage, type QueuedMessage } from "./conversations";
 import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, assignmentSchema, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { memberPortalUrl, safePortalNext } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
 
@@ -124,7 +125,12 @@ export async function deleteCourse(tx: UserTx, subAccountId: string, courseId: s
 
 export async function addModule(tx: UserTx, scope: Omit<Scope, "userId">, courseId: string, title: string) {
   const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(courseModules).where(eq(courseModules.courseId, courseId))) as [{ n: number }];
-  await tx.insert(courseModules).values({ ...scope, courseId, title: z.string().trim().min(1, "Name the module").max(200).parse(title), position: n }).catch(denied);
+  const [row] = await tx
+    .insert(courseModules)
+    .values({ ...scope, courseId, title: z.string().trim().min(1, "Name the module").max(200).parse(title), position: n })
+    .returning({ id: courseModules.id })
+    .catch(denied);
+  return row!.id;
 }
 
 export const moduleInput = z.object({
@@ -461,13 +467,15 @@ export const INVITE_TTL = 7 * 24 * 3_600_000;
  * enrolled. `invite`: the team just gave them access to this course or community (the team side and MCP, after the
  * person's own add went through RLS): a welcome email whose link works for 7 days.
  */
-export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}, opts: { invite?: string } = {}): Promise<PortalLinkResult> {
+export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}, opts: { invite?: string; next?: string | null } = {}): Promise<PortalLinkResult> {
   const parsed = z.email().safeParse(email.trim().toLowerCase());
   if (!parsed.success) return "invalid";
   const [student] = await tx.execute<{ contact_id: string; first_name: string | null; business_name: string }>(sql`select * from app.student_lookup(${subAccountId}, ${parsed.data})`);
   if (!student) return "no_access";
-  const portal = `${origin}/learn/${subAccountId}`;
-  const link = `${portal}/access/${signStudentToken(subAccountId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}`;
+  const portal = await memberPortalUrl(tx, subAccountId, origin);
+  // A share link they opened while signed out (docs/COURSES.md "Share links"): the email link takes them back there.
+  const next = safePortalNext(opts.next);
+  const link = `${portal}/access/${signStudentToken(subAccountId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   const hi = `Hi ${student.first_name || "there"},`;
   const what = opts.invite?.trim().slice(0, 150);
   const subject = what ? `You now have access to ${what}` : `Your sign-in link for ${student.business_name}`;
@@ -477,7 +485,7 @@ export async function sendStudentLink(tx: UserTx, subAccountId: string, email: s
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${subject}, ${body}) as id`);
   if (!row?.id) return "failed";
   // They asked for it just now (or the team just gave them access), so it goes out even with Do not disturb on.
-  const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body, requested: true };
+  const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body, requested: true, portal: true };
   return (await deliverMessage(tx, q, deps)) === "sent" ? "sent" : "failed";
 }
 
@@ -500,21 +508,6 @@ export async function portalTarget(tx: UserTx, subAccountId: string, target: { c
   if (m.status !== "published") return { name: m.name, problem: `"${m.name}" is a draft, so members can't open it yet. Publish it, then send them a sign-in link.` };
   if (m.course_title && m.course_status !== "published") return { name: m.name, problem: `"${m.name}" is the group of the course "${m.course_title}", which is a draft, so members can't open it yet. Publish the course, then send them a sign-in link.` };
   return { name: m.name, problem: null };
-}
-
-/**
- * Where this account's student portal lives for links the team sends: on the account's own domain once one is live
- * (`/learn/<account>` works on any of its domains), else `fallback` (the app's address). Read as the team member: domains
- * need Funnels access, so without it, or on any error, it's the fallback; both addresses work.
- */
-export async function portalOrigin(tx: UserTx, subAccountId: string, fallback: string): Promise<string> {
-  try {
-    // A savepoint, so a refused read never spoils the caller's transaction.
-    const [d] = await tx.transaction(async (sp) => (await sp.execute(sql`select hostname from public.domains where sub_account_id = ${subAccountId} and status = 'active' order by created_at limit 1`)) as unknown as { hostname: string }[]);
-    return d && /^[a-z0-9.-]+$/.test(d.hostname) ? `https://${d.hostname}` : fallback;
-  } catch {
-    return fallback;
-  }
 }
 
 /** The team-side message after adding someone or sending a link (never repeats the email: the list shows it). */

@@ -9,6 +9,7 @@ import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
 import { saveProfileAction } from "../actions";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My account", robots: { index: false } };
@@ -34,6 +35,7 @@ function docState(d: StudentDocument): { text: string; todo: boolean; late?: boo
 /** The buyer's own account page: their subscriptions and instalment plans (and cancelling one), past purchases with GST invoices, and the invoices and documents sent to them. */
 export default async function LearnAccount({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  const base = await portalBase(subAccountId);
   const { contactId, home, color } = await requirePortal(subAccountId);
   const { subs, profile, orders, docs } = await portalTx(async (tx) => ({
     subs: await studentSubscriptions(tx, subAccountId, contactId),
@@ -52,7 +54,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold">{profile?.name ?? home.student.first_name ?? "My account"}</h1>
             <p className="truncate text-sm text-black/60">{home.student.email}</p>
-            <Link href={`/learn/${subAccountId}/leaderboard`} className="text-sm font-medium hover:underline" style={{ color }}>
+            <Link href={`${base}/leaderboard`} className="text-sm font-medium hover:underline" style={{ color }}>
               Level {lv.level} · {profile?.points ?? 0} points
             </Link>
           </div>

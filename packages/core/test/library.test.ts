@@ -25,6 +25,7 @@ import {
   listLibraryFolders,
   moveLibraryFiles,
   moveTargets,
+  libraryMediaUrl,
   pickLibraryMedia,
   registerLibraryDocument,
   renameLibraryFile,
@@ -343,5 +344,13 @@ describe("Library: folders and files", () => {
 
     const stranger = await t.createUser("library-stranger@example.com");
     expect((await withUser(t.admin, { sub: stranger }, (tx) => pickLibraryMedia(tx, sub, { kind: "media" }))).files).toEqual([]);
+
+    // One file by id (the MCP's video_library_file_id / thumbnail_library_file_id): the same public files, of the kind asked.
+    const ids = Object.fromEntries((await t.admin.execute<{ id: string; name: string }>(sql`select id, name from media_assets where sub_account_id = ${sub} and name like 'Pick %'`)).map((r) => [r.name, r.id]));
+    expect(await as((tx) => libraryMediaUrl(tx, sub, ids["Pick welcome.mov"]!, "video"))).toBe(video!.url);
+    await expect(as((tx) => libraryMediaUrl(tx, sub, ids["Pick welcome.mov"]!, "image"))).rejects.toThrow("No image with that id");
+    await expect(as((tx) => libraryMediaUrl(tx, sub, ids["Pick guide.pdf"]!, "image"))).rejects.toThrow("No image");
+    await expect(as((tx) => libraryMediaUrl(tx, sub, ids["Pick old.png"]!, "image"))).rejects.toThrow("No image");
+    await expect(withUser(t.admin, { sub: stranger }, (tx) => libraryMediaUrl(tx, sub, ids["Pick banner.png"]!, "image"))).rejects.toThrow("No image");
   });
 });

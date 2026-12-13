@@ -379,7 +379,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "portal_route", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -439,7 +439,21 @@ describe("custom domains", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, hostname: "Bad_Host" })))).toBe("23514");
     expect(await as(ids.ownerB, (tx) => tx.select().from(domains))).toEqual([]);
     const r = await withAnon(t.admin, (tx) => tx.execute<{ sub_account_id: string; home_slug: string }>(sql`select * from app.resolve_domain('A.Example.com')`));
-    expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: "home" });
+    expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: "home", purpose: "site" });
+  });
+
+  it("one portal domain per account (docs/COURSES.md \"Portal domain\"); visitors learn a domain's purpose", async () => {
+    const { domains } = await import("../src/schema");
+    await as(ids.clientAdmin, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "learn.a.example.com", purpose: "portal" }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "learn2.a.example.com", purpose: "portal" })))).toBe("23505");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "x.a.example.com", purpose: "blog" })))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "y.a.example.com", purpose: "portal" })))).toBe("42501");
+    // Members of the team who can't manage the account see neither kind.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(domains))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(domains))).toEqual([]);
+    const r = await withAnon(t.admin, (tx) => tx.execute<{ sub_account_id: string; purpose: string }>(sql`select * from app.resolve_domain('learn.a.example.com')`));
+    expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: null, purpose: "portal" });
+    await as(ids.clientAdmin, (tx) => tx.delete(domains).where(eq(domains.hostname, "learn.a.example.com")));
   });
 });
 
@@ -6557,7 +6571,8 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
       // Email: the jobs tick claims the new-ticket copies and the staff reply once; replies by email thread back.
       expect(await pgError(as(staff, (tx) => tx.execute(sql`select * from app.support_email_claim(50)`)))).toBe("42501");
       const claimed = await withService(t.admin, (tx) => tx.execute<{ message_id: string; thread_id: string; kind: string; to_email: string; desk: string; team_name: string }>(sql`select * from app.support_email_claim(50)`));
-      const mine = claimed.filter((c) => c.thread_id === ticket);
+      // The claim returns rows in no set order: sort them by kind ("opened" before "reply").
+      const mine = claimed.filter((c) => c.thread_id === ticket).sort((a, b) => a.kind.localeCompare(b.kind));
       expect(mine.map((c) => [c.kind, c.to_email, c.desk, c.team_name])).toEqual([
         ["opened", "owner-a@example.com", "asr", "ASR Support"],
         ["reply", "owner-a@example.com", "asr", "ASR Support"],

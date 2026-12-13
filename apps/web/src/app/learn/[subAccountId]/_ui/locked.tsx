@@ -1,6 +1,7 @@
 import { priceLabel, type AccessOffer } from "@asr/core";
 import { Lock } from "lucide-react";
 import Link from "next/link";
+import { portalBase } from "@/lib/portal-base";
 
 export const LOCKED_GROUP = "This group is locked. Please purchase the course in order to access this group.";
 export const LOCKED_COURSE = "Please purchase to access this course and group.";
@@ -17,7 +18,8 @@ export const fromPrice = (offers: AccessOffer[]) => (offers[0] ? offerLabel(offe
  * A locked group or course: what it is, why it's locked and a Pay button for each product that
  * gives access. Paying opens the checkout straight away and comes back here with access.
  */
-export function Locked({ sub, message, offers, from, color, business }: { sub: string; message: string; offers: AccessOffer[]; from: string; color: string; business: string }) {
+export async function Locked({ sub, message, offers, from, color, business }: { sub: string; message: string; offers: AccessOffer[]; from: string; color: string; business: string }) {
+  const base = await portalBase(sub);
   return (
     <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-8">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-black/5">
@@ -29,7 +31,7 @@ export function Locked({ sub, message, offers, from, color, business }: { sub: s
           {offers.map((o) => (
             <Link
               key={o.product_id}
-              href={`/learn/${sub}/buy/${o.product_id}?from=${encodeURIComponent(from)}`}
+              href={`${base}/buy/${o.product_id}?from=${encodeURIComponent(from)}`}
               className="rounded-xl px-4 py-3 text-[15px] font-semibold text-white shadow-sm hover:opacity-90"
               style={{ backgroundColor: color }}
             >
