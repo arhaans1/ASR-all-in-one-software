@@ -1,5 +1,5 @@
 {
-  "id": "b97fb5a4-fe04-4056-bfa5-70073a806a41",
+  "id": "46343e05-4956-4a19-80e1-560a4c55cd65",
   "prevId": "922f64ca-acb1-416e-8d61-709f29555161",
   "version": "7",
   "dialect": "postgresql",
@@ -72,13 +72,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "is_platform": {
-          "name": "is_platform",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -94,24 +87,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "agencies_one_platform": {
-          "name": "agencies_one_platform",
-          "columns": [
-            {
-              "expression": "is_platform",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"agencies\".\"is_platform\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
@@ -18462,6 +18438,147 @@
         "community_posts_poll_closed_check": {
           "name": "community_posts_poll_closed_check",
           "value": "\"community_posts\".\"poll_closed_at\" is null or \"community_posts\".\"poll_options\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.community_roles": {
+      "name": "community_roles",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "community_id": {
+          "name": "community_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact_id": {
+          "name": "contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'moderator'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "community_roles_contact_idx": {
+          "name": "community_roles_contact_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "community_roles_sub_account_fk": {
+          "name": "community_roles_sub_account_fk",
+          "tableFrom": "community_roles",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_roles_community_fk": {
+          "name": "community_roles_community_fk",
+          "tableFrom": "community_roles",
+          "tableTo": "communities",
+          "columnsFrom": [
+            "community_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_roles_contact_fk": {
+          "name": "community_roles_contact_fk",
+          "tableFrom": "community_roles",
+          "tableTo": "contacts",
+          "columnsFrom": [
+            "contact_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "community_roles_key": {
+          "name": "community_roles_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "community_id",
+            "contact_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "community_roles_role_check": {
+          "name": "community_roles_role_check",
+          "value": "\"community_roles\".\"role\" in ('owner', 'admin', 'moderator')"
         }
       },
       "isRLSEnabled": false

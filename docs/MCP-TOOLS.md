@@ -795,6 +795,8 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
+| `list_community_roles` | Who was made a moderator or admin of a community or group by hand (the account owner and team members who moderate have their role without a row). |
+| `set_community_role` | Makes contacts moderators (or admins) of the main community or one group, or takes the role away (`role: null`); they moderate in the member portal. |
 | `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
 | `delete_community_channel` | Deletes a channel with every post in it (admins); a community keeps at least one channel. |
 

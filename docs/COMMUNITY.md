@@ -141,6 +141,41 @@ A community or group can check members' posts before anyone sees them (GHL / Sko
   that checks posts. The team reads pending posts under RLS (the Community module) and declines them as a delete
   under RLS (admins and moderators); nobody signed in can add or change them.
 
+## Roles and moderation
+
+Three roles moderate a community or group, in the team app and right inside the member portal (Courses & Community
+Phase 1b, migrations 0937 / 0938):
+
+- **Owner**: the account's owner (membership role `sub_owner`) or the agency's owner (`agency_owner`), in the main
+  community and every group.
+- **Admin**: every other team member whose access includes "Moderate the community" (`app.user_can(..., 'community.moderate')`),
+  in the main community and every group.
+- **Moderator**: a contact the team chooses, for the main community or one group.
+
+Owners and admins come from the team's own portal contact (`contacts.team_user_id`, docs/COURSES.md "Team in the
+portal"); there is nothing to set. `community_roles` (community, contact, role `owner` | `admin` | `moderator`; tenant
+table, audited; RLS: read with the Community module, write for admins and `community.moderate`) holds the roles given
+by hand, and a row overrides what the team access would give for that community. `app.community_role(community,
+contact)` returns the role (`team` for a team contact without moderation, null for a member).
+
+- **Team side**: **Make moderator** / **Remove moderator** on a space's Members tab, and the **Roles** card listing who
+  has a role there; **Make moderator** / **Remove as moderator** as bulk actions in Members & access (pick the main
+  community or a group), with a **Moderators** role filter and the role in the Role column. Core:
+  `packages/core/src/community-roles.ts` (`setCommunityRole`, `listCommunityRoles`). MCP: `list_community_roles`,
+  `set_community_role`.
+- **Portal**: owners, admins and moderators who are members of the space get **Waiting for a moderator** above the feed
+  (waiting posts and join requests, with Approve / Decline), a **…** menu on each post (Pin to the top / Unpin, Close
+  the poll / open it again, Delete post) and **Remove** under comments. Moderators can't remove the team's posts or
+  comments (written in the app, or by an owner, admin or other team contact); owners and admins can remove anything.
+  A member's image goes with a deleted or declined post. Posts and comments show **Team** (owners, admins, the team)
+  or **Moderator** badges.
+  Their own posts skip post approval (0938 replaces `app.community_submit_post`).
+- Portal functions (`app_service`, after the signed student session; each checks the viewer's role and membership in
+  that space itself): `app.student_community_roles` (the viewer's role and the badges), `app.student_mod_pin`,
+  `app.student_mod_delete_post` (returns the image address to remove), `app.student_mod_delete_comment`,
+  `app.student_mod_close_poll`, `app.student_mod_queue`, `app.student_mod_decide_post` (as
+  `app.community_approve_post`) and `app.student_mod_decide_join` (as `app.community_approve_join`).
+
 ## Polls
 
 A team post can carry a poll (GHL Communities' polls): open **Add a poll** under the post box and type 2 to 6 answers,
@@ -328,5 +363,5 @@ and events".
 `student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
-(all gated by `community_is_member`), `ensure_general_community`. Staff use the tables under RLS
+(all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS
 (`community` module; admins manage).
