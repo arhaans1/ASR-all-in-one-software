@@ -17,6 +17,7 @@ Courses and your community share one menu item, **Courses & Community**, with th
 - **Courses**: every course, **Build with AI** and **New course**. A course opens in its editor with its own tabs, as before.
 - **Community**: the main community and your groups, and recent activity.
 - **Members & access**: everyone in the portal in one list, with their groups, courses, progress, when they were last active and whether they're a member or on your team.
+- **Branding** (account admins): the member portal's name, logos, images, colours, theme, font and words (see "Brand your portal" below).
 - **Settings** (account admins): member chat, which spaces check members' posts first, and how points and levels work.
 
 You see the tabs your access allows: with only Community you don't see **Courses**, and with only Courses you don't see **Community** or **Settings**. Old links to the Courses or Community pages (in emails, bookmarks or older help articles) open the same page in the new area.
@@ -186,6 +187,24 @@ In the portal, students see:
 
 Pay buttons in the portal open your normal checkout with the student's name and email filled in, and bring them back to the portal after paying.
 
+## Brand your portal
+
+Open **Courses & Community → Branding** (account admins) to make the portal look like your business. Every field is optional: an empty one uses your brand kit (Settings → Brand kit, see [Account settings](/help/account-settings)) (business name, tagline, colours, logo), so with nothing set the portal looks as before. The preview on the right shows the portal header, the sign-in box and a course card in light and dark as you type. Click **Save branding** once at the bottom.
+
+- **Portal name** and **Tagline**: in the header, the browser tab, the installed app and on the sign-in page.
+- **Logo** (about 480×120) and **Logo for dark mode** (a light version for the dark theme).
+- **App icon** (square, 512×512): the browser tab icon and the icon of the installed app.
+- **Cover** (1600×500): at the top of the sign-in box and above the courses.
+- **Welcome banner** (1680×600) and **Welcome message**: at the top of the Community tab. Write `{first_name}` to greet each member by name.
+- **Sign-in background** (1920×1080): behind the sign-in box.
+- **Link preview image** (1200×630): shown when someone shares your portal link on WhatsApp, Facebook or LinkedIn.
+- **Brand colour** (buttons, tabs, badges) and **Accent colour** (progress bars): tick **Use my own colour**, otherwise your brand kit's colours are used.
+- **Theme**: Light, Dark, or **Follow the member's device**.
+- **Font**: one of ten Google Fonts, or the app's own.
+- **What you call members** (e.g. Students) and **What you call your team** (e.g. Coaches): the Members tab and the badge on your team's posts.
+
+Each image can be uploaded or picked from your Library. Use https image links.
+
 ## Open the portal as yourself
 
 Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
@@ -228,6 +247,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `set_course_order`, `duplicate_lesson`, `import_lesson`: reorder a course in one go (lessons can change module), copy a lesson, or import one from another course.
 - `enroll_student`: give someone access to a course by email.
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
+- `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change).
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting

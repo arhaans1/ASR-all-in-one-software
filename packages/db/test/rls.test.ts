@@ -6780,3 +6780,42 @@ describe("notify team step (app.workflow_notify_people, app.workflow_notify_cont
     }
   });
 });
+
+describe("portal branding (portal_settings, docs/COURSES.md \"Portal branding\")", () => {
+  it("Courses or Community reads, account admins write, other agencies and visitors see nothing; app.portal_look is the server's only", async () => {
+    const { portalSettings } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    try {
+      // The admin saves; one row per account.
+      const [row] = await as(ids.clientAdmin, (tx) => tx.insert(portalSettings).values({ ...base, portalName: "Academy", brandColor: "#112233", memberAlias: "Students" }).returning());
+      expect(row!.defaultTheme).toBe("light");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(portalSettings).values({ ...base, portalName: "Twice" })))).toBe("23505");
+      // Bad values never land: http images, other colours, themes or fonts, long text.
+      for (const bad of [{ logoUrl: "http://x.test/a.png" }, { brandColor: "#ABCDEF" }, { defaultTheme: "blue" }, { font: "Comic Sans" }, { memberAlias: "x".repeat(41) }]) {
+        expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(portalSettings).set(bad).where(eq(portalSettings.id, row!.id))))).toBe("23514");
+      }
+      // A member with Courses reads but can't write; with neither module, nothing.
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalSettings))).toEqual([]);
+      await t.admin.update(sam).set({ modules: ["contacts", "courses"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      expect((await as(ids.clientUser, (tx) => tx.select().from(portalSettings))).map((r) => r.portalName)).toEqual(["Academy"]);
+      expect(await as(ids.clientUser, (tx) => tx.update(portalSettings).set({ portalName: "Mine" }).where(eq(portalSettings.id, row!.id)).returning())).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.delete(portalSettings).where(eq(portalSettings.id, row!.id)).returning())).toEqual([]);
+      // Another agency and visitors: nothing, and no writes into this account.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(portalSettings))).toEqual([]);
+      expect(await pgError(as(ids.ownerB, (tx) => tx.insert(portalSettings).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, portalName: "x" })))).toBe("42501");
+      expect(await withAnon(t.admin, (tx) => tx.select().from(portalSettings)).catch(() => [])).toEqual([]);
+      // The look: the server only, with the saved name and colour, and the brand kit's when "fallback only".
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.portal_look(${ids.subA1}::uuid)`)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.portal_look(${ids.subA1}::uuid)`)))).toBe("42501");
+      const look = await withService(t.admin, (tx) => tx.execute<{ l: { name: string; brand_color: string; member_alias: string; default_theme: string } }>(sql`select app.portal_look(${ids.subA1}::uuid) as l`));
+      expect(look[0]!.l).toMatchObject({ name: "Academy", brand_color: "#112233", member_alias: "Students", default_theme: "light" });
+      const plain = await withService(t.admin, (tx) => tx.execute<{ l: { name: string; member_alias: string | null } }>(sql`select app.portal_look(${ids.subA1}::uuid, true) as l`));
+      expect(plain[0]!.l.name).not.toBe("Academy");
+      expect(plain[0]!.l.member_alias).toBeNull();
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(portalSettings).where(eq(portalSettings.subAccountId, ids.subA1));
+    }
+  });
+});
