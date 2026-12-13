@@ -11,8 +11,7 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   const communityId = /community\/([0-9a-f-]{36})/.exec(page.url())![1]!;
   const main = page.getByRole("main");
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
 
   const members = [

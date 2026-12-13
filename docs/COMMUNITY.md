@@ -13,10 +13,26 @@ community and the courses, Skool-style. This page describes how it fits together
 - **Groups** (`kind = 'group'`): any number. A group can belong to a course (`course_id`, at most one
   group per course).
 
+## Publishing
+
+A new space is a Draft. The page header's **Publish** / **Unpublish** button (admins; `setCommunityStatus`,
+`publishCommunityAction`) is the only place that changes it, so a section's own save (**Save details**, **Save course
+link**, **Save joining**, **Save post approval**, **Save member chat**) never touches the status: `updateCommunity` only
+sets `status` when it's passed (MCP `update_community` still takes `status`). Before, the status sat in Details next to
+four other Save buttons and was only saved by Details' own, so publishing from another section silently stayed Draft.
+
+## Member counts
+
+The team's own portal access (`community_members.source = 'team'`, docs/COURSES.md "Team in the portal") isn't a
+member. Admin lists count members without the team and show the team apart (`listCommunities` returns `members` and
+`team`; the Community tab shows "3 members · 2 team", and a group's Members tab notes how many of the team can open it,
+`communityTeamCount`). The portal's count (`app.community_member_count`) is everyone who can open the space, team
+included. A course's students are synced into its group's members (source `course`), so both sides count them.
+
 ## Banner
 
 Every space can have a banner (`communities.cover_image_url`, an https link; a course's group starts with the course's
-cover). Settings → Details has **Banner image** with **Upload** (into the Library's "LMS banners" folder, as the person)
+cover). Settings → Details has **Banner image** (saved with **Save details**) with **Upload** (into the Library's "LMS banners" folder, as the person)
 and **Add from Library**; `updateCommunity` takes `coverImageUrl` ("" removes it, left out keeps it). The portal shows
 it across the top of the main community (`app.community_feed` returns `community.cover_image_url`, 0941) and of a group
 (the groups list already had it); nothing shows without one. MCP: `cover_image_url` on `create_community` and

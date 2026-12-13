@@ -32,6 +32,8 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       postApproval: communities.postApproval,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
       members: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active' and m.source <> 'team')`,
+      /** The team's own portal access (docs/COURSES.md "Team in the portal"): not members, but the portal counts them. */
+      team: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active' and m.source = 'team')`,
       posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = communities.id)`,
     })
     .from(communities)
@@ -129,13 +131,24 @@ export async function createCommunity(tx: UserTx, scope: Scope, communityName: s
 /** A banner image link: "" removes it. */
 const coverUrl = z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\/[^\s"<>]+$/.test(v), "Use a full https:// link for the banner");
 
-export async function updateCommunity(tx: UserTx, subAccountId: string, id: string, input: { name: string; description: string; status: "draft" | "published"; /** Left out keeps it. */ coverImageUrl?: string }) {
+export async function updateCommunity(tx: UserTx, subAccountId: string, id: string, input: { name: string; description: string; /** Left out keeps it (the page publishes with setCommunityStatus). */ status?: "draft" | "published"; /** Left out keeps it. */ coverImageUrl?: string }) {
   const cover = input.coverImageUrl === undefined ? undefined : coverUrl.parse(input.coverImageUrl) || null;
   await tx
     .update(communities)
-    .set({ name: name.parse(input.name), description: input.description.trim().slice(0, 2000) || null, status: z.enum(["draft", "published"]).parse(input.status), ...(cover !== undefined ? { coverImageUrl: cover } : {}) })
+    .set({ name: name.parse(input.name), description: input.description.trim().slice(0, 2000) || null, ...(input.status !== undefined ? { status: z.enum(["draft", "published"]).parse(input.status) } : {}), ...(cover !== undefined ? { coverImageUrl: cover } : {}) })
     .where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id)))
     .catch(denied);
+}
+
+/** Publishes a community or group (members see it in the portal) or takes it back to Draft. */
+export async function setCommunityStatus(tx: UserTx, subAccountId: string, id: string, status: "draft" | "published") {
+  const [row] = await tx
+    .update(communities)
+    .set({ status: z.enum(["draft", "published"]).parse(status) })
+    .where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id)))
+    .returning({ id: communities.id })
+    .catch(denied);
+  if (!row) throw new UserFacingError("Only admins can publish a community.");
 }
 
 export async function deleteCommunity(tx: UserTx, subAccountId: string, id: string) {
@@ -332,6 +345,15 @@ export async function listMembers(tx: UserTx, communityId: string) {
     .where(and(eq(communityMembers.communityId, communityId), ne(communityMembers.source, "team")))
     .orderBy(desc(communityMembers.joinedAt))
     .limit(1000);
+}
+
+/** How many of the team can open this community in the portal (their own access, not members; the portal counts them). */
+export async function communityTeamCount(tx: UserTx, communityId: string) {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(communityMembers)
+    .where(and(eq(communityMembers.communityId, communityId), eq(communityMembers.status, "active"), eq(communityMembers.source, "team")));
+  return row?.n ?? 0;
 }
 
 export async function addMemberByEmail(tx: UserTx, scope: Scope, communityId: string, input: { email: string; name?: string }) {

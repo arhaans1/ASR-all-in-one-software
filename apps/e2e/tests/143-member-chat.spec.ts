@@ -11,8 +11,7 @@ test("member chat: the team turns it on; one member messages another from Member
   await page.waitForURL(/community\/[0-9a-f-]{36}/);
   const main = page.getByRole("main");
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
   const emailA = `${unique("chat-a")}@gmail.com`;
   const emailB = `${unique("chat-b")}@gmail.com`;
@@ -38,7 +37,7 @@ test("member chat: the team turns it on; one member messages another from Member
   await page.waitForURL(/community\/[0-9a-f-]{36}/);
   await main.getByRole("link", { name: "Settings" }).click();
   await page.getByLabel(/Let members message each other/).check();
-  await page.getByRole("button", { name: "Save" }).nth(1).click();
+  await page.getByRole("button", { name: "Save member chat" }).click();
   await expect(page.getByText("Members can message each other.")).toBeVisible();
 
   // Member A messages member B from the Members page.

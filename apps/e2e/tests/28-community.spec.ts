@@ -13,8 +13,7 @@ test("community: a live group with a team post and an event; a member posts, lik
 
   // Go live.
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
 
   // A team post, and an event for tomorrow.

@@ -12,8 +12,7 @@ test("post approval: a member's post waits until the team approves it; declined 
   const groupId = groupUrl.split("/").pop()!;
   const main = page.getByRole("main");
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
   // Turn on approval for this group.
   await page.getByLabel(/Check members' posts before they go up/).check();
