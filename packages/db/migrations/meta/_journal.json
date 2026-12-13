@@ -4271,6 +4271,20 @@
       "when": 1797199300000,
       "tag": "1009_assignment_files",
       "breakpoints": true
+    },
+    {
+      "idx": 612,
+      "version": "7",
+      "when": 1797208656204,
+      "tag": "1200_page_popup_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 613,
+      "version": "7",
+      "when": 1797208666949,
+      "tag": "1201_page_popup_visits_fns",
+      "breakpoints": true
     }
   ]
 }

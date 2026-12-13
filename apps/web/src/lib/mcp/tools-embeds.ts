@@ -9,6 +9,7 @@ import {
   formInputNames,
   listPageButtons,
   listPagePopups,
+  pagePopupNumbers,
   popupFormNumbers,
   POPUP_FREQUENCIES,
   POPUP_POSITIONS,
@@ -228,7 +229,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_page_popups",
-    'A section page\'s pop-ups (draft): id, name, kind (form, calendar, order_form or message) with its form (formId), booking calendar (calendarId), product (productId) or message, header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). opens is false, with problem saying why, when it can\'t open on the live page (its form, calendar or product can\'t be found, its product is archived, or a message pop-up has no text); note flags a paused calendar. With with_numbers, each form pop-up also gets numbers over the last `days` days (default 30): views (times its form was shown; a pop-up form loads when it opens), visitors (people who saw it) and submissions. These are the form\'s numbers wherever it shows.',
+    'A section page\'s pop-ups (draft): id, name, kind (form, calendar, order_form or message) with its form (formId), booking calendar (calendarId), product (productId) or message, header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). opens is false, with problem saying why, when it can\'t open on the live page (its form, calendar or product can\'t be found, its product is archived, or a message pop-up has no text); note flags a paused calendar. With with_numbers, over the last `days` days (default 30) in the account\'s time zone, every pop-up gets page_numbers, its own numbers on this live page: opens (times it opened), visitors (people it opened for) and conversions (people who sent its form or booked in it; always 0 for order form and message pop-ups, whose sales show under Payments). Each form pop-up also gets numbers, its form\'s numbers wherever the form shows: views, visitors and submissions.',
     { ...subArg, page_id: z.uuid(), with_numbers: z.boolean().optional(), days: z.number().int().min(1).max(90).optional() },
     async ({ sub_account_id, page_id, with_numbers, days }) => {
       const a = await funnelsAccess(sub_account_id);
@@ -236,7 +237,11 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
         const list = await listPagePopups(tx, a.scope.subAccountId, page_id);
         if (!with_numbers) return list;
         const numbers = await popupFormNumbers(tx, a.scope.subAccountId, list.flatMap((p) => (p.formId ? [p.formId] : [])), days ?? 30);
-        return list.map((p) => (p.formId ? { ...p, numbers: numbers[p.formId.toLowerCase()] ?? { views: 0, visitors: 0, submissions: 0 } } : p));
+        const onPage = await pagePopupNumbers(tx, a.scope.subAccountId, page_id, days ?? 30);
+        return list.map((p) => {
+          const page_numbers = onPage[p.id] ?? { opens: 0, visitors: 0, conversions: 0 };
+          return p.formId ? { ...p, page_numbers, numbers: numbers[p.formId.toLowerCase()] ?? { views: 0, visitors: 0, submissions: 0 } } : { ...p, page_numbers };
+        });
       });
     },
     { readOnly: true },

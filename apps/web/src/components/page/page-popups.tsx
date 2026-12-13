@@ -61,6 +61,18 @@ const scrollToBlock = (el: HTMLElement) =>
 
 type Calendars = Record<string, BookingCalendarData | undefined>;
 
+/**
+ * Pop-up numbers (docs/FUNNELS.md "Pop-up numbers"): tells the page's tracker a pop-up opened or converted (its form
+ * sent, a call booked). Only published pages' trackers carry the signed page token; elsewhere it does nothing.
+ */
+function popupBeacon(id: string, event: "open" | "convert") {
+  try {
+    (window as { asrTracking?: { popup?: (id: string, event: string) => void } }).asrTracking?.popup?.(id, event);
+  } catch {
+    // Numbers never get in the way of the pop-up.
+  }
+}
+
 type Checkouts = Record<string, ReactNode>;
 
 /** A pop-up a visitor can open: a form, calendar or order form pop-up whose form, calendar or checkout loaded, or a message pop-up. */
@@ -168,7 +180,13 @@ export function PopupProvider({
     };
   }, [editing]);
 
+  // Each opening counts once (not again while it stays open).
+  useEffect(() => {
+    if (isOpen && shownId && !editing) popupBeacon(shownId, "open");
+  }, [isOpen, shownId, editing]);
+
   const sent = (p: PagePopupEntry) => {
+    popupBeacon(p.id, "convert");
     try {
       localStorage.setItem(`${popupStorageKey(p)}_sent`, "1");
     } catch {}
