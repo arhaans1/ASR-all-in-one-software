@@ -50,20 +50,21 @@ AI usage is billed by your AI provider (your ChatGPT, Claude or Grok plan).
 5. Fill in the type's basics if asked (for webinars the date and time, **Time zone**, **Webinar room** and **Reminders
    on WhatsApp**; for a paid VSL the **Price to watch** and **Video link**). You can change all of these later on the
    funnel's **Settings** tab.
-6. Click **Create funnel**. You land on the new funnel's **Overview** tab with its steps and a setup checklist.
+6. Click **Create funnel**. You land on the new funnel's **Steps** tab with its steps (the setup checklist is on the **Publishing** tab).
    Everything is a draft: nothing sends until you publish.
 7. Edit the copy on each page (see way 3), work through the checklist, then on the **Publishing** tab click **Publish
    funnel**.
 
-On the **Overview** tab you can rename steps, change a page's web address, drag steps (or use the arrows) to reorder
-them, and click **Add step** to add a **Blank page** or an **Outside link**. More detail is in
+On the **Steps** tab you can click a step to see its details, rename it, change a page's web address with the pencil,
+open its quick settings with the gear, drag steps to reorder them, and click **+ Add step** to add a **Blank page** or
+an **Outside link**. More detail is in
 [Funnels and websites](/help/funnels-and-websites).
 
 ## 3. Build or edit any page yourself (page builder)
 
 Every page, in a funnel or on its own, opens in the visual page builder:
 
-1. Open the page: from a funnel's **Overview** tab click **Edit page** on a step, or open **Pages & websites** and click
+1. Open the page: from a funnel's **Steps** tab click **Edit page** on a step, or open **All pages** and click
    the page. To start a new page there, click **New page** and choose **Write it with AI** (describe it) or **Start
    blank**.
 2. **Click any text** on the page to change it. The builder saves as you go ("Saving…", "Saved").
