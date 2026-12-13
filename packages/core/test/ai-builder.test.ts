@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolArgs, toAnthropicMessages, toOpenAiMessages, type AiChatClient, type AiChatMessage } from "../src/ai-chat";
 import { runBuildLoop, toChatMessages, type BuildEvent } from "../src/ai-builder/agent";
 import { planRestore, type BuildCheckpoint } from "../src/ai-builder/sessions";
+import { applyHtmlEdits, htmlOutline, searchHtml } from "../src/ai-builder/html-edit";
 
 const thread: AiChatMessage[] = [
   { role: "user", text: "Build a funnel", images: [{ url: "https://x.test/a.png" }] },
@@ -121,5 +122,42 @@ describe("planRestore", () => {
     expect(plan.newerPages.map((p) => p.pageId)).toEqual(["p1", "p3"]);
     expect(plan.laterAssets).toHaveLength(2);
     expect(() => planRestore(cps, 7)).toThrow(/no version v7/);
+  });
+});
+
+describe("HTML edits", () => {
+  const page = `<!doctype html><html><head><title>Masterclass</title></head><body>
+<section id="hero"><h1>Grow your clinic</h1><a class="btn" data-asr-popup="f1">Reserve my seat</a></section>
+<section id="faq"><h2>Questions</h2><a class="btn" data-asr-popup="f1">Reserve my seat</a></section>
+<form data-asr-form="f1"><input name="email"></form></body></html>`;
+
+  it("replaces exact snippets in order, all or none", () => {
+    const out = applyHtmlEdits(page, [
+      { find: "<h1>Grow your clinic</h1>", replace: "<h1>Fill your chairs</h1>" },
+      { find: 'class="btn"', replace: 'class="btn green"', all: true },
+    ]);
+    expect(out.replaced).toBe(3);
+    expect(out.html).toContain("Fill your chairs");
+    expect(out.html.match(/btn green/g)).toHaveLength(2);
+    expect(() => applyHtmlEdits(page, [{ find: "<h1>Grow your clinic</h1>", replace: "x" }, { find: "nowhere", replace: "y" }])).toThrow(/Edit 2: the text to find isn't on the page/);
+    expect(() => applyHtmlEdits(page, [{ find: "Reserve my seat", replace: "Join" }])).toThrow(/appears 2 times/);
+    expect(() => applyHtmlEdits(page, [])).toThrow(/at least one/);
+    // "$" in the new HTML is kept as it is (no replacement patterns).
+    expect(applyHtmlEdits(page, [{ find: "Questions", replace: "Price $& more $1" }]).html).toContain("Price $& more $1");
+  });
+
+  it("finds text with the HTML around it and outlines the page", () => {
+    const found = searchHtml(page, "reserve MY seat", { around: 20 });
+    expect(found).toHaveLength(2);
+    expect(found[0]!.snippet).toContain('data-asr-popup="f1">Reserve my seat</a>');
+    expect(searchHtml(page, "nothing")).toEqual([]);
+    expect(htmlOutline(page)).toEqual([
+      "title: Masterclass",
+      "section#hero",
+      "h1: Grow your clinic",
+      "section#faq",
+      "h2: Questions",
+      "form data-asr-form=f1",
+    ]);
   });
 });

@@ -9,6 +9,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Input, Label } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
+import type { FormSyncResult } from "@asr/core";
 import { deletePageAction, duplicatePageAction, publishPageAction, saveHtmlPageAction, updatePageDetailsAction } from "../actions";
 
 /** Website pages: the HTML on the left, a sandboxed preview on the right; publish when it's ready. */
@@ -37,6 +38,7 @@ export function HtmlPageEditor({
   const [live, setLive] = useState(published);
   const [details, setDetails] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [forms, setForms] = useState<FormSyncResult[] | null>(null);
   const [saving, startSave] = useTransition();
   const [publishing, startPublish] = useTransition();
   const latest = useRef(html);
@@ -73,7 +75,14 @@ export function HtmlPageEditor({
       toast.error(res.error);
       return false;
     }
-    setSaved(value);
+    const next = res.data.html;
+    if (next !== value) {
+      // New forms' ids replace data-asr-form="auto"; keep typing since the save in step.
+      const ids = res.data.forms.filter((f) => f.created && f.formId).map((f) => f.formId!);
+      setHtml((current) => (current === value ? next : ids.reduce((h, id) => h.replace(/(data-asr-form\s*=\s*)(["'])\s*auto\s*\2/i, `$1$2${id}$2`), current)));
+    }
+    setSaved(next);
+    setForms(res.data.forms.length ? res.data.forms : null);
     setLive((l) => ({ ...l, inSync: false }));
     return true;
   }, [subAccountId, pageId]);
@@ -157,8 +166,10 @@ export function HtmlPageEditor({
           />
           <p className="text-xs text-muted">
             Forms: <code>{'<form method="post" action="{{form_action}}">'}</code> with fields named <code>name</code>, <code>email</code>, <code>phone</code> (any others are saved as a note). Each lead becomes a contact with a deal in
-            your “Website Leads” pipeline at “New Lead”. Link to your other pages by their web address, e.g. <code>href=&quot;about&quot;</code>.
+            your “Website Leads” pipeline at “New Lead”. Link to your other pages by their web address, e.g. <code>href=&quot;about&quot;</code>. Or use{" "}
+            <code>{'<form data-asr-form="auto" data-asr-form-name="…">'}</code>: saving makes a form in Forms from its inputs (their answers are saved on the contact).
           </p>
+          {forms ? <FieldsDetected subAccountId={subAccountId} forms={forms} /> : null}
         </div>
         <iframe
           title="Preview"
@@ -194,6 +205,43 @@ export function HtmlPageEditor({
           </div>
         </ActionForm>
       </Dialog>
+    </div>
+  );
+}
+
+/** What saving did to the page's data-asr-form forms (docs/CUSTOM-PAGES.md "Forms from your HTML"). */
+function FieldsDetected({ subAccountId, forms }: { subAccountId: string; forms: FormSyncResult[] }) {
+  return (
+    <div className="space-y-3 rounded-xl border border-line bg-surface p-3 text-xs">
+      <p className="font-medium text-ink">Fields detected</p>
+      {forms.map((f, i) => (
+        <div key={f.formId ?? i} className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {f.formId ? (
+              <Link href={`/s/${subAccountId}/forms/${f.formId}`} className="font-medium text-brand hover:underline">
+                {f.name}
+              </Link>
+            ) : (
+              <span className="font-medium text-ink">{f.name}</span>
+            )}
+            {f.created ? <Badge>New form</Badge> : f.updated ? <Badge>Updated</Badge> : null}
+          </div>
+          {f.fields.length ? (
+            <ul className="grid gap-x-4 gap-y-0.5 text-muted sm:grid-cols-2">
+              {f.fields.map((x) => (
+                <li key={x.input}>
+                  <code className="text-ink">{x.input}</code> → {x.contactField ? x.contactField.replace("_", " ") : x.label}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {f.warnings.map((w) => (
+            <p key={w} className="text-amber-700 dark:text-amber-400">
+              {w}
+            </p>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

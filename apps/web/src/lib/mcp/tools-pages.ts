@@ -452,7 +452,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       'Forms: <form method="post" action="{{form_action}}"> with inputs named name (or first_name/last_name), email and phone; any other fields are saved as a note. ' +
       'Optional hidden inputs: _redirect (a page path such as /thank-you, or an https link, to go to after sending) and _hp (an empty, hidden honeypot). ' +
       'Each lead becomes or updates a contact and gets a deal at "New Lead" in the "Website Leads" pipeline. Link to other pages of the site by their web address alone, e.g. href="about". Use https image URLs. ' +
-      'To send leads into one of the account\'s forms instead (its fields, tags, "Form submitted" automations and Meta event): <form data-asr-form="<form id>"> with inputs named email, phone, name and each question\'s label in snake_case, no action; buttons with data-asr-popup="<form id>" open that form in a pop-up, with a header from data-asr-popup-title (program title), data-asr-popup-image (https bundle image), data-asr-popup-kicker (default "Take your next step"), data-asr-popup-price ("1999" → "Get <title> for ₹1,999") and data-asr-popup-offer. The forms script is added automatically (docs/CUSTOM-PAGES.md).',
+      'To send leads into one of the account\'s forms instead (its fields, tags, "Form submitted" automations and Meta event): <form data-asr-form="<form id>"> with inputs named email, phone, name and each question\'s label in snake_case, no action; buttons with data-asr-popup="<form id>" open that form in a pop-up, with a header from data-asr-popup-title (program title), data-asr-popup-image (https bundle image), data-asr-popup-kicker (default "Take your next step"), data-asr-popup-price ("1999" → "Get <title> for ₹1,999") and data-asr-popup-offer. The forms script is added automatically (docs/CUSTOM-PAGES.md). data-asr-form="auto" (with data-asr-form-name) creates the form from the inputs on save and puts its id in the page; with a form id, inputs the form lacks are added as fields. The reply\'s forms lists each form, its fields and any warnings (get_custom_page_guide has the details).',
   );
 
   tool(
@@ -463,14 +463,14 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const created = await ctx.as((tx) => createHtmlPage(tx, a.scope, { title, slug, html }));
       const u = urls(a.scope.subAccountId);
-      return { id: created.id, slug: created.slug, editorUrl: u.editor(created.id), liveUrlOncePublished: u.live(created.slug) };
+      return { id: created.id, slug: created.slug, editorUrl: u.editor(created.id), liveUrlOncePublished: u.live(created.slug), ...(created.forms.length ? { forms: created.forms } : {}) };
     },
   );
 
   tool("update_website_page", "Replace a website page's draft HTML (get_page returns the current HTML). Publish again to make the change live.", { ...subArg, page_id: z.uuid(), html: htmlArg }, async ({ sub_account_id, page_id, html }) => {
     const a = await ctx.account(sub_account_id);
-    await ctx.as((tx) => saveHtmlPage(tx, a.scope.subAccountId, page_id, html));
-    return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
+    const saved = await ctx.as((tx) => saveHtmlPage(tx, a.scope.subAccountId, page_id, html));
+    return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id), ...(saved.forms.length ? { forms: saved.forms } : {}) };
   });
 
   tool(

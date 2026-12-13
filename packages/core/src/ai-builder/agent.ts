@@ -21,14 +21,14 @@ export type ToolOutcome = { content: string; isError?: boolean; summary?: string
 export type BuildStop = "done" | "tool_limit" | "time" | "refusal" | "max_tokens";
 
 export type StoredBuildContent =
-  | { text: string; images?: { url: string }[]; selection?: BuildSelection | null }
+  | { text: string; images?: { url: string }[]; selection?: BuildSelection | null; /** The build's state, for the model only (buildContextNote). */ context?: string }
   | { text: string; toolCalls: AiChatToolCall[]; raw?: AiAssistantMessage["raw"] }
   | { results: (AiChatToolResult & { summary?: string; meta?: Record<string, unknown> })[] };
 
 /** The element the person clicked in the preview ("Select element"), sent with their next message. */
 export type BuildSelection = { pageId: string; pageTitle?: string; label?: string; path?: string; html?: string; nodeId?: string };
 
-const MAX_RESULT_CHARS = 24_000;
+const MAX_RESULT_CHARS = 80_000;
 
 export function selectionNote(s: BuildSelection): string {
   const where = [s.pageTitle ? `page "${s.pageTitle}" (page_id ${s.pageId})` : `page_id ${s.pageId}`, s.label ? `element: ${s.label}` : "", s.nodeId ? `node_id ${s.nodeId}` : "", s.path ? `CSS path: ${s.path}` : ""]
@@ -60,7 +60,8 @@ export function toChatMessages(stored: Pick<BuildMessage, "role" | "content">[])
     if (pending.length) out.push({ role: "tool", results: closePending(new Set()) });
     if (m.role === "user") {
       const sel = c.selection as BuildSelection | null | undefined;
-      out.push({ role: "user", text: String(c.text ?? "") + (sel ? selectionNote(sel) : ""), images: (c.images as { url: string }[] | undefined) ?? undefined });
+      const context = typeof c.context === "string" && c.context ? `${c.context}\n\n` : "";
+      out.push({ role: "user", text: context + String(c.text ?? "") + (sel ? selectionNote(sel) : ""), images: (c.images as { url: string }[] | undefined) ?? undefined });
     } else {
       const toolCalls = (c.toolCalls as AiChatToolCall[]) ?? [];
       out.push({ role: "assistant", text: String(c.text ?? ""), toolCalls, raw: c.raw as AiAssistantMessage["raw"] });
