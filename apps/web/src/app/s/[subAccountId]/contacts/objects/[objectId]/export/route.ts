@@ -1,4 +1,5 @@
-import { exportObjectRecords, objectFieldDefs, toCsv } from "@asr/core";
+import { exportObjectRecords, toCsv } from "@asr/core";
+import { objectRecordsCsvTable } from "@/lib/csv-tables";
 import type { NextRequest } from "next/server";
 import { asUser, requireModule } from "@/lib/session";
 
@@ -13,15 +14,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   if (!/^[0-9a-f-]{36}$/i.test(objectId)) return new Response("Not found", { status: 404 });
   const data = await asUser((tx) => exportObjectRecords(tx, subAccountId, objectId)).catch(() => null);
   if (!data) return new Response("Not found", { status: 404 });
-  const { object, rows } = data;
-  const defs = objectFieldDefs(object.fields);
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   // Days in the account's time zone (the server runs in UTC).
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.subAccount.timezone || "Asia/Kolkata" });
-  const header = [object.primaryLabel, ...defs.map((d) => d.label), "Contact email", "Contact phone", "Contacts", "Added"];
-  const body = rows.map((r) => [r.name, ...defs.map((d) => cell(r.values[d.key])), r.email, r.phone, r.people.filter(Boolean).join(", "), day.format(r.createdAt)]);
-  const slug = object.pluralName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "records";
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+  const slug = data.object.pluralName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "records";
   // Byte-order mark so Excel reads Indian names and ₹ correctly.
-  return new Response(`﻿${toCsv([header, ...body])}`, {
+  return new Response(`﻿${toCsv(objectRecordsCsvTable(data, tz))}`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${slug}-${day.format(new Date())}.csv"`,
@@ -30,10 +28,3 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   });
 }
 
-/** Values as "Import CSV" reads them: plain numbers, dates as YYYY-MM-DD, Yes / No, choices joined with commas. */
-function cell(v: unknown): string {
-  if (v === undefined || v === null) return "";
-  if (Array.isArray(v)) return v.map(String).join(", ");
-  if (typeof v === "boolean") return v ? "Yes" : "No";
-  return String(v);
-}

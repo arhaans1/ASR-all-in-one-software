@@ -3,7 +3,7 @@
 // addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
-import { DEVICES, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
+import { DEVICES, MAX_TABS, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
 import { isBlockType, nodeClass, resolveProps } from "./walk";
 
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
@@ -120,6 +120,13 @@ function nodeRules(node: PageNode, device: Device, parent: { node: PageNode; pro
       }
       break;
     }
+    case "tab_group": {
+      styleDecls(rules, p.style, self);
+      const align = String(p.align ?? "left");
+      if (align === "center" || align === "right") add(rules, ">.asr-tabs-bar", "justify-content", align === "center" ? "center" : "flex-end");
+      if (align === "stretch") add(rules, ">.asr-tabs-bar>.asr-tab-l", "flex", "1 1 0%");
+      break;
+    }
     case "heading":
       styleDecls(rules, p.style, { outer: "", inner: "", text: " .asr-h" });
       break;
@@ -169,6 +176,32 @@ const ONLY: Record<Device, string> = {
   mobile: `@media (max-width:${MOBILE_MAX}px)`,
 };
 
+/** Tabs without script: radio n shows panel n (the bar is the group's first div) and marks label n. */
+const TABS_CSS = (() => {
+  const g = ".asr-tabs>.asr-tab-r";
+  let out =
+    ".asr-tabs{position:relative;display:flex;flex-direction:column;min-width:0}" +
+    `${g}{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}` +
+    ".asr-tabs-bar{display:flex;flex-wrap:wrap;align-items:flex-end}" +
+    ".asr-tab-l{cursor:pointer;font-weight:600;text-align:center;opacity:.7;transition:color .15s,background-color .15s,opacity .15s}.asr-tab-l:hover{opacity:1}" +
+    ".asr-tabs-underline{--tab-c:var(--p-text);--tab-bg:transparent;--tab-b:var(--p)}" +
+    ".asr-tabs-underline>.asr-tabs-bar{gap:24px;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}" +
+    ".asr-tabs-underline>.asr-tabs-bar>.asr-tab-l{padding:10px 2px;margin-bottom:-1px;border-bottom:2px solid transparent}" +
+    ".asr-tabs-pills{--tab-c:var(--on-p);--tab-bg:var(--p);--tab-b:transparent}" +
+    ".asr-tabs-pills>.asr-tabs-bar{gap:8px}" +
+    ".asr-tabs-pills>.asr-tabs-bar>.asr-tab-l{padding:8px 18px;border-radius:var(--btn-r,9999px);background-color:color-mix(in srgb,currentColor 7%,transparent)}" +
+    ".asr-tabs>.asr-tab{display:none;flex-direction:column;gap:16px;min-width:0}" +
+    ".asr-tabs:not(:has(>.asr-tab-r:checked))>.asr-tab:nth-of-type(2){display:flex}" +
+    ".asr-tabs:not(:has(>.asr-tab-r:checked))>.asr-tabs-bar>.asr-tab-l:first-child{opacity:1;color:var(--tab-c);background-color:var(--tab-bg);border-color:var(--tab-b)}";
+  for (let i = 1; i <= MAX_TABS; i++) {
+    out +=
+      `${g}:nth-of-type(${i}):checked~.asr-tab:nth-of-type(${i + 1}){display:flex}` +
+      `${g}:nth-of-type(${i}):checked~.asr-tabs-bar>.asr-tab-l:nth-of-type(${i}){opacity:1;color:var(--tab-c);background-color:var(--tab-bg);border-color:var(--tab-b)}` +
+      `${g}:nth-of-type(${i}):focus-visible~.asr-tabs-bar>.asr-tab-l:nth-of-type(${i}){outline:2px solid var(--p);outline-offset:2px}`;
+  }
+  return out;
+})();
+
 const css = (sel: string, decls: Decls) => `${sel}{${Object.entries(decls).map(([k, v]) => `${k}:${v}`).join(";")}}`;
 
 export { nodeClass };
@@ -199,7 +232,8 @@ export const TREE_BASE_CSS =
   ".asr-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}.asr-list li{display:flex;gap:10px;align-items:flex-start}.asr-mk{flex:none;margin-top:.2em;color:var(--p-text)}" +
   ".asr-ico{display:inline-flex;color:var(--p-text)}" +
   ".asr-pic{margin:0}.asr-pic img{display:block;max-width:100%;height:auto}.asr-pic figcaption{margin-top:8px;font-size:14px;opacity:.7}" +
-  ".asr-col>.asr-blk>section,.asr-sec-in>.asr-blk>section{padding-top:0;padding-bottom:0}.asr-col>.asr-blk .max-w-6xl{max-width:none;padding-inline:0}" +
+  ".asr-col>.asr-blk>section,.asr-sec-in>.asr-blk>section,.asr-tab>.asr-blk>section{padding-top:0;padding-bottom:0}.asr-col>.asr-blk .max-w-6xl,.asr-tab>.asr-blk .max-w-6xl{max-width:none;padding-inline:0}" +
+  TABS_CSS +
   "}";
 
 /**

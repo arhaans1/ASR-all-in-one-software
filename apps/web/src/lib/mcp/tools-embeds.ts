@@ -98,7 +98,7 @@ const placement = (p: { position?: number; after_section_id?: string } | undefin
 
 /** A button's action in the tools' snake_case. */
 const actionOut = (a: ButtonAction) =>
-  a.type === "popup" ? { type: a.type, popup_id: a.popupId, popup_name: a.popupName, on_page: a.onPage } : a.type === "step" ? { type: a.type, step_name: a.stepName, page_id: a.pageId } : a;
+  a.type === "popup" ? { type: a.type, popup_id: a.popupId, popup_name: a.popupName, popup_kind: a.popupKind, on_page: a.onPage } : a.type === "step" ? { type: a.type, step_name: a.stepName, page_id: a.pageId } : a;
 
 export function embedTools(tool: ToolFn, ctx: McpCtx) {
   const editor = (sub: string, pageId: string) => `${ctx.origin}/s/${sub}/pages/${pageId}`;
@@ -188,7 +188,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_page_buttons",
-    'Every button on a section page (the draft) and what it does when clicked, as the page builder\'s "When clicked" shows it. Each has section_id and path (a section\'s button: ctaHref, secondaryCtaHref, plans.<n>.ctaHref; on a page tree a button element\'s node id with path href), its label, where it is, its href, and action: none, popup (popup_id, popup_name, on_page false when the page has no such pop-up), scroll (to: a section type such as form, booking, pricing), step (a funnel step: step_name) or link (url). Pass section_id and path to set_button_action or embed_form buttons.',
+    'Every button on a section page (the draft) and what it does when clicked, as the page builder\'s "When clicked" shows it. Each has section_id and path (a section\'s button: ctaHref, secondaryCtaHref, plans.<n>.ctaHref; on a page tree a button element\'s node id with path href), its label, where it is, its href, and action: none, popup (popup_id, popup_name, popup_kind: form, calendar, order_form or message; on_page false when the page has no such pop-up), scroll (to: a section type such as form, booking, pricing), step (a funnel step: step_name) or link (url). Pass section_id and path to set_button_action or embed_form buttons.',
     { ...subArg, page_id: z.uuid() },
     async ({ sub_account_id, page_id }) => {
       const a = await funnelsAccess(sub_account_id);
@@ -228,7 +228,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_page_popups",
-    'A section page\'s pop-ups (draft): id, name, form (formId), booking calendar (calendarId), order form (productId) or message, header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). With with_numbers, each form pop-up also gets numbers over the last `days` days (default 30): views (times its form was shown; a pop-up form loads when it opens), visitors (people who saw it) and submissions. These are the form\'s numbers wherever it shows.',
+    'A section page\'s pop-ups (draft): id, name, kind (form, calendar, order_form or message) with its form (formId), booking calendar (calendarId), product (productId) or message, header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). opens is false, with problem saying why, when it can\'t open on the live page (its form, calendar or product can\'t be found, its product is archived, or a message pop-up has no text); note flags a paused calendar. With with_numbers, each form pop-up also gets numbers over the last `days` days (default 30): views (times its form was shown; a pop-up form loads when it opens), visitors (people who saw it) and submissions. These are the form\'s numbers wherever it shows.',
     { ...subArg, page_id: z.uuid(), with_numbers: z.boolean().optional(), days: z.number().int().min(1).max(90).optional() },
     async ({ sub_account_id, page_id, with_numbers, days }) => {
       const a = await funnelsAccess(sub_account_id);

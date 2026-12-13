@@ -101,4 +101,11 @@ test("pages: a button's When clicked opens a Buy now pop-up with a product's ord
   const made = (await content()).popups!.find((x) => x.productId === productId)!;
   expect(await hrefOf("c1")).toBe(`#popup:${made.id}`);
   expect(await hrefOf("c2")).toBe("");
+
+  // Archived, the product can't be sold: the Pop-ups panel says the pop-up won't open.
+  await db`update products set status = 'archived' where id = ${productId}`;
+  await page.reload();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Pop-ups" }).click();
+  await expect(page.getByRole("dialog", { name: "Pop-ups" }).locator("[data-popup-problem]")).toContainText("archived");
 });

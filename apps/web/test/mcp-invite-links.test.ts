@@ -16,6 +16,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     getCommunity: async (_tx: unknown, _s: string, id: string) => (id === GROUP ? { id, kind: "group" } : null),
     portalUrl: async () => "https://crm.example.test/learn/demo",
     listInvites: async () => [link],
+    recentInviteJoins: async () => ({ [INVITE]: ["Asha Rao"] }),
     createInvite: async (...args: unknown[]) => (calls.push({ name: "createInvite", args }), link),
     updateInvite: async (...args: unknown[]) => void calls.push({ name: "updateInvite", args }),
     deleteInvite: async (...args: unknown[]) => void calls.push({ name: "deleteInvite", args }),
@@ -45,7 +46,7 @@ beforeEach(() => {
 describe("MCP invite links", () => {
   it("lists links with their portal url", async () => {
     const out = (await setup()("list_invite_links")({ community_id: GROUP })) as { links: { url: string; uses: number; maxUses: number }[] };
-    expect(out.links[0]).toMatchObject({ url: `https://crm.example.test/learn/demo/invite/${TOKEN}`, uses: 3, maxUses: 50, state: "ok" });
+    expect(out.links[0]).toMatchObject({ url: `https://crm.example.test/learn/demo/invite/${TOKEN}`, uses: 3, maxUses: 50, state: "ok", latest: ["Asha Rao"] });
   });
 
   it("makes a link with its limits, and refuses an unknown community", async () => {

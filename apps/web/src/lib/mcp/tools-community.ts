@@ -67,6 +67,7 @@ import {
   updateInvite,
   deleteInvite,
   inviteUrl,
+  recentInviteJoins,
   type CommunityInvite,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
@@ -422,7 +423,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
   // ── Members and comments (docs/COMMUNITY.md "Members", "Comments") ──
   tool(
     "list_community_members",
-    "A community's members (newest first, up to 1,000): name, email, active or removed, how they joined, when, and how many posts they wrote. Optionally only active or removed ones, or a name / email search.",
+    "A community's members (newest first, up to 1,000): name, email, active or removed, how they joined (source; invite is the name of the invite link they joined by), when, and how many posts they wrote. Optionally only active or removed ones, or a name / email search.",
     { ...subArg, community_id: z.uuid(), status: z.enum(["active", "removed"]).optional(), query: z.string().max(100).optional() },
     async ({ sub_account_id, community_id, status, query }) => {
       const a = await account(sub_account_id);
@@ -627,7 +628,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_invite_links",
-    "The invite links of the main community or a group without a course (docs/COURSES.md \"Invite links\"): name, link, state (ok, off, expired, used_up), joins so far, most joins and the last moment it works. Anyone with a working link joins, even when joining is closed or by request; removed and blocked people can't.",
+    "The invite links of the main community or a group without a course (docs/COURSES.md \"Invite links\"): name, link, state (ok, off, expired, used_up), joins so far, the latest people who joined by it (latest, up to 3), most joins and the last moment it works. Anyone with a working link joins, even when joining is closed or by request; removed and blocked people can't.",
     { ...subArg, community_id: z.uuid() },
     async ({ sub_account_id, community_id }) => {
       const a = await account(sub_account_id);
@@ -635,7 +636,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         await community(tx, sub, community_id);
         const portal = await portalUrl(tx, sub, ctx.origin);
-        return { links: (await listInvites(tx, sub, community_id)).map((i) => inviteOut(i, portal)) };
+        const latest = await recentInviteJoins(tx, sub, community_id);
+        return { links: (await listInvites(tx, sub, community_id)).map((i) => ({ ...inviteOut(i, portal), latest: latest[i.id] ?? [] })) };
       });
     },
   );

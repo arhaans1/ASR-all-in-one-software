@@ -759,6 +759,20 @@ export async function deleteFunnel(tx: UserTx, subAccountId: string, funnelId: s
   }
 }
 
+/** Deletes the ticked funnels (the Funnels list's bulk Delete): only the funnels, as `deleteFunnel`. Returns how many went. */
+export async function deleteFunnels(tx: UserTx, subAccountId: string, funnelIds: string[]): Promise<number> {
+  const ids = [...new Set(funnelIds)];
+  if (!ids.length) return 0;
+  if (ids.length > 500) throw new UserFacingError("Delete at most 500 funnels at a time.");
+  try {
+    const rows = await tx.delete(funnels).where(and(eq(funnels.subAccountId, subAccountId), inArray(funnels.id, ids))).returning({ id: funnels.id });
+    if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+    return rows.length;
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
 /**
  * Deletes an unpublished funnel. With `parts`, also what its template made: its automations, forms and pages, and its
  * own product (Paid VSL) is archived (orders keep pointing at it). The pipeline, webinar, contacts and orders stay.

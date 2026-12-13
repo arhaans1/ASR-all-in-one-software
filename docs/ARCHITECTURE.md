@@ -33,6 +33,12 @@ no registering into shared state on import); and `@sentry/nextjs` is in `serverE
 instead of a bundled copy in each server layer. `apps/e2e/perf/cold-start.ts` times the first and second request on a
 fresh `next start` (Vercel skips Next's preloading of every route, so measure with it off, as that file says).
 
+**Verifying the session without waiting.** The proxy and the pages check the access token with `getClaimsFast`
+(`lib/supabase/jwks.ts`), which is `auth.getClaims()` with Supabase's public signing keys kept per instance: an old copy
+is used while a new one is fetched in the background, and a fresh instance starts from the copy built in at build time
+(`SUPABASE_JWKS_BUILT`, next.config.ts). Plain `getClaims()` waits ~350 ms for the keys on each new instance and every
+10 minutes after. Use `getClaimsFast` for new code that reads the session.
+
 ## Who's who
 
 ```

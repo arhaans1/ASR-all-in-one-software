@@ -257,6 +257,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 ## Use it from AI apps (MCP)
 
 - `list_calendars`: the account's calendars, with their booking questions.
+- `export_csv` with `kind: "appointments"`: the same CSV as **Export** on the appointment list (`range` upcoming, past, all or custom `from` / `to`, `calendar_ids`, `status`, `q`).
 - `get_calendar`: every setting of one calendar, its team and its messages.
 - `book_appointment_for_contact`: book an existing contact at any time, like Book for a contact (needs Book and move appointments).
 - `disconnect_calendar_sync`: disconnect a calendar's Google / Outlook sync.

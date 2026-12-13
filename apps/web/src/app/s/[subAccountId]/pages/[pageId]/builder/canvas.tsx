@@ -8,14 +8,16 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { accepts, isWithin, type DragItem, type DropTarget } from "./tree-edit";
 
-/** Outline and tag colours: sections green, rows (and columns) blue, elements purple. */
+/** Outline and tag colours: sections green, rows, columns and tabs blue, elements purple. */
 export function kindColor(type: string): string {
   if (type === "section") return "#16a34a";
-  if (type === "row" || type === "column") return "#2563eb";
+  if (type === "row" || type === "column" || type === "tab_group" || type === "tab") return "#2563eb";
   return "#7c3aed";
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
+/** Screen pixels above a part that its toolbar needs. */
+const TOOLBAR_ROOM = 36;
 export type DropIndicator = { box: Box; mode: "line-h" | "line-v" | "inside" };
 export type CanvasApi = {
   /** The drop under a point of the parent window, or null when the point isn't over the canvas. */
@@ -112,9 +114,17 @@ export function Canvas({
     mirrorStyles(doc);
     const el = doc.createElement("div");
     el.id = "asr-builder-root";
+    doc.body.style.margin = "0";
+    doc.body.style.background = "#f1f5f9";
     doc.body.appendChild(el);
     setMount(el);
   }, []);
+  // A strip above the page (editor only) so a selected part's toolbar always fits above it instead of covering its
+  // first line (the page's first headline, a Tabs element's names).
+  const topRoom = Math.ceil(TOOLBAR_ROOM / scale);
+  useEffect(() => {
+    if (mount) mount.style.paddingTop = `${topRoom}px`;
+  }, [mount, topRoom]);
   useEffect(() => {
     // srcdoc frames may finish loading before React attaches onLoad.
     if (frameRef.current?.contentDocument?.readyState === "complete") onLoad();
@@ -167,7 +177,11 @@ export function Canvas({
       const t = e.target as Element | null;
       if (t?.closest?.("[data-builder-ui]")) return;
       if (t?.closest?.("a, button[type=submit], form")) e.preventDefault();
-      handlers.current.onSelect(nodeOf(e.target)?.dataset.nodeId ?? null);
+      // A tab's name (in the tab bar) selects that tab; the label itself shows its panel. The click the label then
+      // passes to its hidden radio isn't a selection.
+      if (t?.closest?.("[data-tab-radio]")) return;
+      const tabFor = t?.closest?.<HTMLElement>("[data-tab-for]")?.dataset.tabFor;
+      handlers.current.onSelect(tabFor ?? nodeOf(e.target)?.dataset.nodeId ?? null);
     };
     const onSubmit = (e: Event) => e.preventDefault();
     const onKey = (e: KeyboardEvent) => handlers.current.onFrameKey(e);
@@ -191,6 +205,20 @@ export function Canvas({
     if (dragging) html.setAttribute("data-builder-dragging", "");
     else html.removeAttribute("data-builder-dragging");
   }, [dragging, mount]);
+
+  // The selected part is in view: the tabs around it show its panel.
+  useEffect(() => {
+    const doc = mount?.ownerDocument;
+    if (!doc || !selectedId) return;
+    let el: Element | null = doc.querySelector(`[data-node-id="${CSS.escape(selectedId)}"]`);
+    while (el) {
+      const tab = el.closest<HTMLElement>("[data-node-type=tab]");
+      if (!tab) break;
+      const radio = doc.querySelector<HTMLInputElement>(`[data-tab-radio="${CSS.escape(tab.dataset.nodeId ?? "")}"]`);
+      if (radio) radio.checked = true;
+      el = tab.parentElement;
+    }
+  }, [selectedId, mount, root]);
 
   const elOf = useCallback((id: string) => mount?.ownerDocument.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`) ?? null, [mount]);
 
@@ -308,8 +336,8 @@ function Toolbar({
 }) {
   const color = kindColor(node.type);
   const btn = "inline-flex size-7 items-center justify-center rounded text-white/90 hover:bg-white/20 hover:text-white [&_svg]:size-4";
-  // Above the node, or inside its top edge when there's no room.
-  const top = box.y < 34 * ui ? box.y + 2 : box.y - 32 * ui;
+  // Above the node (the canvas keeps a strip above the page for it), or inside its top edge when there's no room.
+  const top = box.y < (TOOLBAR_ROOM - 2) * ui ? box.y + 2 : box.y - 32 * ui;
   return (
     <div
       data-builder-ui
@@ -397,6 +425,12 @@ export function dropTargetAt(
     const b = firstEl ? boxOf(firstEl, win) : { x: 0, y: 8, w: doc.documentElement.clientWidth, h: 0 };
     return { target: { parentId: null, index: 0 }, indicator: { box: { x: b.x, y: b.y, w: b.w, h: 0 }, mode: "line-h" } };
   }
+  // Above the first part (the editor's strip above the page): the start of the page.
+  const firstEl = !el && root[0] ? elOf(root[0].id) : null;
+  if (firstEl && y < firstEl.getBoundingClientRect().top) {
+    const b = boxOf(firstEl, win);
+    return { target: { parentId: null, index: 0 }, indicator: { box: { x: b.x, y: b.y, w: b.w, h: 0 }, mode: "line-h" } };
+  }
   // Below the last part, on the website's footer, or an empty page: the end of the page.
   if (!el) {
     const last = root.at(-1);
@@ -412,12 +446,14 @@ export function dropTargetAt(
     const insideMoving = moving !== null && isWithin(root, id, moving);
     if (!insideMoving && isLayoutType(found.node.type) && accepts(found.node.type, type)) {
       const kids = found.node.children ?? [];
-      const horizontal = found.node.type === "row";
+      // Tabs: the panels are stacked (one shows), so the tab names in the bar mark the places between tabs.
+      const tabs = found.node.type === "tab_group";
+      const horizontal = found.node.type === "row" || tabs;
       if (!kids.length) return { target: { parentId: id, index: 0 }, indicator: { box: boxOf(el, win), mode: "inside" } };
       let index = kids.length;
       let edge: Box | null = null;
       for (let i = 0; i < kids.length; i++) {
-        const kidEl = elOf(kids[i]!.id);
+        const kidEl = tabs ? doc.querySelector<HTMLElement>(`[data-tab-for="${CSS.escape(kids[i]!.id)}"]`) : elOf(kids[i]!.id);
         if (!kidEl) continue;
         const b = boxOf(kidEl, win);
         const r = kidEl.getBoundingClientRect();

@@ -388,6 +388,8 @@ export async function listMembers(tx: UserTx, communityId: string) {
       posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = community_members.community_id and p.author_contact_id = community_members.contact_id)`,
       /** Moderator or admin, given by hand (docs/COMMUNITY.md "Roles and moderation"). */
       role: sql<string | null>`(select r.role from community_roles r where r.community_id = community_members.community_id and r.contact_id = community_members.contact_id)`,
+      /** The invite link they joined by (docs/COURSES.md "Invite links"): its name, or "Invite link" when it has none. */
+      invite: sql<string | null>`(select coalesce(i.label, 'Invite link') from community_invites i where i.id = community_members.invite_id)`,
     })
     .from(communityMembers)
     .innerJoin(contacts, eq(contacts.id, communityMembers.contactId))
