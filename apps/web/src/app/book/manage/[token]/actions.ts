@@ -7,10 +7,10 @@ import { runDataAction, type DataResult } from "@/lib/actions";
 import { loadBookingCalendar } from "@/lib/page-forms";
 
 /** The visitor cancels through their signed link (checked before any service call). */
-export async function cancelBookingAction(token: string): Promise<DataResult<null>> {
+export async function cancelBookingAction(token: string, reason?: string): Promise<DataResult<null>> {
   return runDataAction(async () => {
     const db = getDatabase();
-    const id = await withService(db, (tx) => cancelManagedAppointment(tx, token));
+    const id = await withService(db, (tx) => cancelManagedAppointment(tx, token, typeof reason === "string" ? reason : null));
     // Remove it from the connected Google / Outlook calendar (never fails the cancellation).
     await withService(db, (tx) => pushAppointment(tx, id));
     revalidatePath(`/book/manage/${token}`);
@@ -18,8 +18,11 @@ export async function cancelBookingAction(token: string): Promise<DataResult<nul
   });
 }
 
-/** The visitor moves their booking to another open time. */
-export async function rescheduleBookingAction(token: string, startsAt: string): Promise<DataResult<null>> {
+/**
+ * The visitor moves their booking to another open time. Returns the booking's join link as it is after the move
+ * (Google Meet keeps its link; a Zoom meeting may be made again), for the confirmation's add-to-calendar links.
+ */
+export async function rescheduleBookingAction(token: string, startsAt: string): Promise<DataResult<{ meetingUrl: string | null }>> {
   return runDataAction(async () => {
     const db = getDatabase();
     const appt = await withService(db, (tx) => getManagedAppointment(tx, token));
@@ -30,7 +33,8 @@ export async function rescheduleBookingAction(token: string, startsAt: string): 
     const team = cal.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
     const { id } = await withService(db, (tx) => rescheduleManagedAppointment(tx, token, startsAt, cal, toBusy(cal.busy), appt, team));
     await withService(db, (tx) => pushAppointment(tx, id, fetch, { moved: true }));
+    const after = await withService(db, (tx) => getManagedAppointment(tx, token));
     revalidatePath(`/book/manage/${token}`);
-    return null;
+    return { meetingUrl: after?.meetingUrl ?? appt.meetingUrl };
   });
 }
