@@ -226,3 +226,15 @@ export function collectiveAvailableSlots(cal: AvailabilitySettings, members: Tea
 export function everyoneFreeAt(cal: AvailabilitySettings, members: TeamMember[], sharedBusy: Busy[], start: Date, now = new Date()): boolean {
   return members.length > 0 && membersFreeAt(cal, members, sharedBusy, start, now).length === members.length;
 }
+
+// ── What a booking page offers ──────────────────────────────────────────────────────────
+
+/**
+ * The open start times a booking page offers, soonest first: a collective calendar's times everyone is free, a team
+ * calendar's times any member is free, else the calendar's own. Used by the booking widget and the MCP get_free_slots
+ * tool, so both show the same times.
+ */
+export function bookingPageSlots(cal: AvailabilitySettings & { kind?: string }, busy: Busy[], team: TeamMember[], now = new Date()): Date[] {
+  const byDay = cal.kind === "collective" ? collectiveAvailableSlots(cal, team, busy, now) : team.length ? teamAvailableSlots(cal, team, busy, now) : availableSlots(cal, busy, now);
+  return [...byDay.values()].flat().sort((a, b) => a.getTime() - b.getTime());
+}

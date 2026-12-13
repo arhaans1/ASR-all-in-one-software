@@ -386,6 +386,34 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
     }
     if (Object.keys(patch).length) await tx.update(forms).set({ settings: sql`${forms.settings} || ${JSON.stringify(patch)}::jsonb` }).where(eq(forms.id, formId));
   }
+  // Other forms a step's page shows (written into a custom page's HTML, or added later) also go on to the next step,
+  // unless someone chose another page: only an empty redirect, or one to a page of this funnel, is replaced.
+  const own = new Set(Object.values(formsByKey));
+  const stepUrls = new Set(steps.map((s) => full(s.slug)).filter((u): u is string => !!u));
+  const done = new Set<string>();
+  for (const [i, s] of steps.entries()) {
+    if (s.kind !== "page" || !s.content) continue;
+    const next = nextAfter(i);
+    if (!next) continue;
+    for (const formId of shownFormIds(s.content)) {
+      if (own.has(formId) || done.has(formId)) continue;
+      done.add(formId);
+      const [row] = await tx.select({ settings: forms.settings }).from(forms).where(and(eq(forms.id, formId), eq(forms.subAccountId, f.subAccountId)));
+      if (!row) continue;
+      const current = ((row.settings ?? {}) as { redirectUrl?: string | null }).redirectUrl?.trim() || null;
+      if (current === next || (current && !stepUrls.has(current.split(/[?#]/)[0]!))) continue;
+      await tx.update(forms).set({ settings: sql`${forms.settings} || ${JSON.stringify({ redirectUrl: next })}::jsonb` }).where(eq(forms.id, formId));
+    }
+  }
+}
+
+/** The forms a page shows: form sections and pop-ups, and an HTML page's data-asr-form / popup / embed. */
+function shownFormIds(content: unknown): string[] {
+  const ids = new Set<string>();
+  for (const m of JSON.stringify(content ?? {}).matchAll(/"formId":"([0-9a-f-]{36})"/gi)) ids.add(m[1]!.toLowerCase());
+  const html = (content as { html?: unknown } | null)?.html;
+  if (typeof html === "string") for (const m of html.matchAll(/data-asr-(?:popup|form|embed)\s*=\s*["']([0-9a-f-]{36})["']|#popup:([0-9a-f-]{36})/gi)) ids.add((m[1] ?? m[2])!.toLowerCase());
+  return [...ids];
 }
 
 /** Re-points the funnel's forms after its steps change (order, pages, links). */

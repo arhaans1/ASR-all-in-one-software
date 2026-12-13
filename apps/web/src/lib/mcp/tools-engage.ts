@@ -15,7 +15,8 @@ import {
   markConversationUnread,
   setConversationStarred,
   APPOINTMENT_STATUSES,
-  bookAppointment,
+  appointmentStatus,
+  deleteAppointment,
   pushAppointment,
   rescheduleAppointment,
   createSnippet,
@@ -56,6 +57,7 @@ import {
   workflowFolderByPath,
   workflowFolderLabel,
   listWorkflowVersions,
+  regenerateInboundKey,
   restoreWorkflowVersion,
   testWorkflow,
   formStats,
@@ -74,8 +76,11 @@ import {
   workflowProgress,
 } from "@asr/core";
 import { formSteps } from "@asr/core/form-steps";
-import { getDatabase, withAnon } from "@asr/db";
+import { bookingPageSlots, ymdInZone, type Busy } from "@asr/core/availability";
 import { z } from "zod";
+import { bookingContext, finishFreeBooking, placeBooking } from "@/lib/booking";
+import { sendBookingMessagesNow } from "@/lib/booking-messages";
+import { loadBookingCalendar } from "@/lib/page-forms";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
 /** Calendars and bookings, conversations, automations, forms and broadcasts. */
@@ -151,9 +156,64 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     { readOnly: true },
   );
 
+  const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+  tool(
+    "get_free_slots",
+    "Open times on a calendar: exactly the times its public booking page offers (its hours, date-specific hours, notice period, buffers, booking window, bookings, group seats, team members and busy times in connected Google / Outlook calendars). Give a date, or from / to (at most 31 days; default the next 7 days). Times are grouped by date in `timezone` (default: the calendar's). Pass a slot's startsAt to book_appointment.",
+    { ...subArg, calendar_id: z.uuid(), date: ymd.optional().describe("One day, YYYY-MM-DD (in timezone)"), from: ymd.optional().describe("First day, YYYY-MM-DD"), to: ymd.optional().describe("Last day, YYYY-MM-DD (included)"), timezone: z.string().max(64).optional().describe("IANA time zone, e.g. Asia/Kolkata (default: the calendar's)") },
+    async ({ sub_account_id, calendar_id, date, from, to, timezone }) => {
+      const a = await ctx.account(sub_account_id);
+      const cal = await ctx.as((tx) => getCalendar(tx, a.scope.subAccountId, calendar_id));
+      if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
+      const tz = timezone ?? cal.timezone;
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: tz });
+      } catch {
+        throw new UserFacingError(`Unknown time zone "${tz}". Use an IANA name such as Asia/Kolkata.`);
+      }
+      const today = ymdInZone(new Date(), tz);
+      const first = date ?? from ?? today;
+      const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+      const last = date ?? to ?? addDays(first, 6);
+      if (last < first) throw new UserFacingError("to must be on or after from.");
+      if (Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`) > 30 * 86_400_000) throw new UserFacingError("Ask for at most 31 days at a time.");
+      const bookingUrl = `${ctx.origin}/book/${calendar_id}`;
+      // The same data and slot rules as the public booking page (signed out: only what a visitor sees).
+      const data = cal.status === "active" ? await loadBookingCalendar(calendar_id) : null;
+      if (!data || data.subAccountId !== a.scope.subAccountId || data.status !== "active")
+        return { calendarId: calendar_id, timezone: tz, from: first, to: last, bookingUrl, days: [], note: "This calendar isn't taking bookings (it isn't active), so it has no open times." };
+      const toBusy = (list: [string, string][]): Busy[] => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
+      const team = data.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
+      const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      const label = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+      const seats = (data.seatsPerSlot ?? 1) > 1;
+      const days = new Map<string, { startsAt: string; time: string; label: string; seatsLeft?: number }[]>();
+      for (const t of bookingPageSlots(data, toBusy(data.busy), team)) {
+        const day = ymdInZone(t, tz);
+        if (day < first || day > last) continue;
+        const list = days.get(day) ?? [];
+        const left = seats ? Math.max(0, data.seatsPerSlot - (data.taken?.[t.toISOString()] ?? 0)) : undefined;
+        list.push({ startsAt: t.toISOString(), time: time.format(t), label: label.format(t), ...(left === undefined ? {} : { seatsLeft: left }) });
+        days.set(day, list);
+      }
+      return {
+        calendarId: calendar_id,
+        timezone: tz,
+        calendarTimezone: data.timezone,
+        durationMinutes: data.durationMinutes,
+        from: first,
+        to: last,
+        paid: data.price !== null,
+        bookingUrl,
+        days: [...days.entries()].map(([d, slots]) => ({ date: d, slots })),
+      };
+    },
+    { readOnly: true },
+  );
+
   tool(
     "book_appointment",
-    "Book a slot on an active calendar for someone (same rules as the public booking page: the slot must be free). The person gets the usual confirmation.",
+    "Book a slot on an active calendar for someone, through the same path as the public booking page: the slot must be free (get_free_slots lists them), the Google Meet or Zoom link is made, the booking goes into the connected Google / Outlook calendar, and the person gets the usual confirmation and reminders with their reschedule / cancel link. Returns appointmentId, manageUrl, meetingUrl and calendar_sync.",
     { ...subArg, calendar_id: z.uuid(), starts_at: z.iso.datetime({ offset: true }), name: z.string().min(1).max(120), email: z.email(), phone: z.string().max(40).default(""), notes: z.string().max(2000).default(""),
       answers: z.record(z.string(), z.string().max(2000)).default({}).describe("Answers to the calendar's booking questions, by question id (see list_calendars)"),
     },
@@ -164,7 +224,13 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
       // Paid calendars confirm a booking only once the visitor pays on the booking page.
       if (cal.productId) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
-      return withAnon(getDatabase(), (tx) => bookAppointment(tx, calendar_id, { startsAt: starts_at, name, email, phone, notes, answers }));
+      const context = await bookingContext(calendar_id, starts_at);
+      if (context.price) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
+      const booked = await placeBooking(calendar_id, { startsAt: starts_at, name, email, phone, notes, answers }, context);
+      const done = await finishFreeBooking(booked.appointmentId, ctx.origin);
+      // The confirmation email (with the manage link and Meet link) goes out now, as for a booking on the page.
+      await sendBookingMessagesNow(booked.appointmentId);
+      return { appointmentId: booked.appointmentId, startsAt: booked.start.toISOString(), manageUrl: done.manageUrl, meetingUrl: done.meetingUrl, calendar_sync: done.calendarSync };
     },
   );
 
@@ -174,9 +240,30 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, appointment_id: z.uuid(), status: z.enum(APPOINTMENT_STATUSES), reason: z.string().max(500).optional().describe("Why it was cancelled (status cancelled only)") },
     async ({ sub_account_id, appointment_id, status, reason }) => {
       const a = await ctx.account(sub_account_id);
-      await ctx.as((tx) => setAppointmentStatus(tx, a.scope.subAccountId, appointment_id, status, reason));
+      const found = await ctx.as((tx) => setAppointmentStatus(tx, a.scope.subAccountId, appointment_id, status, reason));
+      if (!found) throw new UserFacingError("No appointment with that id in this client account.");
       // Keep the connected Google / Outlook calendar in step, as the app does (adds or removes the event).
       return { ok: true, calendar_sync: await syncAppointment(appointment_id) };
+    },
+  );
+
+  tool(
+    "delete_appointment",
+    "Delete an appointment for good (to keep a record and tell automations, set_appointment_status cancelled instead). Its Google / Outlook event and Zoom meeting are removed first. No message goes to the person.",
+    { ...subArg, appointment_id: z.uuid() },
+    async ({ sub_account_id, appointment_id }) => {
+      const a = await ctx.account(sub_account_id);
+      // Only one the person can see (RLS), and its event goes before the row it's found by.
+      if (!(await ctx.as((tx) => appointmentStatus(tx, a.scope.subAccountId, appointment_id)))) throw new UserFacingError("No appointment with that id in this client account.");
+      let calendarSync: string;
+      try {
+        calendarSync = await ctx.service((tx) => pushAppointment(tx, appointment_id, fetch, { removing: true }));
+      } catch {
+        calendarSync = "failed";
+      }
+      const deleted = await ctx.as((tx) => deleteAppointment(tx, a.scope.subAccountId, appointment_id));
+      if (!deleted) throw new UserFacingError("That appointment couldn't be deleted.");
+      return { deleted: true, calendar_sync: calendarSync };
     },
   );
 
@@ -465,6 +552,16 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => setWorkflowStatus(tx, a.scope.subAccountId, workflow_id, status));
     return { ok: true };
   });
+  tool(
+    "regenerate_workflow_webhook",
+    "A new URL for an automation's \"Inbound webhook\" trigger (people who can edit automations). The old URL stops working at once, so update whatever posts to it. Returns the new URL; keep it private.",
+    { ...subArg, workflow_id: z.uuid() },
+    async ({ sub_account_id, workflow_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const key = await ctx.as((tx) => regenerateInboundKey(tx, a.scope.subAccountId, workflow_id));
+      return { webhook_url: `${ctx.origin}/api/hooks/workflows/${key}` };
+    },
+  );
   // ── Automation folders (docs/AUTOMATIONS-MCP.md "Folders"): they nest, like GHL's workflow folders ──
   const folderPath = z.string().max(250).describe('A folder path, names separated by "/", e.g. "Clients / Onboarding" (names case ignored; "" = the top, no folder)');
   tool(

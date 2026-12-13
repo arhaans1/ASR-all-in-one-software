@@ -393,7 +393,7 @@ export async function saveHtmlPage(tx: UserTx, subAccountId: string, pageId: str
   const page = await getPage(tx, subAccountId, pageId);
   if (!page) throw new UserFacingError("That page no longer exists.");
   if (!isHtmlPage(page.content)) throw new UserFacingError("This page is built from sections, not HTML.");
-  const synced = await syncHtmlForms(tx, subAccountId, pageHtmlSchema.parse(html), { pageTitle: page.title });
+  const synced = await syncHtmlForms(tx, subAccountId, pageHtmlSchema.parse(html), { pageTitle: page.title, previousHtml: typeof page.content.html === "string" ? page.content.html : undefined });
   const saved = pageHtmlSchema.parse(synced.html);
   await savePageContent(tx, subAccountId, pageId, { ...page.content, html: saved });
   return { html: saved, forms: synced.forms };

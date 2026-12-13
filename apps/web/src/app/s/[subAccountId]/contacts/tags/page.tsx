@@ -1,12 +1,12 @@
 import { canManage, listTags, TAG_USE_LABELS, tagUses, type TagUse } from "@asr/core";
-import { ArrowLeft, Pencil, Tag, Trash2 } from "lucide-react";
+import { ArrowLeft, Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireModule } from "@/lib/session";
-import { deleteTagAction, renameTagAction } from "./actions";
+import { createTagAction, deleteTagAction, renameTagAction } from "./actions";
 
 export const metadata = { title: "Tags" };
 
@@ -46,16 +46,31 @@ export default async function TagsPage({ params, searchParams }: { params: Promi
     <>
       <PageHeader
         title="Tags"
-        description="Every tag in this account. Rename a tag to fix a typo or merge two tags; delete one you no longer use."
+        description="Every tag in this account. Add a tag before anyone has it, rename one to fix a typo or merge two tags, or delete one you no longer use."
         actions={
-          <ButtonLink href={base} variant="ghost">
-            <ArrowLeft /> Contacts
-          </ButtonLink>
+          <>
+            <ButtonLink href={base} variant="ghost">
+              <ArrowLeft /> Contacts
+            </ButtonLink>
+            <FormDialog
+              trigger={
+                <>
+                  <Plus /> New tag
+                </>
+              }
+              title="New tag"
+              description="Add a tag now so it can be picked in automations, forms and smart lists before any contact has it."
+              action={createTagAction.bind(null, subAccountId)}
+              submitLabel="Add tag"
+            >
+              <Field label="Name" name="name" maxLength={50} required autoFocus />
+            </FormDialog>
+          </>
         }
       />
       {tags.length === 0 ? (
         <EmptyState icon={Tag} title="No tags yet">
-          Tags appear here once a contact has one: add them on a contact, in bulk from the list, or with an automation.
+          Add one with New tag, or tag contacts: on a contact, in bulk from the list, or with an automation.
         </EmptyState>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">

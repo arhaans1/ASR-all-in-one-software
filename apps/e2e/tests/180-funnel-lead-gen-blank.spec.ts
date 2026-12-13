@@ -11,7 +11,7 @@ async function createFunnel(page: Page, subAccountId: string, kind: RegExp, name
   return /funnels\/([0-9a-f-]{36})/.exec(page.url())![1]!;
 }
 
-const steps = (page: Page) => page.locator("ol > li");
+const steps = (page: Page) => page.locator("ol[data-steps] > li");
 
 test("Lead generation funnel: opt-in form on the page → download page, tagged contact in the pipeline, lead magnet emailed", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "LeadGen");
@@ -100,10 +100,12 @@ test("Start from scratch funnel: add typed pages (starter layout, blank, copy), 
   await add("Thank-you page", /Blank page/);
   await expect(steps(page)).toHaveCount(3);
   await expect(steps(page).nth(1)).toContainText("Offer page");
-  await expect(steps(page).nth(1)).toContainText("Sales page");
+  await steps(page).nth(1).locator("[data-step-name]").click();
+  await expect(page.locator('[data-step-panel="Offer page"]')).toContainText("Sales page");
 
   // Duplicate: the copy goes right after it, as a draft.
-  await page.getByRole("button", { name: 'Duplicate "Offer page"' }).click();
+  await steps(page).nth(1).getByRole("button", { name: 'More actions for "Offer page"' }).click();
+  await page.getByRole("menuitem", { name: "Duplicate step" }).click();
   await expect(page.getByText("Step duplicated: the copy is a draft page.")).toBeVisible();
   await expect(steps(page).nth(2)).toContainText("Offer page (copy)");
   await expect(steps(page)).toHaveCount(4);
@@ -116,7 +118,8 @@ test("Start from scratch funnel: add typed pages (starter layout, blank, copy), 
 
   // Every step can be removed (the pages stay under Pages); the funnel is empty again.
   for (const name of ["Thank-you page", "Opt-in page", "Offer page", "Offer page (copy)"]) {
-    await page.getByRole("button", { name: `Remove "${name}"` }).click();
+    await steps(page).filter({ hasText: name }).first().getByRole("button", { name: `More actions for "${name}"` }).click();
+    await page.getByRole("menuitem", { name: "Remove or delete…" }).click();
     const confirm = page.getByRole("dialog", { name: `Remove "${name}" from the funnel?` });
     await confirm.getByRole("button", { name: /Remove (step|anyway)/ }).click();
     await expect(confirm).toBeHidden();
