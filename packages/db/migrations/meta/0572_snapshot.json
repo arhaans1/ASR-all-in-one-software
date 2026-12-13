@@ -1,5 +1,5 @@
 {
-  "id": "e78da138-ddc6-4d49-8c97-7a5337a30259",
+  "id": "f3f6f5d3-3adb-4097-926d-3edfd402e5aa",
   "prevId": "01a56869-1041-420f-8acc-ea4d40d6c6e8",
   "version": "7",
   "dialect": "postgresql",
@@ -2269,120 +2269,6 @@
         "contact_smart_lists_name_check": {
           "name": "contact_smart_lists_name_check",
           "value": "length(btrim(\"contact_smart_lists\".\"name\")) between 1 and 80"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.contact_tags": {
-      "name": "contact_tags",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "contact_tags_name_key": {
-          "name": "contact_tags_name_key",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "contact_tags_created_by_profiles_id_fk": {
-          "name": "contact_tags_created_by_profiles_id_fk",
-          "tableFrom": "contact_tags",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "contact_tags_sub_account_fk": {
-          "name": "contact_tags_sub_account_fk",
-          "tableFrom": "contact_tags",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "contact_tags_name_check": {
-          "name": "contact_tags_name_check",
-          "value": "length(btrim(\"contact_tags\".\"name\")) between 1 and 50"
         }
       },
       "isRLSEnabled": false
@@ -38405,6 +38291,530 @@
         "support_threads_subject_check": {
           "name": "support_threads_subject_check",
           "value": "length(\"support_threads\".\"subject\") between 1 and 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_build_checkpoints": {
+      "name": "ai_build_checkpoints",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn": {
+          "name": "turn",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "pages": {
+          "name": "pages",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "assets": {
+          "name": "assets",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_build_checkpoints_sub_account_idx": {
+          "name": "ai_build_checkpoints_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_build_checkpoints_created_by_profiles_id_fk": {
+          "name": "ai_build_checkpoints_created_by_profiles_id_fk",
+          "tableFrom": "ai_build_checkpoints",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "ai_build_checkpoints_sub_account_fk": {
+          "name": "ai_build_checkpoints_sub_account_fk",
+          "tableFrom": "ai_build_checkpoints",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_build_checkpoints_session_fk": {
+          "name": "ai_build_checkpoints_session_fk",
+          "tableFrom": "ai_build_checkpoints",
+          "tableTo": "ai_build_sessions",
+          "columnsFrom": [
+            "session_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ai_build_checkpoints_version_key": {
+          "name": "ai_build_checkpoints_version_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "session_id",
+            "version"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ai_build_messages": {
+      "name": "ai_build_messages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn": {
+          "name": "turn",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_build_messages_sub_account_idx": {
+          "name": "ai_build_messages_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_build_messages_created_by_profiles_id_fk": {
+          "name": "ai_build_messages_created_by_profiles_id_fk",
+          "tableFrom": "ai_build_messages",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "ai_build_messages_sub_account_fk": {
+          "name": "ai_build_messages_sub_account_fk",
+          "tableFrom": "ai_build_messages",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_build_messages_session_fk": {
+          "name": "ai_build_messages_session_fk",
+          "tableFrom": "ai_build_messages",
+          "tableTo": "ai_build_sessions",
+          "columnsFrom": [
+            "session_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ai_build_messages_seq_key": {
+          "name": "ai_build_messages_seq_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "session_id",
+            "seq"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ai_build_messages_role_check": {
+          "name": "ai_build_messages_role_check",
+          "value": "\"ai_build_messages\".\"role\" in ('user', 'assistant', 'tool')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_build_sessions": {
+      "name": "ai_build_sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'New build'"
+        },
+        "target_kind": {
+          "name": "target_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'html'"
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'idle'"
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_build_sessions_sub_account_idx": {
+          "name": "ai_build_sessions_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_build_sessions_target_idx": {
+          "name": "ai_build_sessions_target_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_build_sessions_created_by_profiles_id_fk": {
+          "name": "ai_build_sessions_created_by_profiles_id_fk",
+          "tableFrom": "ai_build_sessions",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "ai_build_sessions_sub_account_fk": {
+          "name": "ai_build_sessions_sub_account_fk",
+          "tableFrom": "ai_build_sessions",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ai_build_sessions_id_sub_account_key": {
+          "name": "ai_build_sessions_id_sub_account_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "sub_account_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ai_build_sessions_target_kind_check": {
+          "name": "ai_build_sessions_target_kind_check",
+          "value": "\"ai_build_sessions\".\"target_kind\" is null or \"ai_build_sessions\".\"target_kind\" in ('funnel', 'website', 'page')"
+        },
+        "ai_build_sessions_mode_check": {
+          "name": "ai_build_sessions_mode_check",
+          "value": "\"ai_build_sessions\".\"mode\" in ('html', 'blocks')"
+        },
+        "ai_build_sessions_status_check": {
+          "name": "ai_build_sessions_status_check",
+          "value": "\"ai_build_sessions\".\"status\" in ('idle', 'running', 'error')"
+        },
+        "ai_build_sessions_title_check": {
+          "name": "ai_build_sessions_title_check",
+          "value": "char_length(\"ai_build_sessions\".\"title\") between 1 and 120"
         }
       },
       "isRLSEnabled": false

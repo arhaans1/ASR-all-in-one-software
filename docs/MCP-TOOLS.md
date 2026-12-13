@@ -181,6 +181,7 @@ Admin-only, with the Payments module (the same as the Payments page). One produc
 |---|---|
 | `create_product` | `name`, `price` and any settings below. A product with the same name is updated instead (`created: false`). |
 | `update_product` | `product_id` and only what changes. People who already bought keep what they have. |
+| `delete_product` | `product_id`: deletes a product nobody has bought (a test product, a mistake). One with paid or refunded orders or a started subscription is refused: archive it with `update_product` `status: "archived"`. One that another product offers as its order bump, upsell or downsell is refused until that's changed. |
 | `set_product_access` | `course_id` and/or `community_id` (null removes; left out stays). Applies to new purchases. |
 | `list_products`, `list_orders` | Unchanged. |
 | `list_transactions` | Payments → Transactions: sales, subscription and instalment payments, refunds and failed payments, newest first, in pages (`page`, `page_size` up to 200). Filters `q`, `from` / `to` (days in the account's time zone), `type`, `status`, `product_id`, `gateway`; `totals` per currency. Read-only. |
@@ -903,6 +904,17 @@ at `/account/notifications`.
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
 
+## Build with AI (docs/AI-BUILDER.md)
+
+The app's Build with AI chat builds funnels, websites and pages with the same tools listed in this file, so an outside AI
+can do the same build. These read its chats and go back to their versions (Funnels module).
+
+| Tool | What it does |
+|---|---|
+| `list_ai_build_sessions` | Build with AI chats, newest first: title, target (funnel / website / page and id), newest version, link to open it. `target_id` narrows to one target. Read-only. |
+| `get_ai_build_session` | One chat: its thread (messages, the tools the AI called with a short result; `full_results` for everything) and its versions (pages held, records created). Read-only. |
+| `restore_ai_checkpoint` | Puts every page the build touched back as it was at `version` (0: before the build). Current drafts are kept in each page's own history; live pages change on publish. Records made later are listed, not deleted. |
+
 ## Forms, pop-ups, calendars and order forms on pages
 
 Made and placed on a section page in one go, without leaving the page (docs/FUNNELS.md "Pop-ups" and "Create in
@@ -912,9 +924,10 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | Tool | What it does |
 |---|---|
 | `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
-| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`, and `"all"` includes every button element). Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent. |
+| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`). `"all"` (the default) only takes over free buttons: ones with no link yet (empty or `#`), already opening this pop-up, or opening a pop-up the page doesn't have. Buttons that go somewhere else (a page, a section, another pop-up, a checkout) are left alone and listed in `skippedButtons`; name them in `buttons` to take them over. Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent: `changed` is `"created"` or `"updated"`, and `changes` lists what was done in words. |
 | `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
-| `set_page_popups` | Replaces all of a page's pop-ups (up to 10; keep ids to keep them). A pop-up without a form shows a message (heading, text, image and a button). |
+| `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up without a form shows a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
+| `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
 | `embed_calendar` | Puts a calendar on a page (a booking section). On a funnel page a booking goes on to the next step. |
 | `embed_order_form` | Puts an order form (checkout section) on a page, for an existing product or a new one-time product (`product`: name, price), with an optional order bump and upsell. Charges nothing itself. |
@@ -965,3 +978,16 @@ block).
 
 Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
 `[top, right, bottom, left]`.
+
+## Custom pages (docs/CUSTOM-PAGES.md "Forms from your HTML")
+
+One call saves a whole HTML page and the forms written in it, for any AI building outside the app (Funnels module).
+
+| Tool | What it does |
+|---|---|
+| `get_custom_page_guide` | How to build a custom page for ASR: forms in your own design (`data-asr-form="auto"`), steps, scores and outcomes, pop-ups, booking and checkout links, funnels, tracking, publishing. `topic` returns one part. Read-only. |
+| `save_custom_page` | Creates (title, slug) or updates (`page_id`) a website / custom HTML page. Its `<form data-asr-form>` forms are created or updated from their inputs (`forms` in the reply: each input's field and contact field, warnings); `funnel_id` (+ `step_name`, `position`) adds a new page to a funnel (admins); `publish: true` makes it live (only when the person asked). Returns a 24-hour preview link, the editor and live addresses. |
+| `get_calendar_slots` | A calendar's open times by date (`time_zone`, `days`) and its booking questions with each one's `input_name`, as booking.js forms see them. Read-only. |
+| `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
+
+`create_website_page` and `update_website_page` sync forms the same way and return `forms` when the page has any.
