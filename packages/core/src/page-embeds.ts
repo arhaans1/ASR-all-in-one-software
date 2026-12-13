@@ -469,9 +469,12 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
       content = result.content;
       wired = result.wired;
       skipped = result.skipped;
-      changes.push(wired.length ? `${wired.length} button${wired.length === 1 ? "" : "s"} open it` : "no free buttons were found to open it");
+      const one = (n: number, singular: string, plural: string) => (n === 1 ? singular : plural);
+      changes.push(wired.length ? `${wired.length} ${one(wired.length, "button opens", "buttons open")} it` : "no free buttons were found to open it");
       if (skipped.length)
-        changes.push(`left ${skipped.length} button${skipped.length === 1 ? "" : "s"} that already go somewhere else: ${skipped.map((b) => `"${b.label}"`).join(", ")} (name them in buttons to take them over)`);
+        changes.push(
+          `left ${skipped.length} ${one(skipped.length, "button that already goes", "buttons that already go")} somewhere else: ${skipped.map((b) => `"${b.label}"`).join(", ")} (name ${one(skipped.length, "it", "them")} in buttons to take ${one(skipped.length, "it", "them")} over)`,
+        );
     }
   }
   await saveDraft(tx, sub, input.pageId, content);

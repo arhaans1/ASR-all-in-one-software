@@ -12,10 +12,11 @@ import {
   POPUP_TRIGGERS,
   type PagePopupEntry,
 } from "@asr/core/page-popups";
-import { BarChart3, ChevronDown, Copy, ExternalLink, Loader2, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { BarChart3, ChevronDown, Copy, ExternalLink, Eye, Loader2, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { MediaPicker } from "../media-picker";
+import { previewPagePopup } from "../page/page-popups";
 import { Button } from "../ui/button";
 import { Input, Label, Select, Textarea } from "../ui/form";
 import type { PopupFormNumbers } from "@asr/core";
@@ -27,7 +28,8 @@ import { FormDrawer } from "./form-drawer";
  * Every pop-up on the page (docs/FUNNELS.md "Pop-ups"): its form or message, header, when it opens by itself and how
  * often, size and position, and the link that opens it. Changes go into the editor's copy (`onChange`) and are saved
  * with the page; "Create new form" and "Use a form I have" go through the server and reload the page. Form pop-ups
- * show their form's last 30 days (people who saw it, submissions) and link to the form and its analytics.
+ * show their form's last 30 days (people who saw it, submissions) and link to the form and its analytics. Preview
+ * shows a pop-up over the page in the editor as it stands, with sending off.
  */
 export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopupEntry[]; onChange: (list: PagePopupEntry[]) => void; usedHrefs: Set<string> }) {
   const embeds = usePageEmbeds();
@@ -238,7 +240,17 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                     </div>
                   </div>
                 )}
-                <div className="flex justify-end">
+                <div className="flex justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      if (previewPagePopup(p)) return;
+                      toast.error(p.formId ? "Save the page first, then preview this form." : "Add a heading or text first.");
+                    }}
+                  >
+                    <Eye /> Preview
+                  </Button>
                   <Button size="sm" variant="danger" onClick={() => onChange(popups.filter((x) => x.id !== p.id))}>
                     <Trash2 /> Remove pop-up
                   </Button>
