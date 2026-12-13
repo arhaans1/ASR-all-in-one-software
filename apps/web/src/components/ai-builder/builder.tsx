@@ -98,8 +98,11 @@ export function Builder({
     return next;
   }, [subAccountId, sessionId]);
 
-  // Keep the newest message in view.
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [messages, live, tools]);
+  // Keep the newest message in view. A block body: scrollIntoView returns a promise in current browsers, and an effect
+  // that returns anything but a function makes React call it on the next change (the builder crashed after a reply).
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, live, tools]);
 
   // Messages from the preview's bridge script (lib/ai-builder/bridge.ts): only from our own iframe.
   useEffect(() => {
