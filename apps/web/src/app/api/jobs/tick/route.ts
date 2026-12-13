@@ -1,4 +1,4 @@
-import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, purgeOrphanFiles, purgeOrphanR2Files, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runPushNotifications, runWebinarReminders, runWhatsAppRegistrations, imageVariantStore, runImageVariants } from "@asr/core";
+import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, purgeOrphanFiles, purgeOrphanR2Files, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runMemberInactiveTriggers, runLevelReachedTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runTeamAlerts, runPushNotifications, runWebinarReminders, runWhatsAppRegistrations, imageVariantStore, runImageVariants } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -37,6 +37,8 @@ async function tick(request: Request) {
   await runAbandonedCheckoutTriggers(run).catch((error) => console.error("abandoned checkout triggers failed", error));
   await runInvoiceOverdueTriggers(run).catch((error) => console.error("invoice overdue triggers failed", error));
   await runTaskDueTriggers(run).catch((error) => console.error("task due triggers failed", error));
+  await runMemberInactiveTriggers(run).catch((error) => console.error("member inactive triggers failed", error));
+  await runLevelReachedTriggers(run).catch((error) => console.error("level reached triggers failed", error));
   await runScheduleTriggers(run).catch((error) => console.error("schedule triggers failed", error));
   // AI generator jobs run in their own, longer request.
   await kickAiJobs();

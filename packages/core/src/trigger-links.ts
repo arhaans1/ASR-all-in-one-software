@@ -129,6 +129,18 @@ export async function runStaleDealTriggers(run: <T>(fn: (tx: UserTx) => Promise<
   return row?.n ?? 0;
 }
 
+/** "Member inactive for X days" automations (app.run_member_inactive_triggers, 0988): no portal visits or lessons for X days. */
+export async function runMemberInactiveTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
+  const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_member_inactive_triggers() as n`));
+  return row?.n ?? 0;
+}
+
+/** "Reached a community level" automations (app.run_level_reached_triggers, 0988): a member's points reach the level. */
+export async function runLevelReachedTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
+  const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_level_reached_triggers() as n`));
+  return row?.n ?? 0;
+}
+
 /** "Task due" automations (app.run_task_due_triggers, 0338): open tasks due in X minutes (or now). */
 export async function runTaskDueTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
   const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_task_due_triggers() as n`));
