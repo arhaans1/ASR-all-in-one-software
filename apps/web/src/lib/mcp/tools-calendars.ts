@@ -53,6 +53,12 @@ const settings = {
   meeting_link: z.enum(["none", "google_meet", "zoom"]).optional(),
   product_id: z.uuid().nullable().optional().describe("Paid bookings: an active one-time product (null = free)"),
   seats_per_slot: z.number().int().min(1).max(500).optional().describe("Group bookings: people per time"),
+  duration_options: z
+    .array(z.number().int().min(5).max(480))
+    .max(4)
+    .nullable()
+    .optional()
+    .describe("Lengths to choose from: other lengths in minutes visitors can pick besides duration_minutes (e.g. [60, 90]; up to 4); the booking page then asks how long. [] or null = only duration_minutes. Not for group calendars (seats_per_slot > 1). Paid calendars charge the same price for every length"),
   max_per_day: z.number().int().min(1).max(100).nullable().optional().describe("Most bookings a day (1-100): once a day has this many, the booking page shows no more times that day; null = no limit. Staff can still book over it"),
   host_name: z.string().max(120).nullable().optional().describe("The person shown on the booking page (\"Your host\"); null removes it"),
   host_photo_url: z.string().max(1000).nullable().optional().describe("https link to the host's photo on the booking page (e.g. from upload_media); null removes it"),
@@ -137,6 +143,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       productId: c.productId,
       seatsPerSlot: c.seatsPerSlot,
       maxPerDay: c.maxPerDay,
+      durationOptions: c.durationOptions ?? [],
       hostName: c.hostName,
       hostPhotoUrl: c.hostPhotoUrl,
       kind: c.kind,
@@ -191,6 +198,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       productId: s.product_id,
       seatsPerSlot: s.seats_per_slot,
       maxPerDay: s.max_per_day,
+      durationOptions: s.duration_options === undefined ? undefined : s.duration_options?.length ? s.duration_options : null,
       hostName: s.host_name,
       hostPhotoUrl: s.host_photo_url,
     });

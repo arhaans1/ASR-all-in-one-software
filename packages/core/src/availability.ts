@@ -32,6 +32,19 @@ export type AvailabilitySettings = {
 
 export type Busy = { start: Date; end: Date };
 
+/**
+ * Lengths to choose from (docs/CALENDARS.md "Lengths to choose from"): every length a visitor can book, shortest
+ * first: the calendar's own length and its other lengths.
+ */
+export function bookingLengths(cal: { durationMinutes: number; durationOptions?: number[] | null }): number[] {
+  return [...new Set([cal.durationMinutes, ...(cal.durationOptions ?? [])])].sort((a, b) => a - b);
+}
+
+/** The calendar's settings for a booking of `minutes` (its slots, its end): the length the visitor picked. */
+export function withLength<T extends { durationMinutes: number }>(cal: T, minutes: number): T {
+  return minutes === cal.durationMinutes ? cal : { ...cal, durationMinutes: minutes };
+}
+
 const partsCache = new Map<string, Intl.DateTimeFormat>();
 function formatter(tz: string) {
   let f = partsCache.get(tz);

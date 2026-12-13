@@ -1,4 +1,4 @@
-import { getManagedAppointment, leaveOut, openOwnDay } from "@asr/core";
+import { getManagedAppointment, leaveOut, openOwnDay, withLength } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -20,7 +20,8 @@ export default async function ManageBookingPage({ params }: { params: Promise<{ 
   if (appt.canReschedule) {
     const loaded = await loadBookingCalendar(appt.calendarId);
     // Most bookings a day: the booking still counts on its own day, so that day stays open for the move.
-    const cal = loaded ? openOwnDay(loaded, appt.startsAt) : null;
+    // The booking keeps its own length (the visitor may have picked one of the calendar's lengths).
+    const cal = loaded ? withLength(openOwnDay(loaded, appt.startsAt), Math.round((appt.endsAt.getTime() - appt.startsAt.getTime()) / 60_000)) : null;
     // Leave the booking's own time out of the busy list so the times around it stay open.
     const own = [appt.startsAt.toISOString(), appt.endsAt.toISOString()].join("|");
     const notOwn = (list: [string, string][]) => list.filter(([s, e]) => `${new Date(s).toISOString()}|${new Date(e).toISOString()}` !== own);

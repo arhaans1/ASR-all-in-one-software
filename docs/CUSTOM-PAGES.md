@@ -238,6 +238,9 @@ pages that use it; elsewhere `<script src="https://crm.asrmediapro.com/booking.j
 
 - Times: `GET /api/book/<calendar>/slots?tz=<visitor's time zone>&days=<n>` (also MCP `get_calendar_slots`): the
   same open times and questions as the booking page, grouped by date (each question with the `inputName` to use). A `<select data-asr-slots>` gets `<option>`s.
+- Lengths to choose from (docs/CALENDARS.md): when the calendar offers other lengths (`calendar.lengths` in the times),
+  a `duration_minutes` select or radio group in the form reloads the times for the length picked (`&duration=<minutes>`)
+  and books that length. `get_booking_form_snippet` adds the select for you.
 - Questions: the calendar's booking questions (`set_calendar_booking_questions`), each input named by its label in
   snake_case or its id. Answers are saved on the appointment and in the contact's booking note.
 - Booking: `POST /api/book/<calendar>` (CORS) with the page's input names; `contact_token` (the page's `asr_c`) fills
@@ -248,7 +251,7 @@ pages that use it; elsewhere `<script src="https://crm.asrmediapro.com/booking.j
   `asr:booked` / `asr:error`.
 - **Qualify, then book**: a `data-asr-form` form whose redirect (or a high-score outcome's) is the booking page; people
   who don't qualify go elsewhere through the form's disqualify rules or a low-score outcome.
-- From your own code: `asrBooking.slots(id, {timeZone, days})`, `asrBooking.book(id, {startsAt, name, email, phone, answers})`.
+- From your own code: `asrBooking.slots(id, {timeZone, days, duration})`, `asrBooking.book(id, {startsAt, name, email, phone, answers, duration_minutes})`.
 - MCP `get_booking_form_snippet` writes a starting form for a calendar. Code: `packages/core/src/headless-booking.ts`,
   `booking-script.ts`, `apps/web/src/app/api/book/[calendarId]/`.
 

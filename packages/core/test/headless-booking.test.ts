@@ -128,6 +128,11 @@ describe("booking from your own design", () => {
     expect(html).toContain('<script src="https://crm.example.test/booking.js" defer></script>');
     expect(html).toContain('<select name="whats_your_budget" required>');
     expect(html).toContain('<textarea name="anything_else">');
+    expect(html).not.toContain("duration_minutes");
+    // Lengths to choose from: a select of the lengths, the calendar's own chosen first.
+    const lengths = bookingFormSnippet({ id: "cal-1", bookingQuestions: [], durationMinutes: 60, durationOptions: [90, 30] }, "https://crm.example.test");
+    expect(lengths).toContain('<select name="duration_minutes"><option value="30">30 min</option><option value="60" selected>60 min</option><option value="90">90 min</option></select>');
+    expect(BOOKING_SCRIPT).toContain("&duration=");
   });
 
   it("ships a script that parses and is added only where it's used", () => {

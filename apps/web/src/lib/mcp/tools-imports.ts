@@ -130,7 +130,7 @@ export function importTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "book_appointment_for_contact",
-    "The team books an appointment for an existing contact (Calendars → Book for a contact; needs \"Book and move appointments\"). Unlike book_appointment it isn't held to the booking hours, notice period or a paused calendar and takes no payment, but a time that clashes with another booking is refused. host_user_id: who it's with, for round robin calendars. send_confirmation (default true) sends the usual confirmation and reminders. repeat_every + repeat_times book the same time again every week / 2 weeks / 4 weeks / month, repeat_times bookings in all (2 to 12): all or nothing if one clashes, one confirmation (for the first), each gets its reminders. Adds them to the connected Google / Outlook calendar. Ask the user first.",
+    "The team books an appointment for an existing contact (Calendars → Book for a contact; needs \"Book and move appointments\"). Unlike book_appointment it isn't held to the booking hours, notice period or a paused calendar and takes no payment, but a time that clashes with another booking is refused. host_user_id: who it's with, for round robin calendars. send_confirmation (default true) sends the usual confirmation and reminders. repeat_every + repeat_times book the same time again every week / 2 weeks / 4 weeks / month, repeat_times bookings in all (2 to 12): all or nothing if one clashes, one confirmation (for the first), each gets its reminders. duration_minutes: how long (5 to 480, default the calendar's length; group calendars keep their own). Adds them to the connected Google / Outlook calendar. Ask the user first.",
     {
       ...subArg,
       calendar_id: z.uuid(),
@@ -141,8 +141,9 @@ export function importTools(tool: ToolFn, ctx: McpCtx) {
       send_confirmation: z.boolean().default(true),
       repeat_every: z.enum(REPEAT_EVERY).nullable().default(null),
       repeat_times: z.number().int().min(2).max(REPEAT_TIMES_MAX).nullable().default(null),
+      duration_minutes: z.number().int().min(5).max(480).nullable().default(null),
     },
-    async ({ sub_account_id, calendar_id, contact_id, starts_at, host_user_id, notes, send_confirmation, repeat_every, repeat_times }) => {
+    async ({ sub_account_id, calendar_id, contact_id, starts_at, host_user_id, notes, send_confirmation, repeat_every, repeat_times, duration_minutes }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "calendars");
       if (a.level !== "platform_admin" && !a.permissions?.includes("calendars.book")) throw new UserFacingError("You don't have permission to book appointments.");
@@ -154,6 +155,7 @@ export function importTools(tool: ToolFn, ctx: McpCtx) {
           hostUserId: host_user_id,
           notes,
           sendConfirmation: send_confirmation,
+          durationMinutes: duration_minutes ?? null,
           repeat: repeat_every ? { every: repeat_every, times: repeat_times ?? 4 } : null,
         }),
       );

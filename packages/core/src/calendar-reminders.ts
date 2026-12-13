@@ -9,7 +9,7 @@
 import type { UserTx } from "@asr/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, openOwnDay, type Busy, type TeamMember } from "./availability";
+import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, openOwnDay, withLength, type Busy, type TeamMember } from "./availability";
 import { DEFAULT_CONFIRM_BODY, DEFAULT_CONFIRM_SUBJECT, fillBooking, formatBookingParts, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
 import type { EmailPresentation } from "./email-layout";
 import { DAY_FULL, DAY_FULL_MESSAGE, pgUuidArray, type PublicCalendar } from "./calendars";
@@ -263,7 +263,8 @@ export async function rescheduleManagedAppointment(
   const start = new Date(startsAt);
   if (Number.isNaN(start.getTime())) throw new UserFacingError("Pick a time.");
   // Most bookings a day: this booking still counts on its own day, so moving within that day stays possible.
-  calendar = openOwnDay(calendar, own.startsAt);
+  // It keeps its own length (the visitor may have picked one of the calendar's lengths).
+  calendar = withLength(openOwnDay(calendar, own.startsAt), Math.round((own.endsAt.getTime() - own.startsAt.getTime()) / 60_000));
   const notOwn = (list: Busy[]) => list.filter((b) => !(b.start.getTime() === own.startsAt.getTime() && b.end.getTime() === own.endsAt.getTime()));
   let members: string[] | null = null;
   if (calendar.kind === "round_robin") {

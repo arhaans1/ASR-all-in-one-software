@@ -117,6 +117,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Views | Calendar (day / week / month) and appointment list | Same, with filters and CSV export |
 | Team calendars | Round robin, collective | Round robin (by availability or equally) with lead assignment; collective: everyone attends, a time is open when all are free (docs/CALENDARS.md "Collective calendars") |
 | Recurring appointments | Book a recurring appointment series | **Repeat** when the team books for a contact: every week, 2 weeks, 4 weeks or month, 2 to 12 bookings, all or nothing if one clashes, one confirmation, each booking its own afterwards (docs/CALENDARS.md "Repeat bookings") |
+| Multiple durations | Let the invitee choose the meeting length | Same: **Other lengths visitors can pick** (up to 4 besides the calendar's own); the booking page asks how long and shows the times that fit, and the database refuses any other length (docs/CALENDARS.md "Lengths to choose from") |
 | Daily booking limit | Maximum bookings per day on a calendar | Same: **Most bookings a day** (1 to 100) per calendar; full days leave the booking page and the database refuses more from visitors, while the team can still book over it (docs/CALENDARS.md "Most bookings a day") |
 
 ## Documents, estimates and invoices

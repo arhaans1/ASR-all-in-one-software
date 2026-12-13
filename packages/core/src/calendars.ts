@@ -1,7 +1,7 @@
 import { agencyMembers, appointments, type BookingAnswer, type BookingQuestion, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { countSeats, DEFAULT_WEEKLY_HOURS, everyoneFreeAt, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
+import { bookingLengths, countSeats, DEFAULT_WEEKLY_HOURS, everyoneFreeAt, isSlotOpen, membersFreeAt, WEEKDAYS, withLength, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { storedPhone } from "./phone";
@@ -126,6 +126,22 @@ export const calendarInput = z.object({
   maxPerDay: z
     .preprocess((v) => (v === "" || v === 0 || v === "0" ? null : v), z.coerce.number().int().min(1, "At least 1 booking a day").max(100, "Up to 100 bookings a day").nullable())
     .optional(),
+  /**
+   * Lengths to choose from: other lengths in minutes visitors can pick (e.g. "60, 90"), up to 4; empty = only the
+   * calendar's length. Left out = unchanged.
+   */
+  durationOptions: z
+    .preprocess(
+      (v) => {
+        const list = typeof v === "string" ? v.split(/[\s,]+/).filter(Boolean) : v;
+        return Array.isArray(list) && list.length === 0 ? null : list;
+      },
+      z
+        .array(z.coerce.number({ message: "Lengths are minutes, like 60, 90" }).int("Lengths are whole minutes").min(5, "Each length is at least 5 minutes").max(480, "Each length is up to 480 minutes"))
+        .max(4, "Up to 4 other lengths")
+        .nullable(),
+    )
+    .optional(),
 });
 export type CalendarInput = z.infer<typeof calendarInput>;
 
@@ -180,7 +196,17 @@ export async function updateCalendar(tx: UserTx, subAccountId: string, calendarI
     if (!p || p.status !== "active") throw new UserFacingError("Pick an active product from Payments.");
     if (p.billing !== "one_time") throw new UserFacingError("Bookings are paid with a one-time product, not a subscription or instalments.");
   }
-  await assertSeats(tx, calendarId, data.seatsPerSlot ?? (await getCalendar(tx, subAccountId, calendarId))?.seatsPerSlot ?? 1, data.meetingLink, data.seatsPerSlot !== undefined);
+  const seats = data.seatsPerSlot ?? (await getCalendar(tx, subAccountId, calendarId))?.seatsPerSlot ?? 1;
+  await assertSeats(tx, calendarId, seats, data.meetingLink, data.seatsPerSlot !== undefined);
+  if (data.durationOptions) {
+    // The calendar's own length is always offered; the others are kept once each, shortest first.
+    const others = [...new Set(data.durationOptions)].filter((m) => m !== data.durationMinutes).sort((a, b) => a - b);
+    data.durationOptions = others.length ? others : null;
+    if (others.length && seats > 1) throw new UserFacingError("Lengths to choose from work with one booking per time, not group bookings.");
+  } else if (data.durationOptions === undefined && seats > 1) {
+    // Turning a calendar into a group one clears its other lengths.
+    data.durationOptions = null;
+  }
   try {
     await tx
       .update(calendars)
@@ -403,6 +429,8 @@ export type PublicCalendar = AvailabilitySettings & {
   status: string;
   businessName: string;
   branding: { primaryColor?: string; logoUrl?: string };
+  /** Lengths to choose from: other lengths visitors can pick besides durationMinutes ([] = only that one). */
+  durationOptions: number[];
   /** The person shown on the booking page (null = none set). */
   hostName: string | null;
   hostPhotoUrl: string | null;
@@ -438,6 +466,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     status: r.status as string,
     businessName: r.business_name as string,
     branding: (r.branding as PublicCalendar["branding"]) ?? {},
+    durationOptions: Array.isArray(r.duration_options) ? (r.duration_options as number[]).filter((m) => Number.isInteger(m) && m !== r.duration_minutes) : [],
     hostName: (r.host_name as string | null) ?? null,
     hostPhotoUrl: (r.host_photo_url as string | null) ?? null,
     kind: r.kind === "round_robin" || r.kind === "collective" ? r.kind : "single",
@@ -475,14 +504,20 @@ export const bookingInput = z.object({
   notes: z.string().trim().max(2000),
   /** Answers to the calendar's booking questions, by question id. */
   answers: z.record(z.string().max(20), z.string().max(4000)).default({}),
+  /** Lengths to choose from: the length the visitor picked (left out = the calendar's length). */
+  durationMinutes: z.coerce.number().int().min(5).max(480).optional(),
 });
 
 /** Books a slot for a visitor (withAnon). Re-checks the slot against opening hours and bookings. */
 /** `extraBusy` blocks everyone (connected calendars); `memberBusy` blocks one team member (their own calendar). */
 export async function bookAppointment(tx: UserTx, calendarId: string, input: z.input<typeof bookingInput>, extraBusy: Busy[] = [], memberBusy: Map<string, Busy[]> = new Map()) {
   const data = bookingInput.parse(input);
-  const cal = await getPublicCalendar(tx, calendarId);
-  if (!cal || cal.status !== "active") throw new UserFacingError("This calendar isn't taking bookings right now.");
+  const found = await getPublicCalendar(tx, calendarId);
+  if (!found || found.status !== "active") throw new UserFacingError("This calendar isn't taking bookings right now.");
+  const length = data.durationMinutes ?? found.durationMinutes;
+  if (!bookingLengths(found).includes(length)) throw new UserFacingError("Pick one of the lengths on offer.");
+  // The slot checks below use the length they picked.
+  const cal = withLength(found, length);
   const answers = checkBookingAnswers(cal.bookingQuestions, data.answers);
   const start = new Date(data.startsAt);
   const from = new Date(start.getTime() - 86_400_000);
@@ -505,7 +540,7 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (!isSlotOpen({ ...cal, taken: countSeats(cal, busy) }, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
   }
   const [first, ...rest] = data.name.split(/\s+/);
-  const contact = JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone, answers });
+  const contact = JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone, answers, ...(length !== found.durationMinutes ? { durationMinutes: length } : {}) });
   let appointmentId: string;
   try {
     const [row] = await tx.execute<{ id: string }>(
@@ -527,7 +562,7 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (code === DAY_FULL) throw new UserFacingError(DAY_FULL_MESSAGE);
     throw error;
   }
-  return { calendar: cal, start, appointmentId };
+  return { calendar: found, start, appointmentId, durationMinutes: length };
 }
 
 /** Most bookings a day: the database refuses a visitor's booking or move into a full day with this code. */

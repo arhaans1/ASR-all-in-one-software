@@ -36,7 +36,7 @@ export async function createCalendarAction(subAccountId: string, _: ActionState,
   redirect(`${base(subAccountId)}/${id}`);
 }
 
-export async function saveCalendarAction(subAccountId: string, calendarId: string, data: CalendarInput): Promise<DataResult<null>> {
+export async function saveCalendarAction(subAccountId: string, calendarId: string, data: Parameters<typeof updateCalendar>[3]): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "calendars");
     await asUser((tx) => updateCalendar(tx, subAccountId, calendarId, data));
@@ -136,6 +136,7 @@ export async function bookAppointmentAction(subAccountId: string, _: ActionState
         hostUserId: formText(form, "hostUserId") || null,
         notes: formText(form, "notes"),
         sendConfirmation: form.get("sendConfirmation") === "on",
+        durationMinutes: formText(form, "durationMinutes") || null,
         repeat: every ? { every: every as never, times: Number(formText(form, "repeatTimes")) } : null,
       }),
     );
