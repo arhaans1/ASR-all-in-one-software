@@ -10,7 +10,7 @@ import type { UserTx } from "@asr/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, type Busy, type TeamMember } from "./availability";
-import { fillBooking, formatBookingParts, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
+import { DEFAULT_CONFIRM_BODY, DEFAULT_CONFIRM_SUBJECT, fillBooking, formatBookingParts, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
 import type { EmailPresentation } from "./email-layout";
 import { pgUuidArray, type PublicCalendar } from "./calendars";
 import { deliverMessage, type QueuedMessage } from "./conversations";
@@ -68,13 +68,24 @@ type Due = {
   host_user_id: string | null;
 };
 
-/** The messages one due item turns into (pure; exported for tests). */
+// A moved booking: the calendar's own confirmation text when it was changed, else these.
+const RESCHEDULED_SUBJECT = "Rescheduled: {{calendar}} on {{date_time}}";
+const RESCHEDULED_BODY = "Hi {{first_name}},\n\nYour booking has moved. You're now booked for {{calendar}} on {{date_time}}.\n{{location}}\n\nNeed to change it? {{manage_link}}\n\n{{business}}";
+const CANCELLED_SUBJECT = "Cancelled: {{calendar}} on {{date_time}}";
+const CANCELLED_BODY = "Hi {{first_name}},\n\nYour {{calendar}} on {{date_time}} has been cancelled.\n\n{{business}}";
+
+/**
+ * The messages one due item turns into (pure; exported for tests). Kinds: "confirmation" (a new booking),
+ * "rescheduled" (its new time, after a move), "cancelled" (email only) and "r:<minutes>" reminders.
+ */
 export function bookingMessages(
   r: Pick<Due, "kind" | "email" | "phone" | "first_name" | "unsubscribed" | "calendar_name" | "starts_at" | "timezone" | "location" | "business_name" | "appointment_id" | "origin"> &
     Partial<Pick<Due, "meeting_url" | "host_name" | "host_user_id">> & { notifications: CalendarNotifications },
 ) {
   const n = r.notifications;
-  const confirmation = r.kind === "confirmation";
+  const rescheduled = r.kind === "rescheduled";
+  const cancelled = r.kind === "cancelled";
+  const confirmation = r.kind === "confirmation" || rescheduled;
   const fields = {
     first_name: r.first_name || "there",
     calendar: r.calendar_name,
@@ -86,25 +97,36 @@ export function bookingMessages(
     manage_link: r.origin && (n.allowCancel || n.allowReschedule) ? manageUrl(r.origin, r.appointment_id) : "",
     business: r.business_name,
   };
-  const subject = fillBooking(confirmation ? n.confirmSubject : n.reminderSubject, fields);
-  const body = fillBooking(confirmation ? n.confirmBody : n.reminderBody, fields);
+  const subjectText = cancelled ? CANCELLED_SUBJECT : rescheduled ? (n.confirmSubject === DEFAULT_CONFIRM_SUBJECT ? RESCHEDULED_SUBJECT : n.confirmSubject) : confirmation ? n.confirmSubject : n.reminderSubject;
+  const bodyText = cancelled ? CANCELLED_BODY : rescheduled ? (n.confirmBody === DEFAULT_CONFIRM_BODY ? RESCHEDULED_BODY : n.confirmBody) : confirmation ? n.confirmBody : n.reminderBody;
+  const subject = fillBooking(subjectText, fields);
+  const body = fillBooking(bodyText, fields);
   const when = formatBookingParts(r.starts_at, r.timezone);
   const details: EmailPresentation["details"] = [
     { label: "Date", value: when.date },
     { label: "Time", value: when.time },
   ];
-  if (r.meeting_url) details.push({ label: "Join link", value: r.meeting_url });
-  else if (r.location) details.push({ label: "Location", value: r.location });
+  if (!cancelled && r.meeting_url) details.push({ label: "Join link", value: r.meeting_url });
+  else if (!cancelled && r.location) details.push({ label: "Location", value: r.location });
   if (r.host_name) details.push({ label: "With", value: r.host_name });
+  const link = cancelled ? "" : fields.manage_link;
   const presentation: EmailPresentation = {
-    intro: confirmation ? `Hi ${fields.first_name},\n\nYou're booked for ${r.calendar_name}.` : `Hi ${fields.first_name},\n\nThis is a reminder of your ${r.calendar_name}.`,
+    intro: cancelled
+      ? `Hi ${fields.first_name},\n\nYour ${r.calendar_name} has been cancelled.`
+      : rescheduled
+        ? `Hi ${fields.first_name},\n\nYour booking has moved. You're now booked for ${r.calendar_name}.`
+        : confirmation
+          ? `Hi ${fields.first_name},\n\nYou're booked for ${r.calendar_name}.`
+          : `Hi ${fields.first_name},\n\nThis is a reminder of your ${r.calendar_name}.`,
     details,
-    button: fields.manage_link ? { label: "View booking", url: fields.manage_link } : null,
-    secondaryLink: fields.manage_link ? { label: "Reschedule or cancel", url: fields.manage_link } : null,
-    signoff: "See you soon,",
+    button: link ? { label: "View booking", url: link } : null,
+    secondaryLink: link ? { label: "Reschedule or cancel", url: link } : null,
+    signoff: cancelled ? "Thank you," : "See you soon,",
   };
   const out: Omit<QueuedMessage, "messageId" | "subAccountId">[] = [];
   if (n.email && r.email && !r.unsubscribed) out.push({ channel: "email", to: r.email, subject, body, presentation });
+  // A cancellation is told by email only (WhatsApp has no template for it).
+  if (cancelled) return out;
   const phone = r.phone && r.phone.replace(/\D/g, "").length >= 8 ? r.phone : null;
   if (phone && n.whatsapp === "qr") out.push({ channel: "whatsapp_qr", to: phone, subject: null, body, ...(r.host_user_id ? { qr: { userId: r.host_user_id } } : {}) });
   const tpl: NotificationTemplate | null = confirmation ? n.confirmTemplate : n.reminderTemplate;
@@ -116,13 +138,18 @@ export function bookingMessages(
   return out;
 }
 
-/** Sends due booking confirmations and reminders. Each is marked first, so a crash never sends twice. */
-export async function runAppointmentReminders(run: Runner, deps: Deps = {}) {
-  const due = await run((tx) => tx.execute<Due>(sql`select * from app.appointment_due_reminders(100)`));
+/**
+ * Sends due booking confirmations, "rescheduled" and "cancelled" notices and reminders: from the jobs tick, and for one
+ * booking right after the visitor books, moves or cancels it (`appointmentId`). Each is claimed first, so a crash never
+ * sends twice and the tick and the visitor's request never both send it.
+ */
+export async function runAppointmentReminders(run: Runner, deps: Deps = {}, appointmentId: string | null = null) {
+  const due = await run((tx) => tx.execute<Due>(sql`select * from app.appointment_messages_due(100, ${appointmentId}::uuid)`));
   let sent = 0;
   for (const r of due) {
     const notifications = parseNotifications(r.notifications);
-    await run((tx) => tx.execute(sql`select app.appointment_mark_reminder(${r.appointment_id}::uuid, ${r.kind})`));
+    const [claim] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.appointment_claim_message(${r.appointment_id}::uuid, ${r.kind}) as ok`));
+    if (!claim?.ok) continue;
     if (!notificationsOn(notifications)) continue;
     for (const m of bookingMessages({ ...r, notifications })) {
       try {
