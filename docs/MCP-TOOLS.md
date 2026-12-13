@@ -111,7 +111,9 @@ instead. `lessons_in_order: true` opens each lesson once the ones before it are 
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
 adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
 signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
-thumbnail in the portal's lesson list (docs/COURSES.md "Lesson thumbnails"); `""` removes it.
+thumbnail in the portal's lesson list (docs/COURSES.md "Lesson thumbnails"; for a YouTube video,
+`https://img.youtube.com/vi/<id>/hqdefault.jpg` is the video's own image); `""` removes it. A module's `thumbnail_url` is
+its header image in the portal (docs/COURSES.md "Module images").
 
 Channels are matched by name (missing ones added, `team_only` updated). `course_id` makes the community that
 course's group (null unlinks). To sell access, link a product with `set_product_access` (Products below).
