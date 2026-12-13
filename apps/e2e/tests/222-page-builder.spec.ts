@@ -175,4 +175,110 @@ test("page builder: an existing section page opens unchanged, edits inline and k
     const c = await storedRoot(pageId);
     return c.root?.map((n) => n.type).join() === "text,section,cta";
   }, "the headline added in a section between them");
+
+  // Saved sections: the call-to-action as a template (copied), the text block made global (linked).
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.locator('[data-layer-id="c1"]').click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await page.locator('[id$="-saved-name"]').fill("Call us block");
+  await page.getByRole("button", { name: "Save as template" }).click();
+  await eventually(async () => {
+    const rows = await db<{ kind: string }[]>`select kind from global_sections where sub_account_id = ${subAccountId} and name = 'Call us block'`;
+    return rows.length === 1 && rows[0]!.kind === "template";
+  }, "the template saved");
+  await page.getByRole("button", { name: "Saved" }).click();
+  await page.getByRole("button", { name: /^Call us block/ }).click();
+  await eventually(async () => (await storedRoot(pageId)).root?.filter((n) => n.type === "cta").length === 2, "a copy of the template added");
+
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.locator('[data-layer-id="t1"]').click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await page.locator('[id$="-saved-name"]').fill("Welcome text");
+  await page.getByRole("button", { name: "Make global" }).click();
+  await expect(page.getByText("This is a global section")).toBeVisible();
+  await eventually(async () => {
+    const [g] = await db<{ id: string; kind: string }[]>`select id, kind from global_sections where sub_account_id = ${subAccountId} and name = 'Welcome text'`;
+    const t1 = (await storedRoot(pageId)).root?.find((n) => n.id === "t1") as (Node & { globalId?: string }) | undefined;
+    return g?.kind === "global" && t1?.globalId === g.id;
+  }, "the text block linked to its new global section");
+
+  // Saved sections are renamed and deleted from the Saved panel.
+  await page.getByRole("button", { name: "Saved" }).click();
+  await page.getByRole("button", { name: "Rename Call us block" }).click();
+  await page.getByLabel("New name for Call us block").fill("Call block");
+  await page.getByLabel("New name for Call us block").press("Enter");
+  await expect(page.getByRole("button", { name: /^Call block/ })).toBeVisible();
+  await eventually(async () => (await db`select 1 from global_sections where sub_account_id = ${subAccountId} and name = 'Call block'`).length === 1, "the template renamed");
+  await page.getByRole("button", { name: "Delete Call block" }).click();
+  await page.getByRole("group", { name: "Delete Call block?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("button", { name: /^Call block/ })).toBeHidden();
+  await eventually(async () => (await db`select 1 from global_sections where sub_account_id = ${subAccountId} and name = 'Call block'`).length === 0, "the template deleted");
+  // A deleted global section leaves this page's copy as its own section.
+  await page.getByRole("button", { name: "Delete Welcome text" }).click();
+  await page.getByRole("group", { name: "Delete Welcome text?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("button", { name: /^Welcome text/ })).toBeHidden();
+  await eventually(async () => {
+    const gone = (await db`select 1 from global_sections where sub_account_id = ${subAccountId} and name = 'Welcome text'`).length === 0;
+    const t1 = (await storedRoot(pageId)).root?.find((n) => n.id === "t1") as (Node & { globalId?: string }) | undefined;
+    return gone && !!t1 && !t1.globalId;
+  }, "the global section deleted and the page's copy unlinked");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  expect((await storedRoot(pageId)).root?.filter((n) => n.type === "cta")).toHaveLength(2);
+});
+
+test("page builder: a message pop-up opened by a button", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderPopup");
+  const pageId = await newPage(page, subAccountId, "Popup page", "popup-page", []);
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+
+  // A button (clicked from the library: added at the end of the page, in a section), then a message pop-up.
+  await page.locator('[data-element="button"]').click();
+  await expect(canvas.locator('[data-node-type="button"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Pop-ups" }).click();
+  await page.getByRole("button", { name: "Message pop-up" }).click();
+  await expect(page.locator("[data-popup-card]")).toHaveCount(1);
+
+  // The button opens it.
+  await canvas.locator('[data-node-type="button"]').click();
+  await page.getByRole("tab", { name: "content" }).click();
+  await page.locator('[id^="click-"][id$="-href"]').selectOption("popup");
+  await page.getByLabel("Pop-up", { exact: true }).selectOption({ index: 1 });
+  await eventually(async () => {
+    const [row] = await db<{ content: { popups?: { id: string }[]; root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
+    const c = row!.content;
+    const btn = c.root && find(c.root, (n) => n.type === "button");
+    return !!c.popups?.length && btn?.props.href === `#popup:${c.popups[0]!.id}`;
+  }, "the pop-up saved and the button opens it");
+
+  // A second button gets a new form pop-up made in place (Create new form): the server points that button at it and
+  // leaves the first one on the message pop-up.
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.locator('[data-element="button"]').click();
+  await expect(canvas.locator('[data-node-type="button"]')).toHaveCount(2);
+  const first = find((await storedRoot(pageId)).root!, (n) => n.type === "button")!.id;
+  const second = canvas.locator(`[data-node-type="button"]:not([data-node-id="${first}"])`);
+  const secondId = await second.getAttribute("data-node-id");
+  await second.click();
+  await page.getByRole("tab", { name: "content" }).click();
+  await page.locator('[id^="click-"][id$="-href"]').selectOption("popup");
+  await page.getByRole("button", { name: "Create new form" }).click();
+  const drawer = page.getByRole("dialog", { name: "New pop-up form" });
+  await drawer.getByLabel("Form name").fill("Builder pop-up");
+  await drawer.getByRole("button", { name: "Save form" }).click();
+  await expect(drawer).toBeHidden({ timeout: 20_000 });
+  const form = await eventually(async () => (await db<{ id: string }[]>`select id from forms where sub_account_id = ${subAccountId} and name = 'Builder pop-up'`)[0], "the form");
+  await eventually(async () => {
+    const [row] = await db<{ content: { popup?: { formId?: string }; popups?: { id: string; formId?: string | null }[]; root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
+    const c = row!.content;
+    // The page had no main pop-up, so the new form pop-up is it ("#popup"); the message pop-up keeps its own id.
+    const message = c.popups?.find((p) => !p.formId);
+    const b1 = c.root && find(c.root, (n) => n.id === first);
+    const b2 = c.root && find(c.root, (n) => n.id === secondId);
+    return c.popup?.formId === form.id && !!message && b1?.props.href === `#popup:${message.id}` && b2?.props.href === "#popup";
+  }, "the new form pop-up saved and the second button opens it");
+  // The builder reloads with it: two pop-up cards.
+  await page.getByRole("button", { name: "Pop-ups" }).click();
+  await expect(page.locator("[data-popup-card]")).toHaveCount(2);
 });

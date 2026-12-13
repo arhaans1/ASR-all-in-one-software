@@ -105,3 +105,104 @@ export function emailTable(r: EmailReport): (string | number)[][] {
     ...r.rows.map((x) => [x.label, ...(r.group === "email" ? [x.detail ?? ""] : []), x.sent, x.delivered, x.opened, pct(emailRate(x.opened, x)), x.clicked, pct(emailRate(x.clicked, x)), x.bounced, x.failed, x.unsubscribed]),
   ];
 }
+
+/**
+ * Email events, one email at a time (docs/REPORTING.md "Email events"; MCP get_email_events): who an email went to,
+ * when, whether it was delivered, opened (when), clicked (when), bounced (with the reason) or failed, for one contact,
+ * one broadcast or one automation, or the whole account. Newest first. Same rules as the report: as the signed-in
+ * person, so without the Conversations module (or the contact out of their scope) there's nothing; emails from the
+ * client's own mailbox or mail server aren't tracked, so they never show as opened or clicked.
+ */
+export const EMAIL_EVENT_KINDS = ["any", "delivered", "opened", "clicked", "bounced", "failed"] as const;
+export type EmailEventKind = (typeof EMAIL_EVENT_KINDS)[number];
+export type EmailEvent = {
+  messageId: string;
+  contactId: string | null;
+  contactName: string | null;
+  to: string | null;
+  subject: string | null;
+  sentAt: string;
+  status: string;
+  delivered: boolean;
+  openedAt: string | null;
+  clickedAt: string | null;
+  bounced: boolean;
+  bounceReason: string | null;
+  failed: boolean;
+  error: string | null;
+  workflowId: string | null;
+  broadcastId: string | null;
+};
+
+export async function emailEvents(
+  tx: UserTx,
+  subAccountId: string,
+  opts: { contactId?: string; broadcastId?: string; workflowId?: string; event?: EmailEventKind; days?: number; limit?: number } = {},
+): Promise<{ events: EmailEvent[]; totals: Omit<EmailCounts, "unsubscribed"> }> {
+  const days = Math.min(Math.max(Math.trunc(opts.days ?? 30), 1), 365);
+  const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 100), 1), 500);
+  const bounced = sql`coalesce(m.error, '') like 'Bounced:%'`;
+  const delivered = sql`(m.status in ('delivered', 'read') or m.opened_at is not null)`;
+  const failed = sql`(m.status = 'failed' and not ${bounced})`;
+  const kind = opts.event ?? "any";
+  const eventWhere = {
+    any: sql`true`,
+    delivered: sql`e.delivered`,
+    opened: sql`e.opened_at is not null`,
+    clicked: sql`e.clicked_at is not null`,
+    bounced: sql`e.bounced`,
+    failed: sql`e.failed`,
+  }[kind];
+  const base = sql`
+    e as (
+      select m.id, cv.contact_id, m.subject, m.created_at, m.status, m.opened_at, m.clicked_at, m.error, m.workflow_id,
+        br.broadcast_id, br.email as recipient, ${delivered} as delivered, ${bounced} as bounced, ${failed} as failed
+      from messages m
+      join conversations cv on cv.id = m.conversation_id
+      left join broadcast_recipients br on br.message_id = m.id and br.sub_account_id = m.sub_account_id
+      where m.sub_account_id = ${subAccountId} and m.channel = 'email' and m.direction = 'outbound'
+        and m.status not in ('scheduled', 'cancelled', 'received')
+        and m.created_at >= now() - make_interval(days => ${days})
+        ${opts.contactId ? sql`and cv.contact_id = ${opts.contactId}` : sql``}
+        ${opts.workflowId ? sql`and m.workflow_id = ${opts.workflowId}` : sql``}
+        ${opts.broadcastId ? sql`and br.broadcast_id = ${opts.broadcastId}` : sql``}
+    )`;
+  const rows = await tx.execute<Record<string, unknown>>(sql`
+    with ${base}
+    select e.*, nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), '') as contact_name, coalesce(e.recipient, c.email) as to_address
+    from e left join contacts c on c.id = e.contact_id
+    where ${eventWhere}
+    order by e.created_at desc, e.id
+    limit ${limit}`);
+  const [t] = await tx.execute<Record<string, unknown>>(sql`
+    with ${base}
+    select count(*) filter (where not failed) as sent, count(*) filter (where delivered) as delivered, count(opened_at) as opened,
+      count(clicked_at) as clicked, count(*) filter (where bounced) as bounced, count(*) filter (where failed) as failed
+    from e`);
+  const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
+  return {
+    events: [...rows].map((r) => {
+      const error = (r.error as string | null) ?? null;
+      const isBounce = Boolean(r.bounced);
+      return {
+        messageId: r.id as string,
+        contactId: (r.contact_id as string | null) ?? null,
+        contactName: (r.contact_name as string | null) ?? null,
+        to: (r.to_address as string | null) ?? null,
+        subject: (r.subject as string | null) ?? null,
+        sentAt: iso(r.created_at)!,
+        status: r.status as string,
+        delivered: Boolean(r.delivered),
+        openedAt: iso(r.opened_at),
+        clickedAt: iso(r.clicked_at),
+        bounced: isBounce,
+        bounceReason: isBounce && error ? error.replace(/^Bounced:\s*/, "") || null : null,
+        failed: Boolean(r.failed),
+        error: isBounce ? null : error,
+        workflowId: (r.workflow_id as string | null) ?? null,
+        broadcastId: (r.broadcast_id as string | null) ?? null,
+      };
+    }),
+    totals: { sent: n(t?.sent), delivered: n(t?.delivered), opened: n(t?.opened), clicked: n(t?.clicked), bounced: n(t?.bounced), failed: n(t?.failed) },
+  };
+}

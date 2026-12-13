@@ -67,6 +67,7 @@ export function PopupDialog({
   pageLook,
   returnFocus,
   onSent,
+  preview = false,
 }: {
   open: boolean;
   setOpen: (next: boolean) => void;
@@ -76,6 +77,8 @@ export function PopupDialog({
   pageLook?: PageLook;
   returnFocus: RefObject<HTMLElement | null>;
   onSent: () => void;
+  /** The editor's preview: the form doesn't send and links don't leave the editor. */
+  preview?: boolean;
 }) {
   // The pop-up takes the form's background and text colour (white with dark text for a form without a theme).
   const primary = form?.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : color;
@@ -130,6 +133,7 @@ export function PopupDialog({
           )}
         >
           <div aria-hidden className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-current/15 sm:hidden" />
+          {preview ? <p className="mb-2 text-center text-[11px] font-medium tracking-wide uppercase opacity-60" data-popup-preview="">Preview · sending is off</p> : null}
           <DialogPrimitive.Close aria-label="Close" className="absolute top-3 right-3 rounded-full p-2 opacity-60 hover:bg-current/10 hover:opacity-100">
             <X className="size-5" />
           </DialogPrimitive.Close>
@@ -160,10 +164,10 @@ export function PopupDialog({
           )}
           {form ? (
             <div className={header ? "mt-4" : "mt-5"}>
-              <PublicForm form={form} color={color} theme={look} onSuccess={onSent} />
+              <PublicForm form={form} color={color} theme={look} onSuccess={onSent} preview={preview} />
             </div>
           ) : message ? (
-            <PopupMessageBody message={message} color={color} titled={Boolean(header)} />
+            <PopupMessageBody message={message} color={color} titled={Boolean(header)} preview={preview} />
           ) : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -172,7 +176,7 @@ export function PopupDialog({
 }
 
 /** A pop-up without a form: its text, image and button. */
-function PopupMessageBody({ message, color, titled }: { message: NonNullable<PagePopupEntry["message"]>; color: string; titled: boolean }) {
+function PopupMessageBody({ message, color, titled, preview }: { message: NonNullable<PagePopupEntry["message"]>; color: string; titled: boolean; preview?: boolean }) {
   const href = safeHref(message.ctaHref ?? null);
   return (
     <div className={cn("space-y-4", titled ? "mt-3 text-center" : "mt-3")}>
@@ -184,6 +188,7 @@ function PopupMessageBody({ message, color, titled }: { message: NonNullable<Pag
       {message.ctaLabel && href ? (
         <a
           href={href}
+          onClick={preview ? (e) => e.preventDefault() : undefined}
           {...(href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
           style={{ backgroundColor: color, color: "#fff" }}
           className="inline-flex w-full items-center justify-center rounded-full px-6 py-3 text-sm font-semibold shadow-lg"
