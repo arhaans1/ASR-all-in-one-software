@@ -1,11 +1,11 @@
 ---
 title: Connect AI apps (MCP connector)
-summary: Connect Claude, ChatGPT, Grok or another MCP app to your account so it can read and change what you can, as you: contacts, pages, automations, docs and more.
+summary: Connect ChatGPT, Claude, Grok or any other AI app that supports MCP to your account so it can read and change what you can, as you: contacts, pages, automations, docs and more.
 area: mcp
 position: 340
 ---
 
-The MCP connector lets an AI assistant such as Claude, ChatGPT or Grok work inside the app for you. Once connected, you
+The MCP connector lets any AI assistant that supports MCP (ChatGPT, Claude, Grok and others) work inside the app for you. Once connected, you
 can ask things like "Build a landing page for our teeth whitening offer using our brand kit", "Find contacts tagged
 webinar and add a note", or "Write this strategy into a doc", and the assistant does it directly in your client
 accounts.
@@ -22,7 +22,7 @@ to connect:
 - **Sign in**: anyone with a login. The AI app can only do what your own role and permissions allow, in the accounts
   you can open. Nothing beyond your own access. Super admins reach everything on the platform.
 - **Access keys**: created by account admins (and agency people) from **Settings → AI**.
-- AI usage is billed by your AI provider to you (for example your Claude or ChatGPT plan). Features that run AI inside
+- AI usage is billed by your AI provider to you (for example your ChatGPT, Claude or Grok plan). Features that run AI inside
   this app (such as Project Studio generators) still use the account's or agency's own AI keys.
 
 ## Connect with sign-in (recommended)
@@ -54,7 +54,7 @@ Use this only for an app that can't sign in. An access key works in one client a
 
 1. Go to **Settings → AI** (**Manage** › **Settings**, **AI** tab).
 2. In **Connected AI apps (MCP)**, open **Advanced: connection links** and click **New connection**.
-3. Enter a **Name** (for example "Priya's Claude") and click **Create link**.
+3. Enter a **Name** (for example "Priya's ChatGPT") and click **Create link**.
 4. Copy the link now ("Connection link created. Copy it now: it won't be shown again."). Anyone with the link can edit
    pages in this client account, so keep it secret.
 5. Add it to your AI app:

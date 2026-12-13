@@ -64,7 +64,7 @@ Open a page from the list. The editor saves as you go ("Saving…", "Saved").
 
 ### Sections
 
-Hover a section for its controls: **Move up**, **Move down**, **Duplicate**, **Copy to another page**, **Make global** (or **Detach from the global section**), **Rewrite with AI**, **Links, images & items** (the section's settings) and **Delete section**.
+Hover a section for its controls: **Move up**, **Move down** (sections are reordered with these; funnel steps can also be dragged), **Duplicate**, **Copy to another page**, **Make global** (or **Detach from the global section**), **Rewrite with AI**, **Links, images & items** (the section's settings) and **Delete section**.
 
 **Add section** offers three ways:
 
@@ -122,6 +122,8 @@ When you change a page's web address, the old address keeps working: visitors ar
 
 A funnel is a ready-made set of pages, a popup form, automations, a pipeline, tags, custom values and (for webinars) a linked webinar. Everything starts as a **draft** with a setup checklist: nothing sends until you publish.
 
+There are three ways to create one: ask your AI app (ChatGPT, Claude, Grok or any app that supports MCP) to build it straight into **Funnels**, click **Create funnel** and pick a funnel type, or build the pages yourself in the page builder. See [Create a new funnel (three ways)](/help/create-a-funnel).
+
 ### Funnel types
 
 | Type | What you get |
@@ -132,6 +134,9 @@ A funnel is a ready-made set of pages, a popup form, automations, a pipeline, ta
 | **VSL call booking** | Short page with a video sales letter, a button that appears after the video, application and booking. |
 | **CAM** | Course sales page (₹699 by default), checkout, welcome page, buyer onboarding and an assessment call after module 3. |
 | **Lead magnet** | Opt-in page for a free guide or video, delivery page and a 7-day nurture. |
+| **Paid VSL call booking** | Page with a pop-up form and a small payment (₹99 by default), a locked video that can't be skipped, then a "Book your call" button after the minutes you set. |
+| **Lead generation** | Opt-in page with a name, email and phone form, a download page for your lead magnet, a pipeline stage and an optional delivery email. |
+| **Start from scratch** | A blank funnel with no fixed steps. Add your own pages (opt-in, sales, order, upsell, thank-you, booking, webinar…), name and reorder them. |
 
 Copy in the pages and messages is placeholder text: pages use [square brackets] and messages start with [EDIT].
 
@@ -140,7 +145,7 @@ Copy in the pages and messages is placeholder text: pages use [square brackets] 
 ### Create a funnel (admins)
 
 1. Open **Funnels** and click **Create funnel**.
-2. Pick the **Funnel type** and type a **Funnel name**.
+2. Under **Funnel type**, pick the type, then type a **Funnel name**.
 3. For webinars, set the **Webinar date and time**, **Time zone**, **Webinar room** (our own room, Zoom or Google Meet) and **Reminders on WhatsApp**. You can change all of this later.
 4. Click **Create funnel**.
 

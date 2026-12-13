@@ -7,6 +7,7 @@ import {
   getKbArticle,
   isSupportStaff,
   KB_AUDIENCES,
+  rankKbArticles,
   searchKbArticles,
   syncKbArticles,
   updateKbArticle,
@@ -33,7 +34,13 @@ export function helpTools(tool: ToolFn, ctx: McpCtx) {
     "Search the app's help center: detailed how-to articles for every feature (client accounts, agencies; super admin ones for support staff). Without a query, lists every article. Use get_help_article to read one.",
     { query: z.string().max(200).optional().describe("Words to search for, e.g. import contacts from csv"), audience: audienceArg.optional().describe("Only articles for client accounts (account), agencies or the super admin panel"), limit: z.number().int().min(1).max(200).optional() },
     async ({ query, audience, limit }) => {
-      const results = await ctx.as((tx) => searchKbArticles(tx, query ?? "", { audiences: audience ? [audience] : [...KB_AUDIENCES], limit: limit ?? (query ? 10 : 200) }));
+      const audiences = audience ? [audience] : [...KB_AUDIENCES];
+      const results = await ctx.as((tx) => searchKbArticles(tx, query ?? "", { audiences, limit: limit ?? (query ? 10 : 200) }));
+      if (query?.trim() && !results.length) {
+        // Nothing has every word: rank by meaning instead (synonyms, titles, headings), like the help chat.
+        const ranked = await ctx.as((tx) => rankKbArticles(tx, query, { audiences, limit: limit ?? 10 }));
+        return { articles: ranked.map((r) => ({ slug: r.slug, title: r.title, summary: r.summary, audience: r.audience, area: r.area, published: true, snippet: r.summary })) };
+      }
       return {
         articles: results.map((r) => ({ slug: r.slug, title: r.title, summary: r.summary, audience: r.audience, area: r.area, published: r.published, snippet: r.snippet.replace(/\[\[|\]\]/g, "") })),
       };
