@@ -10,6 +10,7 @@ import { Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
 import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction, setPaidVslGatewayAction } from "../actions";
+import type { LibraryPickKind } from "@asr/core/library-client";
 import { MediaPicker } from "@/components/media-picker";
 import { EventTimeField } from "../funnel-fields";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
@@ -61,10 +62,14 @@ export function FunnelSettingsForm({
       {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   );
-  const text = (k: keyof FunnelSettings, label: string, placeholder?: string, hint?: string) => (
+  /** `pick`: the field takes a Library file too ("Add from Library" beside the box). */
+  const text = (k: keyof FunnelSettings, label: string, placeholder?: string, hint?: string, pick?: LibraryPickKind) => (
     <div>
       <Label htmlFor={`fs-${k}`}>{label}</Label>
-      <Input id={`fs-${k}`} value={String(s[k] ?? "")} onChange={(e) => set(k, e.target.value as never)} placeholder={placeholder} disabled={!canEdit} />
+      <div className="flex items-center gap-2">
+        <Input id={`fs-${k}`} className="min-w-0 flex-1" value={String(s[k] ?? "")} onChange={(e) => set(k, e.target.value as never)} placeholder={placeholder} disabled={!canEdit} />
+        {pick && canEdit ? <MediaPicker kind={pick} onPick={(url) => set(k, url as never)} /> : null}
+      </div>
       {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   );
@@ -104,14 +109,14 @@ export function FunnelSettingsForm({
             </div>
           </div>
           {s.room !== "in_app" ? text("joinLink", s.room === "zoom" ? "Zoom link" : "Google Meet link", "https://…") : null}
-          {text("replayLink", "Replay link", "https://…", s.room === "in_app" ? "Optional: our room shows the replay itself." : "Where people watch the recording.")}
+          {text("replayLink", "Replay link", "https://…", s.room === "in_app" ? "Optional: our room shows the replay itself." : "Where people watch the recording.", "video")}
         </>
       ) : null}
       {text("whatsappGroupLink", "WhatsApp group link", "https://chat.whatsapp.com/…")}
       {text("hostName", "Host name", "e.g. Dr. Asha Mehta")}
       {paidVsl ? (
         <>
-          {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo, Google Drive or an .mp4 link. It plays on the watch page with no seeking or speed change.")}
+          {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo, Google Drive or an .mp4 link, or a video from the Library. It plays on the watch page with no seeking or speed change.", "video")}
           <VideoLinkCheck url={String(s.videoUrl ?? "")} className="-mt-3" />
           <div data-book-delay-summary>
             <p className="text-sm font-medium">&ldquo;Book your call&rdquo; button after (time watched)</p>
@@ -139,13 +144,13 @@ export function FunnelSettingsForm({
         </div>
       ) : null}
       {type === "paid_webinar" ? text("upsellLink", "VIP upgrade link", "https://…", "The one-time offer on the thank-you page.") : null}
-      {type === "lead_magnet" ? text("resourceLink", "Guide or video link", "https://…", "What people get after opting in.") : null}
+      {type === "lead_magnet" ? text("resourceLink", "Guide or video link", "https://…", "What people get after opting in.", "media") : null}
       {type === "lead_gen" ? (
         <div>
           <Label htmlFor="fs-resourceLink">Lead magnet link</Label>
           <div className="flex gap-2">
             <Input id="fs-resourceLink" className="flex-1" value={s.resourceLink} onChange={(e) => set("resourceLink", e.target.value)} placeholder="https://… (a PDF, Google Drive or video link)" disabled={!canEdit} />
-            {canEdit ? <MediaPicker onPick={(url) => set("resourceLink", url)} /> : null}
+            {canEdit ? <MediaPicker kind="media" onPick={(url) => set("resourceLink", url)} /> : null}
           </div>
           <p className="mt-1 text-xs text-muted">The download button on the thank-you page and the delivery email use it. Any https link works, or pick a file from the Library.</p>
           <label className="mt-3 flex items-start gap-2 text-sm">

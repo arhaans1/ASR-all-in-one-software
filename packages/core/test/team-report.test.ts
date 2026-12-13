@@ -61,7 +61,7 @@ beforeAll(async () => {
   await appt("completed", owner);
 
   // Deals: staff won ₹5,000; the owner lost one.
-  const pipelineId = await as(owner, (tx) => createPipeline(tx, scope, { name: "Leads", stages: ["New"] }));
+  const pipelineId = await as(owner, (tx) => createPipeline(tx, scope, { name: "Leads", stages: ["New"], allowDuplicateDeals: true }));
   const [stage] = await as(owner, (tx) => listStages(tx, subAccountId, pipelineId));
   const won = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: stage!.id, contactId: contact.id, title: "Implant", value: 5000 }));
   const lost = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: stage!.id, contactId: contact.id, title: "Braces", value: 900 }, undefined, { allowDuplicate: true }));

@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
 import { DuplicateButton } from "@/components/duplicate-button";
+import { MediaUrlInput } from "@/components/library-picker";
 import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
@@ -359,7 +360,10 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               <ActionForm action={updateCourseAction.bind(null, subAccountId, courseId)} className="space-y-4">
                 <Field label="Course name" name="title" defaultValue={course.title} required />
                 <div><Label htmlFor="desc">Description</Label><Textarea id="desc" name="description" rows={3} defaultValue={course.description ?? ""} /></div>
-                <Field label="Cover image link" name="coverImageUrl" defaultValue={course.coverImageUrl ?? ""} hint="optional, https://" />
+                <div>
+                  <Label htmlFor="course-cover" hint="optional: an https:// link, or pick one from the Library">Cover image</Label>
+                  <MediaUrlInput kind="image" id="course-cover" name="coverImageUrl" defaultValue={course.coverImageUrl ?? ""} placeholder="https://…" />
+                </div>
                 <div>
                   <Label htmlFor="status">Visibility</Label>
                   <Select id="status" name="status" defaultValue={course.status}>

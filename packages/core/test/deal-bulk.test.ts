@@ -37,7 +37,7 @@ beforeAll(async () => {
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Clinic" }));
   const scope = { agencyId, subAccountId, userId: owner };
-  await as(owner, (tx) => createPipeline(tx, scope, { name: "Sales", stages: ["New", "Booked", "Paid"] }));
+  await as(owner, (tx) => createPipeline(tx, scope, { name: "Sales", stages: ["New", "Booked", "Paid"], allowDuplicateDeals: true }));
   await as(owner, (tx) => createPipeline(tx, scope, { name: "Renewals", stages: ["Due"] }));
   const ps = await as(owner, (tx) => listPipelinesWithStages(tx, subAccountId));
   sales = ps.find((p) => p.name === "Sales")!;

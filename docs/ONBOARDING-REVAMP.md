@@ -183,6 +183,32 @@ Funnel/<funnel>. The intake's photos now use the new `coach_images` category (so
 `coach_images`). Anything that maps nowhere shows under an **Unfiled** tab, which appears only while it has files.
 Nothing is lost: every existing file stays and is listed.
 
+### Add from Library (media fields)
+
+Every field that takes an image or video address keeps its link box (YouTube, Vimeo, Drive, an image link…) and gets
+an **Add from Library** button beside it. It is one shared component, `apps/web/src/components/library-picker.tsx`:
+
+- `LibraryPicker({ kind, onPick })`: the button and dialog. `kind` is `"image"`, `"video"` or `"media"` (either).
+  `onPick` gets `{ id, url, name, mime, width, height }`. The client account comes from the address (`/s/<id>/…`), or
+  pass `subAccountId`. Agency-level pages (no client account) have no Library, so the button hides itself there.
+- `MediaUrlInput({ kind, name, defaultValue, … })`: the link box plus the button, for plain form fields (`name` +
+  `defaultValue`). Picking fills the box as if typed (`fillInput`), so onChange and "unsaved changes" see it.
+- `MediaPicker({ onPick, kind })` (`components/media-picker.tsx`) is the same picker, handing back only the address
+  (the older image fields use it).
+
+The dialog searches by name across every folder, or browses one folder (the folder tree; "Unfiled"), newest first,
+60 at a time. It reads with `pickLibraryMediaAction` → `pickLibraryMedia` (`packages/core/src/library.ts`) as the
+signed-in person, so Library RLS (`app.library_can`) decides what they see, and only after `canUseLibrary` (the
+media module or Library access). It lists **only live files in the public `media` bucket** whose type matches:
+images and videos have a public address (Supabase Storage's public bucket, or R2's public bucket once R2 is on), so a
+picked file shows and plays on published pages and in the member portal. Private documents (`library` bucket,
+signed links only) are never offered. Videos play in the app's own player: `videoEmbed` treats `.mp4`, `.m4v`,
+`.mov`, `.webm` and `.m3u8` addresses as video files.
+
+To use it on a new field, put `<LibraryPicker kind="image" onPick={(f) => set("thumbnailUrl", f.url)} />` beside the
+controlled input, or swap a plain `<Field name="…">` for `<MediaUrlInput kind="image" name="…" />`. The stored value
+is just the address, so nothing else changes.
+
 ## 5. Native docs (session S4)
 
 Native docs, the editor and DOCX / Google Doc import are built by the S4 session (08xx migrations). The Library

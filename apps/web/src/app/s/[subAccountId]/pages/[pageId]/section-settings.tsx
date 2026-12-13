@@ -447,8 +447,11 @@ function SectionFields({
       <div className="space-y-5">
         <div>
           <Label>Video link</Label>
-          <Input value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="https://youtu.be/…" />
-          <p className="mt-1 text-xs text-muted">YouTube (unlisted works and stays private to people with the page), Vimeo, Loom or Google Drive.</p>
+          <div className="flex items-center gap-1">
+            <Input aria-label="Video link" value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="https://youtu.be/…" />
+            <MediaPicker kind="video" onPick={(url) => set("videoUrl", url)} />
+          </div>
+          <p className="mt-1 text-xs text-muted">YouTube (unlisted works and stays private to people with the page), Vimeo, Loom, Google Drive, an .mp4 link or a video from the Library.</p>
           <VideoLinkCheck url={section.videoUrl} />
         </div>
         <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
@@ -468,8 +471,11 @@ function SectionFields({
       <div className="space-y-5">
         <div>
           <Label>Video link</Label>
-          <Input value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="{{funnel.video_url}} or https://youtu.be/…" />
-          <p className="mt-1 text-xs text-muted">YouTube (unlisted), Vimeo, Google Drive or an .mp4 link. {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
+          <div className="flex items-center gap-1">
+            <Input aria-label="Video link" value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="{{funnel.video_url}} or https://youtu.be/…" />
+            <MediaPicker kind="video" onPick={(url) => set("videoUrl", url)} />
+          </div>
+          <p className="mt-1 text-xs text-muted">YouTube (unlisted), Vimeo, Google Drive, an .mp4 link or a video from the Library. {"{{funnel.video_url}}"} uses the funnel settings. Only buyers can play it: no seeking or speed change, and it pauses when they leave the tab.</p>
           <VideoLinkCheck url={section.videoUrl} />
         </div>
         {bookDelay ? (
