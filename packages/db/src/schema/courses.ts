@@ -83,6 +83,8 @@ export const courseLessons = pgTable(
     title: text("title").notNull(),
     position: integer("position").notNull().default(0),
     videoUrl: text("video_url"),
+    /** Optional image shown with the lesson in the portal's lesson lists (docs/COURSES.md "Lesson thumbnails"). */
+    thumbnailUrl: text("thumbnail_url"),
     body: text("body"),
     /** [{ name, url }] links to workbooks, PDFs etc. */
     attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().notNull().default([]),
@@ -98,6 +100,7 @@ export const courseLessons = pgTable(
     foreignKey({ name: "course_lessons_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "course_lessons_module_fk", columns: [t.moduleId, t.courseId], foreignColumns: [courseModules.id, courseModules.courseId] }).onDelete("cascade"),
     unique("course_lessons_id_sub_account_key").on(t.id, t.subAccountId),
+    check("course_lessons_thumbnail_check", sql`${t.thumbnailUrl} is null or (${t.thumbnailUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.thumbnailUrl}) <= 1000)`),
     index("course_lessons_module_idx").on(t.moduleId, t.position),
     // Lesson counts on the Courses list.
     index("course_lessons_course_idx").on(t.courseId),

@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// create_form_from_spec, embed_form, set_page_popups, create_calendar_quick and embed_order_form with the core
+// functions replaced: checks the argument mapping, module access and the reply.
+vi.mock("server-only", () => ({}));
+const calls: unknown[][] = [];
+const real = await vi.importActual<typeof import("@asr/core")>("@asr/core");
+const form = { id: "form-1", name: "Guide", status: "active", fields: [{ ...real.newField("email", "email"), required: true }], settings: { ...real.NEW_FORM_SETTINGS }, updatedAt: new Date() };
+vi.mock("@asr/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...actual,
+    createFormForPage: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["create", input]), { form, redirectUrl: "https://x.test/p/s/thanks", nextStep: "Thanks", followsFunnel: true, funnelId: "f1", note: null }),
+    embedForm: async (_tx: unknown, _scope: unknown, input: { pageId: string; mode: string }) => (
+      calls.push(["embed", input]),
+      { pageId: input.pageId, formId: "form-1", mode: input.mode, sectionId: null, popup: { id: "pp-abcd1234", href: "#popup:pp-abcd1234" }, buttons: [{ sectionId: "s1", path: "ctaHref", label: "Go" }], changed: ["added"], redirectUrl: null, funnel: null, followsFunnel: false }
+    ),
+    setPagePopups: async (_tx: unknown, _s: string, pageId: string, list: unknown) => (calls.push(["popups", pageId, list]), []),
+    createCalendarQuick: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["calendar", input]), { calendarId: "c1", name: "Discovery call", created: true, bookingUrl: "/book/c1" }),
+    embedCalendar: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["embed_calendar", input]), { sectionId: "b1", added: true }),
+    embedOrderForm: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["order", input]), { pageId: "p", productId: "pr1", productCreated: true, price: 9, currency: "INR", sectionId: "k1", added: true, checkoutUrl: "/pay/pr1" }),
+  };
+});
+const { embedTools } = await import("../src/lib/mcp/tools-embeds");
+const SUB = "11111111-2222-4333-8444-555555555555";
+const PAGE = "33333333-2222-4333-8444-555555555555";
+
+function setup(level: string, modules = ["funnels", "calendars", "payments"]) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId: "u",
+    origin: "https://crm.example.test",
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    account: async () => ({ level, modules, features: {}, subAccount: { timezone: "Asia/Kolkata" }, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+  };
+  embedTools(tool, ctx as never);
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP embed tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("create_form_from_spec makes the form for the page and puts it in a pop-up its buttons open", async () => {
+    const out = (await setup("admin")("create_form_from_spec")({
+      sub_account_id: SUB,
+      name: "Guide",
+      fields: [{ kind: "full_name", required: true }, { kind: "email", required: true }, { kind: "phone", label: "WhatsApp", required: true }],
+      tags: ["guide"],
+      page_id: PAGE,
+      embed: "cta",
+      popup: { name: "Get the guide", trigger: "delay", delay_seconds: 5 },
+    })) as Record<string, unknown>;
+    expect(calls[0]).toEqual(["create", expect.objectContaining({ name: "Guide", pageId: PAGE, settings: { tags: ["guide"], theme: { matchPage: true } }, fields: expect.arrayContaining([expect.objectContaining({ kind: "phone", label: "WhatsApp" })]) })]);
+    expect(calls[1]).toEqual(["embed", { pageId: PAGE, formId: "form-1", mode: "cta", popup: { name: "Get the guide", trigger: "delay", delaySeconds: 5 } }]);
+    expect(out).toMatchObject({ form_id: "form-1", after_submit: { redirect_url: "https://x.test/p/s/thanks", next_step: "Thanks" }, follows_funnel: true, placed: { popup: { href: "#popup:pp-abcd1234" } } });
+    await expect(setup("admin")("create_form_from_spec")({ name: "X", fields: [{ kind: "email" }], embed: "inline" })).rejects.toThrow(/page_id/);
+  });
+
+  it("embed_form maps chosen buttons; set_page_popups maps messages; access is checked", async () => {
+    await setup("admin")("embed_form")({ page_id: PAGE, form_id: "form-1", mode: "cta", buttons: [{ section_id: "s1", path: "plans.0.ctaHref" }] });
+    expect(calls[0]![1]).toMatchObject({ buttons: [{ sectionId: "s1", path: "plans.0.ctaHref" }] });
+    await setup("admin")("set_page_popups")({ page_id: PAGE, popups: [{ name: "Exit", trigger: "exit", message: { heading: "Wait", cta_label: "Claim", cta_href: "/offer" } }] });
+    expect(calls[1]).toEqual(["popups", PAGE, [{ name: "Exit", trigger: "exit", formId: null, message: { heading: "Wait", body: null, imageUrl: null, ctaLabel: "Claim", ctaHref: "/offer" } }]]);
+    await expect(setup("admin", ["contacts"])("embed_form")({ page_id: PAGE, form_id: "form-1", mode: "inline" })).rejects.toThrow(/isn't turned on/);
+  });
+
+  it("create_calendar_quick and embed_order_form", async () => {
+    const cal = await setup("admin")("create_calendar_quick")({ name: "Discovery call", duration_minutes: 30, page_id: PAGE });
+    expect(calls[0]).toEqual(["calendar", expect.objectContaining({ name: "Discovery call", durationMinutes: 30 })]);
+    expect(calls[1]).toEqual(["embed_calendar", { pageId: PAGE, calendarId: "c1" }]);
+    expect(cal).toMatchObject({ bookingUrl: "https://crm.example.test/book/c1", placed: { sectionId: "b1" } });
+    await expect(setup("user")("create_calendar_quick")({ name: "X", duration_minutes: 30 })).rejects.toThrow(/Only admins/);
+    const order = await setup("admin")("embed_order_form")({ page_id: PAGE, product: { name: "Test", price: 9 } });
+    expect(calls[2]).toEqual(["order", expect.objectContaining({ pageId: PAGE, product: { name: "Test", price: 9, currency: "INR", description: undefined } })]);
+    expect(order).toMatchObject({ checkoutUrl: "https://crm.example.test/pay/pr1" });
+  });
+});

@@ -54,6 +54,9 @@ describe("Build with AI tools", () => {
     for (const n of tree) expect(names("blocks", true)).toContain(n);
     for (const n of tree) expect(names("blocks", false)).not.toContain(n);
     for (const n of tree) expect(names("html", true)).not.toContain(n);
+    expect(names("blocks", false)).toContain("embed_form");
+    expect(names("html", false)).not.toContain("embed_form");
+    expect(names("html", false)).toContain("create_form_from_spec");
   });
 
   it("publishes only when the request may", async () => {

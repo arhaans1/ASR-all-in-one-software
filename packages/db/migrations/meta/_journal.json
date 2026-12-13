@@ -3939,22 +3939,36 @@
     {
       "idx": 562,
       "version": "7",
-      "when": 1797169206476,
-      "tag": "0942_ai_build",
+      "when": 1797168600418,
+      "tag": "0942_lesson_thumbnails",
       "breakpoints": true
     },
     {
       "idx": 563,
       "version": "7",
-      "when": 1797169224057,
-      "tag": "0943_ai_build_fns",
+      "when": 1797168600419,
+      "tag": "0943_cc_covers_fns",
       "breakpoints": true
     },
     {
       "idx": 564,
       "version": "7",
-      "when": 1797169237312,
-      "tag": "0944_contact_links_fns",
+      "when": 1797170578815,
+      "tag": "0944_ai_build",
+      "breakpoints": true
+    },
+    {
+      "idx": 565,
+      "version": "7",
+      "when": 1797170597191,
+      "tag": "0945_ai_build_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 566,
+      "version": "7",
+      "when": 1797170611641,
+      "tag": "0946_contact_links_fns",
       "breakpoints": true
     }
   ]

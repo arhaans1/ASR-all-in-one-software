@@ -1,0 +1,218 @@
+import { forms, funnels, funnelSteps, pages, withUser, type UserTx } from "@asr/db";
+import { asc, eq } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createFromCatalog, findNode, insertNode } from "../src/page-tree/ops";
+import {
+  blankSection,
+  changePageTree,
+  emptyPage,
+  getPageTree,
+  createAgency,
+  createCalendarQuick,
+  createFormForPage,
+  createPage,
+  createSubAccount,
+  embedCalendar,
+  embedForm,
+  embedOrderForm,
+  fromLegacyPopup,
+  getCalendar,
+  getForm,
+  getPage,
+  instantiateFunnelTemplate,
+  listPagePopups,
+  addFunnelStep,
+  moveFunnelStep,
+  pageContentSchema,
+  pagePopups,
+  pagePopupsSchema,
+  popupHref,
+  popupIdFromHref,
+  setPagePopups,
+  withPagePopups,
+  wireButtons,
+  type PageContent,
+  type StoredSection,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+process.env.APP_URL = "https://crm.example.test";
+
+let t: TestDb;
+let owner: string;
+let agencyId: string;
+let subAccountId: string;
+const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+const scope = () => ({ agencyId, subAccountId, userId: owner });
+const FORM_ID = "11111111-2222-4333-8444-555555555555";
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Coach Co" }));
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("page pop-ups (data)", () => {
+  it("opens the main pop-up with #popup and the others with #popup:<id>, never a form id", () => {
+    expect(popupHref("main")).toBe("#popup");
+    expect(popupHref("pp-abcd1234")).toBe("#popup:pp-abcd1234");
+    expect(popupIdFromHref("#popup")).toBe("main");
+    expect(popupIdFromHref(" #popup:pp-abcd1234 ")).toBe("pp-abcd1234");
+    // "#popup:<form id>" is the forms script's (docs/CUSTOM-PAGES.md), not a page pop-up.
+    expect(popupIdFromHref(`#popup:${FORM_ID}`)).toBeNull();
+    expect(popupIdFromHref("#contact")).toBeNull();
+  });
+
+  it("reads the old single pop-up as 'main' and writes it back there, the rest in popups", () => {
+    const content: Pick<PageContent, "popup" | "popups"> = { popup: { formId: FORM_ID, heading: "Join", subheading: null, autoOpen: "exit", autoRepeat: "week" } };
+    const list = pagePopups(content);
+    expect(list).toEqual([expect.objectContaining({ id: "main", formId: FORM_ID, heading: "Join", trigger: "exit", frequency: "week" })]);
+    const two = withPagePopups(content, [...list, { id: "pp-exit0001", name: "Exit offer", formId: null, message: { heading: "Wait!", body: "Take 10% off", ctaLabel: "Claim", ctaHref: "/offer" }, trigger: "exit" }]);
+    expect(two.popup).toMatchObject({ formId: FORM_ID, heading: "Join", autoOpen: "exit", autoRepeat: "week" });
+    expect(two.popups).toEqual([expect.objectContaining({ id: "pp-exit0001", size: "md", position: "center", frequency: "visit" })]);
+    expect(pagePopups(two).map((p) => p.id)).toEqual(["main", "pp-exit0001"]);
+    // Removing every pop-up clears both.
+    const none = withPagePopups(two, []);
+    expect(none.popup).toBeNull();
+    expect(none.popups).toBeUndefined();
+    expect(fromLegacyPopup({ formId: FORM_ID, heading: null, subheading: null }).trigger).toBe("click");
+  });
+
+  it("checks ids, the limit, and a form or message on each", () => {
+    const one = { id: "pp-aaaa1111", name: "A", formId: FORM_ID };
+    expect(pagePopupsSchema.safeParse([one, one]).success).toBe(false);
+    expect(pagePopupsSchema.safeParse([{ ...one, formId: null }]).success).toBe(false);
+    expect(pagePopupsSchema.safeParse([{ ...one, id: FORM_ID }]).success).toBe(false);
+    expect(pagePopupsSchema.safeParse(Array.from({ length: 11 }, (_, i) => ({ ...one, id: `pp-aaaa${1000 + i}` }))).success).toBe(false);
+    expect(() => withPagePopups({}, [{ id: "main", name: "Main", formId: null, message: { heading: "Hi" } }])).toThrow(/needs a form/);
+    // The page schema keeps them (a stored page with popups round-trips).
+    const page = pageContentSchema.parse({ theme: { primaryColor: "#123456", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [], popups: [one] });
+    expect(page.popups).toEqual([expect.objectContaining({ id: "pp-aaaa1111", trigger: "click" })]);
+  });
+
+  it("points every button (or the chosen ones) at a pop-up, leaving the menu alone", () => {
+    const sections = [
+      { id: "h", type: "header", brandName: "X", imageUrl: null, links: [], ctaLabel: "Contact", ctaHref: "#contact", sticky: true },
+      { id: "a", type: "hero", eyebrow: null, heading: "H", subheading: null, ctaLabel: "Go", ctaHref: "#", secondaryCtaLabel: "More", secondaryCtaHref: "#faq", imageUrl: null, align: "center" },
+      { id: "b", type: "pricing", heading: "P", subheading: null, plans: [{ name: "One", price: "₹9", period: null, features: [], ctaLabel: "Buy", ctaHref: "#", highlighted: false }] },
+    ] as unknown as StoredSection[];
+    const all = wireButtons(sections, "all", "#popup:pp-abcd1234");
+    expect(all.wired.map((w) => `${w.sectionId}.${w.path}`)).toEqual(["a.ctaHref", "b.plans.0.ctaHref"]);
+    expect((all.sections[0] as { ctaHref: string }).ctaHref).toBe("#contact");
+    const some = wireButtons(sections, [{ sectionId: "a", path: "secondaryCtaHref" }], "#popup");
+    expect(some.sections[1]).toMatchObject({ ctaHref: "#", secondaryCtaHref: "#popup" });
+    expect(() => wireButtons(sections, [{ sectionId: "zz" }], "#popup")).toThrow(/no section/);
+  });
+});
+
+describe("creating and placing forms, calendars and order forms in a funnel page", () => {
+  it("a new form sends people to the next step, follows the steps when reordered, and two pop-ups live on one page", async () => {
+    const { id: funnelId } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "lead_magnet", name: "Free guide" }));
+    const steps = await t.admin.select({ id: funnelSteps.id, pageId: funnelSteps.pageId, slug: pages.slug }).from(funnelSteps).leftJoin(pages, eq(pages.id, funnelSteps.pageId)).where(eq(funnelSteps.funnelId, funnelId)).orderBy(asc(funnelSteps.position));
+    const optIn = steps[0]!;
+    const next = `https://crm.example.test/p/${subAccountId}/${steps[1]!.slug}`;
+
+    const made = await as((tx) =>
+      createFormForPage(tx, scope(), { name: "Guide sign-up", pageId: optIn.pageId!, fields: [{ kind: "full_name", required: true }, { kind: "email", required: true }, { kind: "phone", label: "WhatsApp", required: true }, { kind: "hidden", param: "utm_campaign" }] }),
+    );
+    expect(made.redirectUrl).toBe(next);
+    expect(made.followsFunnel).toBe(true);
+    expect(made.nextStep).toBeTruthy();
+    const [f] = await t.admin.select({ assets: funnels.assets }).from(funnels).where(eq(funnels.id, funnelId));
+    expect(f!.assets.formIds).toContain(made.form.id);
+    expect(Object.values(f!.assets.forms ?? {})).toContain(made.form.id);
+
+    // As a pop-up the page's buttons open: the template already has a main pop-up, so this one gets its own id.
+    const cta = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "cta", popup: { name: "Get the guide" } }));
+    expect(cta.popup?.id).toMatch(/^pp-/);
+    expect(cta.buttons.length).toBeGreaterThan(0);
+    let page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
+    const hrefs = JSON.stringify(page.content.sections);
+    expect(hrefs).toContain(cta.popup!.href);
+    // The same again changes nothing new (idempotent).
+    const again = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "popup" }));
+    expect(again.popup?.id).toBe(cta.popup!.id);
+
+    // A second, different pop-up on exit intent.
+    const exitForm = await as((tx) => createFormForPage(tx, scope(), { name: "Exit offer", pageId: optIn.pageId!, fields: [{ kind: "email", required: true }], submitAction: { type: "message", message: "Check your inbox!" } }));
+    expect(exitForm.redirectUrl).toBeNull();
+    expect(exitForm.followsFunnel).toBe(false);
+    await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: exitForm.form.id, mode: "popup", popup: { name: "Exit", trigger: "exit", frequency: "week", size: "sm", position: "bottom_right" } }));
+    const listed = await as((tx) => listPagePopups(tx, subAccountId, optIn.pageId!));
+    expect(listed.map((p) => p.name)).toEqual(["Pop-up form", "Get the guide", "Exit"]);
+    expect(listed[2]).toMatchObject({ trigger: "exit", frequency: "week", size: "sm", position: "bottom_right", href: expect.stringMatching(/^#popup:pp-/) });
+    // A message pop-up can't use a form the page doesn't know; set_page_popups replaces the whole list.
+    await expect(as((tx) => setPagePopups(tx, subAccountId, optIn.pageId!, [{ name: "Bad", formId: "11111111-2222-4333-8444-555555555555" }]))).rejects.toThrow(/no form/);
+    const kept = await as((tx) => setPagePopups(tx, subAccountId, optIn.pageId!, listed.filter((p) => p.id !== "main")));
+    expect(kept.map((p) => p.id)).toEqual([cta.popup!.id, listed[2]!.id]);
+    page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
+    expect(page.content.popup).toBeNull();
+
+    // A new step right after the opt-in page becomes the form's next step; moving it away puts the old one back.
+    const redirect = async () => ((await t.admin.select({ settings: forms.settings }).from(forms).where(eq(forms.id, made.form.id)))[0]!.settings as { redirectUrl: string | null }).redirectUrl;
+    const added = await as((tx) => addFunnelStep(tx, scope(), funnelId, { kind: "page", name: "Survey", afterStepId: optIn.id }));
+    const [survey] = await t.admin.select({ slug: pages.slug }).from(funnelSteps).innerJoin(pages, eq(pages.id, funnelSteps.pageId)).where(eq(funnelSteps.id, added.id));
+    expect(await redirect()).toBe(`https://crm.example.test/p/${subAccountId}/${survey!.slug}`);
+    await as((tx) => moveFunnelStep(tx, subAccountId, funnelId, added.id, steps.length));
+    expect(await redirect()).toBe(next);
+  });
+
+  it("an inline form, a quick calendar and a ₹9 order form go on a page; outside a funnel a form shows its message", async () => {
+    const content: PageContent = { theme: { primaryColor: "#123456", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [{ id: "foot", type: "footer", heading: "X", body: "", links: [] } as unknown as StoredSection] };
+    const page = await as((tx) => createPage(tx, scope(), { title: "Standalone", content }));
+    const made = await as((tx) => createFormForPage(tx, scope(), { name: "Contact", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    expect(made.redirectUrl).toBeNull();
+    expect(made.note).toMatch(/isn't a funnel step/);
+    const inline = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: made.form.id, mode: "inline", heading: "Talk to us" }));
+    const second = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: made.form.id, mode: "inline" }));
+    expect(second.sectionId).toBe(inline.sectionId);
+
+    const cal = await as((tx) => createCalendarQuick(tx, scope(), { name: "Discovery call 30 min", durationMinutes: 30, confirmationMessage: "See you then!" }));
+    expect(cal.created).toBe(true);
+    const again = await as((tx) => createCalendarQuick(tx, scope(), { name: "discovery call 30 min", durationMinutes: 30 }));
+    expect(again).toMatchObject({ calendarId: cal.calendarId, created: false });
+    expect(await as((tx) => getCalendar(tx, subAccountId, cal.calendarId))).toMatchObject({ durationMinutes: 30, slotIntervalMinutes: 30, confirmationMessage: "See you then!" });
+    const booking = await as((tx) => embedCalendar(tx, scope(), { pageId: page.id, calendarId: cal.calendarId }));
+    expect(booking.added).toBe(true);
+
+    const order = await as((tx) => embedOrderForm(tx, scope(), { pageId: page.id, product: { name: "Test ₹9", price: 9 } }));
+    expect(order).toMatchObject({ productCreated: true, price: 9, currency: "INR", added: true });
+    await expect(as((tx) => embedOrderForm(tx, scope(), { pageId: page.id }))).rejects.toThrow(/productId/);
+
+    const saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
+    // Each new section goes above the footer, in the order added.
+    expect(saved.content.sections.map((s) => s.type)).toEqual(["form", "booking", "checkout", "footer"]);
+    expect(saved.content.sections[0]).toMatchObject({ formId: made.form.id, heading: "Talk to us" });
+    expect(saved.content.sections[1]).toMatchObject({ calendarId: cal.calendarId });
+    expect(saved.content.sections[2]).toMatchObject({ productId: order.productId });
+    expect((await as((tx) => getForm(tx, subAccountId, made.form.id)))?.name).toBe("Contact");
+  });
+
+  it("on a v2 page (page tree) fills the form block inside a column and adds a calendar block", async () => {
+    const page = await as((tx) => createPage(tx, scope(), { title: "Tree page", content: { ...emptyPage(), sections: [{ ...blankSection("hero"), id: "hero1" } as StoredSection] } }));
+    await as((tx) =>
+      changePageTree(tx, subAccountId, page.id, (r) => {
+        const section = createFromCatalog("section");
+        const next = insertNode(r, { parentId: null, node: section }).root;
+        return insertNode(next, { parentId: section.children![0]!.children![0]!.id, node: { id: "form9", type: "form", props: { heading: null, subheading: null, formId: null } } }).root;
+      }),
+    );
+    const made = await as((tx) => createFormForPage(tx, scope(), { name: "Tree form", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: made.form.id, mode: "inline", sectionId: "form9" }));
+    const cal = await as((tx) => createCalendarQuick(tx, scope(), { name: "Tree call", durationMinutes: 30 }));
+    await as((tx) => embedCalendar(tx, scope(), { pageId: page.id, calendarId: cal.calendarId }));
+    const tree = await as((tx) => getPageTree(tx, subAccountId, page.id));
+    expect(tree!.content.version).toBe(2);
+    expect(findNode(tree!.content.root, "form9")!.props.formId).toBe(made.form.id);
+    // The native section (with the form inside its column) stays; the booking block comes after it.
+    expect(tree!.content.root.map((n) => n.type)).toEqual(["hero", "section", "booking"]);
+    expect(tree!.content.root[2]!.props.calendarId).toBe(cal.calendarId);
+  });
+});

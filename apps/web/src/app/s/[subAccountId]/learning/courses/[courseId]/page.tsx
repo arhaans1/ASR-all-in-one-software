@@ -96,7 +96,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             courseId={courseId}
             canEdit={manager}
             importable={manager ? importable : []}
-            modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
+            modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", thumbnailUrl: l.thumbnailUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
           />
           <aside className="space-y-4 xl:sticky xl:top-6">
             <Card>
@@ -366,8 +366,8 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 <Field label="Course name" name="title" defaultValue={course.title} required />
                 <div><Label htmlFor="desc">Description</Label><Textarea id="desc" name="description" rows={3} defaultValue={course.description ?? ""} /></div>
                 <div>
-                  <Label htmlFor="course-cover" hint="optional: an https:// link, or pick one from the Library">Cover image</Label>
-                  <MediaUrlInput kind="image" id="course-cover" name="coverImageUrl" defaultValue={course.coverImageUrl ?? ""} placeholder="https://…" />
+                  <Label htmlFor="course-cover" hint="optional: upload one, pick one from the Library or paste an https:// link">Cover image</Label>
+                  <MediaUrlInput kind="image" upload="lms_banners" id="course-cover" name="coverImageUrl" defaultValue={course.coverImageUrl ?? ""} placeholder="https://…" />
                 </div>
                 <div>
                   <Label htmlFor="status">Visibility</Label>

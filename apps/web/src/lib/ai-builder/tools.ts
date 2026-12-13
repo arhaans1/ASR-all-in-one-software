@@ -28,6 +28,7 @@ import { moreTools } from "../mcp/tools-more";
 import { pageTools } from "../mcp/tools-pages";
 import { pageManageTools } from "../mcp/tools-pages-manage";
 import { pageTreeTools } from "../mcp/tools-page-tree";
+import { embedTools } from "../mcp/tools-embeds";
 import { productTools } from "../mcp/tools-products";
 import { trackingTools } from "../mcp/tools-tracking";
 
@@ -98,16 +99,27 @@ const ALLOWED = [
   "move_node",
   "duplicate_node",
   "remove_node",
+  // Forms, pop-ups, calendars and order forms placed on section pages in one go (blocks builds).
+  "create_form_from_spec",
+  "embed_form",
+  "list_page_popups",
+  "set_page_popups",
+  "create_calendar_quick",
+  "embed_calendar",
+  "embed_order_form",
 ] as const;
 
 /** Page tree tools: only in blocks builds on accounts with the page builder. */
 const TREE_TOOLS = new Set(["list_element_types", "get_page_tree", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node"]);
 
+/** Tools that place things on section pages: blocks builds only (custom HTML pages wire forms in their own code). */
+const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popups", "embed_calendar", "embed_order_form"]);
+
 /** Tools that go live: they need the person's go-ahead in the chat first (person_confirmed). */
 const PUBLISHING = new Set(["publish_funnel", "publish_page"]);
 
 /** Tools that change one page's draft (page_id): the page's draft before is kept for the version history. */
-const PAGE_WRITES = new Set(["update_website_page", "edit_page_html", "update_page", "update_section", "set_page_seo", "set_page_popup", "update_page_details", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node"]);
+const PAGE_WRITES = new Set(["update_website_page", "edit_page_html", "update_page", "update_section", "set_page_seo", "set_page_popup", "update_page_details", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node", "embed_form", "set_page_popups", "embed_calendar", "embed_order_form", "create_form_from_spec"]);
 
 type Registered = { name: string; description: string; shape: z.ZodRawShape; run: (args: never) => Promise<unknown>; strict: boolean };
 
@@ -135,7 +147,7 @@ function collect(ctx: McpCtx): Map<string, Registered> {
   const tool: ToolFn = (name, description, input, run, opts = {}) => {
     all.set(name, { name, description, shape: input, run: run as (args: never) => Promise<unknown>, strict: !!opts.strict });
   };
-  for (const group of [pageTools, pageManageTools, engageTools, calendarTools, productTools, moreTools, trackingTools, crmTools, mediaTools, libraryTools, customPageTools, pageTreeTools]) group(tool, ctx);
+  for (const group of [pageTools, pageManageTools, engageTools, calendarTools, productTools, moreTools, trackingTools, crmTools, mediaTools, libraryTools, customPageTools, pageTreeTools, embedTools]) group(tool, ctx);
   const allowed = new Map<string, Registered>();
   for (const name of ALLOWED) {
     const t = all.get(name);
@@ -239,6 +251,7 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
   const sub = opts.subAccountId;
   const registered = collect(ctx);
   if (opts.mode !== "blocks" || !opts.pageTree) for (const name of TREE_TOOLS) registered.delete(name);
+  if (opts.mode !== "blocks") for (const name of SECTION_EMBEDS) registered.delete(name);
   for (const t of ownTools(ctx, sub)) registered.set(t.name, t);
   for (const name of PUBLISHING) {
     const t = registered.get(name);

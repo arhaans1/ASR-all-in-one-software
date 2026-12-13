@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { LibraryPicker } from "@/components/library-picker";
+import { ImageUploadButton } from "@/components/image-upload-button";
 import { Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
@@ -18,7 +19,7 @@ import { courseContentAction, writeQuizQuestionsAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
 
-type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
+type Lesson = { id: string; title: string; videoUrl: string; thumbnailUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
 /** A week from today (YYYY-MM-DD), the first date offered when a module switches to opening on a date. */
 const nextWeek = () => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 type Mod = { id: string; title: string; dripDays: number; dripOn: string | null; lessons: Lesson[] };
@@ -203,7 +204,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit, import
                         {m.lessons.length === 0 ? <EmptyDrop id={m.id} /> : null}
                         {canEdit ? (
                           <li className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-2">
-                            <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null, assignment: null, freePreview: false }))}>
+                            <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", thumbnailUrl: "", body: "", attachments: [], quiz: null, assignment: null, freePreview: false }))}>
                               <Plus className="size-3.5" /> Add lesson
                             </button>
                             {importable.length ? (
@@ -320,6 +321,20 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
         {l.videoUrl && !(embed?.kind === "video" && embed.provider === "Google Drive") ? <p className="mt-1 text-xs text-muted">{embed?.kind === "iframe" ? (embed.provider === "YouTube" ? "✓ Plays in your own player (no YouTube logo, links or suggestions). Unlisted videos work." : `✓ ${embed.provider} video will play in the lesson`) : embed?.kind === "video" ? "✓ Video file" : embed ? "Shown as a link (we can't embed this site)" : "Use a full https:// link"}</p> : null}
         <VideoLinkCheck url={l.videoUrl} />
         {embed && embed.kind !== "link" ? <div className="mt-2 overflow-hidden rounded-lg border border-line"><WrappedPlayer url={l.videoUrl} title={l.title} /></div> : null}
+      </div>
+      <div>
+        <Label htmlFor="lth" hint="optional: shown with the lesson in the member portal's lesson list (16:9 works best)">Thumbnail</Label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input id="lth" type="url" value={l.thumbnailUrl} disabled={!canEdit} placeholder="https://…" className="min-w-0 flex-1 basis-48" onChange={(e) => setL({ ...l, thumbnailUrl: e.target.value })} />
+          {canEdit ? <ImageUploadButton folder="lms_banners" subAccountId={subAccountId} onUploaded={(url) => setL({ ...l, thumbnailUrl: url })} /> : null}
+          {canEdit ? <LibraryPicker kind="image" ariaLabel="Add a thumbnail from Library" subAccountId={subAccountId} onPick={(f) => setL({ ...l, thumbnailUrl: f.url })} /> : null}
+        </div>
+        {l.thumbnailUrl.startsWith("https://") ? (
+          <div className="mt-2 flex items-center gap-3">
+            <div className="aspect-video w-40 rounded-md border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(l.thumbnailUrl)})` }} role="img" aria-label="Thumbnail preview" />
+            {canEdit ? <button type="button" className="text-sm text-muted hover:text-danger hover:underline" onClick={() => setL({ ...l, thumbnailUrl: "" })}>Remove thumbnail</button> : null}
+          </div>
+        ) : null}
       </div>
       <div><Label htmlFor="lb">Lesson notes</Label><Textarea id="lb" rows={6} value={l.body} disabled={!canEdit} onChange={(e) => setL({ ...l, body: e.target.value })} /></div>
       <div>

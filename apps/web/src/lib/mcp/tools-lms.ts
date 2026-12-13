@@ -47,6 +47,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 const lessonShape = z.object({
   title: z.string().trim().min(1).max(200),
   video_url: z.string().max(1000).optional().describe("https link: YouTube, Vimeo, Loom, Wistia, Bunny, Google Drive or a video file"),
+  thumbnail_url: z.string().max(1000).optional().describe("Optional lesson thumbnail shown in the portal's lesson list: an https image link (upload_media, or pick_library_media's url); \"\" removes it"),
   body: z.string().max(20_000).optional().describe("The lesson text (plain text; line breaks are kept)"),
   attachments: z.array(z.object({ name: z.string().min(1).max(120), url: z.string().max(1000) })).max(20).optional().describe("Downloads (https links); replaces the lesson's attachments"),
   images: z.array(z.string().max(1000)).max(10).optional().describe("Image links (https, e.g. from upload_media) shown in the lesson under the text"),
@@ -124,12 +125,12 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${c.id}`,
       portalUrl: `${portal}/learn/${sub}/c/${c.id}`,
       group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.group.id}`, portalUrl: `${portal}/learn/${sub}/community/${c.group.id}` } : null,
-      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
+      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, thumbnailUrl: l.thumbnailUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
     };
   }
 
   async function saveLesson(tx: UserTx, sub: string, stored: { id: string; title: string; videoUrl: string | null; body: string | null; attachments: { name: string; url: string }[] }, l: Lesson) {
-    const changed = l.video_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.assignment !== undefined || l.free_preview !== undefined || l.title !== stored.title;
+    const changed = l.video_url !== undefined || l.thumbnail_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.assignment !== undefined || l.free_preview !== undefined || l.title !== stored.title;
     if (!changed) return;
     // Images are kept as attachments (the portal shows image links as pictures); passing images replaces only those.
     const files = l.attachments ?? stored.attachments.filter((a) => !isImage(a));
@@ -138,6 +139,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     await updateLesson(tx, sub, stored.id, {
       title: l.title,
       videoUrl: l.video_url ?? stored.videoUrl ?? "",
+      ...(l.thumbnail_url !== undefined ? { thumbnailUrl: l.thumbnail_url } : {}),
       body: l.body ?? stored.body ?? "",
       attachments,
       ...(l.quiz === undefined
@@ -252,6 +254,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       name: c.name,
       kind: c.kind,
       status: c.status,
+      coverImageUrl: c.coverImageUrl,
       courseId: c.courseId,
       adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.id}`,
       portalUrl: `${portal}/learn/${sub}/community/${c.id}`,
@@ -261,6 +264,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   const communityShape = {
     description: z.string().max(2000).optional(),
+    cover_image_url: z.string().max(1000).optional().describe("Banner across the top of the community in the member portal: an https image link (upload_media, or pick_library_media's url; about 1600 × 400 works best); \"\" removes it"),
     status: z.enum(["draft", "published"]).optional().describe("published shows it to members in the portal"),
     channels: z.array(z.object({ name: z.string().trim().min(1).max(60), team_only: z.boolean().optional().describe("Only the team can post (e.g. Announcements)") })).max(30).optional().describe("Channels matched by name: missing ones are added; nothing is deleted. New communities start with Announcements, General and Wins."),
     course_id: z.uuid().nullable().optional().describe("Make this a course's group (its students join); null unlinks"),
@@ -271,8 +275,8 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     const sub = a.scope.subAccountId;
     const c = await getCommunity(tx, sub, id);
     if (!c) throw new UserFacingError("No community with that id in this client account.");
-    if (args.name !== undefined || args.description !== undefined || args.status !== undefined) {
-      await updateCommunity(tx, sub, id, { name: args.name ?? c.name, description: args.description ?? c.description ?? "", status: args.status ?? (c.status as "draft" | "published") });
+    if (args.name !== undefined || args.description !== undefined || args.status !== undefined || args.cover_image_url !== undefined) {
+      await updateCommunity(tx, sub, id, { name: args.name ?? c.name, description: args.description ?? c.description ?? "", status: args.status ?? (c.status as "draft" | "published"), coverImageUrl: args.cover_image_url });
     }
     for (const ch of args.channels ?? []) {
       const found = c.channels.find((x) => same(x.name, ch.name));
@@ -300,7 +304,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_community",
-    "Change a community: name, description, status, channels (matched by name: added if missing; nothing is deleted) and its course link. Only what's passed changes.",
+    "Change a community: name, description, banner image (cover_image_url), status, channels (matched by name: added if missing; nothing is deleted) and its course link. Only what's passed changes.",
     { ...subArg, community_id: z.uuid(), name: z.string().trim().min(1).max(120).optional(), ...communityShape },
     async ({ sub_account_id, community_id, ...args }) => {
       const a = await admin(sub_account_id, "community");
