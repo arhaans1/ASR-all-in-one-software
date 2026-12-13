@@ -6,7 +6,7 @@ import { isLayoutType } from "@asr/core/page-tree/walk";
 import {
   AudioLines, BadgeIndianRupee, Building2, CalendarDays, ChartColumn, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Code, Columns2, Columns3, Columns4, Eye, EyeOff, FileText, FolderKanban,
   GalleryHorizontal, GripVertical, Heading1, Heading2, Image as ImageIcon, Images, Layers, LayoutGrid, LayoutTemplate, ListChecks, ListOrdered, Loader, Lock, MapPin, Megaphone, MessageSquare, Minus, MousePointerClick,
-  MoveVertical, Palette, PanelBottom, PanelTop, PanelTopOpen, PanelsLeftBottom, Pilcrow, Plus, Quote, Receipt, RectangleHorizontal, Rows3, Search, Share2, ShoppingCart, Sparkles, Square, Star, Timer, Users, Video,
+  MoveVertical, Palette, PanelBottom, Pencil, PanelTop, PanelTopOpen, PanelsLeftBottom, Pilcrow, Plus, Quote, Receipt, RectangleHorizontal, Rows3, Search, Share2, ShoppingCart, Sparkles, Square, Star, Timer, Trash2, Users, Video,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -227,10 +227,38 @@ export function PagesPanel({ subAccountId, pageId, pages }: { subAccountId: stri
 
 export type SavedItem = { id: string; name: string; label: string; kind: "global" | "template"; node: PageNode };
 
-export function SavedPanel({ items, onPointerDown, onAdd, onManage }: { items: SavedItem[]; onPointerDown: (item: SavedItem, e: React.PointerEvent) => void; onAdd: (item: SavedItem) => void; onManage: () => void }) {
+export function SavedPanel({
+  items,
+  onPointerDown,
+  onAdd,
+  onRename,
+  onDelete,
+  onManage,
+}: {
+  items: SavedItem[];
+  onPointerDown: (item: SavedItem, e: React.PointerEvent) => void;
+  onAdd: (item: SavedItem) => void;
+  onRename: (item: SavedItem, name: string) => Promise<boolean>;
+  onDelete: (item: SavedItem) => Promise<boolean>;
+  onManage: () => void;
+}) {
   const [find, setFind] = useState("");
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const q = find.trim().toLowerCase();
   const shown = useMemo(() => items.filter((i) => !q || i.name.toLowerCase().includes(q)), [items, q]);
+  const run = async (fn: () => Promise<boolean>) => {
+    setBusy(true);
+    const ok = await fn();
+    setBusy(false);
+    return ok;
+  };
+  const rename = async (item: SavedItem) => {
+    const name = editing?.name.trim() ?? "";
+    if (!name || name === item.name) return setEditing(null);
+    if (await run(() => onRename(item, name))) setEditing(null);
+  };
   return (
     <div className="space-y-3 p-3">
       <p className="text-xs text-muted">
@@ -238,21 +266,82 @@ export function SavedPanel({ items, onPointerDown, onAdd, onManage }: { items: S
       </p>
       {items.length > 6 ? <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find" aria-label="Find a saved section" className="h-8 w-full rounded-md border border-line bg-surface px-2 text-sm outline-none focus:border-brand" /> : null}
       <div className="space-y-1.5">
-        {shown.map((i) => (
-          <button
-            key={i.id}
-            type="button"
-            onPointerDown={(e) => onPointerDown(i, e)}
-            onClick={() => onAdd(i)}
-            className="flex w-full touch-none items-center gap-2 rounded-md border border-line bg-surface px-2 py-2 text-left text-sm select-none hover:border-brand hover:bg-brand-soft"
-          >
-            {i.kind === "global" ? <Layers className="size-4 shrink-0 text-brand" /> : <LayoutTemplate className="size-4 shrink-0 text-muted" />}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium text-ink">{i.name}</span>
-              <span className="block text-xs text-muted">{i.kind === "global" ? "Global" : "Template"} · {i.label}</span>
-            </span>
-          </button>
-        ))}
+        {shown.map((i) =>
+          editing?.id === i.id ? (
+            <form
+              key={i.id}
+              data-saved-item={i.id}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void rename(i);
+              }}
+              className="flex items-center gap-1.5 rounded-md border border-brand bg-surface p-1.5"
+            >
+              <input
+                autoFocus
+                aria-label={`New name for ${i.name}`}
+                value={editing.name}
+                maxLength={80}
+                onChange={(e) => setEditing({ id: i.id, name: e.target.value })}
+                onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                className="h-7 min-w-0 flex-1 rounded border border-line bg-surface px-2 text-sm outline-none focus:border-brand"
+              />
+              <button type="submit" disabled={busy} className="rounded bg-brand px-2 py-1 text-xs font-medium text-white disabled:opacity-60">
+                Save
+              </button>
+              <button type="button" onClick={() => setEditing(null)} className="rounded px-1.5 py-1 text-xs text-muted hover:text-ink">
+                Cancel
+              </button>
+            </form>
+          ) : deleting === i.id ? (
+            <div key={i.id} data-saved-item={i.id} role="group" aria-label={`Delete ${i.name}?`} className="space-y-1.5 rounded-md border border-danger/40 bg-surface p-2 text-sm">
+              <p className="text-ink">
+                Delete &ldquo;{i.name}&rdquo;?{" "}
+                <span className="text-xs text-muted">{i.kind === "global" ? "Pages using it keep their copy as their own section." : "Pages it was added to keep their copies."}</span>
+              </p>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await run(() => onDelete(i))) setDeleting(null);
+                  }}
+                  className="rounded bg-danger px-2 py-1 text-xs font-medium text-white disabled:opacity-60"
+                >
+                  Delete
+                </button>
+                <button type="button" onClick={() => setDeleting(null)} className="rounded px-1.5 py-1 text-xs text-muted hover:text-ink">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div key={i.id} data-saved-item={i.id} className="group flex items-center rounded-md border border-line bg-surface hover:border-brand hover:bg-brand-soft">
+              <button
+                type="button"
+                onPointerDown={(e) => onPointerDown(i, e)}
+                onClick={() => onAdd(i)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setEditing({ id: i.id, name: i.name });
+                }}
+                className="flex min-w-0 flex-1 touch-none items-center gap-2 px-2 py-2 text-left text-sm select-none"
+              >
+                {i.kind === "global" ? <Layers className="size-4 shrink-0 text-brand" /> : <LayoutTemplate className="size-4 shrink-0 text-muted" />}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">{i.name}</span>
+                  <span className="block text-xs text-muted">{i.kind === "global" ? "Global" : "Template"} · {i.label}</span>
+                </span>
+              </button>
+              <button type="button" aria-label={`Rename ${i.name}`} title="Rename" onClick={() => setEditing({ id: i.id, name: i.name })} className="rounded p-1 text-muted hover:text-ink">
+                <Pencil className="size-3.5" />
+              </button>
+              <button type="button" aria-label={`Delete ${i.name}`} title="Delete" onClick={() => setDeleting(i.id)} className="mr-1 rounded p-1 text-muted hover:text-danger">
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ),
+        )}
       </div>
       {items.length === 0 ? <p className="text-sm text-muted">Nothing saved yet.</p> : null}
       <button type="button" onClick={onManage} className="text-xs font-medium text-brand hover:underline">

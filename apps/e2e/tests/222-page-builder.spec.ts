@@ -187,7 +187,7 @@ test("page builder: an existing section page opens unchanged, edits inline and k
     return rows.length === 1 && rows[0]!.kind === "template";
   }, "the template saved");
   await page.getByRole("button", { name: "Saved" }).click();
-  await page.getByRole("button", { name: /Call us block/ }).click();
+  await page.getByRole("button", { name: /^Call us block/ }).click();
   await eventually(async () => (await storedRoot(pageId)).root?.filter((n) => n.type === "cta").length === 2, "a copy of the template added");
 
   await page.getByRole("button", { name: "Layers" }).click();
@@ -201,6 +201,29 @@ test("page builder: an existing section page opens unchanged, edits inline and k
     const t1 = (await storedRoot(pageId)).root?.find((n) => n.id === "t1") as (Node & { globalId?: string }) | undefined;
     return g?.kind === "global" && t1?.globalId === g.id;
   }, "the text block linked to its new global section");
+
+  // Saved sections are renamed and deleted from the Saved panel.
+  await page.getByRole("button", { name: "Saved" }).click();
+  await page.getByRole("button", { name: "Rename Call us block" }).click();
+  await page.getByLabel("New name for Call us block").fill("Call block");
+  await page.getByLabel("New name for Call us block").press("Enter");
+  await expect(page.getByRole("button", { name: /^Call block/ })).toBeVisible();
+  await eventually(async () => (await db`select 1 from global_sections where sub_account_id = ${subAccountId} and name = 'Call block'`).length === 1, "the template renamed");
+  await page.getByRole("button", { name: "Delete Call block" }).click();
+  await page.getByRole("group", { name: "Delete Call block?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("button", { name: /^Call block/ })).toBeHidden();
+  await eventually(async () => (await db`select 1 from global_sections where sub_account_id = ${subAccountId} and name = 'Call block'`).length === 0, "the template deleted");
+  // A deleted global section leaves this page's copy as its own section.
+  await page.getByRole("button", { name: "Delete Welcome text" }).click();
+  await page.getByRole("group", { name: "Delete Welcome text?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("button", { name: /^Welcome text/ })).toBeHidden();
+  await eventually(async () => {
+    const gone = (await db`select 1 from global_sections where sub_account_id = ${subAccountId} and name = 'Welcome text'`).length === 0;
+    const t1 = (await storedRoot(pageId)).root?.find((n) => n.id === "t1") as (Node & { globalId?: string }) | undefined;
+    return gone && !!t1 && !t1.globalId;
+  }, "the global section deleted and the page's copy unlinked");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  expect((await storedRoot(pageId)).root?.filter((n) => n.type === "cta")).toHaveLength(2);
 });
 
 test("page builder: a message pop-up opened by a button", async ({ page }) => {

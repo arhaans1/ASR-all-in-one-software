@@ -987,7 +987,9 @@ block).
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
 | `remove_node` | Removes a node and everything inside it. |
 | `list_section_templates` | The account's saved sections (templates): id, name, node type and a short outline. Read-only. |
-| `save_section_template` | Saves one node of a page (`node_id`: a section, row, column, element or block) under `name` as a saved section, to copy onto pages with `insert_node` `template_id`. The page doesn't change; links to global sections inside it are dropped. Rename or delete one with `rename_global_section` / `delete_global_section`. |
+| `save_section_template` | Saves one node of a page (`node_id`: a section, row, column, element or block) under `name` as a saved section, to copy onto pages with `insert_node` `template_id`. The page doesn't change; links to global sections inside it are dropped. Rename or delete one with `rename_section_template` / `delete_section_template`. |
+| `rename_section_template` | `template_id`, `name`. |
+| `delete_section_template` | `template_id`: deletes the saved section. Pages it was added to keep their copies (they were never linked). Only when the user asks. |
 
 Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
 `[top, right, bottom, left]`.
