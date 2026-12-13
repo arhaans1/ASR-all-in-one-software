@@ -1,0 +1,123 @@
+"use server";
+
+import {
+  AI_PROVIDERS,
+  createBuildSession,
+  deleteBuildSession,
+  getPage,
+  listBuildCheckpoints,
+  mustBuildSession,
+  pagePreviewToken,
+  planRestore,
+  restoreBuildCheckpoint,
+  updateBuildSession,
+  UserFacingError,
+  type AiProvider,
+  type RestorePlan,
+} from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { requestOrigin, runDataAction, type DataResult } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function scopeOf(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "funnels");
+  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+}
+
+/** Starts a build (docs/AI-BUILDER.md), optionally about an existing funnel or page. */
+export async function startBuildAction(
+  subAccountId: string,
+  input: { targetKind?: "funnel" | "website" | "page"; targetId?: string; mode?: "html" | "blocks"; title?: string },
+): Promise<DataResult<{ id: string }>> {
+  return runDataAction(async () => {
+    const scope = await scopeOf(subAccountId);
+    const session = await asUser((tx) => createBuildSession(tx, scope, { targetKind: input.targetKind, targetId: input.targetId, mode: input.mode, title: input.title }));
+    revalidatePath(`/s/${subAccountId}/build`);
+    return { id: session.id };
+  });
+}
+
+/** Which of the account's AI keys the build uses (its provider; the key's own model). */
+export async function setBuildProviderAction(subAccountId: string, sessionId: string, provider: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (provider !== null && !(provider in AI_PROVIDERS)) throw new UserFacingError("Unknown AI provider.");
+    await asUser((tx) => updateBuildSession(tx, subAccountId, sessionId, { provider: (provider as AiProvider | null) ?? null, model: null }));
+    return null;
+  });
+}
+
+export async function setBuildModeAction(subAccountId: string, sessionId: string, mode: "html" | "blocks"): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (mode !== "html" && mode !== "blocks") throw new UserFacingError("Unknown mode.");
+    await asUser((tx) => updateBuildSession(tx, subAccountId, sessionId, { mode }));
+    return null;
+  });
+}
+
+export async function renameBuildAction(subAccountId: string, sessionId: string, title: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!title.trim()) throw new UserFacingError("Give the build a name.");
+    await asUser((tx) => updateBuildSession(tx, subAccountId, sessionId, { title }));
+    revalidatePath(`/s/${subAccountId}/build`);
+    return null;
+  });
+}
+
+/** Deletes the chat and its versions; the pages, forms and funnels it made stay. */
+export async function deleteBuildAction(subAccountId: string, sessionId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    await asUser((tx) => deleteBuildSession(tx, subAccountId, sessionId));
+    revalidatePath(`/s/${subAccountId}/build`);
+    return null;
+  });
+}
+
+/**
+ * Puts every page the build touched back to version `version` (0: as before the build). Records made after it are
+ * listed in the reply, not deleted.
+ */
+export async function restoreBuildVersionAction(subAccountId: string, sessionId: string, version: number): Promise<DataResult<RestorePlan>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!Number.isInteger(version) || version < 0) throw new UserFacingError("Pick a version.");
+    return asUser(async (tx) => {
+      const session = await mustBuildSession(tx, subAccountId, sessionId);
+      if (session.status === "running" && Date.now() - session.updatedAt.getTime() < 6 * 60_000) throw new UserFacingError("Wait for the build to finish its current message first.");
+      return restoreBuildCheckpoint(tx, subAccountId, sessionId, version);
+    });
+  });
+}
+
+/** A page's HTML in two versions of the build (Compare; 0: before the build). Custom HTML pages only. */
+export async function compareBuildVersionAction(subAccountId: string, sessionId: string, from: number, to: number, pageId: string): Promise<DataResult<{ before: string | null; after: string | null }>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!UUID.test(pageId) || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 1) throw new UserFacingError("Pick a version and a page.");
+    const checkpoints = await asUser((tx) => listBuildCheckpoints(tx, subAccountId, sessionId));
+    const html = (v: number) => {
+      const content = planRestore(checkpoints, v).contents.get(pageId);
+      return content && typeof content.html === "string" ? content.html : null;
+    };
+    return { before: html(from), after: html(to) };
+  });
+}
+
+/** A link to a page's draft for people without a sign-in (24 hours), like MCP get_preview_link. */
+export async function shareBuildPreviewAction(subAccountId: string, pageId: string, kind: "html" | "sections"): Promise<DataResult<{ url: string; expiresAt: string }>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!UUID.test(pageId)) throw new UserFacingError("Pick a page.");
+    // Only a page this person can read gets a link (RLS).
+    const page = await asUser((tx) => getPage(tx, subAccountId, pageId));
+    if (!page) throw new UserFacingError("That page no longer exists.");
+    const { token, expiresAt } = pagePreviewToken(page.id, 24);
+    const path = kind === "html" ? `/preview/${subAccountId}/${page.id}/html` : `/preview/${subAccountId}/${page.id}`;
+    return { url: `${await requestOrigin()}${path}?pt=${encodeURIComponent(token)}`, expiresAt: expiresAt.toISOString() };
+  });
+}

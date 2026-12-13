@@ -44,6 +44,7 @@ const OPEN_PATHS = new Set([
   // Public files and pages.
   "/api/geo",
   "/forms.js",
+  "/booking.js",
   "/chat.js",
   "/privacy",
   "/terms",
@@ -238,7 +239,7 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/portal-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/portal-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/booking.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
     const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
     const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);

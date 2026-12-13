@@ -9,10 +9,12 @@ import {
   embedOrderForm,
   formChoices,
   pageFunnelPlace,
+  popupFormNumbers,
   productChoices,
   type ButtonTargets,
   type PageFunnelPlace,
   type PagePopupInput,
+  type PopupFormNumbers,
   type SubmitAction,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
@@ -48,6 +50,14 @@ export async function pageEmbedInfoAction(subAccountId: string, pageId: string):
       calendars: await calendarChoices(tx, subAccountId).then((l) => l.map((c) => ({ id: c.id, name: c.name }))).catch(() => []),
       products: (await productChoices(tx, subAccountId)).map((p) => ({ id: p.id, name: p.name })),
     }));
+  });
+}
+
+/** The Pop-ups panel's numbers: each pop-up form's openings, people and submissions over the last 30 days. */
+export async function popupNumbersAction(subAccountId: string, formIds: string[]): Promise<DataResult<Record<string, PopupFormNumbers>>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "funnels");
+    return asUser((tx) => popupFormNumbers(tx, subAccountId, formIds.slice(0, 20), 30));
   });
 }
 

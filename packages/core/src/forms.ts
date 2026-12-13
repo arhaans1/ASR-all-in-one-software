@@ -1,3 +1,4 @@
+import { withContactLink } from "./contact-links";
 import { countryFromTimeZone, DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { formSubmissions, forms, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -35,7 +36,7 @@ import { answerText, signaturePath } from "./form-signature";
 import { cleanPageUrl, cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
-import { accountTimeZones } from "./custom-values";
+import { accountMergeDetails, accountTimeZones, locationMergeFields, type AccountMergeDetails } from "./custom-values";
 import { renderTemplate } from "./merge-fields";
 import { descNullsLast } from "./sql-order";
 
@@ -475,17 +476,19 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   );
   // The contact the response went to: only for the server (the checkout hand-off), never sent to the browser.
   const contactId = saved?.id ?? null;
+  // With contactLink on, the next page of this account gets a signed contact link (asr_c), so it can greet them by name (contact-links.ts).
+  const link = async (url: string | null) => (form.settings.contactLink ? withContactLink(tx, url, contactId, form.subAccountId) : url);
   if (disqualified) {
     const d = form.settings.disqualify;
-    return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null, contactId };
+    return { disqualified, successMessage: d.message, redirectUrl: await link(d.redirectUrl ? safeHref(d.redirectUrl) : null), contactId };
   }
   if (score !== null) {
     const label = outcome?.label ?? "";
     // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
     const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
-    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null, score, outcome: outcome?.label ?? null, contactId };
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: await link(redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null), score, outcome: outcome?.label ?? null, contactId };
   }
-  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null, contactId };
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null), contactId };
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);
@@ -556,6 +559,9 @@ type DueConfirmation = {
   answers: { label: string; value: string }[] | null;
   subject: string;
   body: string;
+  /** Business phone and address (app.account_merge_details), added before sending. */
+  location_phone?: string | null;
+  location_address?: string | null;
 };
 
 /** The confirmation's subject and text: merge tags filled ({{contact.first_name}}, {{form.answers}}, …). */
@@ -563,7 +569,7 @@ export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" |
   const answers = (c.answers ?? []).map((a) => `${a.label}: ${answerText(a.value)}`).join("\n");
   const ctx = {
     contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name: [c.first_name, c.last_name].filter(Boolean).join(" "), email: c.email },
-    location: { name: c.account_name },
+    location: locationMergeFields(c.account_name, c.location_phone, c.location_address),
     form: { name: c.form_name, answers },
     timeZone,
   };
@@ -576,10 +582,11 @@ export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" |
 export async function runFormConfirmations(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2] } = {}) {
   const due = await run((tx) => tx.execute<DueConfirmation>(sql`select * from app.form_confirmations_due(${opts.limit ?? 50}::int)`));
   let sent = 0;
-  const zones = await accountTimeZones(run, due.map((c) => c.sub_account_id)).catch(() => new Map<string, string>());
+  const accounts = await accountMergeDetails(run, due.map((c) => c.sub_account_id)).catch(() => new Map<string, AccountMergeDetails>());
   for (const c of due) {
     try {
-      const email = formConfirmationEmail(c, zones.get(c.sub_account_id));
+      const a = accounts.get(c.sub_account_id);
+      const email = formConfirmationEmail({ ...c, location_phone: a?.phone, location_address: a?.address }, a?.timezone);
       const status = await run(async (tx) => {
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${c.sub_account_id}::uuid, ${c.contact_id}::uuid, ${email.subject}, ${email.text}) as id`);
         if (!row?.id) return "failed" as const;
