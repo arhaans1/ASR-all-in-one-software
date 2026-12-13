@@ -2,8 +2,9 @@ import "server-only";
 import { verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
 import { getDatabase, withService, withServiceRolledBack, type UserTx } from "@asr/db";
 import { cookies } from "next/headers";
+import { LEARN_COOKIE } from "@/lib/edge-routes";
 
-export const LEARN_COOKIE = "asr_learn";
+export { LEARN_COOKIE };
 /** "Preview as member" (docs/COURSES.md): a team member's read-only look at the portal as one student. */
 export const LEARN_PREVIEW_COOKIE = "asr_learn_preview";
 /** Where "Exit preview" goes back to (a path in the team app, checked again when used). */

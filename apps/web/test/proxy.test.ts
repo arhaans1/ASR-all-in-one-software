@@ -8,7 +8,8 @@ const movedFrom = new Map<string, string>();
 const lookups = { kind: 0, moved: 0 };
 vi.mock("@asr/db", () => ({ getDatabase: () => ({}), withAnon: (_db: unknown, fn: (tx: unknown) => unknown) => fn({}) }));
 vi.mock("@asr/core/domains", () => ({
-  resolveDomain: async (_tx: unknown, host: string) => (host === "client.example.com" ? { subAccountId: SUB, homeSlug: "home" } : null),
+  resolveDomain: async (_tx: unknown, host: string) =>
+    host === "client.example.com" ? { subAccountId: SUB, homeSlug: "home", purpose: "site" } : host === "learn.example.com" ? { subAccountId: SUB, homeSlug: null, purpose: "portal" } : null,
   publishedPageKind: async (_tx: unknown, sub: string, slug: string) => (lookups.kind++, live.get(`${sub}/${slug}`) ?? null),
   pageSlugRedirect: async (_tx: unknown, sub: string, slug: string) => (lookups.moved++, movedFrom.get(`${sub}/${slug}`) ?? null),
   // Built pages are light unless the test marks one as having an Order form section.
@@ -201,5 +202,42 @@ describe("proxy: native tracker cookies (T4)", () => {
   it("app pages (not public pages) are left alone", async () => {
     const res = await visit("https://crm.example.test/login?fbclid=AbC");
     expect(res.headers.getSetCookie().filter((l) => /^_(fbc|fbp|asr_)/.test(l))).toEqual([]);
+  });
+});
+
+describe("proxy: an account's portal domain (docs/COURSES.md \"Portal domain\")", () => {
+  const OTHER = "99999999-2222-4333-8444-555555555555";
+  const told = (res: Response) => res.headers.get("x-middleware-request-x-asr-portal");
+
+  it("serves the portal at the domain's root and tells its pages so", async () => {
+    for (const [path, to] of [
+      ["/", `/learn/${SUB}`],
+      ["/login", `/learn/${SUB}`],
+      ["/calendar", `/learn/${SUB}/calendar`],
+      [`/c/${OTHER}?l=abc`, `/learn/${SUB}/c/${OTHER}`],
+      [`/community/${OTHER}/p/${OTHER}`, `/learn/${SUB}/community/${OTHER}/p/${OTHER}`],
+    ] as const) {
+      const res = await get(`https://learn.example.com${path}`);
+      expect(res.headers.get("x-middleware-rewrite"), path).toContain(to);
+      expect(told(res), path).toBe(SUB);
+    }
+    expect((await get("https://learn.example.com/c/x?l=abc")).headers.get("x-middleware-rewrite")).toContain("?l=abc");
+  });
+
+  it("the portal's own /learn address on its domain is told too (sign-in links come back there), and only for that account", async () => {
+    expect(told(await get(`https://learn.example.com/learn/${SUB}/access/token`))).toBe(SUB);
+    expect(told(await get(`https://learn.example.com/learn/${OTHER}`))).toBeNull();
+  });
+
+  it("a visitor can't claim to be on a portal domain", async () => {
+    for (const url of [`https://crm.example.test/learn/${SUB}`, `https://client.example.com/learn/${SUB}`]) {
+      const res = await proxy(new NextRequest(url, { headers: { host: new URL(url).host, "x-asr-portal": SUB } }));
+      expect(told(res), url).toBeNull();
+    }
+  });
+
+  it("leaves the app's API alone there, and pages domains as before", async () => {
+    expect((await get("https://learn.example.com/api/mcp")).headers.get("x-middleware-rewrite")).toBeNull();
+    expect(told(await get("https://client.example.com/"))).toBeNull();
   });
 });

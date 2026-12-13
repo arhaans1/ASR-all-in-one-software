@@ -75,11 +75,17 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                         {d.hostname}
                       </a>
                       <Badge tone={status.tone}>{status.label}</Badge>
+                      {d.purpose === "portal" ? <Badge tone="neutral">Member portal</Badge> : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link href={`/s/${subAccountId}/pages/domains/${d.id}`} className={buttonClass("secondary", "sm")} aria-label={`Redirects and SEO for ${d.hostname}`}>
+                      {d.purpose === "portal" ? (
+                        <Link href={`/s/${subAccountId}/learning/domain`} className={buttonClass("secondary", "sm")}>
+                          Portal domain settings
+                        </Link>
+                      ) : null}
+                      {d.purpose === "portal" ? null : <Link href={`/s/${subAccountId}/pages/domains/${d.id}`} className={buttonClass("secondary", "sm")} aria-label={`Redirects and SEO for ${d.hostname}`}>
                         Redirects &amp; SEO
-                      </Link>
+                      </Link>}
                       <ActionForm action={checkDomainAction.bind(null, subAccountId, d.id)}>
                         <SubmitButton size="sm" variant="secondary" aria-label={`Check ${d.hostname} now`}>Check now</SubmitButton>
                       </ActionForm>
@@ -91,12 +97,13 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                     </div>
                   </div>
                   {d.statusDetail ? <p className="text-sm text-muted">{d.statusDetail}</p> : null}
-                  <ActionForm action={setHomePageAction.bind(null, subAccountId, d.id)} successMessage="Home page updated." className="flex max-w-md items-center gap-2 text-sm">
+                  {d.purpose === "portal" ? <p className="text-sm text-muted">Opens your member portal (Courses &amp; Community → Domain), not pages.</p> : null}
+                  {d.purpose === "portal" ? null : <ActionForm action={setHomePageAction.bind(null, subAccountId, d.id)} successMessage="Home page updated." className="flex max-w-md items-center gap-2 text-sm">
                     <label htmlFor={`home-${d.id}`} className="shrink-0 text-muted">Home page</label>
                     <AutoSubmitSelect id={`home-${d.id}`} name="homePageId" defaultValue={d.homePageId ?? ""} className={inputClass}>
                       {pageOptions}
                     </AutoSubmitSelect>
-                  </ActionForm>
+                  </ActionForm>}
                   {records.length ? (
                     <div>
                       <p className="mb-2 text-sm font-medium text-ink">Add {records.length === 1 ? "this record" : "these records"} where you manage DNS for {registrableDomain(d.hostname)}:</p>

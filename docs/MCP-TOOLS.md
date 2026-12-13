@@ -339,11 +339,11 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 
 | Tool | What it does |
 |---|---|
-| `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. A domain already in this account is returned and checked again (`created: false`). |
+| `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. `purpose: "portal"` (e.g. learn.example.com) serves the member portal at the domain instead (one per account, no home page; admins with Courses or Community; docs/COURSES.md "Portal domain"). A domain already in this account is returned and checked again (`created: false`). |
 | `verify_domain` | `domain_id` or `hostname`: checks now. `status` active means DNS is in place; `ssl` active means HTTPS answers. |
 | `remove_domain` | `domain_id` or `hostname` (admins): disconnects the domain and releases it at the host; its redirects, robots.txt and site settings go with it, and pages stay at their app links. Only when the user clearly asks. |
 | `attach_domain` | What opens at the root: `home_page_id` (null clears it) or `funnel_id` (its first page). Other published pages open at `https://<domain>/<slug>`. |
-| `list_domains` | Every connected domain with its status and the records still needed. |
+| `list_domains` | Every connected domain with its status, `purpose` (`site` or `portal`) and the records still needed. |
 | `list_redirects` | `domain_id` or `hostname`: its URL redirects (`hiddenByPage` marks one a published page at the same address overrides), its own robots.txt, what `/robots.txt` serves, and the sitemap link. |
 | `add_redirect` | `path` (the old address, e.g. `/old-offer`; a pasted link is cut to its address), `target` (a path on the domain or a full link), optional `permanent` (default true = 301; false = 302). Saving the same address again changes its target. |
 | `remove_redirect` | `redirect_id` from `list_redirects`. |

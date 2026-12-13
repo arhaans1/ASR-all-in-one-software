@@ -9,6 +9,7 @@ import { requirePortal } from "../../_ui/load";
 import { LOCKED_GROUP, Locked, fromPrice } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Groups", robots: { index: false } };
@@ -19,6 +20,7 @@ export const metadata = { title: "Groups", robots: { index: false } };
  */
 export default async function Groups({ params, searchParams }: { params: Promise<{ subAccountId: string; groupId?: string[] }>; searchParams: Promise<{ ch?: string; paid?: string }> }) {
   const { subAccountId: sub, groupId: path } = await params;
+  const base = await portalBase(sub);
   if (path && path.length > 1) notFound();
   const sp = await searchParams;
   const portal = await requirePortal(sub);
@@ -32,7 +34,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   // "Courses in this group" (docs/COURSES.md "Courses in a group"): what the group gives its members.
   const groupCourses = selected?.access ? await portalTx((tx) => studentGroupCourses(tx, sub, portal.contactId, selected.id)).catch(() => []) : [];
   const join = selected && !selected.access ? await portalTx((tx) => studentJoinInfo(tx, sub, portal.contactId, selected.id)) : null;
-  const href = (id: string) => `/learn/${sub}/groups/${id}`;
+  const href = (id: string) => `${base}/groups/${id}`;
 
   return (
     <PortalShell sub={sub} tab="groups" home={home} wide>
@@ -87,7 +89,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                       const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : (price ?? "Locked");
                       return (
                         <li key={c.id} className="w-44 shrink-0">
-                          <Link href={`/learn/${sub}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
+                          <Link href={`${base}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
                             <span className="block aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { backgroundColor: color, opacity: 0.85 }} aria-hidden="true" />
                             <span className="flex flex-1 flex-col gap-1 p-2.5">
                               <span className="line-clamp-2 text-sm font-semibold">{c.title}</span>

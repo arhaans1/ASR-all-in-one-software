@@ -62,6 +62,8 @@ export const RESERVED_PATHS = [
 
 /** Set by a page with a running split test (src/lib/edge-routes.ts AB_COOKIE, kept equal by test/edge-routes.test.ts). */
 export const AB_COOKIE = "_asr_ab";
+/** The member portal's session cookie (src/lib/edge-routes.ts LEARN_COOKIE): signed-in members on a portal domain. */
+export const LEARN_COOKIE = "asr_learn";
 
 /** Signed-in people (Supabase's session cookie, sb-<project>-auth-token[.n]) always go through the proxy. */
 export const SESSION_COOKIE_PATTERN = ".*sb-[^=;]*-auth-token.*";
@@ -82,6 +84,7 @@ type Rewrite = { source: string; destination: string; has?: Has[]; missing?: Has
 /** Visits that need the proxy even at a page address (the proxy's matcher has the same list). */
 const NEEDS_PROXY: Has[] = [
   { type: "cookie", key: AB_COOKIE },
+  { type: "cookie", key: LEARN_COOKIE },
   { type: "query", key: "asr_ty" },
   { type: "query", key: "v" },
   { type: "header", key: "rsc" },

@@ -8,3 +8,17 @@
  * picks their version. next.config.ts has the same name (kept equal by test/edge-routes.test.ts).
  */
 export const AB_COOKIE = "_asr_ab";
+
+/**
+ * The member portal's session cookie (lib/learn.ts). On an account's portal domain (docs/COURSES.md "Portal domain") it
+ * is set for the whole domain, and a visit carrying it goes through the proxy, which sends it to the portal: the CDN's
+ * rewrite to the edge-cached /cdn/site copy is only for signed-out visitors there. next.config.ts has the same name
+ * (kept equal by test/edge-routes.test.ts).
+ */
+export const LEARN_COOKIE = "asr_learn";
+
+/**
+ * Set by the proxy on a visit to the portal on the account's own portal domain (the portal's account id), and removed
+ * from every other visit: the portal's pages then link to clean paths ("/courses…") instead of /learn/<account>/….
+ */
+export const PORTAL_HEADER = "x-asr-portal";

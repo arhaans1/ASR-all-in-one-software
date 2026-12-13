@@ -80,6 +80,34 @@ The platform's own pages are never linked.
   kit's own fields: `get_brand_kit` returns `businessName`, `privacyUrl` / `termsUrl`; `update_brand_kit` takes
   `business_name`, `privacy_url` / `terms_url`.
 
+## Portal domain
+
+The portal can run on the client's own domain, like `learn.yourbusiness.com`, instead of `<app>/learn/<account>`.
+**Courses & Community → Domain** (account admins; 0954/0955) shows the portal's link to share (with a QR code), adds the
+domain, shows the DNS record to add with copy buttons, **Check now**, the status and **Remove**, with the usual
+stumbling blocks: use a subdomain, Cloudflare's proxy must be **DNS only** (grey cloud), CAA records must allow
+letsencrypt.org, and DNS can take up to 24 hours. The `/learn/<account>` link keeps working everywhere.
+
+- `domains.purpose` (`site`, the default: pages and websites as before; `portal`: the member portal), at most one portal
+  domain per account (`domains_one_portal_idx`). A portal domain has no home page. It is registered with the host for
+  automatic HTTPS like any domain (Pages & websites → Domains lists both). RLS: `domains_select` (Pages & websites) as
+  before, plus `domains_select_portal` so account admins without Pages & websites see the portal's domain; writing is
+  `domains_write` (account admins) as before.
+- `app.resolve_domain` also returns `purpose` (dropped and created again in 0955 with the same body, security and grants).
+- Routing: the proxy sends a portal domain's visits to the portal: `/` and `/login` to `/learn/<account>` (the sign-in page
+  when signed out), `/<path>` to `/learn/<account>/<path>`, and sets `x-asr-portal: <account>` on the request (removed
+  from every other request, so a visitor can't send it). `/learn/<account>/…` on the portal domain (sign-in links, Google
+  sign-in coming back) is told the same. The pages build their links from `portalBase(sub)` (`apps/web/src/lib/portal-base.ts`:
+  `""` there, else `/learn/<account>`), so members see clean paths. `/api/…` and `/_next/…` stay with the app.
+- The session cookie: signing in on the portal domain sets `asr_learn` for the whole domain (path `/`) and lands on `/`;
+  sign-out removes it there. A visit carrying `asr_learn` goes through the proxy (`NEEDS_PROXY` in next.config.ts and the
+  proxy's matcher, kept equal by `test/edge-routes.test.ts`); without it, the CDN's rewrite for clients' domains sends
+  `/` and `/<slug>` to the edge-cached `/cdn/site` copy, which answers a portal domain with a 307 to `/login`.
+- Links the team shares use `portalBaseUrl` (the portal domain once it's active, else `portalOrigin` + `/learn/<account>`).
+  Sign-in emails use `portalOrigin`, which now prefers the portal domain; their `/learn/<account>/access/…` link works there.
+- MCP: `add_domain` with `purpose: "portal"` (admins with Courses or Community; no `home_page_id` / `funnel_id`),
+  `list_domains` returns each domain's `purpose`, `verify_domain` and `remove_domain` work for it too.
+
 ## Team in the portal
 
 Everyone on the team with **Courses** or **Community** in a client account (`courses.view` or `community.view`) has their

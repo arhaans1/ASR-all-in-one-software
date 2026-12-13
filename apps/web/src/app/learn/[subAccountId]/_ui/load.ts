@@ -5,6 +5,7 @@ import { cache } from "react";
 import { getDatabase, withService } from "@asr/db";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { brandColor } from "./shell";
+import { portalBase, portalHome } from "@/lib/portal-base";
 
 /** The portal's look, plus the names the older brand read used (businessName, primaryColor). */
 export type PortalBrandLook = PortalLook & { businessName: string; primaryColor: string | null };
@@ -72,7 +73,7 @@ export async function requirePortal(sub: string): Promise<Portal> {
   if (!/^[0-9a-f-]{36}$/i.test(sub)) notFound();
   const viewer = await portalViewer(sub);
   const portal = viewer ? await portalFor(sub, viewer.contactId, viewer.preview) : null;
-  if (!portal) redirect(`/learn/${sub}`);
+  if (!portal) redirect(portalHome(await portalBase(sub)));
   return portal;
 }
 

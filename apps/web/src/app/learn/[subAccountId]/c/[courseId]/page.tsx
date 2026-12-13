@@ -17,6 +17,7 @@ import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
 import { DraftBadge } from "../../_ui/draft-badge";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -24,6 +25,7 @@ const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dat
 
 export default async function CoursePlayer({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ l?: string; paid?: string }> }) {
   const { subAccountId, courseId } = await params;
+  const base = await portalBase(subAccountId);
   const portal = await requirePortal(subAccountId);
   const { contactId, home, color, space } = portal;
   const [course, bundles] = await portalTx(async (tx) => [await studentCourse(tx, subAccountId, contactId, courseId), await studentBundles(tx, subAccountId)] as const);
@@ -42,7 +44,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     return (
       <PortalShell sub={subAccountId} tab="learning" home={home}>
         <div className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-5">
-          <Link href={`/learn/${subAccountId}/learning`} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black"><ArrowLeft className="size-4" /> All courses</Link>
+          <Link href={`${base}/learning`} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black"><ArrowLeft className="size-4" /> All courses</Link>
           {shown ? (
             <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="Free preview lesson">
               {shownEmbed && shownEmbed.kind !== "link" && shown.video_url ? <WrappedPlayer url={shown.video_url} title={shown.title} /> : null}
@@ -84,7 +86,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               <ul>
                 {preview.lessons.map((l) => (
                   <li key={l.id}>
-                    <Link href={`/learn/${subAccountId}/c/${courseId}?l=${l.id}`} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 ${l.id === shown?.id ? "bg-black/5 font-medium" : ""}`}>
+                    <Link href={`${base}/c/${courseId}?l=${l.id}`} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 ${l.id === shown?.id ? "bg-black/5 font-medium" : ""}`}>
                       <PlayCircle className="size-4 shrink-0" style={{ color }} />
                       <span className="truncate">{l.title}</span>
                       <span className="ml-auto shrink-0 truncate text-xs text-black/45">{l.module_title}</span>
@@ -156,7 +158,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
             {included.map((c) => {
               const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
               return (
-                <Link key={c.id} href={`/learn/${subAccountId}/c/${c.id}`} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:shadow-md">
+                <Link key={c.id} href={`${base}/c/${c.id}`} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:shadow-md">
                   <div className="aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
                   <div className="p-4">
                     <p className="font-semibold">{c.title}</p>
@@ -174,7 +176,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         <nav className="order-2 lg:order-1" aria-label="Course outline">
           <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 lg:sticky lg:top-28">
             <div className="border-b border-black/5 p-4">
-              <Link href={`/learn/${subAccountId}/learning`} className="inline-flex items-center gap-1 text-xs font-medium text-black/50 hover:text-black"><ArrowLeft className="size-3.5" /> All courses</Link>
+              <Link href={`${base}/learning`} className="inline-flex items-center gap-1 text-xs font-medium text-black/50 hover:text-black"><ArrowLeft className="size-3.5" /> All courses</Link>
               <p className="mt-2 leading-snug font-semibold">{course.title}{course.status === "draft" ? <DraftBadge className="ml-2 align-middle" /> : null}</p>
               <div className="mt-3 flex items-center gap-2">
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/5"><div className="h-full rounded-full transition-all" style={{ width: `${pctDone}%`, backgroundColor: color }} /></div>
@@ -183,7 +185,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               <p className="mt-1.5 flex items-center justify-between text-xs text-black/50">
                 <span>{included.length && all.length === 0 ? `${included.length} courses` : `${done}/${all.length} done`}</span>
                 {groupOpen ? (
-                  <Link href={`/learn/${subAccountId}/groups/${info!.group_id}`} className="inline-flex items-center gap-1 font-medium hover:text-black">
+                  <Link href={`${base}/groups/${info!.group_id}`} className="inline-flex items-center gap-1 font-medium hover:text-black">
                     <MessagesSquare className="size-3.5" /> Discussion
                   </Link>
                 ) : null}
@@ -216,7 +218,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                           <li key={l.id}>
                             {l.open ? (
                               <Link
-                                href={`/learn/${subAccountId}/c/${courseId}?l=${l.id}`}
+                                href={`${base}/c/${courseId}?l=${l.id}`}
                                 aria-current={on ? "page" : undefined}
                                 className={`flex items-center gap-2.5 border-l-[3px] py-2 pr-4 pl-[calc(1rem-3px)] text-sm transition ${on ? "bg-black/[0.035] font-medium" : "border-transparent text-black/75 hover:bg-black/[0.025]"}`}
                                 style={on ? { borderColor: color } : undefined}
@@ -294,12 +296,12 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   )}
                   <div className="ml-auto flex items-center gap-2">
                     {prev ? (
-                      <Link href={`/learn/${subAccountId}/c/${courseId}?l=${prev.id}`} aria-label={`Previous: ${prev.title}`} className="inline-flex items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium text-black/65 ring-1 ring-black/10 hover:bg-black/[0.03] hover:text-black">
+                      <Link href={`${base}/c/${courseId}?l=${prev.id}`} aria-label={`Previous: ${prev.title}`} className="inline-flex items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium text-black/65 ring-1 ring-black/10 hover:bg-black/[0.03] hover:text-black">
                         <ChevronLeft className="size-4" /> Previous
                       </Link>
                     ) : null}
                     {next ? (
-                      <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="inline-flex max-w-[16rem] items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03]">
+                      <Link href={`${base}/c/${courseId}?l=${next.id}`} className="inline-flex max-w-[16rem] items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03]">
                         <span className="truncate">Next: {next.title}</span> <ChevronRight className="size-4 shrink-0" />
                       </Link>
                     ) : course.lessons_in_order && !lesson.completed && all.findIndex((l) => l.id === lesson.id) < all.length - 1 ? (

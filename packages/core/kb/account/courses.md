@@ -18,6 +18,7 @@ Courses and your community share one menu item, **Courses & Community**, with th
 - **Community**: the main community and your groups, and recent activity.
 - **Members & access**: everyone in the portal in one list, with their groups, courses, progress, when they were last active and whether they're a member or on your team.
 - **Branding** (account admins): the member portal's name, logos, images, colours, theme, font and words (see "Brand your portal" below).
+- **Domain** (account admins): the portal's link, and your own domain for it, like learn.yourbusiness.com (see "Use your own domain" below).
 - **Settings** (account admins): member chat, which spaces check members' posts first, and how points and levels work.
 
 You see the tabs your access allows: with only Community you don't see **Courses**, and with only Courses you don't see **Community** or **Settings**. Old links to the Courses or Community pages (in emails, bookmarks or older help articles) open the same page in the new area.
@@ -207,6 +208,23 @@ Each image can be uploaded or picked from your Library. Use https image links.
 
 Emails the portal sends to members (sign-in links, reply and chat notices, event reminders) use the portal name, logo and brand colour too. Your other emails keep your usual email logo and business name.
 
+## Use your own domain
+
+Your portal can open at your own address, like **learn.yourbusiness.com**, instead of the app's link. Open **Courses & Community → Domain** (account admins):
+
+1. Type the domain under **Portal domain** and click **Connect domain**.
+2. Add the DNS record shown (copy each part with its button) where you manage your domain's DNS, for example GoDaddy, Hostinger or Cloudflare.
+3. Click **Check now**. When it says **Connected**, your portal opens at that address, and the link at the top of the tab (and on **Overview**) uses it.
+
+Good to know:
+
+- Use a subdomain (learn.yourbusiness.com), so your website stays where it is. Each account can have one portal domain.
+- On **Cloudflare**, set the record's proxy status to **DNS only** (the grey cloud), or the portal won't load.
+- If your domain has **CAA** records, add one that allows **letsencrypt.org**, or the secure (https) certificate can't be issued.
+- DNS changes usually show up in minutes, but can take up to 24 hours.
+- The old portal link keeps working, and sign-in links in emails go to your domain once it's connected.
+- **Remove** disconnects it: the portal goes back to its usual link. The domain also shows in Pages & websites → Domains, marked for the portal.
+
 ## Open the portal as yourself
 
 Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
@@ -250,9 +268,13 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `enroll_student`: give someone access to a course by email.
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change).
+- `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting
+
+- **"This account already has a portal domain. Remove it first to use another one."** Each account can have one portal domain. Remove the old one on the **Domain** tab first.
+- **The portal domain stays on "Waiting for DNS"**: check the record's name and value, turn off Cloudflare's proxy (DNS only) and wait; DNS can take up to 24 hours.
 
 - **A student can't sign in**: they need access to a published course or group, and to use the same email you gave access to. The sign-in link works for a day; they can ask for a new one.
 - **Students can't see the course**: set **Visibility** to **Published**. Also check whether a module is still dripping ("Opens on ...") or **Lessons in order** is on.

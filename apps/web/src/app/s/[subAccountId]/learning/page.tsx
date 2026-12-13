@@ -1,4 +1,4 @@
-import { learningOverview, portalOrigin } from "@asr/core";
+import { learningOverview, portalBaseUrl } from "@asr/core";
 import { CheckCircle2, Circle, Globe } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -16,7 +16,7 @@ export const metadata = { title: "Courses & Community" };
 export default async function LearningOverviewPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const origin = await requestOrigin();
-  const load = startLoading(asUser(async (tx) => [await learningOverview(tx, subAccountId), await portalOrigin(tx, subAccountId, origin)] as const));
+  const load = startLoading(asUser(async (tx) => [await learningOverview(tx, subAccountId), await portalBaseUrl(tx, subAccountId, origin)] as const));
   const ctx = await requireLearning(subAccountId);
   const [o, portal] = await load();
   const base = `/s/${subAccountId}/learning`;
@@ -55,7 +55,7 @@ export default async function LearningOverviewPage({ params }: { params: Promise
             <p className="text-xs text-muted">Where members sign in</p>
           </div>
         </div>
-        <div className="min-w-0 flex-1"><CopyLink url={`${portal}/learn/${subAccountId}`} label="Member portal link" qrName="member-portal" /></div>
+        <div className="min-w-0 flex-1"><CopyLink url={portal} label="Member portal link" qrName="member-portal" /></div>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Members" value={o.members.toLocaleString("en-IN")} href={`${base}/members`} />

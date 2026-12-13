@@ -6,6 +6,7 @@ import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Members", robots: { index: false } };
@@ -14,6 +15,7 @@ const MONTH = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, mo
 /** Members tab: everyone in the community, most active first, with their level and bio. */
 export default async function Members({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ q?: string }> }) {
   const { subAccountId: sub } = await params;
+  const base = await portalBase(sub);
   const portal = await requirePortal(sub);
   const q = typeof (await searchParams).q === "string" ? (await searchParams).q!.trim().slice(0, 60) : "";
   const dir = await portalTx((tx) => studentMembers(tx, sub, portal.contactId, q || null));
@@ -49,7 +51,7 @@ export default async function Members({ params, searchParams }: { params: Promis
                   </p>
                   {m.bio ? <p className="mt-1.5 line-clamp-3 text-sm whitespace-pre-wrap text-black/75">{m.bio}</p> : null}
                   {chatOn && !m.me ? (
-                    <Link href={`/learn/${sub}/chats/${m.contact_id}`} className="mt-1.5 inline-block rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]" style={{ color: portal.color }}>
+                    <Link href={`${base}/chats/${m.contact_id}`} className="mt-1.5 inline-block rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]" style={{ color: portal.color }}>
                       Message
                     </Link>
                   ) : null}

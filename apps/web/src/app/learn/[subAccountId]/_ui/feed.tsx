@@ -11,6 +11,7 @@ import { PortalPoll } from "./poll";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -31,7 +32,8 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, tea
   // A channel's emoji stands in for the # (docs/COMMUNITY.md "Channels").
   const chLabel = (c: { name: string; emoji?: string | null }) => `${c.emoji || "#"} ${c.name}`;
   const chName = Object.fromEntries(feed.channels.map((c) => [c.id, chLabel(c)]));
-  const postUrl = (id: string) => `/learn/${sub}/community/${communityId}/p/${id}`;
+  const root = await portalBase(sub);
+  const postUrl = (id: string) => `${root}/community/${communityId}/p/${id}`;
   const pills = (
     <nav aria-label="Channels" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-[13px] [scrollbar-width:none]">
       {[{ id: null as string | null, name: "All" }, ...feed.channels.map((c) => ({ id: c.id as string | null, name: chLabel(c) }))].map((c) => {

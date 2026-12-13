@@ -6,7 +6,7 @@ import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
-import { AB_COOKIE } from "@/lib/edge-routes";
+import { AB_COOKIE, PORTAL_HEADER } from "@/lib/edge-routes";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
@@ -165,6 +165,25 @@ function moved(request: NextRequest, pathname: string) {
  */
 const NOT_A_PAGE = /(^|\/)\.[^/]|\.(?:js|mjs|css|map|php\d?|aspx?|jsp|cgi|env|ini|cfg|conf|config|ya?ml|json|xml|txt|sql|bak|old|log|zip|gz|tar|rar|7z|sh|py|rb|pl)$/i;
 
+/**
+ * A visit to an account's portal domain (docs/COURSES.md "Portal domain"): the member portal at the domain's root, "/" and
+ * "/login" its home (the sign-in page when signed out), "/<path>" the portal's /learn/<account>/<path>. The pages are
+ * told they're on the portal domain (PORTAL_HEADER), so their links stay on clean paths. The app's own API and build
+ * files are left to the app (null).
+ */
+function portalRewrite(request: NextRequest, subAccountId: string) {
+  const p = request.nextUrl.pathname;
+  if (p.startsWith("/api/") || p.startsWith("/_next/")) return null;
+  const url = request.nextUrl.clone();
+  const rest = p.replace(/\/+$/, "");
+  url.pathname = rest === "" || rest === "/login" ? `/learn/${subAccountId}` : `/learn/${subAccountId}${rest}`;
+  const headers = new Headers(request.headers);
+  headers.set(PORTAL_HEADER, subAccountId);
+  return NextResponse.rewrite(url, { request: { headers } });
+}
+
+const LEARN_PATH = /^\/learn\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/;
+
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
@@ -183,6 +202,10 @@ export async function proxy(request: NextRequest) {
       const route = await siteRoute(host, slugKey);
       // Not a client's domain (an agency's own app address, say): the app answers, as below.
       if (route && !route.subAccountId) notClientDomain = true;
+      if (route?.portal && route.subAccountId) {
+        const portal = portalRewrite(request, route.subAccountId);
+        if (portal) return portal;
+      }
       if (route?.subAccountId && route.kind && route.slug) {
         const visit = pageVisit(request, host);
         const read = request.method === "GET" || request.method === "HEAD";
@@ -201,7 +224,9 @@ export async function proxy(request: NextRequest) {
       }
     }
     const site = notClientDomain ? null : await lookupDomain(host);
-    if (site) {
+    const portal = site?.purpose === "portal" ? portalRewrite(request, site.subAccountId) : null;
+    if (portal) return portal;
+    if (site && site.purpose !== "portal") {
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       // Search engines' files for the domain (docs/FUNNELS.md "Sitemap, robots.txt and redirects").
       if (path === "/robots.txt" || path === "/sitemap.xml" || path === "/site-icon") {
@@ -272,6 +297,18 @@ export async function proxy(request: NextRequest) {
       if (to) return moved(request, `/p/${pagePath[1]}/${to}`);
     }
   }
+  // The member portal's own address (/learn/<account>/…), on any host. On the account's portal domain (sign-in links and
+  // Google sign-in come back here) its pages are told so, as for the domain's clean paths; never from the browser.
+  const learnPath = LEARN_PATH.exec(p);
+  if (learnPath) {
+    const headers = new Headers(request.headers);
+    headers.delete(PORTAL_HEADER);
+    if (!isAppHost(host)) {
+      const site = await lookupDomain(host);
+      if (site?.purpose === "portal" && site.subAccountId === learnPath[1]) headers.set(PORTAL_HEADER, learnPath[1]!);
+    }
+    return NextResponse.next({ request: { headers } });
+  }
   // Pop-ups and embeds from forms.js (the visitor's tracking after #): the form comes from the edge cache.
   const formPath = /^\/f\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(p);
   const formMode = formPath && (request.method === "GET" || request.method === "HEAD") ? cachedFormMode(request.nextUrl.searchParams) : null;
@@ -339,6 +376,7 @@ export const config = {
     "/((?!_next/static|_next/image|_asr/|_img/|_font/|api/track/|api/thumb$|api/font$)(?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)[^/]+/.*)",
     "/((?!.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)(?:account|admin|agency|api|auth|billing-details|book|cdn|certificate|chat|credit-note|data-deletion|doc|f|fe|invite|invoice|l|learn|login|oauth|p|pay|preview|privacy|prospect|rate|review|reviews|s|site|site-files|site-icon|support|templates|terms|u|w|workspaces|[^/]*[^a-z0-9/-][^/]*|[a-z0-9-]{65,}))",
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "_asr_ab" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "asr_learn" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "asr_ty" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "v" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "rsc" }] },

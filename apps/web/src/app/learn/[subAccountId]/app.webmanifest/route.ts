@@ -1,10 +1,12 @@
 import { manifest, manifestResponse } from "@/lib/pwa";
 import { brandFor } from "../_ui/load";
+import { portalBase, portalHome } from "@/lib/portal-base";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return new Response("Not found", { status: 404 });
-  const base = `/learn/${subAccountId}`;
+  // On the account's portal domain the installed app is the whole domain (docs/COURSES.md "Portal domain").
+  const base = portalHome(await portalBase(subAccountId));
   // The business's own name, app icon (Branding, square 512×512) and colour on the installed app (docs/COURSES.md "Portal branding").
   const brand = await brandFor(subAccountId);
   const name = brand?.businessName?.trim() || "My courses";

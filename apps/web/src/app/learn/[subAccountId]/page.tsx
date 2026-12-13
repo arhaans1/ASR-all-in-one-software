@@ -13,6 +13,7 @@ import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
 import { requestLinkAction } from "./actions";
+import { portalBase, portalHome } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 // The layout's "%s · business" template doesn't reach a page in its own segment (Next.js), so the home page sets its
@@ -35,6 +36,7 @@ const GOOGLE_MESSAGES: Record<string, string> = {
 
 export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string }> }) {
   const { subAccountId } = await params;
+  const base = await portalBase(subAccountId);
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const viewer = await portalViewer(subAccountId);
   const portal = viewer ? await portalFor(subAccountId, viewer.contactId, viewer.preview) : null;
@@ -120,7 +122,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
           {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
           {feed ? (
-            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} me={me} teamLabel={portal.home.branding?.teamAlias} />
+            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} teamLabel={portal.home.branding?.teamAlias} />
           ) : (
             <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-10">
               <span className="mx-auto flex size-14 items-center justify-center rounded-2xl" style={{ backgroundColor: `${color}14` }}>
@@ -128,7 +130,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               </span>
               <h1 className="mt-4 text-xl font-bold">Welcome{firstName ? `, ${firstName}` : ""}</h1>
               <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">Join a course to get into the community and its groups.</p>
-              <Link href={`/learn/${subAccountId}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
+              <Link href={`${base}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
                 See the courses
               </Link>
             </div>
@@ -154,7 +156,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                     </div>
                   ))}
                 </dl>
-                <Link href={`/learn/${subAccountId}/members`} className="mt-3 block rounded-xl py-2 text-center text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
+                <Link href={`${base}/members`} className="mt-3 block rounded-xl py-2 text-center text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
                   See members
                 </Link>
               </div>
@@ -164,7 +166,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold">Continue learning</h2>
-                <Link href={`/learn/${subAccountId}/learning`} className="text-xs font-medium text-black/50 hover:text-black">All</Link>
+                <Link href={`${base}/learning`} className="text-xs font-medium text-black/50 hover:text-black">All</Link>
               </div>
               <ul className="mt-3 space-y-3">
                 {myCourses.slice(0, 4).map((c) => {
@@ -174,7 +176,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                   const image = next?.thumbnail_url ?? c.cover_image_url;
                   return (
                     <li key={c.id}>
-                      <Link href={next ? `/learn/${subAccountId}/c/${c.id}?l=${next.id}` : `/learn/${subAccountId}/c/${c.id}`} className="group flex items-center gap-3">
+                      <Link href={next ? `${base}/c/${c.id}?l=${next.id}` : `${base}/c/${c.id}`} className="group flex items-center gap-3">
                         <span
                           data-continue-thumb
                           className={`shrink-0 rounded-lg bg-cover bg-center ${next?.thumbnail_url ? "aspect-video h-11" : "size-11"}`}
@@ -201,7 +203,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               <ul className="mt-2 space-y-0.5">
                 {myGroups.slice(0, 6).map((g) => (
                   <li key={g.id}>
-                    <Link href={`/learn/${subAccountId}/groups/${g.id}`} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.04]">
+                    <Link href={`${base}/groups/${g.id}`} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.04]">
                       <span
                         className="flex size-7 shrink-0 items-center justify-center rounded-md bg-cover bg-center text-white"
                         data-group-icon

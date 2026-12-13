@@ -439,7 +439,21 @@ describe("custom domains", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, hostname: "Bad_Host" })))).toBe("23514");
     expect(await as(ids.ownerB, (tx) => tx.select().from(domains))).toEqual([]);
     const r = await withAnon(t.admin, (tx) => tx.execute<{ sub_account_id: string; home_slug: string }>(sql`select * from app.resolve_domain('A.Example.com')`));
-    expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: "home" });
+    expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: "home", purpose: "site" });
+  });
+
+  it("one portal domain per account (docs/COURSES.md \"Portal domain\"); visitors learn a domain's purpose", async () => {
+    const { domains } = await import("../src/schema");
+    await as(ids.clientAdmin, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "learn.a.example.com", purpose: "portal" }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "learn2.a.example.com", purpose: "portal" })))).toBe("23505");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "x.a.example.com", purpose: "blog" })))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "y.a.example.com", purpose: "portal" })))).toBe("42501");
+    // Members of the team who can't manage the account see neither kind.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(domains))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(domains))).toEqual([]);
+    const r = await withAnon(t.admin, (tx) => tx.execute<{ sub_account_id: string; purpose: string }>(sql`select * from app.resolve_domain('learn.a.example.com')`));
+    expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: null, purpose: "portal" });
+    await as(ids.clientAdmin, (tx) => tx.delete(domains).where(eq(domains.hostname, "learn.a.example.com")));
   });
 });
 

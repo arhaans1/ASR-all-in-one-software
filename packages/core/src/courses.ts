@@ -509,17 +509,36 @@ export async function portalTarget(tx: UserTx, subAccountId: string, target: { c
 
 /**
  * Where this account's student portal lives for links the team sends: on the account's own domain once one is live
- * (`/learn/<account>` works on any of its domains), else `fallback` (the app's address). Read as the team member: domains
+ * (its portal domain first; `/learn/<account>` works on any of its domains), else `fallback` (the app's address). Read as the team member: domains
  * need Funnels access, so without it, or on any error, it's the fallback; both addresses work.
  */
 export async function portalOrigin(tx: UserTx, subAccountId: string, fallback: string): Promise<string> {
   try {
     // A savepoint, so a refused read never spoils the caller's transaction.
-    const [d] = await tx.transaction(async (sp) => (await sp.execute(sql`select hostname from public.domains where sub_account_id = ${subAccountId} and status = 'active' order by created_at limit 1`)) as unknown as { hostname: string }[]);
+    const [d] = await tx.transaction(async (sp) => (await sp.execute(sql`select hostname from public.domains where sub_account_id = ${subAccountId} and status = 'active' order by (purpose = 'portal') desc, created_at limit 1`)) as unknown as { hostname: string }[]);
     return d && /^[a-z0-9.-]+$/.test(d.hostname) ? `https://${d.hostname}` : fallback;
   } catch {
     return fallback;
   }
+}
+
+/**
+ * The member portal's own link for the team to share: the account's portal domain once it's live (docs/COURSES.md
+ * "Portal domain": the portal at the domain's root), else `<portalOrigin>/learn/<account>`. Read as the team member.
+ */
+export async function portalBaseUrl(tx: UserTx, subAccountId: string, fallback: string): Promise<string> {
+  const origin = await portalOrigin(tx, subAccountId, fallback);
+  if (origin !== fallback) {
+    try {
+      const [d] = await tx.transaction(
+        async (sp) => (await sp.execute(sql`select 1 from public.domains where sub_account_id = ${subAccountId} and status = 'active' and purpose = 'portal' and hostname = ${origin.slice(8)}`)) as unknown as unknown[],
+      );
+      if (d) return origin;
+    } catch {
+      // As portalOrigin: the /learn address works on every domain.
+    }
+  }
+  return `${origin}/learn/${subAccountId}`;
 }
 
 /** The team-side message after adding someone or sending a link (never repeats the email: the list shows it). */

@@ -3,6 +3,7 @@ import { CalendarDays, Download, MapPin, Video } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar", robots: { index: false } };
@@ -10,6 +11,7 @@ export const metadata = { title: "Calendar", robots: { index: false } };
 /** Calendar tab: upcoming live events from the community and every group the member can open. */
 export default async function Calendar({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId: sub } = await params;
+  const base = await portalBase(sub);
   const { contactId, home, color } = await requirePortal(sub);
   const { timezone, events } = await portalTx((tx) => studentEvents(tx, sub, contactId));
   const day = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: timezone });
@@ -68,7 +70,7 @@ export default async function Calendar({ params }: { params: Promise<{ subAccoun
                           </a>
                         ) : null}
                         <a href={googleCalendarLink(e)} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5">Add to Google Calendar</a>
-                        <a href={`/learn/${sub}/calendar/${e.id}/ics`} className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5"><Download className="size-4" aria-hidden="true" /> .ics</a>
+                        <a href={`${base}/calendar/${e.id}/ics`} className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5"><Download className="size-4" aria-hidden="true" /> .ics</a>
                       </div>
                     </div>
                   </div>
