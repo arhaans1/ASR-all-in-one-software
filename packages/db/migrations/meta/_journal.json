@@ -4224,16 +4224,30 @@
       "breakpoints": true
     },
     {
-      "idx": 603,
+      "idx": 605,
       "version": "7",
-      "when": 1797195289420,
+      "when": 1797199000000,
+      "tag": "1002_community_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 606,
+      "version": "7",
+      "when": 1797199020000,
+      "tag": "1003_community_invites_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 607,
+      "version": "7",
+      "when": 1797197672596,
       "tag": "1000_calendar_duration_options",
       "breakpoints": true
     },
     {
-      "idx": 604,
+      "idx": 608,
       "version": "7",
-      "when": 1797195304182,
+      "when": 1797197681499,
       "tag": "1001_calendar_duration_options_fns",
       "breakpoints": true
     }
