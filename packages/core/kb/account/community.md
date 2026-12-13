@@ -26,7 +26,14 @@ Open it from **Courses & Community** in the account's menu, then the **Community
 
 1. Click **New group**.
 2. Enter a **Name** and click **Create**. It starts with Announcements (team only), General and Wins channels.
-3. Open the group's **Settings** to set details, visibility, channels and who gets access.
+3. Open the group's **Settings** to set details, channels and who gets access.
+4. Click **Publish** at the top of the page. The badge changes from **Draft** to **Live** and members can see the group in the portal. **Unpublish** takes it back to Draft.
+
+Each part of Settings has its own save button (**Save details**, **Save joining**, **Save post approval** and so on), which saves only that part. Publishing is always the **Publish** button at the top.
+
+### Banner image
+
+Give the main community or any group a **Banner image** in **Settings** → **Details**: click **Upload** to add one from your device (it's saved in your Library too), **Add from Library** to pick one, or paste an https:// link. Click **Save details**. Members see it across the top of the community or group in the member portal. A wide image of about 1600 × 400 pixels works best; the sides may be trimmed on phones. Clear the link and save to remove it.
 
 ### Banner image
 
@@ -80,6 +87,7 @@ Someone your team removed from the group can't rejoin this way. A course's group
 ## Members and access
 
 - **Members** tab: who is in the space and when they joined. **Add member** adds someone by email.
+- **Member counts**: your team can open every live group in the portal with their own login, but they aren't listed as members. The Community tab shows them apart ("3 members · 2 team"), while the portal counts everyone who can open the group, so it shows 5 there. A course's students are members of its group.
 - **Who gets access** (Settings): the products that give the group directly (pick one under **Product** to add it, or remove one) and the products that give it through its course. A product gives one community or group directly. You can also set this from a product's **Access** in [Payments](/help/payments).
 - **Course** (Settings, groups only): link the group to a course (its current students join) or choose **No course (a standalone group)** (members stay).
 - **Delete group** removes all its posts, comments, members and events. This can't be undone.

@@ -19,8 +19,7 @@ test("scheduled community posts: the team posts later; members see it only when 
   const communityId = /community\/([0-9a-f-]{36})/.exec(page.url())![1]!;
   const main = page.getByRole("main");
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
   const email = `${unique("sched")}@gmail.com`;
   await main.getByRole("link", { name: "Members" }).click();
