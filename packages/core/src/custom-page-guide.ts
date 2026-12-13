@@ -85,8 +85,9 @@ Write the form in HTML and let ASR make the matching form in Forms:
 - The booking.js script is added for you on ASR pages; elsewhere add <script src="APP/booking.js" defer></script>.`,
 
   personalise: `## The visitor's name on the next page
-- After a form, the page it sends people to (its redirect or an outcome's, on this account's pages) gets ?asr_c=… in
-  its address: a signed link to the contact, never their details.
+- After a data-asr-form form (or any form with contact_link on in create_form / update_form), the page it sends people
+  to (its redirect or an outcome's, on this account's pages) gets ?asr_c=… in its address: a signed link to the
+  contact, never their details.
 - <span data-asr-contact="first_name">there</span> shows their first name (last_name and name work too); the text inside
   stays when the name isn't known. Example: <h1>Thanks, <span data-asr-contact="first_name">friend</span>!</h1>
 - <a data-asr-carry href="book-call">…</a> passes the link on to the next page (e.g. thank-you → booking).`,

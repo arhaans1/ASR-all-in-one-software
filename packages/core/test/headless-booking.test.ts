@@ -68,6 +68,10 @@ describe("contact links", () => {
   it("ride on a form's redirect to the next page, and name the contact there", async () => {
     const form = await as((tx) => createFormFromSpec(tx, { agencyId, subAccountId, userId: owner }, { name: "Optin", fields: [{ kind: "first_name", label: "First name" }, { kind: "email", label: "Email", required: true }] }));
     await as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { redirectUrl: "https://crm.example.test/p/x/thank-you", validateLeads: false } }));
+    // Off by default: the redirect stays exactly as set.
+    const plain = await anon((tx) => submitHeadlessForm(tx, form.id, { first_name: "Asha", email: "asha@example.com" }, {}));
+    expect(plain.redirectUrl).toBe("https://crm.example.test/p/x/thank-you");
+    await as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { contactLink: true } }));
     const res = await anon((tx) => submitHeadlessForm(tx, form.id, { first_name: "Asha", email: "asha@example.com" }, {}));
     const url = new URL(res.redirectUrl!);
     const link = verifyContactLinkToken(url.searchParams.get("asr_c"));

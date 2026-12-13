@@ -198,7 +198,8 @@ The HTML page editor shows the code and the preview side by side (or either alon
 
 ### The visitor's name on the next page
 
-After a form, the page it sends people to (the form's redirect, or an assessment outcome's) gets `?asr_c=…` in its
+After a form made from a page's HTML (`data-asr-form`; other forms when their `contactLink` setting is on, MCP
+`contact_link`), the page it sends people to (the form's redirect, or an assessment outcome's) gets `?asr_c=…` in its
 address when it's one of this account's pages (the app's own addresses and the account's connected domains; never
 outside sites). It's a signed link naming the account and the contact for 30 days, never their details
 (`packages/core/src/contact-links.ts`).

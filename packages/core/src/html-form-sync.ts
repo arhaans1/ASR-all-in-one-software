@@ -252,7 +252,8 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
           const checked = checkNewFormSpec({ name, fields: d.inputs.map(specOf) }, defs);
           const fields = withAnswerKeys(checked.fields, d.inputs);
           const settings = scoringFromHtml(checked.settings, fields, d, result.warnings);
-          const data = saveFormInput.parse({ name: checked.name, fields, settings: settings ?? checked.settings });
+          // Pages built in code pass the person on to the next page (contactLink: the asr_c link).
+          const data = saveFormInput.parse({ name: checked.name, fields, settings: { ...(settings ?? checked.settings), contactLink: true } });
           const id = await createForm(sp, scope, data.name, { fields: data.fields, settings: data.settings });
           const saved = (await getForm(sp, subAccountId, id))!;
           result.formId = id;
@@ -282,7 +283,8 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
             result.warnings.push(`"${f.label}" isn't in the HTML, so it's no longer required.`);
             return { ...f, required: false };
           });
-          const settings = scoringFromHtml(form.settings, fields, d, result.warnings);
+          let settings = scoringFromHtml(form.settings, fields, d, result.warnings);
+          if (!form.settings.contactLink) settings = { ...(settings ?? form.settings), contactLink: true };
           if (settings) changed = true;
           if (changed) {
             if (!fields.some((f) => f.kind === "email" || f.kind === "phone")) throw new UserFacingError(`"${form.name}" needs an email or phone input.`);

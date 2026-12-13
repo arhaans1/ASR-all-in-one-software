@@ -476,8 +476,8 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   );
   // The contact the response went to: only for the server (the checkout hand-off), never sent to the browser.
   const contactId = saved?.id ?? null;
-  // The next page of this account gets a signed contact link (asr_c), so it can greet them by name (contact-links.ts).
-  const link = (url: string | null) => withContactLink(tx, url, contactId, form.subAccountId);
+  // With contactLink on, the next page of this account gets a signed contact link (asr_c), so it can greet them by name (contact-links.ts).
+  const link = async (url: string | null) => (form.settings.contactLink ? withContactLink(tx, url, contactId, form.subAccountId) : url);
   if (disqualified) {
     const d = form.settings.disqualify;
     return { disqualified, successMessage: d.message, redirectUrl: await link(d.redirectUrl ? safeHref(d.redirectUrl) : null), contactId };
