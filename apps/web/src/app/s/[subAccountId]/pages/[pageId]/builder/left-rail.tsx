@@ -5,7 +5,7 @@ import type { Device, PageNode } from "@asr/core/page-tree/types";
 import { isLayoutType } from "@asr/core/page-tree/walk";
 import {
   AudioLines, BadgeIndianRupee, Building2, CalendarDays, ChartColumn, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Code, Columns2, Columns3, Columns4, Eye, EyeOff, FileText, FolderKanban,
-  GalleryHorizontal, GripVertical, Heading1, Heading2, Image as ImageIcon, Images, Layers, LayoutGrid, LayoutTemplate, ListChecks, ListOrdered, Loader, Lock, MapPin, Megaphone, Minus, MousePointerClick,
+  GalleryHorizontal, GripVertical, Heading1, Heading2, Image as ImageIcon, Images, Layers, LayoutGrid, LayoutTemplate, ListChecks, ListOrdered, Loader, Lock, MapPin, Megaphone, MessageSquare, Minus, MousePointerClick,
   MoveVertical, Palette, PanelBottom, PanelTop, PanelTopOpen, PanelsLeftBottom, Pilcrow, Plus, Quote, Receipt, RectangleHorizontal, Rows3, Search, Share2, ShoppingCart, Sparkles, Square, Star, Timer, Users, Video,
   type LucideIcon,
 } from "lucide-react";
@@ -16,7 +16,7 @@ import { LibraryPicker } from "@/components/library-picker";
 import { kindColor } from "./canvas";
 import { DEVICE_ICONS } from "./fields";
 
-export type RailTab = "add" | "layers" | "pages" | "saved" | "media" | "theme" | "ai";
+export type RailTab = "add" | "layers" | "pages" | "saved" | "media" | "popups" | "theme" | "ai";
 
 const CATALOG_ICONS: Record<string, LucideIcon> = {
   "rectangle-horizontal": RectangleHorizontal, "rows-3": Rows3, "columns-2": Columns2, "columns-3": Columns3, "columns-4": Columns4, "move-vertical": MoveVertical, "heading-1": Heading1,
@@ -34,6 +34,7 @@ export const RAIL_TABS: { key: RailTab; label: string; icon: LucideIcon }[] = [
   { key: "pages", label: "Pages", icon: FileText },
   { key: "saved", label: "Saved", icon: LayoutTemplate },
   { key: "media", label: "Media", icon: ImageIcon },
+  { key: "popups", label: "Pop-ups", icon: MessageSquare },
   { key: "theme", label: "Theme", icon: Palette },
   { key: "ai", label: "AI", icon: Sparkles },
 ];
