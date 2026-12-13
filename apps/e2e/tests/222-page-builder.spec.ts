@@ -231,6 +231,7 @@ test("page builder: a message pop-up opened by a button", async ({ page }) => {
 
   // A second button gets a new form pop-up made in place (Create new form): the server points that button at it and
   // leaves the first one on the message pop-up.
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.locator('[data-element="button"]').click();
   await expect(canvas.locator('[data-node-type="button"]')).toHaveCount(2);
   const first = find((await storedRoot(pageId)).root!, (n) => n.type === "button")!.id;
@@ -244,15 +245,15 @@ test("page builder: a message pop-up opened by a button", async ({ page }) => {
   await drawer.getByLabel("Form name").fill("Builder pop-up");
   await drawer.getByRole("button", { name: "Save form" }).click();
   await expect(drawer).toBeHidden({ timeout: 20_000 });
-  const form = await eventually(async () => (await db`select id from forms where sub_account_id = ${subAccountId} and name = 'Builder pop-up'`)[0], "the form");
+  const form = await eventually(async () => (await db<{ id: string }[]>`select id from forms where sub_account_id = ${subAccountId} and name = 'Builder pop-up'`)[0], "the form");
   await eventually(async () => {
-    const [row] = await db<{ content: { popups?: { id: string; formId?: string }[]; root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
+    const [row] = await db<{ content: { popup?: { formId?: string }; popups?: { id: string; formId?: string | null }[]; root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
     const c = row!.content;
-    const formPopup = c.popups?.find((p) => p.formId === form.id);
+    // The page had no main pop-up, so the new form pop-up is it ("#popup"); the message pop-up keeps its own id.
     const message = c.popups?.find((p) => !p.formId);
     const b1 = c.root && find(c.root, (n) => n.id === first);
     const b2 = c.root && find(c.root, (n) => n.id === secondId);
-    return !!formPopup && !!message && b1?.props.href === `#popup:${message.id}` && b2?.props.href === `#popup:${formPopup.id}`;
+    return c.popup?.formId === form.id && !!message && b1?.props.href === `#popup:${message.id}` && b2?.props.href === "#popup";
   }, "the new form pop-up saved and the second button opens it");
   // The builder reloads with it: two pop-up cards.
   await page.getByRole("button", { name: "Pop-ups" }).click();
