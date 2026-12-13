@@ -146,6 +146,8 @@ When the booking calendar is on a funnel's page, people who book go straight to 
 
 The **Booking messages** card sends confirmations and reminders from your own email and WhatsApp, with a link to cancel or reschedule. It is off until you turn on a channel.
 
+The confirmation goes out within seconds of booking. After a reschedule the visitor gets a **Rescheduled** message with the new time (your confirmation text, if you changed it). When a booking is cancelled, by the visitor or by your team, they get a short **Cancelled** email (email only, without your cancel reason).
+
 1. Tick **Send by email** and/or choose **Send by WhatsApp**: **Don't send**, **WhatsApp (QR-linked number)** or **WhatsApp API (approved templates)**. WhatsApp goes to the phone number the visitor enters.
 2. Keep **Confirmation right after booking (and after a reschedule)** ticked if you want it.
 3. Under **Reminders before the start**, use **+ Add reminder** (up to 3, from 15 minutes to 14 days before; the default is 1 day and 1 hour).
