@@ -47,6 +47,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     CRON_SECRET,
     ALLOW_AGENCY_SIGNUP: "true",
+    // The older specs drive the classic page editor; the builder's own spec opens it with ?builder=new.
+    PAGE_BUILDER: "off",
     E2E_MOCK_URL: `http://127.0.0.1:${MOCK_PORT}`,
     // Like Vercel's runtime: require() of an ES module fails (ERR_REQUIRE_ESM), so a dependency that only works with
     // Node's require(esm) breaks the e2e run instead of production (the 7 Dec PDF export outage, #477 / #478).
