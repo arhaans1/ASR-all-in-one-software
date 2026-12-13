@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isFontName } from "./fonts";
 import { cleanPopupImage } from "./popup-header";
+import { pagePopupsSchema, type PagePopupEntry } from "./page-popups";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 import { ICONS } from "./page-tree/icons";
@@ -551,6 +552,8 @@ export type PageContent = {
   seo: z.infer<typeof storedSeoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
+  /** More pop-ups (docs/FUNNELS.md "Pop-ups"; page-popups.ts): "#popup:<id>" links open them. */
+  popups?: PagePopupEntry[];
   /** A whole HTML document (a website page, e.g. built by an AI): served as-is in a sandbox, sections unused. */
   html?: string;
   /** Code for this page only (head and end of body), after the site's and the funnel's. Needs funnels.custom_code to change. */
@@ -562,8 +565,6 @@ export type PageContent = {
    */
   version?: 2;
   root?: PageNode[];
-  /** Pop-ups (page-popups.ts). */
-  popups?: unknown[];
 };
 
 /** Head or body tracking code (site, funnel or page): at most 20,000 characters. */
@@ -588,6 +589,7 @@ export const pageContentSchema = z.object({
   seo: storedSeoSchema,
   sections: z.array(storedSectionSchema).max(MAX_PAGE_SECTIONS),
   popup: popupSchema.nullable().optional(),
+  popups: pagePopupsSchema.optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),
   bodyCode: trackingCodeSchema.optional(),
@@ -643,6 +645,7 @@ export function readPageContent(value: unknown): { content: PageContent; issues:
   const content: Record<string, unknown> = { theme: theme ?? { ...FALLBACK_THEME }, seo: seo ?? { title: "", description: "" }, sections };
   for (const [key, schema, label] of [
     ["popup", popupSchema.nullable(), "pop-up"],
+    ["popups", pagePopupsSchema, "pop-ups"],
     ["html", pageHtmlSchema, "HTML"],
     ["headCode", trackingCodeSchema, "head code"],
     ["bodyCode", trackingCodeSchema, "body code"],
@@ -750,7 +753,6 @@ export const isTreeContent = (value: unknown): value is Record<string, unknown> 
   !!value && typeof value === "object" && !Array.isArray(value) && ((value as { version?: unknown }).version === 2 || Array.isArray((value as { root?: unknown }).root));
 
 const NODE_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const pagePopupsSchema = z.array(z.record(z.string(), z.unknown())).max(20);
 
 /** Which nodes may hold which: the root holds sections and blocks; sections rows, elements and blocks; rows columns; columns elements, blocks and rows. */
 export function canContain(parent: string | null, child: string): boolean {

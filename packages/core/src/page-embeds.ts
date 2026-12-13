@@ -1,0 +1,510 @@
+import { funnels, funnelSteps, pages, type UserTx } from "@asr/db";
+import { and, asc, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { createCalendar, getCalendar, listCalendars, updateCalendar } from "./calendars";
+import { UserFacingError } from "./errors";
+import { checkNewFormSpec, createFormFromSpec, type FormSpecField, type FormSpecSettings } from "./form-spec";
+import { getForm, saveForm } from "./forms";
+import { firstNextStep } from "./funnel-next-step";
+import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { addFormToFunnel, syncFunnelFormRedirects } from "./funnels";
+import { MAIN_POPUP_ID, newPopupId, pagePopups, popupHref, withPagePopups, type PagePopupEntry, type PagePopupInput } from "./page-popups";
+import { blankSection, isHtmlPage, type PageContent, type StoredSection } from "./page-schema";
+import { getPage, savePageContent } from "./pages";
+import { createProduct, CURRENCIES, getProduct, listPaymentAccounts, setOrderBump, setProductOffers } from "./payments";
+import { PROVIDER_KEYS, type ProviderKey } from "./payment-provider-base";
+import { listCustomFields } from "./custom-fields";
+import { appOrigin } from "./trigger-links";
+
+/**
+ * Forms, pop-ups, calendars and order forms made and placed without leaving the page builder (docs/FUNNELS.md
+ * "Create in place"): the editor's drawers, "Build with AI" and the MCP tools (create_form_from_spec, embed_form,
+ * set_page_popups, create_calendar_quick, embed_calendar, embed_order_form) all call these. Each runs as the signed-in
+ * person (RLS); the records are the normal ones (listed under Forms, Calendars and Payments).
+ *
+ * After a form is sent, people go to the funnel's next step by default (`submitAction` "next_step"): the form is added
+ * to the page's funnel, so it follows the steps when they're reordered (syncFunnelFormRedirects), like template forms.
+ */
+
+type Scope = { agencyId: string; subAccountId: string; userId: string; timezone?: string };
+
+// ── After a form is sent ──────────────────────────────────────────────────────────────────────────────────────────
+
+export const submitActionSchema = z.discriminatedUnion("type", [
+  /** The page's next funnel step (the default on a funnel page). */
+  z.object({ type: z.literal("next_step") }),
+  /** Stay on the page and show a message. */
+  z.object({ type: z.literal("message"), message: z.string().trim().max(1000).optional() }),
+  /** Go to a link (a full https:// link). */
+  z.object({ type: z.literal("redirect"), url: z.string().trim().max(500) }),
+]);
+export type SubmitAction = z.infer<typeof submitActionSchema>;
+
+export type PageFunnelPlace = {
+  funnelId: string;
+  funnelName: string;
+  stepName: string;
+  /** The next step's full link (null: none can take a visitor yet). */
+  nextUrl: string | null;
+  nextStepName: string | null;
+  /** The funnel's page steps, for "Go to step" buttons (full links; null for a page without an address). */
+  steps: { name: string; pageId: string | null; url: string | null; current: boolean }[];
+};
+
+/** The funnel a page is a step of (a page is in one funnel at most), with the step after it. Read through RLS. */
+export async function pageFunnelPlace(tx: UserTx, subAccountId: string, pageId: string): Promise<PageFunnelPlace | null> {
+  const [own] = await tx
+    .select({ funnelId: funnelSteps.funnelId })
+    .from(funnelSteps)
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.pageId, pageId)))
+    .limit(1);
+  if (!own) return null;
+  const [f] = await tx.select({ id: funnels.id, name: funnels.name, status: funnels.status, settings: funnels.settings }).from(funnels).where(eq(funnels.id, own.funnelId));
+  if (!f) return null;
+  const steps = await tx
+    .select({ key: funnelSteps.key, name: funnelSteps.name, kind: funnelSteps.kind, url: funnelSteps.url, pageId: funnelSteps.pageId, slug: pages.slug, publishedAt: pages.publishedAt })
+    .from(funnelSteps)
+    .leftJoin(pages, eq(pages.id, funnelSteps.pageId))
+    .where(eq(funnelSteps.funnelId, f.id))
+    .orderBy(asc(funnelSteps.position), asc(funnelSteps.createdAt));
+  const origin = appOrigin();
+  const at = steps.findIndex((s) => s.pageId === pageId);
+  const merge = funnelMergeFields(f.name, parseFunnelSettings(f.settings), null, null);
+  const after = steps.slice(at + 1);
+  const nextUrl = firstNextStep(
+    after.map((s) => ({ key: s.key, kind: s.kind, url: s.url, slug: f.status !== "published" || s.publishedAt ? s.slug : null })),
+    { origin, subAccountId, merge },
+  );
+  const pageUrl = (slug: string | null) => (slug && origin ? `${origin}/p/${subAccountId}/${slug}` : null);
+  const nextStep = nextUrl ? after.find((s) => (s.kind === "page" ? pageUrl(s.slug) === nextUrl : true)) : null;
+  return {
+    funnelId: f.id,
+    funnelName: f.name,
+    stepName: steps[at]?.name ?? "",
+    nextUrl,
+    nextStepName: nextStep?.name ?? null,
+    steps: steps.filter((s) => s.kind === "page").map((s) => ({ name: s.name, pageId: s.pageId, url: pageUrl(s.slug), current: s.pageId === pageId })),
+  };
+}
+
+/**
+ * Makes a form follow the funnel: listed with the funnel's forms and kept pointing at the step after the page that
+ * shows it (reordering steps re-points it). Admins only; for anyone else the redirect stays as set at creation.
+ */
+async function followFunnel(tx: UserTx, subAccountId: string, funnelId: string, formId: string) {
+  try {
+    await addFormToFunnel(tx, subAccountId, funnelId, formId, { wire: false });
+    const [f] = await tx.select({ assets: funnels.assets }).from(funnels).where(eq(funnels.id, funnelId));
+    const assets = { ...(f?.assets ?? {}) };
+    if (Object.values(assets.forms ?? {}).includes(formId)) return true;
+    assets.forms = { ...(assets.forms ?? {}), [`page_form_${formId.slice(0, 8)}`]: formId };
+    const rows = await tx.update(funnels).set({ assets }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+    return rows.length > 0;
+  } catch (error) {
+    if (error instanceof UserFacingError) return false;
+    throw error;
+  }
+}
+
+/** The form settings for an after-submit choice on a page (the next step's link when there is one). */
+async function submitSettings(tx: UserTx, subAccountId: string, action: SubmitAction, pageId: string | null): Promise<{ settings: FormSpecSettings; place: PageFunnelPlace | null; note: string | null }> {
+  const place = pageId ? await pageFunnelPlace(tx, subAccountId, pageId) : null;
+  if (action.type === "redirect") return { settings: { redirectUrl: action.url }, place, note: null };
+  if (action.type === "message") return { settings: { redirectUrl: null, ...(action.message ? { successMessage: action.message } : {}) }, place, note: null };
+  if (!place) return { settings: { redirectUrl: null }, place, note: "This page isn't a funnel step, so the form shows its thank-you message after it's sent." };
+  if (!place.nextUrl) return { settings: { redirectUrl: null }, place, note: `"${place.stepName}" is the last step of "${place.funnelName}" that can take people, so the form shows its thank-you message for now. Add or publish a next step and it will go there.` };
+  return { settings: { redirectUrl: place.nextUrl }, place, note: null };
+}
+
+// ── Forms ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const quickFormInput = z.object({
+  name: z.string().trim().min(1, "Name the form").max(120),
+  fields: z.array(z.unknown()).min(1, "Add at least one field").max(60),
+  /** The rest of the form's settings (button text, tags, theme…), as create_form takes them. */
+  settings: z.record(z.string(), z.unknown()).optional(),
+  submitAction: submitActionSchema.optional(),
+  /** The page it's for: decides "next step" (and the form is then added to the page's funnel). */
+  pageId: z.uuid().nullable().optional(),
+});
+export type QuickFormInput = z.input<typeof quickFormInput>;
+
+/**
+ * Creates a form from a short description (fields by kind and label; docs/FORMS.md) for a page: the after-submit
+ * choice defaults to the page's next funnel step. Returns the form, where it sends people and anything to know.
+ */
+export async function createFormForPage(tx: UserTx, scope: Scope, raw: QuickFormInput) {
+  const input = quickFormInput.parse(raw);
+  const pageId = input.pageId ?? null;
+  const action = input.submitAction ?? { type: pageId ? "next_step" : "message" };
+  const { settings: after, place, note } = await submitSettings(tx, scope.subAccountId, action as SubmitAction, pageId);
+  const form = await createFormFromSpec(tx, scope, { name: input.name, fields: input.fields as FormSpecField[], settings: { ...(input.settings as FormSpecSettings | undefined), ...after } });
+  const follows = action.type === "next_step" && place ? await followFunnel(tx, scope.subAccountId, place.funnelId, form.id) : false;
+  return { form, redirectUrl: form.settings.redirectUrl, nextStep: action.type === "next_step" ? (place?.nextStepName ?? null) : null, followsFunnel: follows, funnelId: place?.funnelId ?? null, note };
+}
+
+/** Checks a described form without saving it (the drawer's live errors). */
+export async function checkFormForPage(tx: UserTx, subAccountId: string, input: { name: string; fields: FormSpecField[]; settings?: FormSpecSettings }) {
+  return checkNewFormSpec(input, await listCustomFields(tx, subAccountId));
+}
+
+/** Changes where a form sends people (the drawer on a page, set again). */
+export async function setFormSubmitAction(tx: UserTx, scope: Scope, formId: string, action: SubmitAction, pageId: string | null) {
+  const form = await getForm(tx, scope.subAccountId, formId);
+  if (!form) throw new UserFacingError("No form with that id.");
+  const { settings, place, note } = await submitSettings(tx, scope.subAccountId, submitActionSchema.parse(action), pageId);
+  await saveForm(tx, scope.subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, redirectUrl: settings.redirectUrl ?? null, ...(settings.successMessage ? { successMessage: settings.successMessage } : {}) } });
+  if (action.type === "next_step" && place) await followFunnel(tx, scope.subAccountId, place.funnelId, formId);
+  return { redirectUrl: settings.redirectUrl ?? null, note };
+}
+
+// ── Pages: where things go ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** Where a new section goes: at an index, after a section, or (default) at the end, above the footer. */
+export const placementInput = z.object({
+  position: z.number().int().min(0).max(100).optional(),
+  afterSectionId: z.string().max(64).optional(),
+});
+export type Placement = z.infer<typeof placementInput>;
+
+async function sectionPage(tx: UserTx, subAccountId: string, pageId: string) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("No page with that id in this account.");
+  if (isHtmlPage(page.content)) throw new UserFacingError('This is a website (HTML) page: put <div data-asr-embed="<form id>"> or data-asr-popup="<form id>" in its HTML instead (update_website_page).');
+  return page;
+}
+
+function insertAt(sections: StoredSection[], section: StoredSection, where: Placement): StoredSection[] {
+  const list = [...sections];
+  let i: number;
+  if (where.afterSectionId) {
+    const at = list.findIndex((s) => s.id === where.afterSectionId);
+    if (at < 0) throw new UserFacingError("There's no section with that id on the page.");
+    i = at + 1;
+  } else if (where.position !== undefined) i = Math.min(where.position, list.length);
+  else i = list.length > 0 && list[list.length - 1]!.type === "footer" ? list.length - 1 : list.length;
+  list.splice(i, 0, section);
+  return list;
+}
+
+const newSectionId = () => randomUUID().slice(0, 8);
+
+/** Saves a page's draft, keeping its own tracking code (savePageContent keeps it when it isn't sent). */
+async function saveDraft(tx: UserTx, subAccountId: string, pageId: string, content: PageContent) {
+  const { headCode: _h, bodyCode: _b, ...rest } = content;
+  await savePageContent(tx, subAccountId, pageId, rest);
+}
+
+/** The buttons of a section, as paths to their links ("ctaHref", "plans.1.ctaHref"). */
+export function sectionButtonPaths(section: StoredSection): { path: string; label: string }[] {
+  const s = section as unknown as Record<string, unknown>;
+  const out: { path: string; label: string }[] = [];
+  if (typeof s.ctaHref === "string") out.push({ path: "ctaHref", label: String(s.ctaLabel ?? "Button") });
+  if (typeof s.secondaryCtaHref === "string" || s.secondaryCtaLabel) out.push({ path: "secondaryCtaHref", label: String(s.secondaryCtaLabel ?? "Second button") });
+  if (Array.isArray(s.plans)) s.plans.forEach((p: { name?: string; ctaLabel?: string }, i: number) => out.push({ path: `plans.${i}.ctaHref`, label: `${p.ctaLabel ?? "Button"} (${p.name ?? `plan ${i + 1}`})` }));
+  return out;
+}
+
+function setPath(section: StoredSection, path: string, value: string): StoredSection {
+  const [head, index, key] = path.split(".");
+  const s = section as unknown as Record<string, unknown>;
+  if (!index) return { ...s, [head!]: value } as unknown as StoredSection;
+  const list = Array.isArray(s[head!]) ? [...(s[head!] as Record<string, unknown>[])] : [];
+  const i = Number(index);
+  if (!list[i]) throw new UserFacingError(`There's no ${head} ${i + 1} in that section.`);
+  list[i] = { ...list[i], [key!]: value };
+  return { ...s, [head!]: list } as unknown as StoredSection;
+}
+
+export const buttonTargetsInput = z.union([
+  z.literal("all"),
+  z.array(z.object({ sectionId: z.string().min(1).max(64), path: z.string().max(40).optional() })).max(40),
+]);
+export type ButtonTargets = z.infer<typeof buttonTargetsInput>;
+
+/** Points buttons at a link: "all" (every button on the page except the menu's), or given sections (their first button, or `path`). */
+export function wireButtons(sections: StoredSection[], targets: ButtonTargets, href: string): { sections: StoredSection[]; wired: { sectionId: string; path: string; label: string }[] } {
+  const wired: { sectionId: string; path: string; label: string }[] = [];
+  const next = sections.map((s) => {
+    const paths = sectionButtonPaths(s);
+    const chosen =
+      targets === "all"
+        ? s.type === "header" || s.type === "footer"
+          ? []
+          : paths.filter((p) => p.path !== "secondaryCtaHref")
+        : targets.filter((t) => t.sectionId === s.id).map((t) => {
+            const p = paths.find((x) => x.path === (t.path ?? paths[0]?.path));
+            if (!p) throw new UserFacingError(`The ${s.type} section has no ${t.path ?? "button"}.`);
+            return p;
+          });
+    let out = s;
+    for (const p of chosen) {
+      out = setPath(out, p.path, href);
+      wired.push({ sectionId: s.id, path: p.path, label: p.label });
+    }
+    return out;
+  });
+  if (targets !== "all") for (const t of targets) if (!sections.some((s) => s.id === t.sectionId)) throw new UserFacingError(`There's no section with the id "${t.sectionId}" on the page.`);
+  return { sections: next, wired };
+}
+
+// ── Pop-ups ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A page's pop-ups (the old single one first, as "main"). */
+export async function listPagePopups(tx: UserTx, subAccountId: string, pageId: string) {
+  const page = await sectionPage(tx, subAccountId, pageId);
+  return pagePopups(page.content).map((p) => ({ ...p, href: popupHref(p.id) }));
+}
+
+/** Replaces all of a page's pop-ups (ids kept; new ones get one). Checks each form is the account's. */
+export async function setPagePopups(tx: UserTx, subAccountId: string, pageId: string, list: (Omit<PagePopupInput, "id"> & { id?: string })[]) {
+  const page = await sectionPage(tx, subAccountId, pageId);
+  const withIds = list.map((p) => ({ ...p, id: p.id ?? newPopupId() }));
+  for (const p of withIds) if (p.formId && !(await getForm(tx, subAccountId, p.formId))) throw new UserFacingError(`"${p.name}": no form with that id in this account.`);
+  const content = withPagePopups(page.content, withIds);
+  await saveDraft(tx, subAccountId, pageId, content);
+  return pagePopups(content).map((p) => ({ ...p, href: popupHref(p.id) }));
+}
+
+// ── Embedding a form ────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const embedFormInput = z.object({
+  pageId: z.uuid(),
+  formId: z.uuid(),
+  /** inline: a form section on the page; popup: a pop-up; cta: a pop-up that the page's buttons open. */
+  mode: z.enum(["inline", "popup", "cta"]),
+  /** inline: the form section to use (else a new one is added at `placement`). */
+  sectionId: z.string().max(64).optional(),
+  placement: placementInput.optional(),
+  heading: z.string().trim().max(200).nullable().optional(),
+  subheading: z.string().trim().max(500).nullable().optional(),
+  /** popup / cta: the pop-up's name, header and when it opens by itself (see page-popups.ts). */
+  popup: z.record(z.string(), z.unknown()).optional(),
+  /** popup / cta: which pop-up to update (else the one already showing this form, else a new one). */
+  popupId: z.string().max(30).optional(),
+  /** cta: the buttons that open it ("all" by default). */
+  buttons: buttonTargetsInput.optional(),
+});
+export type EmbedFormInput = z.input<typeof embedFormInput>;
+
+/**
+ * Puts a form on a page: inline (a form section), as a pop-up, or as a pop-up the page's buttons open ("cta").
+ * Idempotent: a form already on the page in that way is updated, not added twice. On a funnel page the form is added
+ * to the funnel and sends people to the next step, unless it already has its own redirect.
+ */
+export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
+  const input = embedFormInput.parse(raw);
+  const sub = scope.subAccountId;
+  const page = await sectionPage(tx, sub, input.pageId);
+  const form = await getForm(tx, sub, input.formId);
+  if (!form) throw new UserFacingError("No form with that id in this account.");
+  let content: PageContent = page.content;
+  const changed: string[] = [];
+  let sectionId: string | null = null;
+  let popup: (PagePopupEntry & { href: string }) | null = null;
+  let wired: { sectionId: string; path: string; label: string }[] = [];
+
+  if (input.mode === "inline") {
+    const existing = input.sectionId
+      ? content.sections.find((s) => s.id === input.sectionId)
+      : content.sections.find((s) => s.type === "form" && s.formId === form.id);
+    if (input.sectionId && (!existing || existing.type !== "form")) throw new UserFacingError("That section isn't a form section.");
+    if (existing && existing.type === "form") {
+      sectionId = existing.id;
+      const next = { ...existing, formId: form.id, ...(input.heading !== undefined ? { heading: input.heading } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) } as StoredSection;
+      content = { ...content, sections: content.sections.map((s) => (s.id === existing.id ? next : s)) };
+      changed.push(`form section ${existing.id} shows "${form.name}"`);
+    } else {
+      const blank = blankSection("form") as Extract<StoredSection, { type: "form" }>;
+      sectionId = newSectionId();
+      const section = { ...blank, id: sectionId, formId: form.id, ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) } as StoredSection;
+      content = { ...content, sections: insertAt(content.sections, section, input.placement ?? {}) };
+      changed.push(`added a form section (${sectionId}) with "${form.name}"`);
+    }
+  } else {
+    const list = pagePopups(content);
+    const current = (input.popupId ? list.find((p) => p.id === input.popupId) : list.find((p) => p.formId === form.id)) ?? null;
+    if (input.popupId && !current) throw new UserFacingError("There's no pop-up with that id on the page (list_page_popups).");
+    // The page's first pop-up is "main", which plain "#popup" buttons (and the funnel templates) open.
+    const id = current?.id ?? (list.some((p) => p.id === MAIN_POPUP_ID) ? newPopupId() : MAIN_POPUP_ID);
+    const given = (input.popup ?? {}) as Partial<PagePopupInput>;
+    const entry: PagePopupInput = {
+      ...(current ?? { name: form.name.slice(0, 80), heading: input.heading ?? null, subheading: input.subheading ?? null }),
+      ...given,
+      id,
+      formId: form.id,
+      ...(input.heading !== undefined ? { heading: input.heading } : {}),
+      ...(input.subheading !== undefined ? { subheading: input.subheading } : {}),
+    } as PagePopupInput;
+    const nextList = current ? list.map((p) => (p.id === id ? (entry as PagePopupEntry) : p)) : [...list, entry as PagePopupEntry];
+    content = withPagePopups(content, nextList);
+    popup = { ...(pagePopups(content).find((p) => p.id === id) as PagePopupEntry), href: popupHref(id) };
+    changed.push(current ? `updated the pop-up "${popup.name}"` : `added the pop-up "${popup.name}" (${popup.href})`);
+    if (input.mode === "cta") {
+      const result = wireButtons(content.sections, input.buttons ?? "all", popup.href);
+      content = { ...content, sections: result.sections };
+      wired = result.wired;
+      changed.push(wired.length ? `${wired.length} button${wired.length === 1 ? "" : "s"} open it` : "no buttons were found to open it");
+    }
+  }
+  await saveDraft(tx, sub, input.pageId, content);
+
+  // On a funnel page: the form goes to the next step (unless it has its own redirect already).
+  const place = await pageFunnelPlace(tx, sub, input.pageId);
+  let followsFunnel = false;
+  if (place && !form.settings.redirectUrl) {
+    followsFunnel = await followFunnel(tx, sub, place.funnelId, form.id);
+    if (followsFunnel) await syncFunnelFormRedirects(tx, sub, place.funnelId);
+  }
+  const after = await getForm(tx, sub, form.id);
+  return { pageId: input.pageId, formId: form.id, mode: input.mode, sectionId, popup, buttons: wired, changed, redirectUrl: after?.settings.redirectUrl ?? null, funnel: place ? { id: place.funnelId, name: place.funnelName, nextStep: place.nextStepName } : null, followsFunnel };
+}
+
+// ── Calendars ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const quickCalendarInput = z.object({
+  name: z.string().trim().min(1, "Name the calendar").max(120),
+  durationMinutes: z.number().int().min(5).max(480).default(30),
+  description: z.string().trim().max(1000).nullable().optional(),
+  location: z.string().trim().max(500).nullable().optional(),
+  confirmationMessage: z.string().trim().max(1000).nullable().optional(),
+  meetingLink: z.enum(["none", "google_meet", "zoom"]).optional(),
+  /** Open hours per weekday (else the usual Monday to Friday hours). */
+  weeklyHours: z.record(z.string(), z.array(z.object({ start: z.string(), end: z.string() }))).optional(),
+  timezone: z.string().optional(),
+  /** Reuse a calendar with the same name instead of making a second one. */
+  reuse: z.boolean().default(true),
+});
+export type QuickCalendarInput = z.input<typeof quickCalendarInput>;
+
+/**
+ * A booking calendar in one step (name, length, hours, confirmation), owned by the person making it. On a funnel page
+ * a booking goes on to the next step by itself (docs/CALENDARS.md "Booking calendar in a funnel").
+ */
+export async function createCalendarQuick(tx: UserTx, scope: Scope, raw: QuickCalendarInput) {
+  const input = quickCalendarInput.parse(raw);
+  const sub = scope.subAccountId;
+  const existing = input.reuse ? (await listCalendars(tx, sub)).find((c) => c.name.trim().toLowerCase() === input.name.toLowerCase()) : undefined;
+  const id = existing?.id ?? (await createCalendar(tx, { ...scope, timezone: input.timezone ?? scope.timezone }, input.name));
+  const c = await getCalendar(tx, sub, id);
+  if (!c) throw new UserFacingError("The calendar couldn't be read back.");
+  await updateCalendar(tx, sub, id, {
+    name: c.name,
+    description: input.description !== undefined ? input.description : c.description,
+    durationMinutes: input.durationMinutes,
+    slotIntervalMinutes: existing ? c.slotIntervalMinutes : input.durationMinutes,
+    bufferMinutes: c.bufferMinutes,
+    minNoticeMinutes: c.minNoticeMinutes,
+    maxDaysAhead: c.maxDaysAhead,
+    timezone: input.timezone ?? c.timezone,
+    weeklyHours: (input.weeklyHours as typeof c.weeklyHours | undefined) ?? c.weeklyHours,
+    blockedDates: c.blockedDates,
+    location: input.location !== undefined ? input.location : c.location,
+    confirmationMessage: input.confirmationMessage !== undefined ? input.confirmationMessage : c.confirmationMessage,
+    tags: c.tags,
+    blockedTags: c.blockedTags,
+    meetingLink: input.meetingLink ?? c.meetingLink,
+  });
+  return { calendarId: id, name: c.name, created: !existing, bookingUrl: `/book/${id}` };
+}
+
+export const embedCalendarInput = z.object({
+  pageId: z.uuid(),
+  calendarId: z.uuid(),
+  sectionId: z.string().max(64).optional(),
+  placement: placementInput.optional(),
+  heading: z.string().trim().max(200).nullable().optional(),
+  subheading: z.string().trim().max(500).nullable().optional(),
+});
+
+/** Puts a booking calendar on a page (a booking section; the one already showing it, or `sectionId`, is updated). */
+export async function embedCalendar(tx: UserTx, scope: Scope, raw: z.input<typeof embedCalendarInput>) {
+  const input = embedCalendarInput.parse(raw);
+  const sub = scope.subAccountId;
+  const page = await sectionPage(tx, sub, input.pageId);
+  const cal = await getCalendar(tx, sub, input.calendarId);
+  if (!cal) throw new UserFacingError("No calendar with that id in this account.");
+  const text = { ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) };
+  const placed = placeSection(page.content, "booking", input.sectionId, (s) => s.type === "booking" && s.calendarId === cal.id, { calendarId: cal.id, ...text }, input.placement);
+  await saveDraft(tx, sub, input.pageId, placed.content);
+  const place = await pageFunnelPlace(tx, sub, input.pageId);
+  return { pageId: input.pageId, calendarId: cal.id, sectionId: placed.sectionId, added: placed.added, afterBooking: place?.nextUrl ? `the funnel's next step (${place.nextStepName})` : "the calendar's confirmation message" };
+}
+
+/** Updates the section `sectionId` (it must be of `type`), else the first matching one, else adds a new one. */
+function placeSection(content: PageContent, type: "booking" | "checkout" | "form", sectionId: string | undefined, matches: (s: StoredSection) => boolean, patch: Record<string, unknown>, where: Placement | undefined) {
+  const existing = sectionId ? content.sections.find((s) => s.id === sectionId) : content.sections.find(matches);
+  if (sectionId && (!existing || existing.type !== type)) throw new UserFacingError(`That section isn't a ${type === "checkout" ? "order form" : type} section.`);
+  if (existing) {
+    const next = { ...existing, ...patch } as StoredSection;
+    return { content: { ...content, sections: content.sections.map((s) => (s.id === existing.id ? next : s)) }, sectionId: existing.id, added: false };
+  }
+  const id = newSectionId();
+  const section = { ...blankSection(type), ...patch, id } as StoredSection;
+  return { content: { ...content, sections: insertAt(content.sections, section, where ?? {}) }, sectionId: id, added: true };
+}
+
+// ── Order forms ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const quickProductInput = z.object({
+  name: z.string().trim().min(1, "Name the product").max(200),
+  price: z.number().min(1, "Price must be at least 1").max(1_000_000),
+  currency: z.enum(CURRENCIES).default("INR"),
+  description: z.string().trim().max(2000).nullable().optional(),
+  provider: z.enum(PROVIDER_KEYS).optional(),
+});
+
+export const embedOrderFormInput = z.object({
+  pageId: z.uuid(),
+  /** An existing product, or `product` to create one (one-time payment). */
+  productId: z.uuid().optional(),
+  product: quickProductInput.optional(),
+  /** An order bump on the checkout: another product ticked on the same payment. */
+  bump: z.object({ productId: z.uuid().nullable(), headline: z.string().trim().max(200).nullable().optional(), description: z.string().trim().max(1000).nullable().optional() }).optional(),
+  /** The one-click upsell shown after paying (and an optional downsell). */
+  upsell: z.object({ productId: z.uuid().nullable(), headline: z.string().trim().max(200).nullable().optional(), downsellProductId: z.uuid().nullable().optional() }).optional(),
+  sectionId: z.string().max(64).optional(),
+  placement: placementInput.optional(),
+  heading: z.string().trim().max(200).nullable().optional(),
+  subheading: z.string().trim().max(500).nullable().optional(),
+});
+
+/**
+ * Puts an order form (a checkout section) on a page, creating the product first when asked, with its order bump and
+ * upsell. Nobody pays until a visitor does: the product uses the account's connected payment gateway.
+ */
+export async function embedOrderForm(tx: UserTx, scope: Scope, raw: z.input<typeof embedOrderFormInput>) {
+  const input = embedOrderFormInput.parse(raw);
+  const sub = scope.subAccountId;
+  if (!input.productId === !input.product) throw new UserFacingError("Give productId (an existing product) or product (to create one), not both.");
+  const page = await sectionPage(tx, sub, input.pageId);
+  let productId = input.productId ?? null;
+  let created = false;
+  if (input.product) {
+    const accounts = await listPaymentAccounts(tx, sub);
+    const provider: ProviderKey = input.product.provider ?? ((accounts.find((a) => a.provider === "razorpay") ?? accounts[0])?.provider as ProviderKey | undefined) ?? "razorpay";
+    productId = await createProduct(tx, scope, {
+      name: input.product.name,
+      description: input.product.description ?? null,
+      price: input.product.price,
+      currency: input.product.currency,
+      provider,
+      tags: [],
+      successMessage: null,
+      redirectUrl: null,
+      billing: "one_time",
+    });
+    created = true;
+  }
+  const product = await getProduct(tx, sub, productId!);
+  if (!product) throw new UserFacingError("No product with that id in this account.");
+  if (input.bump) await setOrderBump(tx, sub, product.id, { bumpProductId: input.bump.productId, headline: input.bump.headline ?? null, description: input.bump.description ?? null });
+  if (input.upsell) {
+    await setProductOffers(tx, sub, product.id, { upsellProductId: input.upsell.productId, upsellHeadline: input.upsell.headline ?? null, downsellProductId: input.upsell.downsellProductId ?? null });
+  }
+  const text = { ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) };
+  const placed = placeSection(page.content, "checkout", input.sectionId, (s) => s.type === "checkout" && s.productId === product.id, { productId: product.id, ...text }, input.placement);
+  await saveDraft(tx, sub, input.pageId, placed.content);
+  return { pageId: input.pageId, productId: product.id, productCreated: created, price: product.amount / 100, currency: product.currency, sectionId: placed.sectionId, added: placed.added, checkoutUrl: `/pay/${product.id}` };
+}
