@@ -115,21 +115,26 @@ test("a moderator approves, pins and deletes in the portal", async ({ page, brow
 
 test("Members & access: bulk Make moderator and the Moderators filter", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "BulkMods");
+  await page.goto(`/s/${subAccountId}/community`);
+  await page.getByRole("button", { name: "New group" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Inner circle");
+  await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+  await page.waitForURL(/community\/[0-9a-f-]{36}/);
   await page.goto(`/s/${subAccountId}/learning/members`);
-  await page.getByRole("button", { name: "Add people" }).click();
+  await page.getByRole("button", { name: "Add people" }).first().click();
   const dialog = page.getByRole("dialog");
   const a = `${unique("ravi")}@gmail.com`;
   await dialog.getByLabel("Email addresses").fill(`Ravi Kumar, ${a}`);
-  await dialog.getByLabel("Add to the group").selectOption({ index: 1 });
+  await dialog.getByLabel("Add to the group").selectOption({ label: "Inner circle (draft)" });
   await dialog.getByLabel(/Email each of them a sign-in link/).uncheck();
-  await dialog.getByRole("button", { name: "Add" }).click();
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText(/Added 1 person/)).toBeVisible();
   const row = page.locator(`[data-member="${a}"]`);
   await expect(row).toBeVisible();
   await row.getByRole("checkbox").check();
   await page.getByLabel("Bulk action").selectOption("moderator");
-  await page.getByLabel("Where they moderate").selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Apply" }).click();
+  await page.getByLabel("Where they moderate").selectOption({ label: "Inner circle (draft)" });
+  await page.getByTestId("bulk-bar").getByRole("button", { name: "Apply" }).click();
   await expect(page.getByText(/1 person can moderate there now/)).toBeVisible();
   await expect(row.getByText("Moderator")).toBeVisible();
   await page.getByLabel("Role").selectOption("moderator");

@@ -3,7 +3,7 @@
 import type { ModeratorQueue } from "@asr/core";
 import { Check, MoreHorizontal, ShieldCheck, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { modClosePollAction, modDecideJoinAction, modDecidePostAction, modDeleteCommentAction, modDeletePostAction, modPinAction } from "../actions";
@@ -30,18 +30,37 @@ export function ModPostMenu({ sub, postId, pinned, poll, canDelete, after }: { s
   const { busy, run } = useRun();
   const router = useRouter();
   const item = "block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-black/[0.04] disabled:opacity-50";
+  const [open, setOpen] = useState(false);
+  const go: typeof run = (...args) => {
+    setOpen(false);
+    run(...args);
+  };
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
   return (
-    <details className="relative" data-mod-menu>
-      <summary aria-label="Moderate this post" className="flex size-8 cursor-pointer list-none items-center justify-center rounded-full text-black/45 hover:bg-black/[0.05] hover:text-black [&::-webkit-details-marker]:hidden">
+    <div ref={box} className="relative" data-mod-menu>
+      <button type="button" aria-label="Moderate this post" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex size-8 items-center justify-center rounded-full text-black/45 hover:bg-black/[0.05] hover:text-black">
         <MoreHorizontal className="size-4" />
-      </summary>
+      </button>
+      {open ? (
       <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl bg-white p-1 shadow-lg ring-1 ring-black/10">
         <p className="flex items-center gap-1.5 px-3 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-black/40 uppercase"><ShieldCheck className="size-3.5" /> Moderate</p>
-        <button type="button" disabled={busy} className={item} onClick={() => run(() => modPinAction(sub, postId, !pinned), pinned ? "Unpinned." : "Pinned to the top.")}>
+        <button type="button" disabled={busy} className={item} onClick={() => go(() => modPinAction(sub, postId, !pinned), pinned ? "Unpinned." : "Pinned to the top.")}>
           {pinned ? "Unpin" : "Pin to the top"}
         </button>
         {poll ? (
-          <button type="button" disabled={busy} className={item} onClick={() => run(() => modClosePollAction(sub, postId, !poll.closed), poll.closed ? "The poll is open again." : "Poll closed.")}>
+          <button type="button" disabled={busy} className={item} onClick={() => go(() => modClosePollAction(sub, postId, !poll.closed), poll.closed ? "The poll is open again." : "Poll closed.")}>
             {poll.closed ? "Open the poll again" : "Close the poll"}
           </button>
         ) : null}
@@ -50,13 +69,14 @@ export function ModPostMenu({ sub, postId, pinned, poll, canDelete, after }: { s
             type="button"
             disabled={busy}
             className={`${item} text-red-600 hover:bg-red-50`}
-            onClick={() => confirm("Delete this post for everyone? Its comments go with it.") && run(() => modDeletePostAction(sub, postId), "Post deleted.", after ? () => router.push(after) : undefined)}
+            onClick={() => confirm("Delete this post for everyone? Its comments go with it.") && go(() => modDeletePostAction(sub, postId), "Post deleted.", after ? () => router.push(after) : undefined)}
           >
             Delete post
           </button>
         ) : null}
       </div>
-    </details>
+      ) : null}
+    </div>
   );
 }
 
