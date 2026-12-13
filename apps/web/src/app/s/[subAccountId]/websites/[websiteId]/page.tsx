@@ -1,4 +1,4 @@
-import { canEditCustomCode, canManage, getSiteTracking, getWebsite, listDomains, listMetaDatasets, oneByOne, unassignedPages, websiteStats } from "@asr/core";
+import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listPages, oneByOne, unassignedPages, websiteStats } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,6 +8,8 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { aiEditHref } from "@/lib/ai-builder-links";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { saveSiteSettingsAction } from "../../pages/domains/actions";
+import { SiteSettingsForm as DomainSiteSettingsForm } from "../../pages/domains/[domainId]/site-settings-form";
 import { MenuEditor } from "./menu-editor";
 import { DomainForm, PublishSiteButton, SiteSettingsForm } from "./website-forms";
 import { WebsitePages, type SitePage } from "./website-pages";
@@ -147,7 +149,40 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
           edit={edit}
         />
       ) : null}
+      {tab === "domain" && siteDomain && edit ? <DomainSiteSettings subAccountId={subAccountId} domainId={siteDomain.id} hostname={siteDomain.hostname} /> : null}
     </>
+  );
+}
+
+/** The connected domain's 404 page and favicon, here as well as on the domain's own page (docs/FUNNELS.md "Websites"). */
+async function DomainSiteSettings({ subAccountId, domainId, hostname }: { subAccountId: string; domainId: string; hostname: string }) {
+  const [settings, all] = await asUser((tx) =>
+    oneByOne(
+      () => getDomainSiteSettings(tx, subAccountId, domainId),
+      () => listPages(tx, subAccountId),
+    ),
+  );
+  return (
+    <div className="mt-6 max-w-2xl">
+      <Card>
+        <CardHeader title={`404 page and favicon of ${hostname}`} description="What visitors see at a missing address on the domain, and the icon in their browser tab." />
+        <CardBody className="space-y-3">
+          <DomainSiteSettingsForm
+            action={saveSiteSettingsAction.bind(null, subAccountId, domainId)}
+            pages={all.map((p) => ({ id: p.id, title: p.title, published: !!p.publishedAt }))}
+            notFoundPageId={settings?.notFoundPageId ?? null}
+            faviconUrl={settings?.faviconUrl ?? null}
+          />
+          <p className="text-xs text-muted">
+            Redirects and robots.txt are on{" "}
+            <Link href={`/s/${subAccountId}/pages/domains/${domainId}`} className="text-brand hover:underline">
+              the domain&apos;s page
+            </Link>
+            .
+          </p>
+        </CardBody>
+      </Card>
+    </div>
   );
 }
 

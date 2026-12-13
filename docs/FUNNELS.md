@@ -118,7 +118,9 @@ out without `funnels.custom_code` there; the toast lists them as things to set a
   values, not as text, since jsonb reorders keys (`sameJson`).
 - **Stats** (`websiteStats`: views and visitors per day and per page), **Tracking** (the account's dataset and code,
   and which pages have their own code), **Settings** (name, home page, logo, colour, light or dark, delete) and
-  **Domain** (connect, switch or disconnect one of the account's domains).
+  **Domain** (connect, switch or disconnect one of the account's domains; once one is connected, admins also set its 404
+  page and favicon there, the same form and `saveSiteSettingsAction` as the domain's own page, which keeps redirects and
+  robots.txt).
 
 Migration 0952 gave every client account that had pages outside funnels a draft "<Business> website" with those pages
 (not A/B test variants), on the domain whose home page is one of them. Its menu is empty and it isn't published, so

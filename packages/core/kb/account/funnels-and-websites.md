@@ -248,7 +248,7 @@ Each website shows its status (**Draft**, **Live** or **Unpublished changes**), 
 - **Stats**: views and visitors per day and per page, in the account's time zone.
 - **Tracking**: the site-wide Meta dataset and code that every page uses, and which pages have their own **Page code**.
 - **Settings**: the **Website name**, **Home page** (opens at the root of the site's domain), the header and footer's **Logo**, **Main colour**, **Light** or **Dark** and **Font**, and **Delete website** (its pages are kept).
-- **Domain**: **Connect a domain**, **Switch to another domain**, or **Disconnect**. Connect the domain itself first under **All pages → Domains** (see "Domains" below). Once connected, the domain's root opens the site's home page.
+- **Domain**: **Connect a domain**, **Switch to another domain**, or **Disconnect**. Connect the domain itself first under **All pages → Domains** (see "Domains" below). Once connected, the domain's root opens the site's home page, and you can pick the domain's **404 page** (shown at addresses with nothing on them) and its **Favicon** right there. Redirects and robots.txt stay on the domain's own page.
 
 ### Publish a website
 
