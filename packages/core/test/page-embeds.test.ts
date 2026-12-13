@@ -23,7 +23,9 @@ import {
   getForm,
   getPage,
   instantiateFunnelTemplate,
+  listPageButtons,
   listPagePopups,
+  setButtonAction,
   addFunnelStep,
   moveFunnelStep,
   pageContentSchema,
@@ -291,6 +293,56 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(one.popup!.href);
     expect(findNode(tree!.content.root, "btn2")!.props.href).toBe(all.popup!.href);
     expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).toBe("#contact");
+  });
+
+  it("lists each button's When clicked and sets it: pop-up, scroll, funnel step, link or nothing", async () => {
+    const { id: funnelId } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "lead_magnet", name: "Buttons funnel" }));
+    const steps = await t.admin.select({ pageId: funnelSteps.pageId, name: funnelSteps.name, slug: pages.slug }).from(funnelSteps).leftJoin(pages, eq(pages.id, funnelSteps.pageId)).where(eq(funnelSteps.funnelId, funnelId)).orderBy(asc(funnelSteps.position));
+    const pageId = steps[0]!.pageId!;
+    await as((tx) =>
+      changePageTree(tx, subAccountId, pageId, (r) => {
+        const section = createFromCatalog("section");
+        const next = insertNode(r, { parentId: null, node: section }).root;
+        return insertNode(next, { parentId: section.children![0]!.children![0]!.id, node: { ...createFromCatalog("button"), id: "go1" } }).root;
+      }),
+    );
+    const listed = await as((tx) => listPageButtons(tx, subAccountId, pageId));
+    expect(listed.find((b) => b.sectionId === "go1")).toMatchObject({ path: "href", where: "button element", href: "#popup", action: { type: "popup", popupId: "main", onPage: true } });
+    const sectionButton = listed.find((b) => b.where !== "button element" && !b.where.startsWith("header"))!;
+    expect(sectionButton).toBeTruthy();
+    const set = (action: Parameters<typeof setButtonAction>[2]["action"], buttons: { sectionId: string; path?: string }[] = [{ sectionId: "go1" }]) => as((tx) => setButtonAction(tx, subAccountId, { pageId, buttons, action }));
+    const target = (sectionId: string) => as((tx) => listPageButtons(tx, subAccountId, pageId)).then((l) => l.find((b) => b.sectionId === sectionId)!);
+
+    // Scroll: only to a section the page has.
+    const types = (await as((tx) => getPage(tx, subAccountId, pageId)))!.content.sections.map((s) => s.type);
+    await expect(set({ type: "scroll", to: "pricing" })).rejects.toThrow(/no pricing section on this page to scroll to/);
+    const scroll = await set({ type: "scroll", to: `#${types[0]}` });
+    expect(scroll).toMatchObject({ href: `#${types[0]}`, action: { type: "scroll", to: types[0] }, buttons: [{ sectionId: "go1", path: "href" }] });
+    expect((await target("go1")).action).toEqual({ type: "scroll", to: types[0] });
+
+    // A funnel step: by name, page id or "next"; never the page itself.
+    const nextUrl = `https://crm.example.test/p/${subAccountId}/${steps[1]!.slug}`;
+    expect(await set({ type: "step", step: "next" })).toMatchObject({ href: nextUrl, action: { type: "step", stepName: steps[1]!.name } });
+    expect((await set({ type: "step", step: steps[1]!.name.toUpperCase() })).href).toBe(nextUrl);
+    expect((await set({ type: "step", step: steps[1]!.pageId! })).href).toBe(nextUrl);
+    await expect(set({ type: "step", step: steps[0]!.name })).rejects.toThrow(/this page itself/);
+    await expect(set({ type: "step", step: "Nope" })).rejects.toThrow(/no page step "Nope"/);
+    expect((await target("go1")).action).toMatchObject({ type: "step", stepName: steps[1]!.name });
+
+    // A pop-up the page has (the main one by default), a link, or nothing; a section's button by its path.
+    await expect(set({ type: "popup", popupId: "pp-nope" })).rejects.toThrow(/no pop-up "pp-nope"/);
+    expect((await set({ type: "popup" }, [{ sectionId: sectionButton.sectionId, path: sectionButton.path }])).href).toBe("#popup");
+    await expect(set({ type: "link", url: "javascript:alert(1)" })).rejects.toThrow(/full https/);
+    expect((await set({ type: "link", url: "https://example.com/x" })).action).toEqual({ type: "link", url: "https://example.com/x" });
+    expect((await set({ type: "none" })).action).toEqual({ type: "none" });
+    expect((await target("go1")).href).toBe("");
+    expect((await target(sectionButton.sectionId)).action).toMatchObject({ type: "popup", popupId: "main" });
+    await expect(set({ type: "none" }, [{ sectionId: "missing" }])).rejects.toThrow(/no section with the id "missing"/);
+
+    // Outside a funnel there are no steps.
+    const loose = await as((tx) => createPage(tx, scope(), { title: "Loose", content: { ...emptyPage(), sections: [{ ...blankSection("cta"), id: "c1" } as StoredSection] } }));
+    await expect(as((tx) => setButtonAction(tx, subAccountId, { pageId: loose.id, buttons: [{ sectionId: "c1" }], action: { type: "step", step: "next" } }))).rejects.toThrow(/isn't a step of a funnel/);
+    expect((await as((tx) => setButtonAction(tx, subAccountId, { pageId: loose.id, buttons: [{ sectionId: "c1" }], action: { type: "scroll", to: "contact" } }))).href).toBe("#contact");
   });
 
   it("cta with every button leaves a hero button that opens a different pop-up", async () => {

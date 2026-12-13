@@ -141,9 +141,18 @@ job, at the price in force at the time of the call.
 
 ## Use it from AI apps (MCP)
 
-There are no MCP tools for AI settings. The generators themselves can be run from an AI app inside a client account
-(`get_cam_inputs`, `save_cam_inputs`, `start_generator`, `list_generator_jobs`, `get_generator_job` and others); they use
-your agency's keys and respect the budget. See [Project Studio](/help/project-studio).
+- `get_agency_ai_settings`: which providers have a key (never the key), routing, prices, and each client account's agency AI,
+  cap and spend this month.
+- `set_ai_routing`, `set_ai_price`, `set_ai_key_model`: which model each job uses, your prices, and the model client
+  accounts use with a key.
+- `set_ai_budget` and `set_client_agency_ai`: a client account's monthly cap, and whether it may use your keys.
+- `remove_ai_key`: removes a provider's key. Keys are added in the app only.
+- `get_ai_spend`: the spend for this month or an earlier one.
+- `list_ai_skills`, `get_ai_skill`, `update_ai_skill`: read the skills and save a new version of a prompt.
+
+The generators themselves can be run from an AI app inside a client account (`get_cam_inputs`, `save_cam_inputs`,
+`start_generator`, `list_generator_jobs`, `get_generator_job` and others); they use your agency's keys and respect the
+budget. See [Project Studio](/help/project-studio).
 
 ## Troubleshooting
 

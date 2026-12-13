@@ -23,6 +23,7 @@ import { funnelTypeTools } from "./tools-funnel-types";
 import { libraryTools } from "./tools-library";
 import { lifecycleTools } from "./tools-lifecycle";
 import { adminExtraTools } from "./tools-admin-extras";
+import { agencyExtraTools } from "./tools-agency-extras";
 import { teamTools } from "./tools-teams";
 import { templateTools } from "./tools-templates";
 import { planTools } from "./tools-plans";
@@ -110,6 +111,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   funnelTypeTools(tool, ctx);
   lifecycleTools(tool, ctx);
   adminExtraTools(tool, ctx);
+  agencyExtraTools(tool, ctx);
   teamTools(tool, ctx);
   templateTools(tool, ctx);
   planTools(tool, ctx);

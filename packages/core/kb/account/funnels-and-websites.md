@@ -53,7 +53,7 @@ Forms on HTML pages: use `<form method="post" action="{{form_action}}">` with fi
 
 ### All pages
 
-**All pages** lists every page of the account in groups: one per funnel (its steps), one per website, and **Not in a funnel or website**. A funnel's checkout and link steps aren't pages, so a funnel can show fewer pages than steps; its group says which steps those are (for example "4 pages of 5 steps (Checkout isn't a page)"). Search by page name, address, funnel or website name, and use **Show** to see only pages in funnels, in websites or in neither. Each page shows its **Status**: **Draft**, **Live** or **Live · unpublished edits**, when it was last edited, and an **Open** link for live pages.
+**All pages** lists every page of the account in groups: one per funnel (its steps), one per website, and **Not in a funnel or website**. A funnel's checkout and link steps aren't pages, so a funnel can show fewer pages than steps; its group says which steps those are (for example "4 pages of 5 steps (Checkout isn't a page)"). Search by page name, address, funnel or website name, and use **Show** to see only pages in funnels, in websites or in neither. Admins can tick pages (or a whole group with the box in its header) and click **Add to website…** (pick the website, and whether they go in its menu; pages in another website move) or **Publish**. Each page shows its **Status**: **Draft**, **Live** or **Live · unpublished edits**, when it was last edited, and an **Open** link for live pages.
 
 ## Edit a section page
 
@@ -236,7 +236,7 @@ A website is a set of pages that share one **menu** (header), **footer** and **l
 
 Each website shows its status (**Draft**, **Live** or **Unpublished changes**), domain, number of pages and views in the last 30 days. Search by name or domain. Folders work as on the Funnels list: **+** next to **Folders** to add one, drag a website row onto a folder, and **All websites**, **Live websites**, **Drafts** and **Not in a folder** are always there. Deleting a folder keeps its websites.
 
-**New website** asks for a name. Your existing pages that weren't in a funnel were already put into a draft "<Business> website" for you, so start there if you have one.
+**New website** asks for a name. **Duplicate** in a website's menu (⋯) makes a draft copy with a copy of every page, its page folders, menu, footer and look; the copy has no domain and nothing in it is live until you publish. Your existing pages that weren't in a funnel were already put into a draft "<Business> website" for you, so start there if you have one.
 
 ### A website's tabs
 
@@ -355,7 +355,7 @@ Funnels:
 Folders: `list_folders`, `create_folder`, `rename_folder`, `delete_folder`, `move_to_folder` (funnels, websites, or a website's pages).
 
 Websites:
-- `list_websites`, `get_website`, `create_website`, `update_website` (name, domain, home page, menu, footer, look), `delete_website`.
+- `list_websites`, `get_website`, `create_website`, `update_website` (name, domain, home page, menu, footer, look), `duplicate_website`, `delete_website`.
 - `add_page_to_website`, `remove_page_from_website`, `create_page_in_website`, `set_page_in_menu`, `set_page_folder`.
 - `update_page_settings`: a page's quick settings (the gear).
 - `publish_website`: put the menu, footer and look live. `get_website_stats`: views and visitors.

@@ -65,6 +65,9 @@ client doesn't see it.
 - `list_support_inbox` with `agency_id`: your client tickets, with counts.
 - `get_support_ticket`, `reply_support_ticket`, `add_support_note`, `set_support_status`, `assign_support_ticket`: read,
   answer and manage a client ticket.
+- `ask_asr_about_ticket`: ask ASR support about a client's ticket.
+- `get_agency_support_settings`, `update_agency_support_settings`: client tickets on or off, the support email and the
+  client help chat.
 
 ## FAQ
 
