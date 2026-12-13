@@ -661,7 +661,7 @@ comes with its course (a trigger refuses it, 22023). MCP: `list_invite_links`, `
   In "Preview as member" joining is off.
 - **Who can't join**: people removed from that space, blocked contacts and the team's own portal identities ("We
   couldn't add you with this link"). Each join counts one use, under a row lock, so the most joins is never passed.
-- **Who joined by which link** (1004): each membership made by a link keeps it (`community_members.invite_id`, set by
+- **Who joined by which link** (1006): each membership made by a link keeps it (`community_members.invite_id`, set by
   `app.invite_admit`; deleting the link keeps the member and clears it). The Members tab shows "invite: <link name>"
   instead of the source, and each link's card lists its latest 3 joins (`recentInviteJoins`, RLS). A guard trigger only
   lets the team point a membership at one of the same space's own links. Each working link also has a QR code button.

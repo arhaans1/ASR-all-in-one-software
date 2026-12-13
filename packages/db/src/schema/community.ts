@@ -97,7 +97,7 @@ export const communityMembers = pgTable(
     source: text("source").notNull().default("manual"),
     /** Removed because a payment of this subscription failed; given back when it's paid (docs/PAYMENTS.md "When a recurring payment fails"). */
     pausedSubscriptionId: uuid("paused_subscription_id"),
-    /** The invite link they joined by (docs/COURSES.md "Invite links"); null when the link is deleted. FK in 1004. */
+    /** The invite link they joined by (docs/COURSES.md "Invite links"); null when the link is deleted. FK in 1006. */
     inviteId: uuid("invite_id"),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

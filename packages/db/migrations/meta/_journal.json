@@ -4238,10 +4238,10 @@
       "breakpoints": true
     },
     {
-      "idx": 607,
+      "idx": 611,
       "version": "7",
-      "when": 1797199100000,
-      "tag": "1004_member_invite",
+      "when": 1797200000000,
+      "tag": "1006_member_invite",
       "breakpoints": true
     }
   ]
