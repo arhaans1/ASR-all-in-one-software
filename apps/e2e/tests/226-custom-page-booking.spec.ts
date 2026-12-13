@@ -16,7 +16,7 @@ async function htmlPage(page: Page, subAccountId: string, title: string, slug: s
 }
 
 test("custom pages: a form made from the page's HTML, the visitor's name on the next page, booking from your own design", async ({ page, browser, baseURL }) => {
-  const { subAccountId } = await newWorkspace(page, "Custom pages");
+  const { subAccountId } = await newWorkspace(page, "CustomPages");
 
   await page.goto(`/s/${subAccountId}/calendars?tab=calendars`);
   await page.getByRole("button", { name: "New calendar" }).first().click();
@@ -28,8 +28,8 @@ test("custom pages: a form made from the page's HTML, the visitor's name on the 
   // The open-times API the booking script reads (public, any origin).
   const slots = await page.request.get(`/api/book/${calendarId}/slots?tz=Asia/Kolkata&days=14`);
   expect(slots.headers()["access-control-allow-origin"]).toBe("*");
-  const open = (await slots.json()) as { name: string; timeZone: string; days: { date: string; times: string[] }[]; questions: unknown[] };
-  expect(open).toMatchObject({ name: "Strategy call", timeZone: "Asia/Kolkata" });
+  const open = (await slots.json()) as { calendar: { name: string; questions: unknown[] }; timeZone: string; days: { date: string; times: string[] }[] };
+  expect(open).toMatchObject({ calendar: { name: "Strategy call", questions: [] }, timeZone: "Asia/Kolkata" });
   expect(open.days.some((d) => d.times.length > 0)).toBe(true);
 
   // The booking page: the visitor's name from the contact link; the details hidden once they're known.
