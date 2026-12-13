@@ -69,7 +69,7 @@ export default function PrivacyPage() {
         <li>We do not use Google user data to train AI or machine-learning models.</li>
       </ul>
       <p>
-        Tokens from Google are stored encrypted. You can disconnect Google at any time in the app (Your calendar) or at{" "}
+        Tokens from Google are stored encrypted. You can disconnect Google at any time in the app (My profile → Calendar) or at{" "}
         <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">
           myaccount.google.com/permissions
         </a>
