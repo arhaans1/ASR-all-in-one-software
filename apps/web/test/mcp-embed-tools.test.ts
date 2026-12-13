@@ -25,6 +25,13 @@ vi.mock("@asr/core", async (importOriginal) => {
     setPagePopups: async (_tx: unknown, _s: string, pageId: string, list: unknown, opts: unknown) => (calls.push(["popups", pageId, list, opts]), []),
     createCalendarQuick: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["calendar", input]), { calendarId: "c1", name: "Discovery call", created: true, bookingUrl: "/book/c1" }),
     embedCalendar: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["embed_calendar", input]), { sectionId: "b1", added: true }),
+    listPageButtons: async () => [
+      { sectionId: "btn1", path: "href", label: "Join", where: "button element", href: "#popup:pp-x", action: { type: "popup", popupId: "pp-x", popupName: "Exit", onPage: true } },
+      { sectionId: "hero", path: "ctaHref", label: "Next", where: "hero section", href: "https://x.test/p/s/thanks", action: { type: "step", stepName: "Thanks", pageId: "p2" } },
+    ],
+    setButtonAction: async (_tx: unknown, _s: string, input: unknown) => (
+      calls.push(["button", input]), { href: "#form", action: { type: "scroll", to: "form" }, buttons: [{ sectionId: "btn1", path: "href", label: "Join" }] }
+    ),
     embedOrderForm: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["order", input]), { pageId: "p", productId: "pr1", productCreated: true, price: 9, currency: "INR", sectionId: "k1", added: true, checkoutUrl: "/pay/pr1" }),
   };
 });
@@ -83,6 +90,20 @@ describe("MCP embed tools", () => {
     expect(calls).toEqual([["numbers", ["AAAAAAAA-2222-4333-8444-555555555555"], 7]]);
     expect(out[0]).toMatchObject({ numbers: { views: 12, visitors: 9, submissions: 3 } });
     expect(out[1]).not.toHaveProperty("numbers");
+  });
+
+  it("list_page_buttons and set_button_action use snake_case and map the action", async () => {
+    const listed = await setup("user")("list_page_buttons")({ page_id: PAGE });
+    expect(listed).toEqual([
+      { section_id: "btn1", path: "href", label: "Join", where: "button element", href: "#popup:pp-x", action: { type: "popup", popup_id: "pp-x", popup_name: "Exit", on_page: true } },
+      { section_id: "hero", path: "ctaHref", label: "Next", where: "hero section", href: "https://x.test/p/s/thanks", action: { type: "step", step_name: "Thanks", page_id: "p2" } },
+    ]);
+    const out = await setup("user")("set_button_action")({ page_id: PAGE, buttons: [{ section_id: "btn1" }], action: { type: "popup", popup_id: "pp-x" } });
+    expect(calls[0]).toEqual(["button", { pageId: PAGE, buttons: [{ sectionId: "btn1", path: undefined }], action: { type: "popup", popupId: "pp-x" } }]);
+    expect(out).toEqual({ href: "#form", action: { type: "scroll", to: "form" }, buttons: [{ section_id: "btn1", path: "href", label: "Join" }], editor_url: `https://crm.example.test/s/${SUB}/pages/${PAGE}` });
+    await setup("user")("set_button_action")({ page_id: PAGE, buttons: [{ section_id: "hero", path: "ctaHref" }], action: { type: "step", step: "next" } });
+    expect(calls[1]).toEqual(["button", { pageId: PAGE, buttons: [{ sectionId: "hero", path: "ctaHref" }], action: { type: "step", step: "next" } }]);
+    await expect(setup("user", ["contacts"])("set_button_action")({ page_id: PAGE, buttons: [{ section_id: "x" }], action: { type: "none" } })).rejects.toThrow(/isn't turned on/);
   });
 
   it("create_calendar_quick and embed_order_form", async () => {

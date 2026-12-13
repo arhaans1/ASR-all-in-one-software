@@ -3,7 +3,7 @@
 import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, duplicateNode, findNode, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, createNode, duplicateNode, findNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
@@ -26,7 +26,7 @@ import { createGlobalSectionAction, duplicatePageAction, newSectionAction, publi
 import { GlobalSectionsDialog } from "../global-sections";
 import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
-import { builderPagesAction, deleteSavedAction, renameSavedAction, saveTemplateAction, saveTreeAction, type TemplateItem } from "./actions";
+import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, renameSavedAction, saveTemplateAction, saveTreeAction, type GlobalNodeItem, type TemplateItem } from "./actions";
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
 import { DEVICE_ICONS } from "./fields";
 import { Inspector, type InspectorTab } from "./inspector";
@@ -38,6 +38,11 @@ type Tree = PageContent & { version: 2; root: PageNode[] };
 type DragState = { item: DragItem; x: number; y: number; target: DropTarget | null; indicator: DropIndicator | null; layer: { id: string; where: "before" | "after" | "inside" } | null };
 
 const CLIPBOARD_KEY = "asr-builder-clipboard";
+/** Removes links to global sections from a part and everything in it. */
+const clearLinks = (n: PageNode): void => {
+  delete n.globalId;
+  n.children?.forEach(clearLinks);
+};
 const DEVICE_LABELS: Record<Device, string> = { desktop: "Desktop", tablet: "Tablet", mobile: "Mobile" };
 const REWRITE_CHIPS = ["Make it shorter", "More persuasive", "Friendlier tone", "More professional", "Translate to Hindi"];
 
@@ -76,6 +81,7 @@ export function PageBuilder({
   brandColors = [],
   globals: initialGlobals = [],
   templates: initialTemplates = [],
+  globalNodes: initialGlobalNodes = [],
   bookDelay: initialBookDelay = null,
   classicHref,
 }: {
@@ -98,6 +104,8 @@ export function PageBuilder({
   globals?: GlobalSectionItem[];
   /** Saved sections of kind template (copied onto pages). */
   templates?: TemplateItem[];
+  /** Global sections made from the builder's own parts (sections, rows, columns, elements). */
+  globalNodes?: GlobalNodeItem[];
   bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
   /** The classic (section) editor for this page. */
   classicHref: string;
@@ -119,6 +127,9 @@ export function PageBuilder({
   const [live, setLive] = useState(published);
   const [globals, setGlobals] = useState(initialGlobals);
   const [templates, setTemplates] = useState(initialTemplates);
+  const [globalNodes, setGlobalNodes] = useState(initialGlobalNodes);
+  const globalNodesRef = useRef(globalNodes);
+  globalNodesRef.current = globalNodes;
   const [bookDelay, setBookDelay] = useState(initialBookDelay);
   const [pages, setPages] = useState<{ id: string; title: string; slug: string; live: boolean }[] | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -128,6 +139,8 @@ export function PageBuilder({
   const [publishing, startPublish] = useTransition();
   const canvas = useRef<CanvasApi>(null);
   const editedGlobals = useRef(new Set<string>());
+  /** The page's tree as the server holds it: copies of global sections changed since then were edited here. */
+  const savedRoot = useRef(initial.root);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 20_000);
@@ -141,7 +154,14 @@ export function PageBuilder({
     timer.current = null;
     setSave("saving");
     const sent = latest.current;
-    const res = await saveTreeAction(subAccountId, pageId, sent, [...editedGlobals.current]);
+    // Copies of the builder's own global sections that differ from what was saved (or, new here, from the global
+    // section) were edited on this page; the others are brought up to date by the server.
+    const edited = new Set(editedGlobals.current);
+    for (const c of globalCopies(sent.root)) {
+      const before = findNode(savedRoot.current, c.id) ?? globalNodesRef.current.find((g) => g.id === c.globalId)?.node;
+      if (before && !sameCopy(c, before)) edited.add(c.globalId!);
+    }
+    const res = await saveTreeAction(subAccountId, pageId, sent, [...edited]);
     if (!res.ok) {
       setSave("error");
       toast.error(res.error);
@@ -149,12 +169,14 @@ export function PageBuilder({
     }
     setSave((s) => (s === "saving" ? "saved" : s));
     setSavedAt(Date.now());
-    // Global sections someone changed on another page came back current: show them (unless edited since).
+    // Global sections someone changed on another page came back current: show them (unless edited since, when the next
+    // save compares against what was sent, so the stale copies aren't taken for edits).
     if (res.data.root && latest.current === sent) {
       const next = { ...sent, root: res.data.root, sections: sectionsOf(res.data.root) };
       latest.current = next;
       setContent(next);
-    }
+      savedRoot.current = res.data.root;
+    } else savedRoot.current = sent.root;
     return true;
   }, [subAccountId, pageId]);
 
@@ -404,9 +426,10 @@ export function PageBuilder({
   const savedItems: SavedItem[] = useMemo(
     () => [
       ...globals.map((g) => ({ id: g.id, name: g.name, label: g.label, kind: "global" as const, node: nodeFromSection({ ...(g.section as StoredSection), id: newNodeId(), globalId: g.id }) })),
+      ...globalNodes.map((g) => ({ id: g.id, name: g.name, label: g.label, kind: "global" as const, node: { ...createNode(g.node, { freshIds: true }), globalId: g.id } })),
       ...templates.map((t) => ({ id: t.id, name: t.name, label: t.label, kind: "template" as const, node: t.node })),
     ],
-    [globals, templates],
+    [globals, globalNodes, templates],
   );
   const setGlobalId = (id: string, globalId: string | null) =>
     change(
@@ -427,7 +450,10 @@ export function PageBuilder({
       toast.error(res.error);
       return false;
     }
-    if (item.kind === "global") setGlobals((list) => list.map((g) => (g.id === item.id ? { ...g, name } : g)));
+    if (item.kind === "global") {
+      setGlobals((list) => list.map((g) => (g.id === item.id ? { ...g, name } : g)));
+      setGlobalNodes((list) => list.map((g) => (g.id === item.id ? { ...g, name } : g)));
+    }
     else setTemplates((list) => list.map((t) => (t.id === item.id ? { ...t, name } : t)).sort((a, b) => a.name.localeCompare(b.name)));
     return true;
   };
@@ -443,6 +469,7 @@ export function PageBuilder({
       return true;
     }
     setGlobals((list) => list.filter((g) => g.id !== item.id));
+    setGlobalNodes((list) => list.filter((g) => g.id !== item.id));
     // This page's copies are its own now (the server did the same to the saved draft).
     change(
       (r) => {
@@ -472,8 +499,32 @@ export function PageBuilder({
       return true;
     },
     onGlobal: async (name: string) => {
-      // The page must be saved with this block first: the global section is made from the saved page.
+      // The page must be saved with this part first: the global section is made from the saved page.
       if (!(await flush())) return false;
+      if (!isBlockType(node.type)) {
+        const res = await createGlobalNodeAction(subAccountId, pageId, node.id, name);
+        if (!res.ok) {
+          toast.error(res.error);
+          return false;
+        }
+        const saved = findNode(latest.current.root, node.id) ?? node;
+        setGlobalNodes((list) => [...list, { id: res.data, name, label: nodeLabel(saved), node: saved, pageCount: 1 }]);
+        // Inner links went into this one on the server; the copy's own is set here.
+        change(
+          (r) => {
+            const next = structuredClone(r);
+            const n = findNode(next, node.id);
+            if (n) {
+              n.children?.forEach((c) => clearLinks(c));
+              n.globalId = res.data;
+            }
+            return next;
+          },
+          null,
+        );
+        toast.success(`"${name}" is a global section now. Add it to other pages from Saved.`);
+        return true;
+      }
       const res = await createGlobalSectionAction(subAccountId, pageId, node.id, name);
       if (!res.ok) {
         toast.error(res.error);
@@ -486,6 +537,11 @@ export function PageBuilder({
       return true;
     },
     onDetach: () => setGlobalId(node.id, null),
+    inGlobal: (() => {
+      const outer = locateNode(root, node.id)?.ancestors.find((a) => a.globalId);
+      if (!outer) return null;
+      return [...globalNodes, ...globals].find((g) => g.id === outer.globalId)?.name ?? outer.name ?? nodeLabel(outer);
+    })(),
   });
 
   // ---- Inline text on the canvas (headlines, buttons, blocks' text) ----------------------------------------------------

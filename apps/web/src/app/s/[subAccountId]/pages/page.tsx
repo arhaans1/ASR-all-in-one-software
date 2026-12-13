@@ -1,4 +1,4 @@
-import { canManage, getAiConnection, listPages, pageFunnels, pageWebsites } from "@asr/core";
+import { canManage, getAiConnection, listPages, listWebsites, pageFunnels, pageWebsites } from "@asr/core";
 import { Activity, FileText, Globe, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -14,10 +14,11 @@ export const metadata = { title: "All pages" };
 export default async function PagesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
-  const { list, funnels, websites, ai } = await asUser(async (tx) => ({
+  const { list, funnels, websites, sites, ai } = await asUser(async (tx) => ({
     list: await listPages(tx, subAccountId),
     funnels: await pageFunnels(tx, subAccountId),
     websites: await pageWebsites(tx, subAccountId),
+    sites: canManage(ctx.level) ? (await listWebsites(tx, subAccountId)).map((w) => ({ id: w.id, name: w.name })) : [],
     // The account's AI connection (Settings → AI): its own key, else its agency's. Admins only.
     ai: canManage(ctx.level) ? await getAiConnection(tx, subAccountId) : null,
   }));
@@ -115,6 +116,8 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
         <AllPages
           subAccountId={subAccountId}
           origin={origin}
+          edit={canManage(ctx.level)}
+          sites={sites}
           pages={list.map((p) => ({
             id: p.id,
             title: p.title,

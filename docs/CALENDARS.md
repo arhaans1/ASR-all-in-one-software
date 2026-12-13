@@ -72,6 +72,27 @@ Set **People per time** (Booking rules) above 1, up to 500. The MCP connector do
   combination). Each booking still gets its own event in a connected Google or Outlook calendar, its own messages and
   its own manage link.
 
+## Most bookings a day
+
+A calendar can cap how many bookings visitors make on one day, for example "at most 3 strategy calls a day". Set
+**Most bookings a day** (Booking rules) from 1 to 100; leave it empty for no limit. The MCP connector sets it with
+`max_per_day` on `create_calendar` / `update_calendar` (null turns it off).
+
+- **What counts.** Every booking on the calendar that day, in the calendar's time zone: booked ones and paid bookings
+  still waiting for payment. On a round robin or collective calendar the limit is for the whole calendar, not per
+  team member. On a group calendar each person who books a seat counts.
+- **The booking page.** Once a day has that many bookings, it shows no more times that day (the page, the embed,
+  Booking sections in pages, `GET /api/book/<calendar>/slots` and MCP `get_free_slots`). The full days come from
+  `app.calendar_full_days`, a visitor function that returns only the dates.
+- **How it's enforced.** The database checks every visitor's new booking and every move to another day by the
+  visitor's manage link (`app.appointment_day_limit` trigger, migration 0990), so two visitors can't both take a
+  day's last booking. A full day is refused with "That day is fully booked. Please pick another day." A booking moved
+  within its own day still counts once, so the visitor can always move it to another time that same day.
+- **The team isn't limited.** Booking for a contact, moves and status changes in the app, the MCP staff tools and the
+  host moving the event in their own Google or Outlook calendar can go over it. MCP `book_appointment` books as a
+  visitor would, so it follows the limit.
+- **Changing it.** Lowering the limit doesn't touch bookings already made; days over the new limit just take no more.
+
 ## Booking questions
 
 Extra questions on the booking form, after name, email and phone (calendar → Settings →

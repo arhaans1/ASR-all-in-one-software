@@ -70,6 +70,11 @@ export const calendars = pgTable(
      */
     seatsPerSlot: integer("seats_per_slot").notNull().default(1),
     /**
+     * Most bookings a day (docs/CALENDARS.md "Most bookings a day"): once a day in the calendar's time zone has this
+     * many bookings, visitors can't book or move into it (app.appointment_day_limit trigger). Null = no limit.
+     */
+    maxPerDay: integer("max_per_day"),
+    /**
      * Round robin lead assignment (docs/CALENDARS.md "Assigning the lead"): whether the booked team member becomes the
      * contact's owner and the deal's owner. "if_unowned" (default): only when the contact (or deal) has no owner yet;
      * "always": also replaces an existing owner; "off": the booking alone is assigned. Done by app.assign_booking_lead.
@@ -94,6 +99,7 @@ export const calendars = pgTable(
     check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin', 'collective')`),
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
     check("calendars_seats_check", sql`${t.seatsPerSlot} between 1 and 500 and (${t.seatsPerSlot} = 1 or ${t.kind} = 'single')`),
+    check("calendars_max_per_day_check", sql`${t.maxPerDay} is null or ${t.maxPerDay} between 1 and 100`),
     check("calendars_assign_lead_check", sql`${t.assignLead} in ('always', 'if_unowned', 'off')`),
     check("calendars_host_check", sql`(${t.hostName} is null or char_length(${t.hostName}) <= 120) and (${t.hostPhotoUrl} is null or (${t.hostPhotoUrl} ~* '^https://' and char_length(${t.hostPhotoUrl}) <= 1000))`),
     check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet', 'zoom')`),

@@ -51,6 +51,13 @@ import {
   UserFacingError,
   listCommunityRoles,
   setCommunityRole,
+  addContactsToGroup,
+  announcePost,
+  giveCourseToContacts,
+  LEARNING_BULK_MAX,
+  postScheduledNow,
+  removePostImage,
+  rescheduleTeamPost,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
@@ -61,7 +68,8 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 
 /**
  * Community team posts and events (docs/COMMUNITY.md), as the connected person: RLS decides (Community module; events
- * need "Moderate the community", pinning is admin-only). Emailing a post to members stays in the app (Email members).
+ * need "Moderate the community", pinning is admin-only). email_community_post is the app's "Email members" (admins, once
+ * per post); a removed post image's file is removed with the server key only once RLS removed it from the post.
  */
 
 const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Use YYYY-MM-DDTHH:MM");
@@ -189,6 +197,77 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  tool(
+    "reschedule_community_post",
+    "Move a scheduled community post (list_community_posts → scheduled) to another time: publish_at as YYYY-MM-DDTHH:MM on the account's clock (its author or a moderator).",
+    { ...subArg, scheduled_id: z.uuid(), publish_at: localTime },
+    async ({ sub_account_id, scheduled_id, publish_at }) => {
+      const a = await account(sub_account_id);
+      const at = await ctx.as((tx) => rescheduleTeamPost(tx, a.scope.subAccountId, scheduled_id, publish_at));
+      return { scheduledId: scheduled_id, publishAt: at.toISOString() };
+    },
+  );
+
+  tool(
+    "post_scheduled_community_post_now",
+    "Post a scheduled community post right away instead of at its time; the connected person becomes its author. Members aren't emailed (email_community_post does that).",
+    { ...subArg, scheduled_id: z.uuid() },
+    async ({ sub_account_id, scheduled_id }) => {
+      const a = await account(sub_account_id);
+      const id = await ctx.as((tx) => postScheduledNow(tx, a.scope, scheduled_id));
+      return { id };
+    },
+  );
+
+  tool(
+    "remove_community_post_image",
+    "Remove a post's image and keep the post (moderators). Ask the user first.",
+    { ...subArg, post_id: z.uuid() },
+    async ({ sub_account_id, post_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const image = await ctx.as((tx) => removePostImage(tx, sub, post_id));
+      if (image) await removeCommunityImage(image, sub);
+      return { removed: !!image };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "email_community_post",
+    "Email a live community post to the members (\"Email members\" in the app): to members with an email address and announcement emails on, as a broadcast tracked under Broadcasts. Admins only; once per post; needs email sending set up. Ask the user first.",
+    { ...subArg, post_id: z.uuid() },
+    async ({ sub_account_id, post_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const recipients = await ctx.as((tx) => announcePost(tx, sub, post_id, ctx.origin));
+      return { recipients, url: `${ctx.origin}/s/${sub}/broadcasts` };
+    },
+  );
+
+  tool(
+    "add_contacts_to_group",
+    `Add existing contacts (up to ${LEARNING_BULK_MAX}) to the main community or a group, as Members & access → Add to group does. No email is sent: send_portal_link sends a sign-in link.`,
+    { ...subArg, community_id: z.uuid(), contact_ids: z.array(z.uuid()).min(1).max(LEARNING_BULK_MAX) },
+    async ({ sub_account_id, community_id, contact_ids }) => {
+      const a = await account(sub_account_id);
+      const added = await ctx.as((tx) => addContactsToGroup(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, community_id, contact_ids));
+      return { added };
+    },
+  );
+
+  tool(
+    "give_course_to_contacts",
+    `Give a course to existing contacts (up to ${LEARNING_BULK_MAX}), as Members & access → Give course does (needs Courses with "Edit courses and give access"). No email is sent: send_portal_link sends a sign-in link; enroll_student does one person by email with the invite.`,
+    { ...subArg, course_id: z.uuid(), contact_ids: z.array(z.uuid()).min(1).max(LEARNING_BULK_MAX) },
+    async ({ sub_account_id, course_id, contact_ids }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const given = await ctx.as((tx) => giveCourseToContacts(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, course_id, contact_ids));
+      return { given };
+    },
   );
 
   tool(

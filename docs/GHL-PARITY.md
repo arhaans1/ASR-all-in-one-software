@@ -116,6 +116,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Booking by staff | Book an appointment for a contact from the calendar or contact, outside availability | Same (docs/CALENDARS.md "Booking for a contact"); clashes refused, confirmation optional |
 | Views | Calendar (day / week / month) and appointment list | Same, with filters and CSV export |
 | Team calendars | Round robin, collective | Round robin (by availability or equally) with lead assignment; collective: everyone attends, a time is open when all are free (docs/CALENDARS.md "Collective calendars") |
+| Daily booking limit | Maximum bookings per day on a calendar | Same: **Most bookings a day** (1 to 100) per calendar; full days leave the booking page and the database refuses more from visitors, while the team can still book over it (docs/CALENDARS.md "Most bookings a day") |
 
 ## Documents, estimates and invoices
 

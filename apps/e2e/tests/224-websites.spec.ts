@@ -105,3 +105,54 @@ test("Websites: create a site, add pages with a sub-item, quick actions, menu to
   await page.goto(`/s/${subAccountId}/websites`);
   await expect(page.locator('tr[data-website-row="Coaching site"]')).toContainText("5");
 });
+
+test("All pages: tick pages to add them to a website or publish them; duplicate a website", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "Bulk");
+  await page.goto(`/s/${subAccountId}/websites`);
+  await page.getByRole("button", { name: "New website" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Studio");
+  await page.getByRole("dialog").getByRole("button", { name: "Create website" }).click();
+  await page.waitForURL(/websites\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  const websiteId = /websites\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  await page.getByRole("button", { name: "Add page" }).click();
+  await page.getByRole("dialog").getByLabel("Page name").fill("Welcome");
+  await page.getByRole("dialog").getByLabel("Web address").fill("welcome");
+  await page.getByRole("dialog").getByRole("button", { name: "Add page" }).click();
+  await expect(page.locator('tr[data-site-page="Welcome"]')).toBeVisible();
+  await db`insert into pages (agency_id, sub_account_id, title, slug, content)
+    select agency_id, id, 'Lonely page', 'lonely', '{"sections": []}'::jsonb from sub_accounts where id = ${subAccountId}`;
+
+  // All pages: tick the unassigned page, add it to the website.
+  await page.goto(`/s/${subAccountId}/pages`);
+  await page.locator('tr[data-page-row="Lonely page"]').getByRole("checkbox", { name: "Select Lonely page" }).check();
+  await expect(page.locator("[data-bulk-bar]")).toContainText("1 selected");
+  await page.locator("[data-bulk-bar]").getByRole("button", { name: "Add to website…" }).click();
+  await page.getByRole("dialog").getByLabel("Website", { exact: true }).selectOption({ label: "Studio" });
+  await page.getByRole("dialog").getByRole("button", { name: "Add to website" }).click();
+  await expect(page.getByText("1 page added to Studio.")).toBeVisible();
+  const [moved] = await db<{ website_id: string | null }[]>`select website_id from pages where sub_account_id = ${subAccountId} and slug = 'lonely'`;
+  expect(moved!.website_id).toBe(websiteId);
+  await expect(page.locator('section[data-page-group="website"]', { hasText: "Studio" }).locator('tr[data-page-row="Lonely page"]')).toBeVisible();
+
+  // Publish the ticked pages.
+  await page.locator('tr[data-page-row="Lonely page"]').getByRole("checkbox", { name: "Select Lonely page" }).check();
+  await page.locator('tr[data-page-row="Welcome"]').getByRole("checkbox", { name: "Select Welcome" }).check();
+  await page.locator("[data-bulk-bar]").getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("2 pages published.")).toBeVisible();
+  const live = await db<{ n: number }[]>`select count(*)::int as n from pages where website_id = ${websiteId} and published_content is not null`;
+  expect(live[0]!.n).toBe(2);
+
+  // Duplicate the website from the list: a draft copy with copies of both pages.
+  await page.goto(`/s/${subAccountId}/websites`);
+  await page.getByRole("button", { name: "Studio options" }).click();
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  await expect(page.getByText('Copied as "Studio (copy)" with 2 draft pages.')).toBeVisible();
+  await page.waitForURL((u) => /websites\/[0-9a-f-]{36}/.test(u.pathname) && !u.pathname.includes(websiteId), { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Studio (copy)" })).toBeVisible();
+  const copyId = /websites\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  const copies = await db<{ slug: string; published: boolean }[]>`select slug, published_content is not null as published from pages where website_id = ${copyId} order by slug`;
+  expect(copies).toEqual([
+    { slug: "lonely-copy", published: false },
+    { slug: "welcome-copy", published: false },
+  ]);
+});

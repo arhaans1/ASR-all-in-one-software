@@ -13,10 +13,11 @@ import { cleanPopupImage } from "./popup-header";
 import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
 import { syncHtmlForms } from "./html-form-sync";
-import { syncGlobalSections } from "./global-sections";
+import { syncGlobalNodes, syncGlobalSections } from "./global-sections";
 import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import type { PageNode } from "./page-tree/types";
+import { sectionsOf } from "./page-tree/walk";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { watchPageBookDelay } from "./page-book-delay";
 import { appOrigin } from "./trigger-links";
@@ -133,6 +134,15 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
   parsed.sections = synced.sections;
   // Content v2: changes made to the derived sections above (global sections, the watch page's delay) go to the tree.
   if (parsed.version === 2) parsed = parsePageContent(parsed);
+  // Global sections made from the builder's own parts live in the tree.
+  let treeChanged = false;
+  if (parsed.version === 2 && parsed.root) {
+    const nodes = await syncGlobalNodes(tx, subAccountId, pageId, parsed.root, { edited: opts.editedGlobals });
+    if (nodes.changed) {
+      treeChanged = true;
+      parsed = parsePageContent({ ...parsed, root: nodes.root, sections: sectionsOf(nodes.root) });
+    }
+  }
   // The page's own tracking code is edited separately (savePageTrackingCode); editors that don't send it keep it.
   const keepCode = parsed.headCode === undefined && parsed.bodyCode === undefined;
   const rows = await tx
@@ -141,7 +151,8 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
-  return { sections: synced.changed ? synced.sections : null, ...(parsed.version === 2 && synced.changed ? { root: parsed.root } : {}) };
+  const changed = synced.changed || treeChanged;
+  return { sections: changed ? parsed.sections : null, ...(parsed.version === 2 && changed ? { root: parsed.root } : {}) };
 }
 
 /**
@@ -273,6 +284,8 @@ export async function publishPage(tx: UserTx, subAccountId: string, pageId: stri
   const [row] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
   const sections = (row?.content as { sections?: StoredSection[] } | undefined)?.sections;
   if (sections?.some((s) => s.globalId)) await syncGlobalSections(tx, subAccountId, pageId, sections, { edited: [], publish: true });
+  const root = (row?.content as { root?: PageNode[] } | undefined)?.root;
+  if (root?.length) await syncGlobalNodes(tx, subAccountId, pageId, root, { edited: [], publish: true });
   await tx
     .update(pages)
     .set({ publishedContent: sql`${pages.content}`, publishedAt: new Date() })
