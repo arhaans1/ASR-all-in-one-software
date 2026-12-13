@@ -5,9 +5,10 @@
 -- joins with one click. Removed and blocked people, and the team's own portal identities, are never let in this way.
 --
 -- The team reads links under RLS (the Community module) and only account managers make, change and delete them (like
--- the community's other settings). The token comes from the database and `uses` is counted only here, so the team's
--- grants leave both out. Every function below is for the portal's server (app_service). Additive: a new table (1000)
--- with its policies, grants and triggers, and new functions.
+-- the community's other settings). The token comes from the database and `uses` is counted only here: a new link's
+-- token, uses and maker are set by its trigger, and the team's update grants leave both out. Every function below is
+-- for the portal's server (app_service). Additive: a new table (1000) with its policies, grants and triggers, and new
+-- functions.
 
 ALTER TABLE public.community_invites ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
@@ -26,25 +27,27 @@ CREATE POLICY community_invites_delete ON public.community_invites FOR DELETE TO
 --> statement-breakpoint
 REVOKE ALL ON public.community_invites FROM anon;
 --> statement-breakpoint
-REVOKE INSERT, UPDATE, TRUNCATE ON public.community_invites FROM authenticated;
---> statement-breakpoint
-GRANT INSERT (agency_id, sub_account_id, community_id, label, expires_at, max_uses) ON public.community_invites TO authenticated;
+REVOKE UPDATE, TRUNCATE ON public.community_invites FROM authenticated;
 --> statement-breakpoint
 GRANT UPDATE (label, expires_at, max_uses, disabled_at) ON public.community_invites TO authenticated;
---> statement-breakpoint
-ALTER TABLE public.community_invites ALTER COLUMN created_by SET DEFAULT auth.uid();
 --> statement-breakpoint
 CREATE TRIGGER audit AFTER INSERT OR UPDATE OR DELETE ON public.community_invites FOR EACH ROW EXECUTE FUNCTION app.audit_row();
 --> statement-breakpoint
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.community_invites FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
 --> statement-breakpoint
 
--- Links only for the main community or a group without a course, in the same account.
+-- Links only for the main community or a group without a course, in the same account. A new link always gets a
+-- fresh token, no uses and the person who made it, whatever the insert says.
 CREATE FUNCTION app.community_invite_check() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.communities c WHERE c.id = NEW.community_id AND c.sub_account_id = NEW.sub_account_id AND c.course_id IS NULL) THEN
     RAISE EXCEPTION 'a course''s group comes with the course' USING ERRCODE = '22023';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    NEW.token := replace(gen_random_uuid()::text, '-', '');
+    NEW.uses := 0;
+    NEW.created_by := auth.uid();
   END IF;
   RETURN NEW;
 END;

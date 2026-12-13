@@ -173,9 +173,9 @@ export async function portalInvite(tx: UserTx, subAccountId: string, token: stri
     communityId: r.community_id!,
     kind: r.kind === "general" ? "general" : "group",
     name: r.name ?? "",
-    description: r.description,
-    iconUrl: r.icon_url,
-    coverUrl: r.cover_url,
+    description: r.description ?? null,
+    iconUrl: r.icon_url ?? null,
+    coverUrl: r.cover_url ?? null,
     state: (r.state as InviteState) ?? "off",
   };
 }

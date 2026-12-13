@@ -638,6 +638,32 @@ characters) and the last 30 days' visits, joins and join requests. MCP: `set_por
 - Code: `packages/core/src/portal-about.ts`, `apps/web/src/app/learn/[subAccountId]/_ui/about.tsx`,
   `joinCommunityAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`.
 
+## Invite links
+
+The main community and groups without a course can have **invite links** (1000 / 1001): Settings → **Invite links** on
+the space (account owners, admins and the agency's team; RLS `app.can_manage_sub_account`). Each link has an optional
+name only the team sees, an optional last day (end of that day in the account's time zone), an optional most joins
+(1–100,000), a running count of joins, and **Turn off** / **Turn on** and **Delete**. A course's group has none: it
+comes with its course (a trigger refuses it, 22023). MCP: `list_invite_links`, `create_invite_link`,
+`update_invite_link`, `delete_invite_link`.
+
+- **The link** is `<portal>/invite/<token>` (the portal's own address, slug or domain). The token is 32 random hex
+  characters made by the database on insert (a trigger also forces `uses` to 0 and `created_by` to the person); the team
+  can only change the name, end, most joins and off (column grants).
+- **It works even when joining is closed or by request**: whoever has a working link joins straight away (source
+  `invite`), and any waiting join request for that space is cleared. A link that is off, past its last day or used up
+  shows "This invite link no longer works".
+- **Signed out**: first name, last name and email (honeypot and the per-IP limit of 5 tries per 10 minutes, like the
+  About page). `app.portal_invite_join` (`app_service`) finds or adds the contact (source "Community: invite link"),
+  never changes an existing one, and the person gets a sign-in link by email that opens the space. A member who uses it
+  gets the same words and a fresh link. Joining the main community this way also counts as an About page join.
+- **Signed in**: one **Join** button (`app.student_invite_join` after the signed student session), then the space opens.
+  In "Preview as member" joining is off.
+- **Who can't join**: people removed from that space, blocked contacts and the team's own portal identities ("We
+  couldn't add you with this link"). Each join counts one use, under a row lock, so the most joins is never passed.
+- Code: `packages/core/src/community-invites.ts`, `apps/web/src/app/learn/[subAccountId]/invite/[token]/page.tsx`,
+  `inviteJoinAction` / `memberInviteJoinAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`.
+
 ## Onboarding
 
 What members see when they first sign in to the portal (0991 / 0992), set on the **main community's** Settings →

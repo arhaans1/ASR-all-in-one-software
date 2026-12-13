@@ -4,6 +4,9 @@ import {
   addMemberByEmail,
   addTeamComment,
   approveJoinRequest,
+  createInvite,
+  deleteInvite,
+  updateInvite,
   joinRequestTarget,
   getPortalSettings, savePortalSettings,
   approvePendingPost,
@@ -352,6 +355,36 @@ export async function joinSettingsAction(sub: string, id: string, _: ActionState
     await asUser((tx) => setJoinSettings(tx, sub, id, { mode, questions: String(form.get("joinQuestions") ?? "") }));
     revalidatePath(path(sub, id));
     return { message: mode === "open" ? "Members can join this group themselves." : mode === "request" ? "Members can ask to join; you approve them on Members." : "Only people you add, or who buy it, can join." };
+  });
+}
+
+/** Invite links (docs/COURSES.md "Invite links"): make one, turn it off or on, or delete it (admins; RLS). */
+export async function createInviteAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) =>
+      createInvite(tx, sub, id, { label: formText(form, "label"), expiresOn: formText(form, "expiresOn"), maxUses: formText(form, "maxUses") }),
+    );
+    revalidatePath(path(sub, id));
+    return { message: "Invite link made. Copy it below and share it." };
+  });
+}
+
+export async function setInviteOffAction(sub: string, id: string, inviteId: string, off: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => updateInvite(tx, sub, inviteId, { off }));
+    revalidatePath(path(sub, id));
+    return { message: off ? "The link is off: nobody can join with it." : "The link works again." };
+  });
+}
+
+export async function deleteInviteAction(sub: string, id: string, inviteId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => deleteInvite(tx, sub, inviteId));
+    revalidatePath(path(sub, id));
+    return { message: "Invite link deleted. People who joined with it stay in." };
   });
 }
 
