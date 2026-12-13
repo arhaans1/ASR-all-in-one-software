@@ -150,12 +150,13 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(cta.changed).toBe("created");
     expect(cta.buttons).toEqual([]);
     expect(cta.skippedButtons.length).toBeGreaterThan(0);
-    expect(cta.changes.join(" ")).toMatch(/already go somewhere else/);
+    expect(cta.changes.join(" ")).toMatch(cta.skippedButtons.length === 1 ? /left 1 button that already goes somewhere else: .* \(name it in buttons to take it over\)/ : /buttons that already go somewhere else: .* \(name them in buttons/);
     let page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
     expect(JSON.stringify(page.content.sections)).toBe(before);
     const first = cta.skippedButtons[0]!;
     const taken = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "cta", buttons: [{ sectionId: first.sectionId, path: first.path }] }));
     expect(taken).toMatchObject({ changed: "updated", buttons: [first], skippedButtons: [] });
+    expect(taken.changes).toContain("1 button opens it");
     expect(taken.popup?.id).toBe(cta.popup!.id);
     page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
     const hrefs = JSON.stringify(page.content.sections);
@@ -284,6 +285,7 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     const all = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: other.form.id, mode: "cta", buttons: "all" }));
     expect(all.buttons.map((b) => b.sectionId)).toEqual(["btn2"]);
     expect(all.skippedButtons.map((b) => b.sectionId).sort()).toEqual(["btn1", "cta1"]);
+    expect(all.changes).toEqual(expect.arrayContaining(["1 button opens it", expect.stringMatching(/^left 2 buttons that already go somewhere else: .* \(name them in buttons to take them over\)$/)]));
     tree = await as((tx) => getPageTree(tx, subAccountId, page.id));
     expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(one.popup!.href);
     expect(findNode(tree!.content.root, "btn2")!.props.href).toBe(all.popup!.href);

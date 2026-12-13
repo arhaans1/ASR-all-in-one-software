@@ -2,7 +2,10 @@ import { globalSections, pages, type UserTx } from "@asr/db";
 import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { SECTION_LABELS, SECTION_TONES, sectionSchema, type Section, type SectionType, type StoredSection } from "./page-schema";
+import { parseTreeNodes, SECTION_LABELS, SECTION_TONES, sectionSchema, type Section, type SectionType, type StoredSection } from "./page-schema";
+import { createNode, sectionAround, walkTree } from "./page-tree/ops";
+import { nodeLabel } from "./page-tree/catalog";
+import type { PageNode } from "./page-tree/types";
 
 /**
  * Global sections (docs/FUNNELS.md "Global sections"; GHL's global sections): a page section (a header menu, footer,
@@ -56,7 +59,7 @@ export async function listGlobalSections(tx: UserTx, subAccountId: string): Prom
         and coalesce(p.content -> 'sections', '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('globalId', global_sections.id::text)))`,
     })
     .from(globalSections)
-    .where(eq(globalSections.subAccountId, subAccountId))
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "global")))
     .orderBy(asc(globalSections.name), asc(globalSections.createdAt));
   return rows.flatMap((r) => {
     const parsed = sectionSchema.safeParse(r.section);
@@ -159,7 +162,7 @@ export async function syncGlobalSections(
 ): Promise<{ sections: StoredSection[]; changed: boolean }> {
   const ids = [...new Set(sections.map((s) => s.globalId).filter((g): g is string => !!g && uuid.safeParse(g).success))];
   if (!ids.length) return { sections, changed: false };
-  const rows = await tx.select({ id: globalSections.id, section: globalSections.section }).from(globalSections).where(and(eq(globalSections.subAccountId, subAccountId), inArray(globalSections.id, ids)));
+  const rows = await tx.select({ id: globalSections.id, section: globalSections.section }).from(globalSections).where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "global"), inArray(globalSections.id, ids)));
   const current = new Map(rows.map((r) => [r.id, r.section as Record<string, unknown>]));
   const edited = opts.edited ? new Set(opts.edited) : null;
   const updated = new Map<string, Record<string, unknown>>();
@@ -221,4 +224,73 @@ export async function syncGlobalSections(
     }
   }
   return { sections: next, changed };
+}
+
+/*
+ * Saved sections (docs/FUNNELS.md "Saved sections"): rows of kind "template". Any part of a page-tree page (a section,
+ * row, column, element or ready-made block) saved under a name to copy onto pages. A copy is the page's own (new ids,
+ * no link), so nothing syncs. Renamed and deleted like global sections.
+ */
+
+export type SectionTemplate = { id: string; name: string; type: string; label: string; node: PageNode; updatedAt: Date };
+
+/** A part of a page as a template holds it: checked like a page's tree, without links to global sections. */
+export function templateNode(input: unknown): PageNode {
+  if (!input || typeof input !== "object" || typeof (input as { type?: unknown }).type !== "string") throw new UserFacingError("That part of the page can't be saved.");
+  const fresh = createNode(input as PageNode, { freshIds: true });
+  walkTree([fresh], (n) => void delete n.globalId);
+  const { root, issues } = parseTreeNodes([sectionAround(fresh)]);
+  let found: PageNode | undefined;
+  walkTree(root, (n) => void (n.id === fresh.id && (found = n)));
+  if (!found || issues.length) throw new UserFacingError(issues[0] ?? "That part of the page can't be saved.");
+  return found;
+}
+
+export async function listSectionTemplates(tx: UserTx, subAccountId: string): Promise<SectionTemplate[]> {
+  const rows = await tx
+    .select({ id: globalSections.id, name: globalSections.name, section: globalSections.section, updatedAt: globalSections.updatedAt })
+    .from(globalSections)
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "template")))
+    .orderBy(asc(globalSections.name), asc(globalSections.createdAt));
+  return rows.flatMap((r) => {
+    try {
+      const node = templateNode(r.section);
+      return [{ id: r.id, name: r.name, type: node.type, label: nodeLabel(node), node, updatedAt: r.updatedAt }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Saves a part of a page as a template. Returns it. */
+export async function saveSectionTemplate(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  name: string,
+  node: unknown,
+): Promise<SectionTemplate> {
+  const label = nameInput.parse(name);
+  const clean = templateNode(node);
+  if (JSON.stringify(clean).length > 190_000) throw new UserFacingError("That part of the page is too big to save.");
+  try {
+    const [row] = await tx
+      .insert(globalSections)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, kind: "template", name: label, section: clean as unknown as Record<string, unknown>, createdBy: scope.userId })
+      .returning({ id: globalSections.id, updatedAt: globalSections.updatedAt });
+    return { id: row!.id, name: label, type: clean.type, label: nodeLabel(clean), node: clean, updatedAt: row!.updatedAt };
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to pages here.");
+    throw error;
+  }
+}
+
+/** A template's node with new ids, ready to insert on a page. */
+export async function sectionTemplateCopy(tx: UserTx, subAccountId: string, id: string): Promise<PageNode> {
+  if (!uuid.safeParse(id).success) throw new UserFacingError("That saved section no longer exists.");
+  const [row] = await tx
+    .select({ section: globalSections.section })
+    .from(globalSections)
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "template"), eq(globalSections.id, id)));
+  if (!row) throw new UserFacingError("That saved section no longer exists.");
+  return createNode(templateNode(row.section), { freshIds: true });
 }
