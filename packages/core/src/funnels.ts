@@ -786,7 +786,8 @@ export async function deleteFunnelWithParts(tx: UserTx, subAccountId: string, fu
 }
 
 /** Replaces every copied id (and old page address) in a JSON value: uuids are unique, so a plain swap is safe. */
-function swapIds<T>(value: T, ids: Map<string, string>, paths: [RegExp, string][]): T {
+/** Swaps ids (and links to the original's pages) everywhere in a copied value. Also used by copyWebsiteToAccount. */
+export function swapIds<T>(value: T, ids: Map<string, string>, paths: [RegExp, string][]): T {
   if (value === null || value === undefined) return value;
   let json = JSON.stringify(value);
   for (const [from, to] of ids) json = json.split(from).join(to);

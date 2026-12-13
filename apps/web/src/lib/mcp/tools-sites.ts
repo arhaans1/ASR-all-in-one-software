@@ -1,6 +1,7 @@
 import "server-only";
 import {
   addPagesToWebsite,
+  copyWebsiteToAccount,
   canManage,
   createFolder,
   deletePage,
@@ -310,6 +311,20 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       const copy = await ctx.as((tx) => duplicateWebsite(tx, a.scope, website_id, { name }));
       return { ...copy, url: websiteUrl(a.scope.subAccountId, copy.id) };
+    },
+  );
+
+  tool(
+    "copy_website_to_account",
+    "Copy a website into another client account of the same agency (admins of both, Pages & websites on there), like Copy to another client account in the app: a draft with copies of its pages (same addresses where free), page folders, menu, footer and look, and the forms its pages show; links to its own pages point at the copies. Booking calendars and products belong to the first account, so they're cleared; menu links to pages outside the site are left out; page code is left out without the custom code permission there. `gaps` lists what to set again in the other account.",
+    { ...subArg, website_id: z.uuid(), target_sub_account_id: z.uuid().describe("The client account to copy it to (from list_workspaces)") },
+    async ({ sub_account_id, website_id, target_sub_account_id }) => {
+      const a = await account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can copy websites to another client account.");
+      const t = await account(target_sub_account_id);
+      if (!canManage(t.level)) throw new UserFacingError("You need to be an admin of the client account you copy to.");
+      const copy = await ctx.as((tx) => copyWebsiteToAccount(tx, a.scope, website_id, target_sub_account_id));
+      return { ...copy, subAccountId: target_sub_account_id, url: websiteUrl(target_sub_account_id, copy.id) };
     },
   );
 

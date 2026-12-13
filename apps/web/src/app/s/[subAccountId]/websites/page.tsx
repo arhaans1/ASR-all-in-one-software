@@ -1,4 +1,4 @@
-import { canManage, listDomains, listFolders, listWebsites } from "@asr/core";
+import { canManage, listDomains, listFolders, listFunnelCopyTargets, listWebsites } from "@asr/core";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { WebsitesBrowser } from "./websites-browser";
@@ -19,6 +19,8 @@ export default async function WebsitesPage({ params }: { params: Promise<{ subAc
   );
   const ctx = await requireModule(subAccountId, "funnels");
   const { sites, folders, domains } = await data();
+  // Client accounts of the agency this person manages with Pages & websites on: where "Copy to another client account" can go.
+  const copyTargets = canManage(ctx.level) ? await asUser((tx) => listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId })).catch(() => []) : [];
   const used = new Set(sites.map((s) => s.domain).filter(Boolean));
   return (
     <>
@@ -29,6 +31,7 @@ export default async function WebsitesPage({ params }: { params: Promise<{ subAc
         websites={sites.map((s) => ({ ...s, updatedAt: s.updatedAt.toISOString() }))}
         folders={folders.map((f) => ({ id: f.id, name: f.name, count: f.count }))}
         domains={domains.filter((d) => !used.has(d.hostname)).map((d) => ({ id: d.id, hostname: d.hostname }))}
+        copyTargets={copyTargets}
       />
     </>
   );
