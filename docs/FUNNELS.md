@@ -87,7 +87,9 @@ and renders exactly as before. Publishing a site, or a page joining or leaving o
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
-search (name or domain), pages and 30-day views. A website has six tabs:
+search (name or domain), pages and 30-day views. A row's menu has **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
+a draft copy of every page via `duplicatePage`, the page folders, and the menu, footer and look pointing at the copies;
+links to pages outside the site stay; no domain, not published; up to 100 pages). A website has six tabs:
 
 - **Pages**: a page tree (the site's folders, each with its pages, and the top level; drag a page row onto a folder)
   and a table of pages (address, an "In menu" switch, status Draft / Live / Unpublished changes, views, updated).
@@ -117,7 +119,9 @@ The Pages & websites item in the sidebar is now **All pages** (`/s/<account>/pag
 grouped by the funnel it's a step of (`pageFunnels`), the website it's in (`pageWebsites`), or "Not in a funnel or
 website", with one search over page names, addresses and funnel or website names and a filter (In funnels, In
 websites, Unassigned). A funnel's group says when some of its steps aren't pages ("4 pages of 5 steps (Checkout isn't
-a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). Domains, Tracking, New page and New HTML page stay on this page.
+a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). People who can change pages (admins) can tick pages (or a
+whole group) and **Add to website…** (`addPagesToWebsite`, optionally into the menu; pages in another site move) or
+**Publish** them (`publishPagesAction`). Domains, Tracking, New page and New HTML page stay on this page.
 
 ## Steps tab
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { CopyPlus, ExternalLink, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { Badge, Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
-import { createSiteFolderAction, createWebsiteAction, deleteSiteFolderAction, deleteWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
+import { createSiteFolderAction, createWebsiteAction, deleteSiteFolderAction, deleteWebsiteAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
 
 export type BrowserWebsite = {
   id: string;
@@ -335,6 +335,17 @@ export function WebsitesBrowser({ subAccountId, edit, websites, folders, domains
                             {w.folderId ? <DropdownItem onSelect={() => move([w.id], null)}>Out of the folder</DropdownItem> : null}
                             {folders.length === 0 ? <p className="px-2 py-1 text-xs text-muted">No folders yet.</p> : null}
                             <DropdownSeparator />
+                            <DropdownItem
+                              onSelect={() =>
+                                run(
+                                  () => duplicateWebsiteAction(subAccountId, w.id),
+                                  (c: { name: string; pages: number }) => `Copied as "${c.name}" with ${c.pages} draft page${c.pages === 1 ? "" : "s"}.`,
+                                  (c: { id: string }) => router.push(`${base}/${c.id}`),
+                                )
+                              }
+                            >
+                              <CopyPlus /> Duplicate
+                            </DropdownItem>
                             <DropdownItem danger onSelect={() => setDeleteFor(w)}>
                               <Trash2 /> Delete
                             </DropdownItem>

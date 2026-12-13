@@ -18,6 +18,7 @@ import {
   websiteStats,
   deleteFolder,
   deleteWebsite,
+  duplicateWebsite,
   FOLDER_KINDS,
   getWebsite,
   listFolders,
@@ -299,6 +300,17 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       return { deleted: true };
     },
     { destructive: true },
+  );
+
+  tool(
+    "duplicate_website",
+    "Copy a website as a new draft: \"<name> (copy)\" (or `name`) with a draft copy of each of its pages (\"<address>-copy\"), its page folders, and its menu, footer and look pointing at the copies. No domain and not published; visits, funnel steps and A/B tests stay with the original. Up to 100 pages. Returns the new website's id.",
+    { ...subArg, website_id: z.uuid(), name: z.string().max(80).optional() },
+    async ({ sub_account_id, website_id, name }) => {
+      const a = await account(sub_account_id);
+      const copy = await ctx.as((tx) => duplicateWebsite(tx, a.scope, website_id, { name }));
+      return { ...copy, url: websiteUrl(a.scope.subAccountId, copy.id) };
+    },
   );
 
   // ── Funnel step quick actions (the step cards and the step panel on a funnel's Steps tab) ──
