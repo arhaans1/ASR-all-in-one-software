@@ -1,0 +1,31 @@
+CREATE TABLE "portal_settings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agency_id" uuid NOT NULL,
+	"sub_account_id" uuid NOT NULL,
+	"portal_name" text,
+	"tagline" text,
+	"logo_url" text,
+	"logo_dark_url" text,
+	"icon_url" text,
+	"cover_url" text,
+	"welcome_banner_url" text,
+	"login_background_url" text,
+	"og_image_url" text,
+	"brand_color" text,
+	"accent_color" text,
+	"default_theme" text DEFAULT 'light' NOT NULL,
+	"font" text,
+	"member_alias" text,
+	"team_alias" text,
+	"welcome_message" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "portal_settings_sub_account_key" UNIQUE("sub_account_id"),
+	CONSTRAINT "portal_settings_images_check" CHECK (("portal_settings"."logo_url" is null or ("portal_settings"."logo_url" ~ '^https://[^[:space:]"<>]+$' and length("portal_settings"."logo_url") <= 1000)) and ("portal_settings"."logo_dark_url" is null or ("portal_settings"."logo_dark_url" ~ '^https://[^[:space:]"<>]+$' and length("portal_settings"."logo_dark_url") <= 1000)) and ("portal_settings"."icon_url" is null or ("portal_settings"."icon_url" ~ '^https://[^[:space:]"<>]+$' and length("portal_settings"."icon_url") <= 1000)) and ("portal_settings"."cover_url" is null or ("portal_settings"."cover_url" ~ '^https://[^[:space:]"<>]+$' and length("portal_settings"."cover_url") <= 1000)) and ("portal_settings"."welcome_banner_url" is null or ("portal_settings"."welcome_banner_url" ~ '^https://[^[:space:]"<>]+$' and length("portal_settings"."welcome_banner_url") <= 1000)) and ("portal_settings"."login_background_url" is null or ("portal_settings"."login_background_url" ~ '^https://[^[:space:]"<>]+$' and length("portal_settings"."login_background_url") <= 1000)) and ("portal_settings"."og_image_url" is null or ("portal_settings"."og_image_url" ~ '^https://[^[:space:]"<>]+$' and length("portal_settings"."og_image_url") <= 1000))),
+	CONSTRAINT "portal_settings_colors_check" CHECK (("portal_settings"."brand_color" is null or "portal_settings"."brand_color" ~ '^#[0-9a-f]{6}$') and ("portal_settings"."accent_color" is null or "portal_settings"."accent_color" ~ '^#[0-9a-f]{6}$')),
+	CONSTRAINT "portal_settings_theme_check" CHECK ("portal_settings"."default_theme" in ('light', 'dark', 'system')),
+	CONSTRAINT "portal_settings_font_check" CHECK ("portal_settings"."font" is null or "portal_settings"."font" in ('Inter', 'Poppins', 'Montserrat', 'Lato', 'Open Sans', 'Roboto', 'Nunito', 'DM Sans', 'Playfair Display', 'Merriweather')),
+	CONSTRAINT "portal_settings_text_check" CHECK (coalesce(length("portal_settings"."portal_name"), 0) <= 80 and coalesce(length("portal_settings"."tagline"), 0) <= 160 and coalesce(length("portal_settings"."member_alias"), 0) <= 40 and coalesce(length("portal_settings"."team_alias"), 0) <= 40 and coalesce(length("portal_settings"."welcome_message"), 0) <= 2000)
+);
+--> statement-breakpoint
+ALTER TABLE "portal_settings" ADD CONSTRAINT "portal_settings_sub_account_fk" FOREIGN KEY ("sub_account_id","agency_id") REFERENCES "public"."sub_accounts"("id","agency_id") ON DELETE cascade ON UPDATE no action;

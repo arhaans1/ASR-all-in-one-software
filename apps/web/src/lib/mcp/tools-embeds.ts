@@ -8,6 +8,7 @@ import {
   FIELD_KINDS,
   formInputNames,
   listPagePopups,
+  popupFormNumbers,
   POPUP_FREQUENCIES,
   POPUP_POSITIONS,
   POPUP_SIZES,
@@ -141,7 +142,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "embed_form",
-    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again. On a funnel page the form then sends people to the next step unless it has its own redirect.',
+    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref; on a page tree the node id of a button element with path href). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again. On a funnel page the form then sends people to the next step unless it has its own redirect.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -156,7 +157,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       buttons: z
         .union([z.literal("all"), z.array(z.object({ section_id: z.string().max(64), path: z.string().max(40).optional() })).max(40)])
         .optional()
-        .describe('cta: which buttons open it ("all" by default: every button except the menu\'s and footer\'s)'),
+        .describe('cta: which buttons open it ("all" by default: every button except the menu\'s and footer\'s, and on a page tree every button element)'),
     },
     async ({ sub_account_id, page_id, form_id, mode, section_id, placement: where, heading, subheading, popup_id, popup, buttons }) => {
       const a = await funnelsAccess(sub_account_id);
@@ -180,11 +181,16 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_page_popups",
-    'A section page\'s pop-ups (draft): id, name, form (or message), header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others).',
-    { ...subArg, page_id: z.uuid() },
-    async ({ sub_account_id, page_id }) => {
+    'A section page\'s pop-ups (draft): id, name, form (or message), header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). With with_numbers, each form pop-up also gets numbers over the last `days` days (default 30): views (times its form was shown; a pop-up form loads when it opens), visitors (people who saw it) and submissions. These are the form\'s numbers wherever it shows.',
+    { ...subArg, page_id: z.uuid(), with_numbers: z.boolean().optional(), days: z.number().int().min(1).max(90).optional() },
+    async ({ sub_account_id, page_id, with_numbers, days }) => {
       const a = await funnelsAccess(sub_account_id);
-      return ctx.as((tx) => listPagePopups(tx, a.scope.subAccountId, page_id));
+      return ctx.as(async (tx) => {
+        const list = await listPagePopups(tx, a.scope.subAccountId, page_id);
+        if (!with_numbers) return list;
+        const numbers = await popupFormNumbers(tx, a.scope.subAccountId, list.flatMap((p) => (p.formId ? [p.formId] : [])), days ?? 30);
+        return list.map((p) => (p.formId ? { ...p, numbers: numbers[p.formId.toLowerCase()] ?? { views: 0, visitors: 0, submissions: 0 } } : p));
+      });
     },
     { readOnly: true },
   );

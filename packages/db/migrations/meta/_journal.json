@@ -3967,7 +3967,35 @@
     {
       "idx": 566,
       "version": "7",
-      "when": 1797173329823,
+      "when": 1797171805804,
+      "tag": "0945_portal_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 567,
+      "version": "7",
+      "when": 1797171805805,
+      "tag": "0946_portal_settings_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 568,
+      "version": "7",
+      "when": 1797171869274,
+      "tag": "0947_module_thumbnails",
+      "breakpoints": true
+    },
+    {
+      "idx": 569,
+      "version": "7",
+      "when": 1797171869275,
+      "tag": "0948_module_thumbnails_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 570,
+      "version": "7",
+      "when": 1797177006098,
       "tag": "0960_saved_section_templates",
       "breakpoints": true
     }
