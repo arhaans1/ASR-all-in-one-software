@@ -1,21 +1,23 @@
-import { canManage, getAiConnection, listPages } from "@asr/core";
-import { Activity, ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
+import { canManage, getAiConnection, listPages, pageFunnels, pageWebsites } from "@asr/core";
+import { Activity, FileText, Globe, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { QrButton } from "@/components/qr-code";
-import { Badge, ButtonLink, EmptyState, formatDate, Input, Label, PageHeader, table, Textarea } from "@/components/ui";
+import { ButtonLink, EmptyState, Input, Label, PageHeader, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { createHtmlPageAction, createPageAction } from "./actions";
 import { NewPageFields } from "./new-page-fields";
+import { AllPages } from "./all-pages";
 
-export const metadata = { title: "Pages" };
+export const metadata = { title: "All pages" };
 
 export default async function PagesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
-  const { list, ai } = await asUser(async (tx) => ({
+  const { list, funnels, websites, ai } = await asUser(async (tx) => ({
     list: await listPages(tx, subAccountId),
+    funnels: await pageFunnels(tx, subAccountId),
+    websites: await pageWebsites(tx, subAccountId),
     // The account's AI connection (Settings → AI): its own key, else its agency's. Admins only.
     ai: canManage(ctx.level) ? await getAiConnection(tx, subAccountId) : null,
   }));
@@ -67,8 +69,8 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
   return (
     <>
       <PageHeader
-        title="Pages"
-        description="Landing pages and websites. Write them with AI, then click any text to edit it."
+        title="All pages"
+        description="Every page of this account, by the funnel or website it belongs to. Write them with AI, then click any text to edit it."
         actions={
           <div className="flex flex-wrap gap-2">
             {ai !== null ? (
@@ -110,50 +112,21 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
           Describe the page you want and AI will write it in under a minute.
         </EmptyState>
       ) : (
-        <div className={table.wrap}>
-          <table className={table.table}>
-            <thead className={table.head}>
-              <tr>
-                <th className={table.th}>Page</th>
-                <th className={table.th}>Status</th>
-                <th className={table.th}>Last edited</th>
-                <th className={`${table.th} text-right`}>
-                  <span className="sr-only">Open</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((p) => (
-                <tr key={p.id} className={table.row}>
-                  <td className={table.td}>
-                    <Link href={`/s/${subAccountId}/pages/${p.id}`} className="font-medium text-ink hover:underline">
-                      {p.title}
-                    </Link>
-                    <div className="text-xs text-muted">/{p.slug}{p.isHtml ? " · HTML" : ""}</div>
-                  </td>
-                  <td className={table.td}>
-                    {p.publishedAt ? (
-                      <Badge tone={p.hasUnpublishedChanges ? "warning" : "success"}>{p.hasUnpublishedChanges ? "Live · unpublished edits" : "Live"}</Badge>
-                    ) : (
-                      <Badge>Draft</Badge>
-                    )}
-                  </td>
-                  <td className={`${table.td} text-muted`}>{formatDate(p.updatedAt)}</td>
-                  <td className={`${table.td} text-right`}>
-                    {p.publishedAt ? (
-                      <span className="inline-flex items-center gap-3 text-sm">
-                        <QrButton url={`${origin}/p/${subAccountId}/${p.slug}`} name={p.title} iconOnly />
-                        <a href={`/p/${subAccountId}/${p.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
-                          View <ExternalLink className="size-3.5" />
-                        </a>
-                      </span>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AllPages
+          subAccountId={subAccountId}
+          origin={origin}
+          pages={list.map((p) => ({
+            id: p.id,
+            title: p.title,
+            slug: p.slug,
+            updatedAt: p.updatedAt.toISOString(),
+            publishedAt: p.publishedAt ? p.publishedAt.toISOString() : null,
+            hasUnpublishedChanges: p.hasUnpublishedChanges,
+            isHtml: p.isHtml,
+            funnel: funnels.get(p.id) ?? null,
+            website: websites.get(p.id) ?? null,
+          }))}
+        />
       )}
     </>
   );

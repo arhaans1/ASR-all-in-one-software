@@ -9,6 +9,7 @@ import {
   createForm,
   createSmartList,
   createSubAccount,
+  createTag,
   createWorkflow,
   deleteTag,
   listTags,
@@ -130,7 +131,7 @@ describe("tag manager", () => {
     expect(await tagsOf(d)).toEqual(["keep"]);
     expect(await tagsOf(e)).toEqual([]);
     expect(await t.admin.$count(workflowEnrollments, eq(workflowEnrollments.workflowId, wf))).toBe(0);
-    await expect(as(owner, (tx) => deleteTag(tx, subAccountId, "webinar"))).rejects.toThrow(/No contact has the tag/);
+    await expect(as(owner, (tx) => deleteTag(tx, subAccountId, "webinar"))).rejects.toThrow(/There's no tag/);
     // Automations still fire for ordinary tag changes afterwards in the same transaction.
     const fired = await as(owner, async (tx) => {
       await deleteTag(tx, subAccountId, "keep");
@@ -145,8 +146,31 @@ describe("tag manager", () => {
   it("changes nothing in someone else's account", async () => {
     const z = await add("z@example.com", ["private"]);
     expect(await as(outsider, (tx) => renameTag(tx, subAccountId, "private", "public"))).toEqual({ contacts: 0, uses: 0 });
-    await expect(as(outsider, (tx) => deleteTag(tx, subAccountId, "private"))).rejects.toThrow(/No contact has the tag/);
+    await expect(as(outsider, (tx) => deleteTag(tx, subAccountId, "private"))).rejects.toThrow(/There's no tag/);
     expect(await as(outsider, (tx) => tagUses(tx, subAccountId, "private"))).toEqual([]);
     expect(await tagsOf(z)).toEqual(["private"]);
+  });
+
+  it("lists a tag before any contact has it; renaming and deleting include listed tags", async () => {
+    expect(await as(owner, (tx) => createTag(tx, scope(), "  Spring Sale "))).toEqual({ tag: "Spring Sale", created: true });
+    expect(await as(owner, (tx) => createTag(tx, scope(), "spring sale"))).toEqual({ tag: "Spring Sale", created: false });
+    const tags = async () => Object.fromEntries((await as(owner, (tx) => listTags(tx, subAccountId))).map((x) => [x.tag, x.count]));
+    expect((await tags())["Spring Sale"]).toBe(0);
+    // A tag a contact already has isn't listed twice.
+    await add("o@example.com", ["Onboarded"]);
+    expect(await as(owner, (tx) => createTag(tx, scope(), "onboarded"))).toEqual({ tag: "Onboarded", created: false });
+    expect((await tags())["Onboarded"]).toBe(1);
+    // Renaming moves the listed tag; renaming into a listed tag merges the two.
+    expect(await as(owner, (tx) => renameTag(tx, subAccountId, "spring sale", "Summer Sale"))).toEqual({ contacts: 0, uses: 0 });
+    await as(owner, (tx) => createTag(tx, scope(), "Autumn"));
+    await as(owner, (tx) => renameTag(tx, subAccountId, "Autumn", "summer sale"));
+    let now = await tags();
+    expect([now["Spring Sale"], now["Autumn"], now["Summer Sale"]]).toEqual([undefined, undefined, 0]);
+    // Deleting a listed tag no contact has takes it off the list.
+    expect(await as(owner, (tx) => deleteTag(tx, subAccountId, "SUMMER SALE"))).toBe(0);
+    now = await tags();
+    expect(now["Summer Sale"]).toBeUndefined();
+    // Someone outside the account can't list a tag in it.
+    await expect(as(outsider, (tx) => createTag(tx, { agencyId, subAccountId, userId: outsider }, "Mine"))).rejects.toThrow();
   });
 });

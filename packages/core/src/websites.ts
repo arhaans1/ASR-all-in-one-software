@@ -3,7 +3,10 @@ import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { hasPgCode, isForeignKeyViolation, isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { publishPage } from "./pages";
+import { getAccountBrandKit } from "./brand-kit";
+import { savePageSeoAndCode } from "./funnel-steps";
+import { pageFunnelStep } from "./page-funnel-step";
+import { createPage, emptyPage, publishPage, updatePageDetails } from "./pages";
 
 /**
  * Websites (docs/FUNNELS.md "Websites"; GHL's websites): a named set of pages (pages.website_id) in folders, with one
@@ -171,6 +174,10 @@ export type WebsitePage = {
   funnelId: string | null;
   views: number;
   updatedAt: Date;
+  /** Search and share details and the page's own code, for the quick-settings drawer. */
+  seo: { title: string; description: string; image: string | null; noindex: boolean };
+  headCode: string;
+  bodyCode: string;
 };
 
 export type WebsiteDetail = NonNullable<Awaited<ReturnType<typeof getWebsite>>>;
@@ -211,6 +218,9 @@ export async function getWebsite(tx: UserTx, subAccountId: string, websiteId: st
         changed: sql<boolean>`${pages.publishedContent} is distinct from ${pages.content}`,
         funnelId: sql<string | null>`(select s.funnel_id from public.funnel_steps s where s.page_id = ${pages.id} limit 1)`,
         updatedAt: pages.updatedAt,
+        seo: sql<Record<string, unknown> | null>`${pages.content} -> 'seo'`,
+        headCode: sql<string | null>`${pages.content} ->> 'headCode'`,
+        bodyCode: sql<string | null>`${pages.content} ->> 'bodyCode'`,
       })
       .from(pages)
       .where(and(eq(pages.subAccountId, subAccountId), eq(pages.websiteId, websiteId)))
@@ -236,8 +246,16 @@ export async function getWebsite(tx: UserTx, subAccountId: string, websiteId: st
     funnelId: r.funnelId,
     views: views.get(r.id) ?? 0,
     updatedAt: r.updatedAt,
+    seo: {
+      title: String(r.seo?.title ?? ""),
+      description: String(r.seo?.description ?? ""),
+      image: typeof r.seo?.image === "string" && r.seo.image ? r.seo.image : null,
+      noindex: r.seo?.noindex === true,
+    },
+    headCode: r.headCode ?? "",
+    bodyCode: r.bodyCode ?? "",
   }));
-  const chromeChanged = w.status === "published" && JSON.stringify(chromeOf(w.name, w)) !== JSON.stringify(w.publishedChrome);
+  const chromeChanged = w.status === "published" && !sameJson(chromeOf(w.name, w), w.publishedChrome);
   return {
     ...w,
     status: w.status as "draft" | "published",
@@ -261,6 +279,21 @@ export function navPageIds(nav: SiteNav): string[] {
   }
   if (nav.cta?.pageId) out.push(nav.cta.pageId);
   return out;
+}
+
+/**
+ * Equal JSON whatever the key order: jsonb stores an object's keys in its own order, so the published menu read back
+ * never matches JSON.stringify of the draft key for key. Keys holding undefined count as missing (as in JSON).
+ */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((x, i) => sameJson(x, (b as unknown[])[i]));
+  const keys = (o: object) => Object.keys(o).filter((k) => (o as Record<string, unknown>)[k] !== undefined);
+  const ka = keys(a as object);
+  const kb = keys(b as object);
+  return ka.length === kb.length && ka.every((k) => sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
 const chromeOf = (name: string, w: { nav: unknown; footer: unknown; theme: unknown }): SiteChrome => ({
@@ -468,11 +501,18 @@ export async function pageWebsites(tx: UserTx, subAccountId: string): Promise<Ma
 }
 
 /** Which funnel each page is a step of (for lists): page id → { id, name }. */
-export async function pageFunnels(tx: UserTx, subAccountId: string): Promise<Map<string, { id: string; name: string }>> {
-  const rows = await tx.execute<{ page_id: string; id: string; name: string }>(sql`
-    select distinct on (s.page_id) s.page_id, f.id, f.name from public.funnel_steps s join public.funnels f on f.id = s.funnel_id
+/**
+ * The funnel each page is a step of (its first, if several), with how many steps the funnel has and the names of those
+ * that aren't pages (checkout and link steps), so All pages can say why a funnel of 5 steps lists 4 pages.
+ */
+export async function pageFunnels(tx: UserTx, subAccountId: string): Promise<Map<string, { id: string; name: string; steps: number; nonPageSteps: string[] }>> {
+  const rows = await tx.execute<{ page_id: string; id: string; name: string; steps: number; non_page: string[] | null }>(sql`
+    select distinct on (s.page_id) s.page_id, f.id, f.name,
+      (select count(*)::int from public.funnel_steps a where a.funnel_id = f.id) as steps,
+      (select array_agg(a.name order by a.position) from public.funnel_steps a where a.funnel_id = f.id and a.page_id is null) as non_page
+    from public.funnel_steps s join public.funnels f on f.id = s.funnel_id
     where s.sub_account_id = ${subAccountId} and s.page_id is not null order by s.page_id, s.position`);
-  return new Map(rows.map((r) => [r.page_id, { id: r.id, name: r.name }]));
+  return new Map(rows.map((r) => [r.page_id, { id: r.id, name: r.name, steps: Number(r.steps), nonPageSteps: r.non_page ?? [] }]));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -555,3 +595,106 @@ export async function unassignedPages(tx: UserTx, subAccountId: string) {
     .orderBy(asc(pages.title));
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Website pages: quick actions on the Pages tab (and the MCP tools).
+
+/** A new blank page (brand kit colour and font) in a website, optionally in one of its folders and in its menu. */
+export async function createWebsitePage(
+  tx: UserTx,
+  scope: Scope,
+  websiteId: string,
+  input: { title: string; slug?: string; folderId?: string | null; inMenu?: boolean; menuParentId?: string | null },
+): Promise<{ id: string; slug: string }> {
+  return guarded(async () => {
+    await websiteRow(tx, scope.subAccountId, websiteId);
+    const kit = await getAccountBrandKit(tx, scope.subAccountId);
+    const page = await createPage(tx, scope, { title: input.title, slug: input.slug || undefined, content: emptyPage(kit.primaryColor ?? undefined, kit.font) });
+    await addPagesToWebsite(tx, scope.subAccountId, websiteId, [page.id], { folderId: input.folderId ?? null, inMenu: input.inMenu ?? true, menuParentId: input.menuParentId ?? null });
+    return page;
+  });
+}
+
+export const pageQuickSettingsInput = z.object({
+  title: z.string().optional(),
+  slug: z.string().optional(),
+  seoTitle: z.string().max(200).optional(),
+  seoDescription: z.string().max(500).optional(),
+  seoImage: z.string().max(2000).nullable().optional(),
+  noindex: z.boolean().optional(),
+  headCode: z.string().optional(),
+  bodyCode: z.string().optional(),
+});
+
+/**
+ * A page's quick settings in one save (the gear on a website's page rows, update_page_settings): name, web address
+ * (the old one keeps working with a 308), search and share details and the page's own head / body code (needs the
+ * custom code permission; unchanged code is left alone). Returns what changed ("name", "address", "seo", "code") and
+ * the old address. A funnel step's address is changed on the funnel (so its forms follow).
+ */
+export async function savePageQuickSettings(tx: UserTx, subAccountId: string, pageId: string, raw: z.input<typeof pageQuickSettingsInput>) {
+  const input = pageQuickSettingsInput.parse(raw);
+  if (!z.string().uuid().safeParse(pageId).success) throw new UserFacingError("No page with that id in this client account.");
+  const [p] = await tx.select({ title: pages.title, slug: pages.slug }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  if (!p) throw new UserFacingError("No page with that id in this client account.");
+  const changed: string[] = [];
+  const title = input.title !== undefined ? input.title.trim() : p.title;
+  const slug = input.slug !== undefined ? input.slug.trim().toLowerCase().replace(/^\/+/, "") : p.slug;
+  if (slug !== p.slug) {
+    const step = await pageFunnelStep(tx, subAccountId, pageId);
+    if (step) throw new UserFacingError(`This page is the "${step.step}" step of the funnel "${step.funnel}": change its address on the funnel's Steps tab so its forms follow.`);
+  }
+  if (title !== p.title || slug !== p.slug) {
+    await updatePageDetails(tx, subAccountId, pageId, { title, slug });
+    if (title !== p.title) changed.push("name");
+    if (slug !== p.slug) changed.push("address");
+  }
+  if ([input.seoTitle, input.seoDescription, input.seoImage, input.noindex, input.headCode, input.bodyCode].some((v) => v !== undefined)) {
+    changed.push(...(await savePageSeoAndCode(tx, subAccountId, pageId, input)));
+  }
+  return { changed, previousSlug: changed.includes("address") ? p.slug : null };
+}
+
+export type WebsiteStats = {
+  days: number;
+  views: number;
+  visitors: number;
+  byDay: { day: string; views: number }[];
+  byPage: { pageId: string; title: string; slug: string; views: number; visitors: number }[];
+};
+
+/** Views and unique visitors of a website's pages over `days` days (the account's time zone), per day and per page. */
+export async function websiteStats(tx: UserTx, subAccountId: string, websiteId: string, days = 30): Promise<WebsiteStats> {
+  const sitePages = await tx
+    .select({ id: pages.id, title: pages.title, slug: pages.slug })
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.websiteId, websiteId)));
+  const empty: WebsiteStats = { days, views: 0, visitors: 0, byDay: [], byPage: [] };
+  if (!sitePages.length) return empty;
+  const ids = sql`(${sql.join(sitePages.map((p) => sql`${p.id}::uuid`), sql`, `)})`;
+  const since = sql`((now() at time zone ${tz(subAccountId)})::date - (${days}::int - 1))`;
+  const [perPage, perDay, total] = await Promise.all([
+    tx.execute<{ page_id: string; views: number; visitors: number }>(sql`
+      select page_id, sum(views)::int as views, count(distinct visitor_id)::int as visitors from public.page_visits
+      where sub_account_id = ${subAccountId} and page_id in ${ids} and day >= ${since} group by page_id`),
+    tx.execute<{ day: string; views: number }>(sql`
+      select d::date::text as day, coalesce(sum(v.views), 0)::int as views
+      from generate_series(${since}, (now() at time zone ${tz(subAccountId)})::date, interval '1 day') d
+      left join public.page_visits v on v.day = d::date and v.sub_account_id = ${subAccountId} and v.page_id in ${ids}
+      group by d order by d`),
+    tx.execute<{ visitors: number }>(sql`
+      select count(distinct visitor_id)::int as visitors from public.page_visits
+      where sub_account_id = ${subAccountId} and page_id in ${ids} and day >= ${since}`),
+  ]);
+  const by = new Map(perPage.map((r) => [r.page_id, r]));
+  const byPage = sitePages
+    .map((p) => ({ pageId: p.id, title: p.title, slug: p.slug, views: Number(by.get(p.id)?.views ?? 0), visitors: Number(by.get(p.id)?.visitors ?? 0) }))
+    .sort((a, b) => b.views - a.views || a.title.localeCompare(b.title));
+  return {
+    days,
+    views: byPage.reduce((s, p) => s + p.views, 0),
+    visitors: Number(total[0]?.visitors ?? 0),
+    byDay: perDay.map((r) => ({ day: r.day, views: Number(r.views) })),
+    byPage,
+  };
+}

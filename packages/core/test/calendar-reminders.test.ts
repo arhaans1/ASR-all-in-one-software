@@ -226,13 +226,31 @@ describe("the visitor's manage link", () => {
     expect(moved).toMatchObject({ startsAt: next, status: "booked", remindersSent: [] });
     expect(moved!.rescheduledAt).not.toBeNull();
     mails.length = 0;
-    await runAppointmentReminders(server, deps);
-    expect(mails.map((m) => m.to)).toEqual(["arjun@example.com"]); // a fresh confirmation for the new time
+    // Sent for this booking alone right after the move (the visitor's request), and claimed once: a tick at the same
+    // moment doesn't send it again.
+    const [now1, tick1] = await Promise.all([runAppointmentReminders(server, deps, id), runAppointmentReminders(server, deps)]);
+    expect(now1.sent + tick1.sent).toBe(1);
+    expect(mails.map((m) => m.to)).toEqual(["arjun@example.com"]); // a notice with the new time
+    expect(mails[0]).toMatchObject({ subject: expect.stringMatching(/^Rescheduled: Consultation on /) });
+    expect(String(mails[0]!.text)).toContain("Your booking has moved.");
+    expect(String(mails[0]!.text)).toContain(`https://book.test/book/manage/${token}`);
 
     await server((tx) => cancelManagedAppointment(tx, token, "  Something came up at work.  "));
+    // The visitor is told by email that it's cancelled (once; no manage link, no reason repeated back).
+    mails.length = 0;
+    expect(await runAppointmentReminders(server, deps, id)).toEqual({ due: 1, sent: 1 });
+    expect(mails[0]).toMatchObject({ to: "arjun@example.com", subject: expect.stringMatching(/^Cancelled: Consultation on /) });
+    expect(String(mails[0]!.text)).toContain("has been cancelled");
+    expect(String(mails[0]!.text)).not.toContain("/book/manage/");
+    expect(String(mails[0]!.text)).not.toContain("Something came up");
+    expect(await runAppointmentReminders(server, deps)).toEqual({ due: 0, sent: 0 });
     expect((await server((tx) => getManagedAppointment(tx, token)))!).toMatchObject({ status: "cancelled", canCancel: false, canReschedule: false });
     expect((await t.admin.select({ r: appointments.cancelReason }).from(appointments).where(eq(appointments.id, id)))[0]!.r).toBe("Something came up at work.");
     await expect(server((tx) => cancelManagedAppointment(tx, token))).rejects.toThrow("already been cancelled");
+    // A booking cancelled before its confirmation went out (an unpaid hold given back, say) gets no "cancelled" email.
+    const hold = await book(new Date(at.getTime() + 2 * 86_400_000), "Held Hari", "hari@example.com");
+    await t.admin.update(appointments).set({ status: "cancelled" }).where(eq(appointments.id, hold));
+    expect(await runAppointmentReminders(server, deps, hold)).toEqual({ due: 0, sent: 0 });
     const [contact] = (await as(owner, (tx) => listContacts(tx, subAccountId, { q: "arjun" }))).rows;
     const notes = await t.admin.execute<{ body: string }>(sql`select body from contact_notes where contact_id = ${contact!.id} order by created_at`);
     expect(notes.map((n) => n.body)).toEqual([expect.stringMatching(/^Booked/), expect.stringMatching(/^Moved "Consultation" from .* using their booking link\.$/), expect.stringMatching(/^Cancelled "Consultation"[^]*using their booking link\.\nReason: Something came up at work\.$/)]);

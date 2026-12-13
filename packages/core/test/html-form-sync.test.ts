@@ -2,7 +2,7 @@ import { contacts, withAnon, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createHtmlPage, createSubAccount, detectHtmlForms, getForm, getPage, saveHtmlPage, submitHeadlessForm } from "../src";
+import { createAgency, createHtmlPage, createSubAccount, detectHtmlForms, getForm, getPage, listForms, saveHtmlPage, submitHeadlessForm } from "../src";
 
 let t: TestDb;
 let owner: string;
@@ -134,7 +134,7 @@ describe("forms from custom HTML", () => {
     const budget = form!.fields.find((f) => f.label === "Budget")!;
     expect(form!.settings.scoring).toMatchObject({ enabled: true, points: { [budget.id]: { Low: 0, High: 3 } } });
     expect(form!.settings.scoring.outcomes.map((o) => [o.label, o.redirectUrl, o.tags])).toEqual([
-      ["Cold", "https://example.com/cold", []],
+      ["Cold", "https://example.com/cold", ["Cold"]],
       ["Hot", "https://example.com/hot", ["hot lead"]],
     ]);
     const mx = { resolveMx: async () => [{ exchange: "mx.example.com", priority: 10 }] };
@@ -147,6 +147,37 @@ describe("forms from custom HTML", () => {
     const after = await as((tx) => getForm(tx, subAccountId, formId));
     expect(after!.settings.scoring.points[budget.id]).toEqual({ Low: 0, High: 9 });
     expect(after!.settings.scoring.outcomes).toHaveLength(2);
+  });
+
+  it("takes open-ended outcomes, tags the contact with the outcome and keeps the score; the first HTML saved again reuses its form", async () => {
+    const html = `<form data-asr-form="auto" data-asr-form-name="Readiness" data-asr-outcomes='[{"label":"Qualified","min":5},{"label":"Not yet","max":"4"}]'>
+      <input name="email" type="email" required>
+      <label><input type="radio" name="budget" value="Low" data-asr-score="1"> Low</label>
+      <label><input type="radio" name="budget" value="High" data-asr-score="5"> High</label>
+    </form>`;
+    const page = await as((tx) => createHtmlPage(tx, scope(), { title: "Readiness", html }));
+    expect(page.forms[0]!.warnings).toEqual([]);
+    const formId = page.forms[0]!.formId!;
+    const form = await as((tx) => getForm(tx, subAccountId, formId));
+    expect(form!.settings.scoring.outcomes.map((o) => [o.label, o.min, o.max, o.tags])).toEqual([
+      ["Qualified", 5, 100000, ["Qualified"]],
+      ["Not yet", -100000, 4, ["Not yet"]],
+    ]);
+    expect(form!.settings.scoring.scoreFieldKey).toBe("score");
+
+    const mx = { resolveMx: async () => [{ exchange: "mx.example.com", priority: 10 }] };
+    const res = await anon((tx) => submitHeadlessForm(tx, formId, { email: "ready@example.com", budget: "High" }, {}, mx));
+    expect(res).toMatchObject({ score: 5, outcome: "Qualified" });
+    const [contact] = await t.admin.select().from(contacts).where(eq(contacts.id, res.contactId!));
+    expect(contact!.tags).toContain("Qualified");
+    expect(contact!.customFields).toMatchObject({ score: 5 });
+
+    // An outside AI saving the page's first HTML again (data-asr-form="auto") updates the same form.
+    const again = await as((tx) => saveHtmlPage(tx, subAccountId, page.id, html));
+    expect(again.forms[0]).toMatchObject({ formId, created: false });
+    expect(again.html).toContain(`data-asr-form="${formId}"`);
+    const named = (await as((tx) => listForms(tx, subAccountId))).filter((f) => f.name === "Readiness");
+    expect(named).toHaveLength(1);
   });
 
   it("never blocks the page: problems come back as warnings", async () => {
