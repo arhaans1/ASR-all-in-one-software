@@ -62,6 +62,8 @@ export const courseModules = pgTable(
     dripDays: integer("drip_days").notNull().default(0),
     /** Opens on this date instead (midnight in the account's time zone), whenever the student enrolled. */
     dripOn: date("drip_on"),
+    /** Optional image shown as the module's header in the portal (docs/COURSES.md "Module images"); 1280×720. */
+    thumbnailUrl: text("thumbnail_url"),
     ...timestamps,
   },
   (t) => [
@@ -69,6 +71,7 @@ export const courseModules = pgTable(
     foreignKey({ name: "course_modules_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     unique("course_modules_id_course_key").on(t.id, t.courseId),
     check("course_modules_drip_check", sql`${t.dripDays} between 0 and 3650`),
+    check("course_modules_thumbnail_check", sql`${t.thumbnailUrl} is null or (${t.thumbnailUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.thumbnailUrl}) <= 1000)`),
     index("course_modules_course_idx").on(t.courseId, t.position),
   ],
 );
@@ -319,5 +322,59 @@ export const courseBundleItems = pgTable(
     foreignKey({ name: "course_bundle_items_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     check("course_bundle_items_self_check", sql`${t.bundleId} <> ${t.courseId}`),
     index("course_bundle_items_course_idx").on(t.courseId),
+  ],
+);
+
+/** An https image link (null or https, no spaces or quotes, at most 1,000 characters), as on other image columns. */
+const httpsImage = (col: unknown) => sql`${col} is null or (${col} ~ '^https://[^[:space:]"<>]+$' and length(${col}) <= 1000)`;
+/** Fonts the portal can use (Google Fonts, loaded like page fonts); null is the app's own. */
+export const PORTAL_FONTS = ["Inter", "Poppins", "Montserrat", "Lato", "Open Sans", "Roboto", "Nunito", "DM Sans", "Playfair Display", "Merriweather"] as const;
+
+/**
+ * The member portal's look (docs/COURSES.md "Portal branding", Courses & Community Phase 3): one row per client account.
+ * Every field is optional and falls back to the brand kit, then the agency (app.portal_look). Read with Courses or
+ * Community, written by account admins.
+ */
+export const portalSettings = pgTable(
+  "portal_settings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    portalName: text("portal_name"),
+    tagline: text("tagline"),
+    logoUrl: text("logo_url"),
+    logoDarkUrl: text("logo_dark_url"),
+    /** Square: the app icon and favicon. */
+    iconUrl: text("icon_url"),
+    /** 1600×500 header banner. */
+    coverUrl: text("cover_url"),
+    /** 1680×600 on the Community tab. */
+    welcomeBannerUrl: text("welcome_banner_url"),
+    loginBackgroundUrl: text("login_background_url"),
+    /** 1200×630 link previews. */
+    ogImageUrl: text("og_image_url"),
+    brandColor: text("brand_color"),
+    accentColor: text("accent_color"),
+    defaultTheme: text("default_theme").notNull().default("light"),
+    font: text("font"),
+    memberAlias: text("member_alias"),
+    teamAlias: text("team_alias"),
+    welcomeMessage: text("welcome_message"),
+    ...timestamps,
+  },
+  (t) => [
+    unique("portal_settings_sub_account_key").on(t.subAccountId),
+    foreignKey({ name: "portal_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check(
+      "portal_settings_images_check",
+      sql`(${httpsImage(t.logoUrl)}) and (${httpsImage(t.logoDarkUrl)}) and (${httpsImage(t.iconUrl)}) and (${httpsImage(t.coverUrl)}) and (${httpsImage(t.welcomeBannerUrl)}) and (${httpsImage(t.loginBackgroundUrl)}) and (${httpsImage(t.ogImageUrl)})`,
+    ),
+    check("portal_settings_colors_check", sql`(${t.brandColor} is null or ${t.brandColor} ~ '^#[0-9a-f]{6}$') and (${t.accentColor} is null or ${t.accentColor} ~ '^#[0-9a-f]{6}$')`),
+    check("portal_settings_theme_check", sql`${t.defaultTheme} in ('light', 'dark', 'system')`),
+    check("portal_settings_font_check", sql`${t.font} is null or ${t.font} in ('Inter', 'Poppins', 'Montserrat', 'Lato', 'Open Sans', 'Roboto', 'Nunito', 'DM Sans', 'Playfair Display', 'Merriweather')`),
+    check(
+      "portal_settings_text_check",
+      sql`coalesce(length(${t.portalName}), 0) <= 80 and coalesce(length(${t.tagline}), 0) <= 160 and coalesce(length(${t.memberAlias}), 0) <= 40 and coalesce(length(${t.teamAlias}), 0) <= 40 and coalesce(length(${t.welcomeMessage}), 0) <= 2000`,
+    ),
   ],
 );

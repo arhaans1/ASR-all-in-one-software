@@ -317,6 +317,7 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
       endsAt: appointments.endsAt,
       status: appointments.status,
       notes: appointments.notes,
+      cancelReason: appointments.cancelReason,
       answers: appointments.answers,
       source: appointments.source,
       calendarId: appointments.calendarId,
@@ -339,11 +340,14 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
     .limit(500);
 }
 
-export async function setAppointmentStatus(tx: UserTx, subAccountId: string, appointmentId: string, status: AppointmentStatus) {
+/** `reason` (optional) is saved with a cancellation; any other status clears it. */
+export async function setAppointmentStatus(tx: UserTx, subAccountId: string, appointmentId: string, status: AppointmentStatus, reason?: string | null) {
+  const next = z.enum(APPOINTMENT_STATUSES).parse(status);
+  const why = (reason ?? "").trim().slice(0, 500) || null;
   try {
     await tx
       .update(appointments)
-      .set({ status: z.enum(APPOINTMENT_STATUSES).parse(status) })
+      .set(next === "cancelled" ? { status: next, ...(why ? { cancelReason: why } : {}) } : { status: next, cancelReason: null })
       .where(and(eq(appointments.subAccountId, subAccountId), eq(appointments.id, appointmentId)));
   } catch (error) {
     if ((error as { cause?: { code?: string } }).cause?.code === "23P01") throw new UserFacingError("That time is now taken by another booking.");

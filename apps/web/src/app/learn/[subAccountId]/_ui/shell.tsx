@@ -24,7 +24,7 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
     { key: "groups", label: "Groups", href: `/learn/${sub}/groups`, icon: LayoutGrid },
     { key: "learning", label: "Learning", href: `/learn/${sub}/learning`, icon: BookOpen },
     { key: "calendar", label: "Calendar", href: `/learn/${sub}/calendar`, icon: CalendarDays },
-    { key: "members", label: "Members", href: `/learn/${sub}/members`, icon: Users },
+    { key: "members", label: home.branding?.memberAlias ?? "Members", href: `/learn/${sub}/members`, icon: Users },
     // Member chat, once the team turns it on.
     ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `/learn/${sub}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
     { key: "leaderboard", label: "Leaderboard", href: `/learn/${sub}/leaderboard`, icon: Trophy },
@@ -33,12 +33,11 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
   const initial = (home.student?.first_name ?? home.student?.email ?? "?").trim().charAt(0).toUpperCase();
   return (
     // --brand: the portal's main buttons (SubmitButton) in the business's own colour.
-    <div className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]" style={{ "--brand": color } as CSSProperties}>
+    <div className="min-h-screen bg-[var(--portal-canvas,#f6f6f8)] text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
       <header className="sticky top-0 z-20 border-b border-black/5 bg-white/95 backdrop-blur">
         <div className={`mx-auto flex items-center gap-3 px-4 pt-3 sm:px-5 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
           {home.branding?.logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={home.branding.logoUrl} alt="" className="size-8 rounded-lg object-contain" />
+            <PortalLogo logo={home.branding.logoUrl} dark={home.branding.logoDarkUrl} className="h-8 max-w-[140px] rounded-lg object-contain" />
           ) : (
             <span className="flex size-8 items-center justify-center rounded-lg text-sm font-bold text-white" style={{ backgroundColor: color }}>
               {home.business_name.charAt(0).toUpperCase()}
@@ -90,6 +89,21 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
         {home.legal ? <LegalLinks legal={home.legal} /> : null}
       </footer>
     </div>
+  );
+}
+
+/**
+ * The business's logo, and its dark-mode logo when there is one: the stylesheet shows the one for the portal's theme
+ * (globals.css, data-portal-theme).
+ */
+export function PortalLogo({ logo, dark, alt = "", className }: { logo: string; dark?: string | null; alt?: string; className: string }) {
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={logo} alt={alt} data-portal-logo="light" className={className} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {dark ? <img src={dark} alt={alt} data-portal-logo="dark" className={className} /> : null}
+    </>
   );
 }
 

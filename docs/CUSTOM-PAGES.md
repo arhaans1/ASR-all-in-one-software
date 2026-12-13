@@ -124,6 +124,126 @@ An AI app can build the whole flow (landing page, its own form design, funnel, l
 The core is `packages/core/src/form-spec.ts` (`createFormFromSpec`, `updateFormFromSpec`,
 `formInputNames`, `headlessFormSnippet`); the checks are the form builder's (`saveFormInput`).
 
+### Forms from your HTML
+
+You don't have to make the form first. Write `data-asr-form="auto"` and saving the page (the editor's Save draft,
+`save_custom_page`, `create_website_page` / `update_website_page`, Build with AI) makes the form in **Forms** from the
+HTML's own inputs and saves the page with the new form's id in its place:
+
+```html
+<form data-asr-form="auto" data-asr-form-name="Business assessment">
+  <label>Your name <input name="name" required></label>
+  <input name="email" type="email" required>
+  <fieldset><legend>Monthly revenue?</legend>
+    <label><input type="radio" name="revenue" value="Under 1L" required> Under 1L</label>
+    <label><input type="radio" name="revenue" value="1L+"> 1L+</label>
+  </fieldset>
+  <button type="submit">See my score</button>
+</form>
+```
+
+- **Field keys are the input names.** `email`, `phone` (and the usual spellings), `name`, `first_name`, `last_name`,
+  `company` fill the contact. Every other input is a question whose answers are saved **on the contact** in a custom
+  field with that key (made when missing), so they show on the contact card and work in "Form submitted" filters,
+  automation conditions, smart lists and tags. Hidden inputs take their value from the link (`?source=` fills `source`).
+- **Kinds** come from the input: `type="email"`, `type="tel"`, `number`, `date`, `<textarea>`, `<select>`, radios
+  (one question per name), checkboxes sharing a name (several answers), one checkbox alone (yes / no, consent).
+- **Labels** come from `data-label`, `aria-label`, a wrapping `<label>`, `<label for>`, the placeholder, or a
+  `<fieldset>`'s `<legend>` for radio and checkbox groups. Choices come from `<option>`s (a first option with an
+  empty value is a prompt, not a choice), radio and checkbox values.
+- Left out: names starting with `_`, tracking names (`utm_*`, `fbclid`…), `*_country`, buttons, file and password inputs.
+- With a form's id instead of `auto`, inputs the form doesn't have are added as fields; fields whose input was removed
+  stop being required (never deleted: their answers stay).
+- The form needs an email or phone input. Nothing here stops the page saving: problems come back as warnings. The
+  editor shows **Fields detected** (each input → its field, "New form" / "Updated", warnings) after Save draft; MCP
+  replies have the same list as `forms`.
+- Form settings (tags, redirect, Meta event, confirmation email) are set in Forms or with `update_form`.
+
+### Scores and outcomes
+
+An assessment can carry its scoring in the HTML: `data-asr-score="3"` on radio and checkbox inputs and on `<option>`s
+(whole numbers, -1000 to 1000), and the outcomes on the form:
+
+```html
+<form data-asr-form="auto" data-asr-form-name="Quiz"
+  data-asr-outcomes='[{"label":"Cold","min":0,"max":4,"redirect_url":"https://…/cold"},
+                      {"label":"Hot","min":5,"max":100,"redirect_url":"https://…/book","tags":["hot lead"]}]'>
+```
+
+Saving turns scoring on and replaces those questions' points (and all outcomes, when given). Each outcome: `label`,
+`min`, `max`, optional `tags`, `message` and `redirect_url` (a full https link; `{{score}}` and `{{outcome}}` are filled
+in). The visitor goes to the matching outcome's page (docs/FORMS.md "Scored surveys"). Code: `packages/core/src/html-form-sync.ts`.
+
+### Building through MCP in one call
+
+`get_custom_page_guide` gives an outside AI the rules (all of this file, short); `save_custom_page` saves a whole page
+(new, or `page_id`), syncs its forms, can add it to a funnel (`funnel_id`, `position`) and publish it, and returns the
+forms, a preview link and the live address (docs/MCP-TOOLS.md "Custom pages").
+
+### Editing in the preview
+
+The HTML page editor shows the code and the preview side by side (or either alone):
+
+- **Edit text**: click text in the preview and type over it (Enter or clicking away keeps it, Esc cancels; Shift+Enter
+  adds a line break). Only that element's part of the code changes. Bold, links and other inline formatting inside it
+  stay. Click an image to give it a new https address (its `srcset` is removed so the new picture shows).
+- **Find in code**: click anything in the preview and its code is selected on the left.
+- **Undo preview edit** steps back through these changes; the draft is saved as usual (Save draft, Ctrl+S) and every
+  save is in Version history.
+- How: the preview (only the editor's, never a published page) is a copy of the page where each element carries
+  `data-asr-src` (its place in the code, `mapHtmlSource` in `packages/core/src/html-source-map.ts`) and, when its content
+  is text, `data-asr-text`. A small script (`apps/web/src/lib/html-edit-bridge.ts`) reports clicks and typed text to the
+  editor with postMessage; the editor writes the change into the code. Text in `<head>`, scripts, styles, SVG and
+  elements without a closing tag (for example a `<p>` left open) can be found in the code but not typed over.
+
+### The visitor's name on the next page
+
+After a form made from a page's HTML (`data-asr-form`; other forms when their `contactLink` setting is on, MCP
+`contact_link`), the page it sends people to (the form's redirect, or an assessment outcome's) gets `?asr_c=…` in its
+address when it's one of this account's pages (the app's own addresses and the account's connected domains; never
+outside sites). It's a signed link naming the account and the contact for 30 days, never their details
+(`packages/core/src/contact-links.ts`).
+
+- `<span data-asr-contact="first_name">there</span>` shows their first name (`last_name` and `name` work too); the
+  text inside stays when the name isn't known. `GET /api/forms/contact-link?t=<asr_c>` returns only `firstName` and
+  `lastName`, read on the server (`app.contact_link_contact`, `app_service` only) after the link is checked.
+- `<a data-asr-carry href="book-call">` passes the link on to the next page.
+- A booking form on a page with the link books that contact without asking again (below).
+
+### Booking from your own design
+
+`<form data-asr-booking="CALENDAR_ID">` books on a calendar from your own design (`/booking.js`, added for you on ASR
+pages that use it; elsewhere `<script src="https://crm.asrmediapro.com/booking.js" defer></script>`):
+
+```html
+<form data-asr-booking="CALENDAR_ID" data-asr-redirect="https://…/thank-you">
+  <div data-asr-slots></div>              <!-- day buttons .asr-day and time buttons .asr-time (aria-pressed) -->
+  <div data-asr-hide-if-known>             <!-- hidden when the page has a contact link -->
+    <input name="name" required> <input name="email" type="email" required> <input name="phone" type="tel">
+  </div>
+  <select name="whats_your_budget" required><option value="">Budget</option><option>Under 1L</option><option>1L+</option></select>
+  <div data-asr-error=""></div>
+  <button type="submit">Book my call</button>
+  <div data-asr-success hidden>Booked! <a data-asr-manage href="#">Change or cancel</a></div>
+</form>
+```
+
+- Times: `GET /api/book/<calendar>/slots?tz=<visitor's time zone>&days=<n>` (also MCP `get_calendar_slots`): the
+  same open times and questions as the booking page, grouped by date (each question with the `inputName` to use). A `<select data-asr-slots>` gets `<option>`s.
+- Questions: the calendar's booking questions (`set_calendar_booking_questions`), each input named by its label in
+  snake_case or its id. Answers are saved on the appointment and in the contact's booking note.
+- Booking: `POST /api/book/<calendar>` (CORS) with the page's input names; `contact_token` (the page's `asr_c`) fills
+  in the contact's name, email and phone on the server when the page didn't ask.
+- After booking: paid calendars go to their checkout; otherwise `data-asr-redirect` (this account's pages only, the
+  contact link passed on), else the calendar's page after booking, else `[data-asr-success]` with `[data-asr-manage]`
+  and `[data-asr-meeting]` links. The Meta Pixel's Schedule event fires with the server's event id. The form fires
+  `asr:booked` / `asr:error`.
+- **Qualify, then book**: a `data-asr-form` form whose redirect (or a high-score outcome's) is the booking page; people
+  who don't qualify go elsewhere through the form's disqualify rules or a low-score outcome.
+- From your own code: `asrBooking.slots(id, {timeZone, days})`, `asrBooking.book(id, {startsAt, name, email, phone, answers})`.
+- MCP `get_booking_form_snippet` writes a starting form for a calendar. Code: `packages/core/src/headless-booking.ts`,
+  `booking-script.ts`, `apps/web/src/app/api/book/[calendarId]/`.
+
 ## 2. Pop-up forms
 
 Any button or link with `data-asr-popup="FORM_ID"`, or a link to `#popup:FORM_ID`, opens the form in a pop-up. This

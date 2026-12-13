@@ -59,7 +59,7 @@ Snippets** lists them; in a conversation, the **Snippets** menu next to "Send as
 the cursor, with merge fields filled for that contact, and you can edit it before sending. A snippet's email subject
 fills the subject only when it is empty.
 
-- Merge fields: `{{contact.*}}` (including custom fields), `{{custom_values.*}}`, `{{location.name}}`,
+- Merge fields: `{{contact.*}}` (including custom fields), `{{custom_values.*}}`, `{{location.name}}`, `{{location.phone}}`, `{{location.address}}`,
   `{{agency.name}}`, `{{right_now.*}}` (in the account's time zone), and the person inserting it: `{{user.name}}`, `{{user.first_name}}`,
   `{{user.email}}`. Fallbacks work: `{{contact.first_name | there}}`.
 - Table `message_snippets` (migrations 0232/0233), shared by the account's team: **Open conversations**

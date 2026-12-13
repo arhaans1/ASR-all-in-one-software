@@ -1,6 +1,9 @@
 import "server-only";
 import {
   accountTimeZone,
+  getPortalSettings,
+  PORTAL_FONTS,
+  savePortalSettings,
   listBlockedMembers,
   removedMemberMessage,
   removeMember,
@@ -552,5 +555,78 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  // ── Portal branding (docs/COURSES.md "Portal branding") ─────────────────────────────────────
+  /** Courses or Community: the portal serves both. */
+  const portalAccount = async (sub: string | undefined, admin?: string) => {
+    const a = await ctx.account(sub);
+    try {
+      requireModuleAccess(a, "community", { admin });
+    } catch {
+      requireModuleAccess(a, "courses", { admin });
+    }
+    return a;
+  };
+  const image = z.union([z.url().startsWith("https://").max(1000), z.literal(""), z.null()]).optional();
+  const color = z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.literal(""), z.null()]).optional();
+  const text = (max: number) => z.union([z.string().max(max), z.null()]).optional();
+
+  tool(
+    "get_portal_branding",
+    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, and the welcome message. Empty fields fall back to the brand kit, then the agency.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await portalAccount(sub_account_id);
+      return { settings: await ctx.as((tx) => getPortalSettings(tx, a.scope.subAccountId)), adminUrl: `${ctx.origin}/s/${a.scope.subAccountId}/learning/branding` };
+    },
+  );
+
+  tool(
+    "set_portal_branding",
+    `Change the member portal's branding (account admins); pass only what changes, "" or null clears a field (it then falls back to the brand kit). Images are https addresses (upload_media or the Library give one); sizes: logo about 480×120, app icon 512×512 square, cover 1600×500, welcome banner 1680×600, sign-in background 1920×1080, link preview 1200×630. Colours are #rrggbb. theme: light, dark or system (the member's device). font: one of ${PORTAL_FONTS.join(", ")}, or "" for the app's own. welcome_message: {first_name} becomes the member's first name.`,
+    {
+      ...subArg,
+      portal_name: text(80),
+      tagline: text(160),
+      logo_url: image,
+      logo_dark_url: image,
+      icon_url: image,
+      cover_url: image,
+      welcome_banner_url: image,
+      login_background_url: image,
+      og_image_url: image,
+      brand_color: color,
+      accent_color: color,
+      theme: z.union([z.enum(["light", "dark", "system"]), z.null()]).optional(),
+      font: z.union([z.enum(PORTAL_FONTS), z.literal(""), z.null()]).optional(),
+      member_alias: text(40),
+      team_alias: text(40),
+      welcome_message: text(2000),
+    },
+    async (args) => {
+      const a = await portalAccount(args.sub_account_id, "Only account admins can change the portal's branding.");
+      const settings = await ctx.as((tx) =>
+        savePortalSettings(tx, a.scope, {
+          portalName: args.portal_name,
+          tagline: args.tagline,
+          logoUrl: args.logo_url,
+          logoDarkUrl: args.logo_dark_url,
+          iconUrl: args.icon_url,
+          coverUrl: args.cover_url,
+          welcomeBannerUrl: args.welcome_banner_url,
+          loginBackgroundUrl: args.login_background_url,
+          ogImageUrl: args.og_image_url,
+          brandColor: args.brand_color,
+          accentColor: args.accent_color,
+          defaultTheme: args.theme,
+          font: args.font,
+          memberAlias: args.member_alias,
+          teamAlias: args.team_alias,
+          welcomeMessage: args.welcome_message,
+        }),
+      );
+      return { settings };
+    },
   );
 }

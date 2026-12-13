@@ -1,4 +1,4 @@
-import { domains, forms, funnelSteps, funnels, pages, workflows, type UserTx } from "@asr/db";
+import { domains, forms, funnelSteps, funnels, pageAbTests, pages, workflows, type UserTx } from "@asr/db";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -7,7 +7,8 @@ import { FUNNEL_PAGE_TYPE_KEYS, funnelMergeFields, funnelStepPageType, parseFunn
 import { syncFunnelFormRedirects } from "./funnels";
 import { blankSection, isHtmlPage, parsePageContent, type PageContent, type Section } from "./page-schema";
 import { brandPageTheme } from "./brand-kit";
-import { createPage, pageSlugSchema, publishPage, withIds } from "./pages";
+import { createPage, pageSlugSchema, publishPage, savePageTrackingCode, setPageSeo, withIds } from "./pages";
+import { NOT_A_NEXT_STEP } from "./funnel-next-step";
 import { slugify } from "./tenancy";
 import { appOrigin } from "./trigger-links";
 
@@ -511,4 +512,222 @@ export async function removeFunnelStep(tx: UserTx, subAccountId: string, funnelI
 /** The public address of a page step, for previews and copying. */
 export function funnelStepPublicUrl(subAccountId: string, slug: string, origin = appOrigin()) {
   return `${origin ?? ""}/p/${subAccountId}/${slug}`;
+}
+
+
+// ── The funnel page's step panel (docs/FUNNELS.md "Steps tab") ─────────────────────────────
+
+export type FunnelStepDetail = {
+  stepId: string;
+  pageId: string | null;
+  /** The page's own title (Pages list), not the step name. */
+  pageTitle: string | null;
+  html: boolean;
+  seo: { title: string; description: string; image: string; noindex: boolean };
+  headCode: string;
+  bodyCode: string;
+  /** The draft has changes that aren't live yet (published pages only). */
+  changed: boolean;
+  updatedAt: Date | null;
+  /** The forms the page shows and where they send people after a submit. */
+  forms: { id: string; name: string; redirectUrl: string | null }[];
+  /** The step visitors go to after this one (the forms' "next step"). */
+  next: { stepId: string; name: string } | null;
+  /** The page's running split test, else its latest one. */
+  ab: { id: string; status: "running" | "ended"; goal: string; splitPercent: number; variantPageId: string; variantTitle: string; winner: string | null } | null;
+};
+
+/**
+ * What the step panel shows for each step, in one go: the page's search and share details, its own head / body code,
+ * unpublished changes, the forms it shows (with where they send people), the next step and its split test.
+ */
+export async function funnelStepDetails(tx: UserTx, subAccountId: string, funnelId: string): Promise<FunnelStepDetail[]> {
+  const { funnel, steps } = await loadSteps(tx, subAccountId, funnelId);
+  const pageIds = steps.map((s) => s.pageId).filter((x): x is string => !!x);
+  const pageRows = pageIds.length
+    ? await tx
+        .select({
+          id: pages.id,
+          title: pages.title,
+          seo: sql<Record<string, unknown> | null>`${pages.content} -> 'seo'`,
+          headCode: sql<string | null>`${pages.content} ->> 'headCode'`,
+          bodyCode: sql<string | null>`${pages.content} ->> 'bodyCode'`,
+          html: sql<boolean>`jsonb_typeof(${pages.content} -> 'html') = 'string'`,
+          changed: sql<boolean>`${pages.publishedContent} is not null and ${pages.content} is distinct from ${pages.publishedContent}`,
+          content: pages.content,
+          updatedAt: pages.updatedAt,
+        })
+        .from(pages)
+        .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, pageIds)))
+    : [];
+  const byPage = new Map(pageRows.map(({ content, ...r }) => [r.id, { ...r, formIds: pageFormIds(content) }]));
+  const allForms = [...new Set([...byPage.values()].flatMap((r) => r.formIds))];
+  const formRows = allForms.length
+    ? await tx
+        .select({ id: forms.id, name: forms.name, redirectUrl: sql<string | null>`${forms.settings} ->> 'redirectUrl'` })
+        .from(forms)
+        .where(and(eq(forms.subAccountId, subAccountId), inArray(forms.id, allForms)))
+    : [];
+  const formById = new Map(formRows.map((f) => [f.id, f]));
+  const tests = pageIds.length
+    ? await tx
+        .select({
+          id: pageAbTests.id,
+          pageId: pageAbTests.pageId,
+          status: pageAbTests.status,
+          goal: pageAbTests.goal,
+          splitPercent: pageAbTests.splitPercent,
+          variantPageId: pageAbTests.variantPageId,
+          variantTitle: sql<string>`(select title from public.pages v where v.id = ${pageAbTests.variantPageId})`,
+          winner: pageAbTests.winner,
+        })
+        .from(pageAbTests)
+        .where(and(eq(pageAbTests.subAccountId, subAccountId), inArray(pageAbTests.pageId, pageIds)))
+        .orderBy(sql`${pageAbTests.status} = 'running' desc`, sql`${pageAbTests.startedAt} desc`)
+    : [];
+  const live = funnel.status === "published";
+  return steps.map((s, i) => {
+    const p = s.pageId ? byPage.get(s.pageId) : undefined;
+    const seo = (p?.seo ?? {}) as { title?: unknown; description?: unknown; image?: unknown; noindex?: unknown };
+    const next = steps.slice(i + 1).find((n) => !NOT_A_NEXT_STEP.has(n.key) && (n.kind === "page" ? !!n.slug && (!live || !!n.publishedAt) : (n.kind === "link" || n.kind === "checkout") && !!n.url));
+    const t = s.pageId ? tests.find((x) => x.pageId === s.pageId) : undefined;
+    return {
+      stepId: s.id,
+      pageId: s.pageId,
+      pageTitle: p?.title ?? null,
+      html: !!p?.html,
+      seo: {
+        title: typeof seo.title === "string" ? seo.title : "",
+        description: typeof seo.description === "string" ? seo.description : "",
+        image: typeof seo.image === "string" ? seo.image : "",
+        noindex: seo.noindex === true,
+      },
+      headCode: p?.headCode ?? "",
+      bodyCode: p?.bodyCode ?? "",
+      changed: !!p?.changed,
+      updatedAt: p?.updatedAt ?? null,
+      forms: (p?.formIds ?? []).flatMap((id) => {
+        const f = formById.get(id);
+        return f ? [{ id: f.id, name: f.name, redirectUrl: f.redirectUrl }] : [];
+      }),
+      next: next ? { stepId: next.id, name: next.name } : null,
+      ab: t ? { id: t.id, status: t.status as "running" | "ended", goal: t.goal, splitPercent: t.splitPercent, variantPageId: t.variantPageId, variantTitle: t.variantTitle, winner: t.winner } : null,
+    };
+  });
+}
+
+export const funnelStepSettingsInput = z.object({
+  name: z.string().optional(),
+  slug: z.string().optional(),
+  seoTitle: z.string().max(200).optional(),
+  seoDescription: z.string().max(500).optional(),
+  seoImage: z.string().max(2000).nullable().optional(),
+  noindex: z.boolean().optional(),
+  headCode: z.string().optional(),
+  bodyCode: z.string().optional(),
+});
+
+/**
+ * The step's quick settings in one save (the settings drawer, update_funnel_step_settings): name, web address (the old
+ * one redirects with a 308 and the funnel's forms follow), search and share details, and the page's own head / body code
+ * (needs the custom code permission; unchanged code is left alone). Search, share and code go live when the page is
+ * published. Returns what changed.
+ */
+export async function saveFunnelStepSettings(tx: UserTx, subAccountId: string, funnelId: string, stepId: string, raw: z.input<typeof funnelStepSettingsInput>) {
+  const input = funnelStepSettingsInput.parse(raw);
+  const { steps } = await loadSteps(tx, subAccountId, funnelId);
+  const step = findStep(steps, stepId);
+  const changed: string[] = [];
+  if (input.name !== undefined && input.name.trim() !== step.name) {
+    await renameFunnelStep(tx, subAccountId, funnelId, stepId, input.name);
+    changed.push("name");
+  }
+  let previousSlug: string | null = null;
+  if (input.slug !== undefined && step.kind === "page" && input.slug.trim() !== step.slug) {
+    const r = await setFunnelStepPath(tx, subAccountId, funnelId, stepId, input.slug.trim());
+    if (r?.changed) {
+      previousSlug = r.previous ?? null;
+      changed.push("address");
+    }
+  }
+  if (pageSettingsTouched(input)) {
+    if (!step.pageId) throw new UserFacingError("This step isn't a page: it has no search details or page code.");
+    changed.push(...(await savePageSeoAndCode(tx, subAccountId, step.pageId, input)));
+  }
+  return { changed, previousSlug };
+}
+
+/**
+ * Moves a step to another funnel of the account (the step's overflow menu, move_funnel_step_to_funnel): it leaves this
+ * funnel and goes to the end of the other one (or `position`, 0-based), with its page, address and stats. Both funnels'
+ * forms are re-pointed. A page step's funnel forms stay listed with the funnel they came from. Template funnels keep at
+ * least one step.
+ */
+export async function moveFunnelStepToFunnel(tx: UserTx, subAccountId: string, funnelId: string, stepId: string, toFunnelId: string, opts: { position?: number } = {}) {
+  if (funnelId === toFunnelId) throw new UserFacingError("Pick another funnel: the step is already in this one.");
+  try {
+    const { funnel, steps } = await loadSteps(tx, subAccountId, funnelId);
+    const step = findStep(steps, stepId);
+    if (step.kind !== "page" && step.kind !== "link" && step.kind !== "checkout") throw new UserFacingError("Only page, link and checkout steps can move to another funnel.");
+    if (steps.length <= 1 && funnel.type !== "blank") throw new UserFacingError("A funnel needs at least one step. Add another step before moving this one.");
+    const target = await loadSteps(tx, subAccountId, toFunnelId);
+    const at = Math.max(0, Math.min(opts.position ?? target.steps.length, target.steps.length));
+    // Keys are unique per funnel and the template's own keys mean something there, so the step gets a fresh one.
+    const key = step.kind === "page" ? stepKey(funnelStepPageType(step.key)) : `${step.kind}_${randomUUID().slice(0, 8)}`;
+    const rows = await tx
+      .update(funnelSteps)
+      .set({ funnelId: toFunnelId, key, position: at })
+      .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.funnelId, funnelId), eq(funnelSteps.id, step.id)))
+      .returning({ id: funnelSteps.id, position: funnelSteps.position });
+    if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+    await writeOrder(tx, steps.filter((s) => s.id !== step.id));
+    const ordered: { id: string; position: number }[] = [...target.steps];
+    ordered.splice(at, 0, { id: step.id, position: -1 });
+    await writeOrder(tx, ordered);
+    await syncFunnelFormRedirects(tx, subAccountId, funnelId);
+    await syncFunnelFormRedirects(tx, subAccountId, toFunnelId);
+    return { stepId: step.id, funnelId: toFunnelId, funnelName: target.funnel.name, position: at };
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Whether a quick-settings save touches the page's search details or code. */
+export function pageSettingsTouched(input: { seoTitle?: unknown; seoDescription?: unknown; seoImage?: unknown; noindex?: unknown; headCode?: unknown; bodyCode?: unknown }) {
+  return [input.seoTitle, input.seoDescription, input.seoImage, input.noindex, input.headCode, input.bodyCode].some((v) => v !== undefined);
+}
+
+/**
+ * Saves a page's search and share details and its own head / body code from a quick-settings drawer, leaving unchanged
+ * values alone (so someone without the custom code permission can still save the rest). Returns what changed: "seo", "code".
+ */
+export async function savePageSeoAndCode(
+  tx: UserTx,
+  subAccountId: string,
+  pageId: string,
+  input: { seoTitle?: string; seoDescription?: string; seoImage?: string | null; noindex?: boolean; headCode?: string; bodyCode?: string },
+): Promise<string[]> {
+  const changed: string[] = [];
+  const [p] = await tx
+    .select({ seo: sql<Record<string, unknown> | null>`${pages.content} -> 'seo'`, headCode: sql<string | null>`${pages.content} ->> 'headCode'`, bodyCode: sql<string | null>`${pages.content} ->> 'bodyCode'` })
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  if (!p) throw new UserFacingError("That page no longer exists.");
+  const seo = (p.seo ?? {}) as { title?: string; description?: string; image?: string; noindex?: boolean };
+  const seoPatch: { title?: string; description?: string; image?: string | null; noindex?: boolean } = {};
+  if (input.seoTitle !== undefined && input.seoTitle.trim() !== (seo.title ?? "")) seoPatch.title = input.seoTitle;
+  if (input.seoDescription !== undefined && input.seoDescription.trim() !== (seo.description ?? "")) seoPatch.description = input.seoDescription;
+  if (input.seoImage !== undefined && (input.seoImage ?? "").trim() !== (seo.image ?? "")) seoPatch.image = input.seoImage;
+  if (input.noindex !== undefined && input.noindex !== (seo.noindex === true)) seoPatch.noindex = input.noindex;
+  if (Object.keys(seoPatch).length) {
+    await setPageSeo(tx, subAccountId, pageId, seoPatch);
+    changed.push("seo");
+  }
+  const head = input.headCode ?? p.headCode ?? "";
+  const body = input.bodyCode ?? p.bodyCode ?? "";
+  if (head !== (p.headCode ?? "") || body !== (p.bodyCode ?? "")) {
+    await savePageTrackingCode(tx, subAccountId, pageId, { headCode: head, bodyCode: body });
+    changed.push("code");
+  }
+  return changed;
 }

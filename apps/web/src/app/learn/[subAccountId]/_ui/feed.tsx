@@ -18,7 +18,7 @@ const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
  * A community or group feed: channel filter, the post box and the posts. `base` is the page the
  * channel links go to (the Community tab or the group's page).
  */
-export async function Feed({ sub, contactId, feed, base, channel, color, me }: { sub: string; contactId: string; feed: CommunityFeed; base: string; channel: string | null; color: string; /** The member's name, for the composer's avatar. */ me: string }) {
+export async function Feed({ sub, contactId, feed, base, channel, color, me, teamLabel }: { sub: string; contactId: string; feed: CommunityFeed; base: string; channel: string | null; color: string; /** The member's name, for the composer's avatar. */ me: string; /** What the business calls its team (Branding). */ teamLabel?: string }) {
   const communityId = feed.community.id;
   const [polls, pending, roles] = await portalTx(async (tx) => [
     await studentPolls(tx, sub, contactId, feed.posts.map((p) => p.id)),
@@ -122,7 +122,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me }: {
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 text-sm">
                   <span className="truncate font-semibold">{p.author.name}</span>
-                  <RoleBadge role={authorRole(p.author, roles.roles)} color={color} />
+                  <RoleBadge role={authorRole(p.author, roles.roles)} color={color} teamLabel={teamLabel} />
                 </p>
                 <p className="text-xs text-black/45">
                   {TIME.format(new Date(p.created_at))}

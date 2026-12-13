@@ -235,7 +235,7 @@ export async function createDocumentFromTemplate(
 /** Fills merge fields for a contact (or none: contact tags use their fallbacks), like snippets do. */
 async function mergeFiller(tx: UserTx, scope: Scope, contactId: string | null, now?: Date) {
   const [account] = await tx
-    .select({ name: subAccounts.name, agencyName: agencies.name, timezone: subAccounts.timezone })
+    .select({ name: subAccounts.name, agencyName: agencies.name, timezone: subAccounts.timezone, phone: subAccounts.businessPhone, address: subAccounts.businessAddress })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
     .where(eq(subAccounts.id, scope.subAccountId));
@@ -246,6 +246,8 @@ async function mergeFiller(tx: UserTx, scope: Scope, contactId: string | null, n
     contactFields: contact ? await listCustomFields(tx, scope.subAccountId) : [],
     values: await listCustomValues(tx, scope.subAccountId),
     locationName: account?.name,
+    locationPhone: account?.phone,
+    locationAddress: account?.address,
     agencyName: account?.agencyName,
   });
   const fullName = me?.fullName?.trim() || "";
