@@ -4222,6 +4222,20 @@
       "when": 1797190458022,
       "tag": "0999_course_access_schedule_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 605,
+      "version": "7",
+      "when": 1797199000000,
+      "tag": "1002_community_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 606,
+      "version": "7",
+      "when": 1797199020000,
+      "tag": "1003_community_invites_fns",
+      "breakpoints": true
     }
   ]
 }

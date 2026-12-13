@@ -86,6 +86,18 @@ Someone your team removed from the group can't rejoin this way. A course's group
 
 The **main community** has the same **Joining** setting: it decides whether people who aren't members yet can join from your portal's About page (see [Courses](/help/courses), "Show an About page to visitors").
 
+## Invite links
+
+Share a link that lets people straight into the main community or a group, even when joining is closed or by request. Open the space's **Settings**, **Invite links**, and click **Make invite link**. You can give it:
+
+- a **Name** only your team sees (for example "Launch webinar"),
+- **Works until**: the last day it works,
+- **Most joins**: it stops after that many people.
+
+Copy the link and share it anywhere. Someone who isn't a member yet enters their name and email and gets a sign-in link by email that opens the space. A member who is signed in clicks **Join**. Each link shows how many people joined by it. **Turn off** pauses a link (people who joined stay), and **Delete** removes it for good.
+
+People your team removed from the space or blocked can't join with a link. A course's group has no invite links, because it comes with its course. Only admins can make and change invite links.
+
 ## Members and access
 
 - **Members** tab: who is in the space and when they joined. **Add member** adds someone by email.
@@ -192,6 +204,7 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - `email_community_post`: **Email members** for a live post (admins, once per post).
 - `remove_community_post_image`, `pin_community_post`, `delete_community_post`: moderate posts.
 - `add_contacts_to_group`, `give_course_to_contacts`: add existing contacts to a group or give them a course, as the bulk actions under **Members & access** do (no email is sent).
+- `list_invite_links`, `create_invite_link`, `update_invite_link`, `delete_invite_link`: see, make, change, turn off and delete invite links.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting

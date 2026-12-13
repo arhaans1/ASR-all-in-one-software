@@ -62,6 +62,12 @@ import {
   postScheduledNow,
   removePostImage,
   rescheduleTeamPost,
+  listInvites,
+  createInvite,
+  updateInvite,
+  deleteInvite,
+  inviteUrl,
+  type CommunityInvite,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
@@ -604,6 +610,83 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       });
       const now = (await ctx.as((tx) => getCommunity(tx, sub, community_id)))!;
       return { id: now.id, postApproval: now.postApproval, joinMode: now.joinMode, joinQuestions: now.joinQuestions, memberChat: now.kind === "general" ? now.memberChat : undefined };
+    },
+  );
+
+  // ── Invite links (docs/COURSES.md "Invite links") ──
+  const inviteOut = (i: CommunityInvite, portal: string) => ({
+    id: i.id,
+    label: i.label,
+    url: inviteUrl(portal, i.token),
+    state: i.state,
+    uses: i.uses,
+    maxUses: i.maxUses,
+    expiresAt: i.expiresAt?.toISOString() ?? null,
+    createdAt: i.createdAt.toISOString(),
+  });
+
+  tool(
+    "list_invite_links",
+    "The invite links of the main community or a group without a course (docs/COURSES.md \"Invite links\"): name, link, state (ok, off, expired, used_up), joins so far, most joins and the last moment it works. Anyone with a working link joins, even when joining is closed or by request; removed and blocked people can't.",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        const portal = await portalUrl(tx, sub, ctx.origin);
+        return { links: (await listInvites(tx, sub, community_id)).map((i) => inviteOut(i, portal)) };
+      });
+    },
+  );
+
+  tool(
+    "create_invite_link",
+    "Make an invite link to the main community or a group without a course (admins). Share the returned url: new people enter their name and email and get a sign-in link by email; members join with one click. Optional label (only the team sees it), expires_on (YYYY-MM-DD, the last day it works in the account's time zone) and max_uses (1-100,000).",
+    { ...subArg, community_id: z.uuid(), label: z.string().max(80).optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), max_uses: z.number().int().min(1).max(100000).optional() },
+    async ({ sub_account_id, community_id, label, expires_on, max_uses }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        const i = await createInvite(tx, sub, community_id, { label, expiresOn: expires_on, maxUses: max_uses });
+        return inviteOut(i, await portalUrl(tx, sub, ctx.origin));
+      });
+    },
+  );
+
+  tool(
+    "update_invite_link",
+    "Change an invite link (admins); pass only what changes. label (\"\" clears it), expires_on (YYYY-MM-DD, \"\" for no end), max_uses (null for no limit), off (true stops the link working until turned on again; people who joined stay).",
+    {
+      ...subArg,
+      invite_id: z.uuid(),
+      label: z.string().max(80).optional(),
+      expires_on: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("")]).optional(),
+      max_uses: z.number().int().min(1).max(100000).nullable().optional(),
+      off: z.boolean().optional(),
+    },
+    async ({ sub_account_id, invite_id, label, expires_on, max_uses, off }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const changes: Parameters<typeof updateInvite>[3] = {};
+      if (label !== undefined) changes.label = label;
+      if (expires_on !== undefined) changes.expiresOn = expires_on;
+      if (max_uses !== undefined) changes.maxUses = max_uses ?? "";
+      if (off !== undefined) changes.off = off;
+      await ctx.as((tx) => updateInvite(tx, sub, invite_id, changes));
+      return { ok: true, invite_id };
+    },
+  );
+
+  tool(
+    "delete_invite_link",
+    "Delete an invite link (admins): it stops working for good. People who joined by it stay members. To pause a link instead, use update_invite_link with off.",
+    { ...subArg, invite_id: z.uuid() },
+    async ({ sub_account_id, invite_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => deleteInvite(tx, a.scope.subAccountId, invite_id));
+      return { ok: true, invite_id };
     },
   );
 

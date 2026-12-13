@@ -169,6 +169,7 @@ export * from "./module-unlocks";
 export * from "./community-scheduled";
 export * from "./community-approval";
 export * from "./community-join";
+export * from "./community-invites";
 export * from "./community-roles";
 export * from "./member-chat";
 export * from "./community-images";

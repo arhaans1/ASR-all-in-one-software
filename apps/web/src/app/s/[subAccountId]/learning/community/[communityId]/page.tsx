@@ -1,4 +1,4 @@
-import { aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl } from "@asr/core";
+import { aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,7 +15,7 @@ import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
 import { MediaUrlInput } from "@/components/library-picker";
-import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
+import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, createInviteAction, setInviteOffAction, deleteInviteAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -55,7 +55,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           const about = settings && c.kind === "general"
             ? await oneByOne(() => getPortalSettings(tx, subAccountId), () => aboutStats(tx, subAccountId)).then(([p, stats]) => ({ enabled: p.aboutPage, text: p.aboutText, stats, settings: p }))
             : null;
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, portalProblem: portal?.problem ?? null };
+          // Invite links (docs/COURSES.md "Invite links"): the main community and groups without a course.
+          const invites = settings && !c.courseId
+            ? await oneByOne(() => listInvites(tx, subAccountId, communityId), async () => portalUrl(tx, subAccountId, await requestOrigin())).then(([list, home]) => ({ list, home }))
+            : null;
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -63,7 +67,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about } = data;
+  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
@@ -558,6 +562,55 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <Textarea id="joinQuestions" name="joinQuestions" rows={3} defaultValue={c.joinQuestions.join("\n")} placeholder={"What do you want to get out of this group?"} />
                   </div>
                   <SubmitButton variant="secondary" size="sm">Save joining</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          {invites ? (
+            <Card className="relative" data-testid="invite-links"><span id="invites" aria-hidden className="pointer-events-none absolute -top-6" />
+              <CardHeader
+                title="Invite links"
+                description={`Anyone with a link joins ${c.kind === "general" ? "the community" : "this group"}, even when joining is closed: new people enter their name and email and get a sign-in link, members join with one click. Removed and blocked people can't join with a link.`}
+              />
+              <ul className="divide-y divide-line border-t border-line">
+                {invites.list.length === 0 ? <li className="px-5 py-3 text-sm text-muted">No invite links yet.</li> : null}
+                {invites.list.map((i) => (
+                  <li key={i.id} className="space-y-2 px-5 py-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-ink">{i.label ?? "Invite link"}</span>
+                      {i.state === "ok" ? <Badge tone="success">Works</Badge> : <Badge>{i.state === "off" ? "Off" : i.state === "expired" ? "Ended" : "Used up"}</Badge>}
+                      <span className="text-xs text-muted">
+                        {i.maxUses ? `${i.uses} of ${i.maxUses} used` : plural(i.uses, "join")}
+                        {i.expiresAt ? ` · ${i.state === "expired" ? "ended" : "works until"} ${zoneTime(i.expiresAt, tz, { dateStyle: "medium" })}` : ""}
+                      </span>
+                      <div className="ml-auto flex items-center gap-1">
+                        <ActionForm action={setInviteOffAction.bind(null, subAccountId, communityId, i.id, i.state !== "off")}>
+                          <SubmitButton variant="ghost" size="sm">{i.state === "off" ? "Turn on" : "Turn off"}</SubmitButton>
+                        </ActionForm>
+                        <ActionForm action={deleteInviteAction.bind(null, subAccountId, communityId, i.id)}>
+                          <SubmitButton variant="ghost" size="sm" className="text-danger" aria-label={`Delete ${i.label ?? "invite link"}`}>Delete</SubmitButton>
+                        </ActionForm>
+                      </div>
+                    </div>
+                    {i.state === "ok" ? <CopyLink url={inviteUrl(invites.home, i.token)} label={`Invite link: ${i.label ?? "Invite link"}`} /> : null}
+                  </li>
+                ))}
+              </ul>
+              <CardBody className="border-t border-line">
+                <ActionForm action={createInviteAction.bind(null, subAccountId, communityId)} className="grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+                  <div>
+                    <Label htmlFor="inviteLabel">Name (only you see it)</Label>
+                    <Input id="inviteLabel" name="label" maxLength={80} placeholder="Launch webinar" />
+                  </div>
+                  <div>
+                    <Label htmlFor="inviteExpires">Works until (optional)</Label>
+                    <Input id="inviteExpires" name="expiresOn" type="date" />
+                  </div>
+                  <div>
+                    <Label htmlFor="inviteMax">Most joins (optional)</Label>
+                    <Input id="inviteMax" name="maxUses" type="number" min={1} max={100000} className="w-32" />
+                  </div>
+                  <SubmitButton variant="secondary" size="sm">Make invite link</SubmitButton>
                 </ActionForm>
               </CardBody>
             </Card>
