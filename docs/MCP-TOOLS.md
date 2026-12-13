@@ -904,6 +904,27 @@ can do the same build. These read its chats and go back to their versions (Funne
 | `get_ai_build_session` | One chat: its thread (messages, the tools the AI called with a short result; `full_results` for everything) and its versions (pages held, records created). Read-only. |
 | `restore_ai_checkpoint` | Puts every page the build touched back as it was at `version` (0: before the build). Current drafts are kept in each page's own history; live pages change on publish. Records made later are listed, not deleted. |
 
+## Page builder (page tree)
+
+Pages built with the page builder store a tree of nodes (content version 2, docs/FUNNELS.md "Page builder"):
+section › row › column › element, plus every section type as a "block" element. These tools change one node at a time,
+as the person (row-level security applies); writes need the Pages & websites module. Older pages are upgraded to a tree
+on their first change, and `update_page` / `update_section` keep working on tree pages (a section edit lands on its
+block).
+
+| Tool | What it does |
+|---|---|
+| `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
+| `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
+| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). |
+| `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
+| `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
+| `remove_node` | Removes a node and everything inside it. |
+
+Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
+`[top, right, bottom, left]`.
+
 ## Custom pages (docs/CUSTOM-PAGES.md "Forms from your HTML")
 
 One call saves a whole HTML page and the forms written in it, for any AI building outside the app (Funnels module).
@@ -912,7 +933,6 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 |---|---|
 | `get_custom_page_guide` | How to build a custom page for ASR: forms in your own design (`data-asr-form="auto"`), steps, scores and outcomes, pop-ups, booking and checkout links, funnels, tracking, publishing. `topic` returns one part. Read-only. |
 | `save_custom_page` | Creates (title, slug) or updates (`page_id`) a website / custom HTML page. Its `<form data-asr-form>` forms are created or updated from their inputs (`forms` in the reply: each input's field and contact field, warnings); `funnel_id` (+ `step_name`, `position`) adds a new page to a funnel (admins); `publish: true` makes it live (only when the person asked). Returns a 24-hour preview link, the editor and live addresses. |
-
 | `get_calendar_slots` | A calendar's open times by date (`time_zone`, `days`) and its booking questions with each one's `input_name`, as booking.js forms see them. Read-only. |
 | `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
 

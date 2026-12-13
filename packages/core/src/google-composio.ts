@@ -10,9 +10,9 @@
  */
 import { userMeetingConnections, type UserTx } from "@asr/db";
 import { and, eq } from "drizzle-orm";
-import { googleViaComposio, type CalendarConnectionProvider, getMyCalendarConnection } from "./calendar-sync";
+import { googleViaComposio, oauthApp, type CalendarConnectionProvider, getMyCalendarConnection } from "./calendar-sync";
 import { UserFacingError } from "./errors";
-import { composioAccountState, composioLink, composioProxy, composioUserId, deleteComposioAccount, managedAuthConfigId, type Fetch } from "./composio";
+import { composioAccountState, composioFailureReason, composioLink, composioProxy, composioUserId, deleteComposioAccount, managedAuthConfigId, type Fetch } from "./composio";
 
 const OFF = "Connecting Google Calendar this way isn't switched on.";
 const PROVIDER = "google_calendar";
@@ -20,6 +20,14 @@ const own = (userId: string) => and(eq(userMeetingConnections.userId, userId), e
 
 /** The Composio-managed Google Calendar auth config (from env, found, or created once). */
 export const googleCalendarAuthConfigId = (f: Fetch = fetch) => managedAuthConfigId("googlecalendar", process.env.COMPOSIO_GOOGLE_CALENDAR_AUTH_CONFIG_ID, f, OFF);
+
+/**
+ * When "Connect Google Calendar" through Composio fails because Composio's settings are broken on our side (a rejected
+ * COMPOSIO_API_KEY, a missing auth config), the connect route sends the person through ASR's own Google app instead,
+ * if that's set up, so they still reach Google's screen. A plain hiccup ("retry") doesn't switch apps.
+ */
+export const googleDirectFallback = (error: unknown, env: Record<string, string | undefined> = process.env) =>
+  composioFailureReason(error) === "setup" && !!oauthApp("google", env);
 
 /** The person's own Google Calendar connection through Composio (their own row, through RLS). */
 export async function getMyComposioGoogle(tx: UserTx, userId: string) {

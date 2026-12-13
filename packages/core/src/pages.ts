@@ -16,6 +16,7 @@ import { syncHtmlForms } from "./html-form-sync";
 import { syncGlobalSections } from "./global-sections";
 import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
+import type { PageNode } from "./page-tree/types";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { watchPageBookDelay } from "./page-book-delay";
 import { appOrigin } from "./trigger-links";
@@ -112,8 +113,8 @@ export async function createPage(
  * see syncGlobalSections). Returns the sections when copies of global sections were brought up to date, so the editor
  * can show them.
  */
-export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown, opts: { editedGlobals?: string[] } = {}): Promise<{ sections: StoredSection[] | null }> {
-  const parsed = parsePageContent(content);
+export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown, opts: { editedGlobals?: string[] } = {}): Promise<{ sections: StoredSection[] | null; root?: PageNode[] }> {
+  let parsed = parsePageContent(content);
   // A funnel's watch page uses the funnel's "Book your call" delay (one stored value): its section keeps none of its own.
   if (parsed.sections.some((x) => x.type === "vsl_watch" && x.unlockMinutes != null) && (await watchPageBookDelay(tx, subAccountId, pageId))) {
     parsed.sections = parsed.sections.map((x) => (x.type === "vsl_watch" ? { ...x, unlockMinutes: null } : x));
@@ -130,6 +131,8 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
   }
   const synced = await syncGlobalSections(tx, subAccountId, pageId, parsed.sections, { edited: opts.editedGlobals });
   parsed.sections = synced.sections;
+  // Content v2: changes made to the derived sections above (global sections, the watch page's delay) go to the tree.
+  if (parsed.version === 2) parsed = parsePageContent(parsed);
   // The page's own tracking code is edited separately (savePageTrackingCode); editors that don't send it keep it.
   const keepCode = parsed.headCode === undefined && parsed.bodyCode === undefined;
   const rows = await tx
@@ -138,7 +141,7 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
-  return { sections: synced.changed ? synced.sections : null };
+  return { sections: synced.changed ? synced.sections : null, ...(parsed.version === 2 && synced.changed ? { root: parsed.root } : {}) };
 }
 
 /**
