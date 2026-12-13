@@ -56,10 +56,19 @@ export const pages = pgTable(
     content: jsonb("content").$type<Record<string, unknown>>().notNull(),
     publishedContent: jsonb("published_content").$type<Record<string, unknown>>(),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /**
+     * The website the page belongs to (docs/FUNNELS.md "Websites"): its pages share the site's menu and footer.
+     * Null for funnel pages and pages in no site. Composite FK to websites(id, sub_account_id), ON DELETE SET NULL
+     * (website_id), is added in migration 0950's SQL (drizzle can't say SET NULL for one column).
+     */
+    websiteId: uuid("website_id"),
+    /** The folder inside its website (an asset_folders row of kind 'page'); null = the site's top level. */
+    siteFolderId: uuid("site_folder_id"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
+    index("pages_website_idx").on(t.websiteId),
     foreignKey({
       name: "pages_sub_account_fk",
       columns: [t.subAccountId, t.agencyId],
@@ -298,6 +307,7 @@ export const domains = pgTable(
     ...timestamps,
   },
   (t) => [
+    unique("domains_id_sub_account_key").on(t.id, t.subAccountId),
     check("domains_robots_txt_check", sql`${t.robotsTxt} is null or length(${t.robotsTxt}) <= 10000`),
     check("domains_favicon_url_check", sql`${t.faviconUrl} is null or (length(${t.faviconUrl}) <= 1000 and ${t.faviconUrl} ~ '^https://[^[:space:]/?#][^[:space:]]*$')`),
     foreignKey({
@@ -454,4 +464,86 @@ export const agencyMailboxCheckers = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("agency_mailbox_checkers_provider_check", sql`${t.provider} in ('zerobounce', 'neverbounce')`)],
+);
+
+/**
+ * Folders that organise the Funnels and Websites lists and the pages inside a website (docs/FUNNELS.md "Folders"),
+ * like GHL's funnel and website folders. kind 'funnel' and 'website' hold funnels.folder_id / websites.folder_id;
+ * kind 'page' belongs to one website (website_id) and holds pages.site_folder_id. Deleting a folder keeps what's in
+ * it: those rows go to no folder (ON DELETE SET NULL on each folder column, migration 0950). parent_id is for
+ * nesting later; folders are one level today.
+ */
+export const assetFolders = pgTable(
+  "asset_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    kind: text("kind").notNull(),
+    websiteId: uuid("website_id"),
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "asset_folders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("asset_folders_id_sub_account_key").on(t.id, t.subAccountId),
+    check("asset_folders_kind_check", sql`${t.kind} in ('funnel', 'website', 'page')`),
+    check("asset_folders_website_check", sql`(${t.kind} = 'page') = (${t.websiteId} is not null)`),
+    check("asset_folders_name_check", sql`char_length(${t.name}) between 1 and 60 and ${t.name} = btrim(${t.name})`),
+    check("asset_folders_parent_check", sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
+    uniqueIndex("asset_folders_name_key").on(
+      t.subAccountId,
+      t.kind,
+      sql`coalesce(${t.websiteId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      sql`coalesce(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      sql`lower(${t.name})`,
+    ),
+  ],
+);
+
+/** A website's menu item: a page of the site or a link, with sub-items one level down (docs/FUNNELS.md "Websites"). */
+export type SiteNavItem = { id: string; label: string; pageId?: string | null; href?: string | null; newTab?: boolean; children?: SiteNavItem[] };
+export type SiteNav = { items: SiteNavItem[]; cta: { label: string; pageId?: string | null; href?: string | null } | null };
+export type SiteFooter = { text?: string | null; links?: { id: string; label: string; pageId?: string | null; href?: string | null }[]; showMenu?: boolean };
+export type SiteTheme = { primaryColor?: string | null; style?: "light" | "dark" | null; logoUrl?: string | null; font?: "sans" | "serif" | null };
+export type SiteChrome = { name: string; nav: SiteNav; footer: SiteFooter; theme: SiteTheme };
+
+/**
+ * A website (docs/FUNNELS.md "Websites"; GHL's websites): pages (pages.website_id) in folders, one menu and footer
+ * shown on every page of the site, and optionally a domain whose root opens the home page. nav / footer / theme are
+ * the draft; publish_website copies them to published_chrome, which is what visitors see (app.page_site_chrome).
+ */
+export const websites = pgTable(
+  "websites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    /** Composite FK to domains(id, sub_account_id), ON DELETE SET NULL (domain_id), in migration 0950. */
+    domainId: uuid("domain_id"),
+    /** Composite FK to pages(id, sub_account_id), ON DELETE SET NULL (home_page_id), in migration 0950. */
+    homePageId: uuid("home_page_id"),
+    nav: jsonb("nav").$type<SiteNav>().notNull().default({ items: [], cta: null }),
+    footer: jsonb("footer").$type<SiteFooter>().notNull().default({}),
+    theme: jsonb("theme").$type<SiteTheme>().notNull().default({}),
+    folderId: uuid("folder_id"),
+    status: text("status").notNull().default("draft"),
+    publishedChrome: jsonb("published_chrome").$type<SiteChrome>(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "websites_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("websites_id_sub_account_key").on(t.id, t.subAccountId),
+    unique("websites_domain_key").on(t.domainId),
+    check("websites_status_check", sql`${t.status} in ('draft', 'published')`),
+    check("websites_name_check", sql`char_length(${t.name}) between 1 and 80 and ${t.name} = btrim(${t.name})`),
+    check("websites_nav_check", sql`jsonb_typeof(${t.nav}) = 'object' and pg_column_size(${t.nav}) <= 100000`),
+    check("websites_footer_check", sql`jsonb_typeof(${t.footer}) = 'object' and pg_column_size(${t.footer}) <= 50000`),
+    check("websites_theme_check", sql`jsonb_typeof(${t.theme}) = 'object' and pg_column_size(${t.theme}) <= 10000`),
+    uniqueIndex("websites_name_key").on(t.subAccountId, sql`lower(${t.name})`),
+  ],
 );

@@ -1,0 +1,438 @@
+"use client";
+
+import { ICONS } from "@asr/core/page-schema";
+import { nodeLabel } from "@asr/core/page-tree/catalog";
+import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
+import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useState, type ReactNode } from "react";
+import { MediaPicker } from "@/components/media-picker";
+import { cn } from "@/components/ui/cn";
+import { BoxInput, ColorInput, DEVICE_ICONS, Field, Group, NumberInput, Segmented, SelectInput, TextInput, Toggle, type Overrides } from "./fields";
+import { kindColor } from "./canvas";
+
+const RichTextBox = dynamic(() => import("./rich-text-box").then((m) => m.RichTextBox), { ssr: false, loading: () => <div className="min-h-24 rounded-md border border-line" /> });
+
+type Props = Record<string, unknown>;
+export type InspectorTab = "content" | "style" | "advanced";
+
+const DEVICE_NAMES: Record<Device, string> = { desktop: "Computers", tablet: "Tablets", mobile: "Phones" };
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+
+export function Inspector({
+  node,
+  path,
+  device,
+  tab,
+  onTab,
+  swatches,
+  onSelect,
+  onProps,
+  onClearOverride,
+  onHidden,
+  onRename,
+  blockContent,
+}: {
+  node: PageNode;
+  path: PageNode[];
+  device: Device;
+  tab: InspectorTab;
+  onTab: (t: InspectorTab) => void;
+  swatches: string[];
+  onSelect: (id: string) => void;
+  /** Changes props; `device` for a change on one screen size only; `key` merges typing into one undo step. */
+  onProps: (patch: Props, opts: { device?: Device; key: string }) => void;
+  onClearOverride: (key: string) => void;
+  onHidden: (device: Device, hidden: boolean) => void;
+  onRename: (name: string) => void;
+  /** A block's (ready-made section's) settings: the section settings form. */
+  blockContent: ReactNode;
+}) {
+  const block = isBlockType(node.type);
+  return (
+    <div className="flex h-full flex-col" data-inspector>
+      <nav aria-label="Selected part" className="flex flex-wrap items-center gap-0.5 border-b border-line px-3 py-2 text-xs">
+        {path.map((n, i) => (
+          <span key={n.id} className="inline-flex items-center gap-0.5">
+            {i > 0 ? <ChevronRight className="size-3 text-muted" /> : null}
+            <button type="button" onClick={() => onSelect(n.id)} className={cn("rounded px-1 py-0.5 hover:bg-surface-muted", i === path.length - 1 ? "font-semibold" : "text-muted")} style={i === path.length - 1 ? { color: kindColor(n.type) } : undefined}>
+              {nodeLabel(n)}
+            </button>
+          </span>
+        ))}
+      </nav>
+      <div role="tablist" className="flex border-b border-line text-sm">
+        {(["content", "style", "advanced"] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)} className={cn("flex-1 border-b-2 border-transparent py-2 font-medium text-muted capitalize hover:text-ink", tab === t && "border-brand text-ink")}>
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "content" ? (
+          block ? (
+            <div className="p-3">{blockContent}</div>
+          ) : (
+            <ContentFields node={node} onProps={onProps} />
+          )
+        ) : tab === "style" ? (
+          <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
+        ) : (
+          <AdvancedFields node={node} onProps={onProps} onHidden={onHidden} onRename={onRename} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ContentFields({ node, onProps }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void }) {
+  const p = node.props;
+  const set = (k: string) => (v: unknown) => onProps({ [k]: v === "" ? null : v }, { key: k });
+  const id = (k: string) => `f-${node.id}-${k}`;
+  const href = (
+    <Field label="Link" htmlFor={id("href")} hint='https://…, #popup for the pop-up form, #section, /page, tel:… or mailto:…'>
+      <TextInput id={id("href")} value={str(p.href)} onChange={set("href")} placeholder="https://…" />
+    </Field>
+  );
+  switch (node.type) {
+    case "section":
+      return (
+        <Group title="Section">
+          <Field label="Width" htmlFor={id("layout")}>
+            <SelectInput id={id("layout")} value={p.layout as "boxed" | "full" | undefined} onChange={set("layout")} options={[["boxed", "Boxed (content in the middle)"], ["full", "Full width"]]} empty="Boxed (default)" />
+          </Field>
+          <Field label="Content width" htmlFor={id("cw")} hint="When boxed. Default 1152 px.">
+            <NumberInput id={id("cw")} value={num(p.contentWidth)} onChange={set("contentWidth")} min={320} max={2400} step={8} unit="px" placeholder="1152" />
+          </Field>
+          <Field label="Background preset" htmlFor={id("tone")}>
+            <SelectInput id={id("tone")} value={p.tone as "soft" | undefined} onChange={set("tone")} options={[["soft", "Soft brand tint"], ["brand", "Brand colour"], ["dark", "Dark"], ["light", "Light"]]} empty="None" />
+          </Field>
+          <Toggle id={id("sticky")} label="Stick to the top while scrolling" checked={p.sticky === true} onChange={(v) => set("sticky")(v || null)} />
+        </Group>
+      );
+    case "row":
+      return (
+        <Group title="Row">
+          <Field label="Columns go under each other" htmlFor={id("stack")}>
+            <SelectInput id={id("stack")} value={p.stackOn as "mobile" | undefined} onChange={set("stackOn")} options={[["mobile", "On phones"], ["tablet", "On tablets and phones"], ["never", "Never"]]} empty="On phones (default)" />
+          </Field>
+          <Field label="Line up columns" htmlFor={id("va")}>
+            <SelectInput id={id("va")} value={p.verticalAlign as "top" | undefined} onChange={set("verticalAlign")} options={[["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"], ["stretch", "Same height"]]} empty="Top (default)" />
+          </Field>
+          <Toggle id={id("rev")} label="Last column first when stacked" checked={p.reverseOnStack === true} onChange={(v) => set("reverseOnStack")(v || null)} />
+        </Group>
+      );
+    case "column":
+      return (
+        <Group title="Column">
+          <Field label="Width" htmlFor={id("w")} hint="Share of the row. Empty: columns share what's left equally.">
+            <NumberInput id={id("w")} value={num(p.width)} onChange={set("width")} min={5} max={100} unit="%" placeholder="auto" />
+          </Field>
+          <Field label="Line up content" htmlFor={id("va")}>
+            <SelectInput id={id("va")} value={p.verticalAlign as "top" | undefined} onChange={set("verticalAlign")} options={[["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]]} empty="Top (default)" />
+          </Field>
+        </Group>
+      );
+    case "heading":
+      return (
+        <Group title="Headline">
+          <Field label="Text" htmlFor={id("text")}>
+            <TextInput id={id("text")} value={str(p.text)} onChange={set("text")} multiline />
+          </Field>
+          <Field label="Heading level" htmlFor={id("level")} hint="H1 is the page's main heading (one per page is best for Google).">
+            <SelectInput id={id("level")} value={p.level === undefined ? undefined : (String(p.level) as "2")} onChange={(v) => set("level")(v ? Number(v) : null)} options={[1, 2, 3, 4, 5, 6].map((l) => [String(l), `H${l}`] as const)} empty="H2 (default)" />
+          </Field>
+          {href}
+        </Group>
+      );
+    case "paragraph":
+      return (
+        <Group title="Paragraph">
+          <RichTextBox value={str(p.html)} onChange={(html) => onProps({ html }, { key: "html" })} label="Paragraph text" />
+        </Group>
+      );
+    case "button":
+      return (
+        <Group title="Button">
+          <Field label="Text" htmlFor={id("label")}>
+            <TextInput id={id("label")} value={str(p.label)} onChange={set("label")} />
+          </Field>
+          <Field label="Second line" htmlFor={id("sub")}>
+            <TextInput id={id("sub")} value={str(p.sublabel)} onChange={set("sublabel")} placeholder="optional" />
+          </Field>
+          {href}
+          <Toggle id={id("nt")} label="Open in a new tab" checked={p.newTab === true} onChange={(v) => set("newTab")(v || null)} />
+          <Field label="Look" htmlFor={id("variant")}>
+            <SelectInput id={id("variant")} value={p.variant as "primary" | undefined} onChange={set("variant")} options={[["primary", "Filled"], ["outline", "Outline"], ["ghost", "Soft"], ["link", "Text link"]]} empty="Filled (default)" />
+          </Field>
+          <Field label="Size" htmlFor={id("size")}>
+            <SelectInput id={id("size")} value={p.size as "md" | undefined} onChange={set("size")} options={[["sm", "Small"], ["md", "Medium"], ["lg", "Large"], ["xl", "Extra large"]]} empty="Medium (default)" />
+          </Field>
+          <Toggle id={id("fw")} label="Full width" checked={p.fullWidth === true} onChange={(v) => set("fullWidth")(v || null)} />
+          <Field label="Icon" htmlFor={id("icon")}>
+            <SelectInput id={id("icon")} value={p.icon as "star" | undefined} onChange={set("icon")} options={[["arrow-right", "Arrow"], ...ICONS.map((i) => [i, i] as const)]} empty="None" />
+          </Field>
+          <Field label="Track click as Meta event" htmlFor={id("meta")} hint="e.g. Lead, InitiateCheckout, Schedule. Needs the page's Meta pixel.">
+            <TextInput id={id("meta")} value={typeof p.metaEvent === "string" ? p.metaEvent : str((p.metaEvent as { name?: string } | undefined)?.name)} onChange={set("metaEvent")} placeholder="none" />
+          </Field>
+        </Group>
+      );
+    case "picture":
+      return (
+        <Group title="Image">
+          <Field label="Image" htmlFor={id("src")}>
+            <div className="flex items-center gap-1">
+              <TextInput id={id("src")} value={str(p.src)} onChange={set("src")} placeholder="https://…" />
+              <MediaPicker onPick={(url) => onProps({ src: url }, { key: "src" })} />
+            </div>
+          </Field>
+          <Field label="Description (alt text)" htmlFor={id("alt")} hint="For screen readers and Google.">
+            <TextInput id={id("alt")} value={str(p.alt)} onChange={set("alt")} />
+          </Field>
+          <Field label="Shape" htmlFor={id("aspect")}>
+            <SelectInput id={id("aspect")} value={p.aspect as "auto" | undefined} onChange={set("aspect")} options={[["auto", "As uploaded"], ["1/1", "Square"], ["4/3", "4:3"], ["3/2", "3:2"], ["16/9", "16:9 wide"], ["3/4", "3:4 tall"], ["9/16", "9:16 story"]]} empty="As uploaded" />
+          </Field>
+          <Field label="Fit" htmlFor={id("fit")}>
+            <SelectInput id={id("fit")} value={p.fit as "cover" | undefined} onChange={set("fit")} options={[["cover", "Fill (crop)"], ["contain", "Show all"]]} empty="Fill (default)" />
+          </Field>
+          <Field label="Caption" htmlFor={id("cap")}>
+            <TextInput id={id("cap")} value={str(p.caption)} onChange={set("caption")} placeholder="optional" />
+          </Field>
+          {href}
+        </Group>
+      );
+    case "video_embed":
+      return (
+        <Group title="Video">
+          <Field label="Video link" htmlFor={id("url")} hint="YouTube, Vimeo, Loom or an .mp4 from your Library.">
+            <div className="flex items-center gap-1">
+              <TextInput id={id("url")} value={str(p.url)} onChange={set("url")} placeholder="https://youtube.com/watch?v=…" />
+              <MediaPicker kind="video" onPick={(url) => onProps({ url }, { key: "url" })} />
+            </div>
+          </Field>
+          <Field label="Shape" htmlFor={id("aspect")}>
+            <SelectInput id={id("aspect")} value={p.aspect as "16/9" | undefined} onChange={set("aspect")} options={[["16/9", "16:9 wide"], ["9/16", "9:16 vertical"], ["4/3", "4:3"], ["1/1", "Square"]]} empty="16:9 (default)" />
+          </Field>
+        </Group>
+      );
+    case "list":
+      return (
+        <Group title="Bullet list">
+          <Field label="Points" htmlFor={id("items")} hint="One per line.">
+            <textarea
+              id={id("items")}
+              rows={5}
+              value={Array.isArray(p.items) ? (p.items as string[]).join("\n") : ""}
+              onChange={(e) => onProps({ items: e.target.value.split("\n").slice(0, 40) }, { key: "items" })}
+              className="w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink outline-none focus:border-brand"
+            />
+          </Field>
+          <Field label="Marker" htmlFor={id("marker")}>
+            <SelectInput id={id("marker")} value={p.marker as "check" | undefined} onChange={set("marker")} options={[...ICONS.map((i) => [i, i] as const), ["dot", "Dot"], ["number", "Numbers"], ["none", "None"]]} empty="Tick (default)" />
+          </Field>
+        </Group>
+      );
+    case "icon":
+      return (
+        <Group title="Icon">
+          <Field label="Icon" htmlFor={id("icon")}>
+            <SelectInput id={id("icon")} value={p.icon as "star" | undefined} onChange={set("icon")} options={ICONS.map((i) => [i, i] as const)} />
+          </Field>
+          <Field label="Size" htmlFor={id("size")}>
+            <NumberInput id={id("size")} value={num(p.size)} onChange={set("size")} min={8} max={400} unit="px" placeholder="40" />
+          </Field>
+          {href}
+        </Group>
+      );
+    case "spacer":
+      return (
+        <Group title="Spacer">
+          <Field label="Height" htmlFor={id("h")}>
+            <NumberInput id={id("h")} value={num(p.height)} onChange={set("height")} min={0} max={1000} step={4} unit="px" placeholder="40" />
+          </Field>
+        </Group>
+      );
+    default:
+      return <p className="p-3 text-sm text-muted">Nothing to set here.</p>;
+  }
+}
+
+const STYLE_FOR: Record<string, { text: boolean; box: boolean; layout: boolean }> = {
+  section: { text: true, box: true, layout: true },
+  row: { text: false, box: true, layout: true },
+  column: { text: true, box: true, layout: true },
+  heading: { text: true, box: true, layout: false },
+  paragraph: { text: true, box: true, layout: false },
+  button: { text: true, box: true, layout: false },
+  picture: { text: false, box: true, layout: false },
+  video_embed: { text: false, box: true, layout: false },
+  list: { text: true, box: true, layout: false },
+  icon: { text: true, box: true, layout: false },
+  spacer: { text: false, box: false, layout: false },
+};
+
+function StyleFields({
+  node,
+  device,
+  swatches,
+  onProps,
+  onClearOverride,
+}: {
+  node: PageNode;
+  device: Device;
+  swatches: string[];
+  onProps: (patch: Props, opts: { device?: Device; key: string }) => void;
+  onClearOverride: (key: string) => void;
+}) {
+  if (isBlockType(node.type)) {
+    return (
+      <Group title="Background">
+        <Field label="Background preset" htmlFor={`f-${node.id}-tone`}>
+          <SelectInput id={`f-${node.id}-tone`} value={node.props.tone as "soft" | undefined} onChange={(v) => onProps({ tone: v }, { key: "tone" })} options={[["soft", "Soft brand tint"], ["brand", "Brand colour"], ["dark", "Dark"], ["light", "Light"]]} empty="None" />
+        </Field>
+        <p className="text-xs text-muted">Ready-made sections take their look from the page theme. Hide them per device under Advanced.</p>
+      </Group>
+    );
+  }
+  const style = (resolveProps(node, device).style ?? {}) as Record<string, unknown>;
+  const over = (k: string): Overrides => ({
+    tablet: (node.responsive?.tablet?.style as Record<string, unknown> | undefined)?.[k] !== undefined,
+    mobile: (node.responsive?.mobile?.style as Record<string, unknown> | undefined)?.[k] !== undefined,
+  });
+  const reset = (k: string) => (device !== "desktop" && over(k)[device] ? () => onClearOverride(`style.${k}`) : undefined);
+  const set = (k: string) => (v: unknown) => onProps({ style: { [k]: v } }, { device, key: `style.${k}` });
+  const f = (k: string, label: string, input: ReactNode, hint?: string) => (
+    <Field label={label} htmlFor={`s-${node.id}-${k}`} overrides={over(k)} onReset={reset(k)} hint={hint}>
+      {input}
+    </Field>
+  );
+  const kinds = STYLE_FOR[node.type] ?? { text: true, box: true, layout: false };
+  const Icon = DEVICE_ICONS[device];
+  return (
+    <div>
+      <p className="flex items-center gap-1.5 border-b border-line bg-surface-muted px-3 py-2 text-xs text-muted">
+        <Icon className="size-3.5" /> {device === "desktop" ? "Changes apply to every screen size unless a smaller one changes them." : `Changes apply to ${DEVICE_NAMES[device].toLowerCase()}${device === "tablet" ? " and phones" : ""} only.`}
+      </p>
+      {kinds.text ? (
+        <Group title="Text">
+          {f("color", "Text colour", <ColorInput id={`s-${node.id}-color`} value={str(style.color) || undefined} onChange={set("color")} swatches={swatches} />)}
+          <div className="grid grid-cols-2 gap-2">
+            {f("fontSize", "Size", <NumberInput id={`s-${node.id}-fontSize`} value={num(style.fontSize)} onChange={set("fontSize")} min={6} max={200} unit="px" />)}
+            {f("fontWeight", "Weight", <SelectInput id={`s-${node.id}-fontWeight`} value={style.fontWeight === undefined ? undefined : (String(style.fontWeight) as "400")} onChange={(v) => set("fontWeight")(v ? Number(v) : null)} options={[["300", "Light"], ["400", "Regular"], ["500", "Medium"], ["600", "Semibold"], ["700", "Bold"], ["800", "Extra bold"], ["900", "Black"]]} empty="Default" />)}
+            {f("lineHeight", "Line height", <NumberInput id={`s-${node.id}-lineHeight`} value={num(style.lineHeight)} onChange={set("lineHeight")} min={0.6} max={4} step={0.05} />)}
+            {f("letterSpacing", "Letter spacing", <NumberInput id={`s-${node.id}-letterSpacing`} value={num(style.letterSpacing)} onChange={set("letterSpacing")} min={-10} max={40} step={0.5} unit="px" />)}
+          </div>
+          {f(
+            "textAlign",
+            "Align",
+            <Segmented
+              label="Align"
+              value={style.textAlign as "left" | undefined}
+              onChange={set("textAlign")}
+              options={[["left", <AlignLeft key="l" />, "Left"], ["center", <AlignCenter key="c" />, "Centre"], ["right", <AlignRight key="r" />, "Right"], ["justify", <AlignJustify key="j" />, "Justify"]]}
+            />,
+          )}
+          {f("textTransform", "Letters", <SelectInput id={`s-${node.id}-textTransform`} value={style.textTransform as "none" | undefined} onChange={set("textTransform")} options={[["none", "As typed"], ["uppercase", "UPPERCASE"], ["lowercase", "lowercase"], ["capitalize", "Capitalised"]]} empty="Default" />)}
+          {f("fontFamily", "Google font", <TextInput id={`s-${node.id}-fontFamily`} value={str(style.fontFamily)} onChange={(v) => set("fontFamily")(v.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 40) || null)} placeholder="page font" />, "Any font from fonts.google.com, e.g. Poppins.")}
+        </Group>
+      ) : null}
+      {kinds.box ? (
+        <Group title="Background and border">
+          {f("background", node.type === "button" ? "Button colour" : "Background colour", <ColorInput id={`s-${node.id}-background`} value={str(style.background) || undefined} onChange={set("background")} swatches={swatches} />)}
+          {node.type !== "button" && node.type !== "picture" ? (
+            <>
+              {f(
+                "backgroundImage",
+                "Background image",
+                <div className="flex items-center gap-1">
+                  <TextInput id={`s-${node.id}-backgroundImage`} value={str(style.backgroundImage)} onChange={(v) => set("backgroundImage")(v || null)} placeholder="https://…" />
+                  <MediaPicker onPick={(url) => set("backgroundImage")(url)} />
+                </div>,
+              )}
+              {style.backgroundImage ? f("overlay", "Overlay on the image", <ColorInput id={`s-${node.id}-overlay`} value={str(style.overlay) || undefined} onChange={set("overlay")} />, "Use a see-through colour like #00000080.") : null}
+            </>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            {f("radius", "Corners", <NumberInput id={`s-${node.id}-radius`} value={num(style.radius)} onChange={set("radius")} min={0} max={999} unit="px" />)}
+            {f("borderWidth", "Border", <NumberInput id={`s-${node.id}-borderWidth`} value={num(style.borderWidth)} onChange={set("borderWidth")} min={0} max={40} unit="px" />)}
+          </div>
+          {num(style.borderWidth) ? f("borderColor", "Border colour", <ColorInput id={`s-${node.id}-borderColor`} value={str(style.borderColor) || undefined} onChange={set("borderColor")} swatches={swatches} />) : null}
+          {f("shadow", "Shadow", <SelectInput id={`s-${node.id}-shadow`} value={style.shadow as "none" | undefined} onChange={set("shadow")} options={[["none", "None"], ["sm", "Small"], ["md", "Medium"], ["lg", "Large"], ["xl", "Extra large"]]} empty="Default" />)}
+          {f("opacity", "Opacity", <NumberInput id={`s-${node.id}-opacity`} value={num(style.opacity)} onChange={set("opacity")} min={0} max={1} step={0.05} placeholder="1" />)}
+        </Group>
+      ) : null}
+      <Group title="Spacing and size">
+        {node.type !== "spacer" ? f("padding", "Padding (inside)", <BoxInput label="Padding" value={style.padding as number[] | undefined} onChange={set("padding")} />) : null}
+        {f("margin", "Margin (outside)", <BoxInput label="Margin" value={style.margin as number[] | undefined} onChange={set("margin")} min={-600} />)}
+        <div className="grid grid-cols-2 gap-2">
+          {f("width", "Width", <TextInput id={`s-${node.id}-width`} value={str(style.width)} onChange={(v) => set("width")(/^(auto|\d{1,4}(\.\d+)?(px|%|vw|vh|rem|em))$/.test(v) ? v : v ? undefined : null)} placeholder="auto" />, '"100%", "320px"')}
+          {f("maxWidth", "Max width", <NumberInput id={`s-${node.id}-maxWidth`} value={num(style.maxWidth)} onChange={set("maxWidth")} min={0} max={4000} unit="px" />)}
+          {f("minHeight", "Min height", <NumberInput id={`s-${node.id}-minHeight`} value={num(style.minHeight)} onChange={set("minHeight")} min={0} max={3000} unit="px" />)}
+          {kinds.layout ? f("gap", "Gap", <NumberInput id={`s-${node.id}-gap`} value={num(style.gap)} onChange={set("gap")} min={0} max={400} unit="px" />) : null}
+        </div>
+      </Group>
+    </div>
+  );
+}
+
+function AdvancedFields({ node, onProps, onHidden, onRename }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onHidden: (device: Device, hidden: boolean) => void; onRename: (name: string) => void }) {
+  const [attrText, setAttrText] = useState(() => Object.entries((node.props.attrs as Record<string, string> | undefined) ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"));
+  const block = isBlockType(node.type);
+  return (
+    <div>
+      <Group title="Show on">
+        <div className="grid grid-cols-3 gap-1">
+          {DEVICES.map((d) => {
+            const Icon = DEVICE_ICONS[d];
+            const hidden = node.hidden?.[d] === true;
+            return (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={!hidden}
+                onClick={() => onHidden(d, !hidden)}
+                className={cn("flex flex-col items-center gap-1 rounded-md border px-2 py-2 text-xs", hidden ? "border-line text-muted line-through" : "border-brand bg-brand-soft text-brand")}
+              >
+                <Icon className="size-4" />
+                {DEVICE_NAMES[d]}
+                {hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+              </button>
+            );
+          })}
+        </div>
+      </Group>
+      <Group title="Name in Layers">
+        <TextInput value={node.name ?? ""} onChange={onRename} placeholder={nodeLabel({ type: node.type })} />
+      </Group>
+      {block ? null : (
+        <Group title="Code">
+          <Field label="Anchor id" htmlFor={`a-${node.id}-anchor`} hint='Links to "#this-id" scroll here.'>
+            <TextInput id={`a-${node.id}-anchor`} value={str(node.props.anchor)} onChange={(v) => onProps({ anchor: v.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60) || null }, { key: "anchor" })} placeholder="e.g. pricing" />
+          </Field>
+          <Field label="CSS classes" htmlFor={`a-${node.id}-class`}>
+            <TextInput id={`a-${node.id}-class`} value={str(node.props.className)} onChange={(v) => onProps({ className: v.replace(/[^A-Za-z0-9_\- ]/g, "").slice(0, 200) || null }, { key: "className" })} />
+          </Field>
+          <Field label="Attributes" htmlFor={`a-${node.id}-attrs`} hint="One per line: data-… or aria-… = value">
+            <textarea
+              id={`a-${node.id}-attrs`}
+              rows={3}
+              value={attrText}
+              onChange={(e) => {
+                setAttrText(e.target.value);
+                const attrs: Record<string, string> = {};
+                for (const line of e.target.value.split("\n")) {
+                  const m = /^\s*((?:data|aria)-[a-z0-9-]{1,40})\s*=\s*(.*)$/.exec(line);
+                  if (m) attrs[m[1]!] = m[2]!.slice(0, 500);
+                }
+                onProps({ attrs: Object.keys(attrs).length ? attrs : null }, { key: "attrs" });
+              }}
+              className="w-full rounded-md border border-line bg-surface px-2 py-1.5 font-mono text-xs text-ink outline-none focus:border-brand"
+            />
+          </Field>
+        </Group>
+      )}
+    </div>
+  );
+}

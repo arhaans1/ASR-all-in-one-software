@@ -1,0 +1,557 @@
+import { assetFolders, domains, pages, websites, type SiteChrome, type SiteFooter, type SiteNav, type SiteNavItem, type SiteTheme, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { hasPgCode, isForeignKeyViolation, isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { publishPage } from "./pages";
+
+/**
+ * Websites (docs/FUNNELS.md "Websites"; GHL's websites): a named set of pages (pages.website_id) in folders, with one
+ * menu (nav), footer and look shown on every page of the site, optionally on its own domain (whose root opens the
+ * site's home page). The menu, footer and look are a draft until publishWebsite copies them to published_chrome,
+ * which is what visitors see (getSiteChrome, through app.page_site_chrome). Runs as the signed-in person (RLS:
+ * Pages & funnels reads, funnels.edit writes).
+ */
+
+export type { SiteChrome, SiteFooter, SiteNav, SiteNavItem, SiteTheme };
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+
+const MAX_ITEMS = 30;
+const MAX_CHILDREN = 20;
+
+/** A menu link: a page of the account (pageId) or an address: https://, http://, mailto:, tel:, /path or #anchor. */
+const hrefSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((v) => /^(https?:\/\/[^\s/?#][^\s]*|mailto:[^\s]+|tel:[+0-9 ()-]+|\/[^\s]*|#[^\s]*)$/i.test(v), "Use a full https:// link, a /path, #section, mailto: or tel:");
+const linkTarget = { pageId: z.string().uuid().nullish(), href: hrefSchema.nullish() };
+const label = z.string().trim().min(1, "Give the menu item a label").max(60, "Keep menu labels to 60 characters");
+
+const childItem = z.object({ id: z.string().min(1).max(40).optional(), label, ...linkTarget, newTab: z.boolean().optional() });
+export const siteNavItemSchema = childItem.extend({ children: z.array(childItem).max(MAX_CHILDREN, `A menu item holds ${MAX_CHILDREN} sub-items at most`).optional() });
+export const siteNavSchema = z.object({
+  items: z.array(siteNavItemSchema).max(MAX_ITEMS, `A menu holds ${MAX_ITEMS} items at most`).default([]),
+  cta: z.object({ label, ...linkTarget }).nullish(),
+});
+export const siteFooterSchema = z.object({
+  text: z.string().trim().max(500).nullish(),
+  links: z.array(z.object({ id: z.string().min(1).max(40).optional(), label, ...linkTarget })).max(MAX_ITEMS).optional(),
+  showMenu: z.boolean().optional(),
+});
+export const siteThemeSchema = z.object({
+  primaryColor: z.string().regex(/^#[0-9a-f]{6}$/i, "Use a colour like #4f46e5").nullish(),
+  style: z.enum(["light", "dark"]).nullish(),
+  logoUrl: z.string().trim().max(1000).regex(/^https:\/\/\S+$/, "Use an https:// image link").nullish(),
+  font: z.enum(["sans", "serif"]).nullish(),
+});
+export const websiteNameSchema = z.string().trim().min(1, "Name the website").max(80, "Keep the name to 80 characters");
+
+const withItemIds = <T extends { id?: string }>(x: T) => ({ ...x, id: x.id || randomUUID().slice(0, 8) });
+/** Validates a menu and gives every item an id (kept when it has one). */
+export function cleanSiteNav(input: unknown): SiteNav {
+  const nav = siteNavSchema.parse(input ?? {});
+  return {
+    items: nav.items.map((i) => ({ ...withItemIds(i), children: (i.children ?? []).map(withItemIds) })) as SiteNavItem[],
+    cta: nav.cta ? { label: nav.cta.label, pageId: nav.cta.pageId ?? null, href: nav.cta.href ?? null } : null,
+  };
+}
+export function cleanSiteFooter(input: unknown): SiteFooter {
+  const f = siteFooterSchema.parse(input ?? {});
+  return { text: f.text ?? null, links: (f.links ?? []).map(withItemIds) as SiteFooter["links"], showMenu: f.showMenu ?? true };
+}
+
+async function guarded<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof UserFacingError || error instanceof z.ZodError) throw error;
+    if (isUniqueViolation(error)) {
+      const msg = String((error as { cause?: { constraint_name?: string } }).cause?.constraint_name ?? "");
+      throw new UserFacingError(msg.includes("domain") ? "That domain is already used by another website." : "There's already a website with that name.");
+    }
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who can edit pages can change websites.");
+    if (isForeignKeyViolation(error)) throw new UserFacingError("That page, domain or folder isn't in this client account.");
+    if (hasPgCode(error, "22023")) {
+      const msg = String((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message ?? "");
+      throw new UserFacingError(`${msg.replace(/^[a-z]/, (c) => c.toUpperCase())}.`);
+    }
+    throw error;
+  }
+}
+
+const tz = (subAccountId: string) => sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
+
+/** Page views per page over the last `days` days (the account's time zone). */
+async function viewsByPage(tx: UserTx, subAccountId: string, pageIds: string[], days = 30): Promise<Map<string, number>> {
+  if (!pageIds.length) return new Map();
+  const rows = await tx.execute<{ page_id: string; views: number }>(sql`
+    select page_id, sum(views)::int as views from public.page_visits
+    where sub_account_id = ${subAccountId} and page_id in ${sql`(${sql.join(pageIds.map((id) => sql`${id}::uuid`), sql`, `)})`}
+      and day >= ((now() at time zone ${tz(subAccountId)})::date - (${days}::int - 1))
+    group by page_id`);
+  return new Map(rows.map((r) => [r.page_id, Number(r.views)]));
+}
+
+export type WebsiteListItem = {
+  id: string;
+  name: string;
+  status: "draft" | "published";
+  folderId: string | null;
+  domain: string | null;
+  domainStatus: string | null;
+  homePageId: string | null;
+  pageCount: number;
+  liveCount: number;
+  unpublishedChanges: number;
+  views: number;
+  updatedAt: Date;
+};
+
+/** The account's websites with their page counts, domain and views over 30 days. search matches the name, a page's name or address, or the domain. */
+export async function listWebsites(tx: UserTx, subAccountId: string, opts: { search?: string; folderId?: string | null } = {}): Promise<WebsiteListItem[]> {
+  const q = opts.search?.trim();
+  const like = q ? `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+  const rows = await tx
+    .select({
+      id: websites.id,
+      name: websites.name,
+      status: websites.status,
+      folderId: websites.folderId,
+      domain: domains.hostname,
+      domainStatus: domains.status,
+      homePageId: websites.homePageId,
+      updatedAt: websites.updatedAt,
+    })
+    .from(websites)
+    .leftJoin(domains, eq(domains.id, websites.domainId))
+    .where(
+      and(
+        eq(websites.subAccountId, subAccountId),
+        opts.folderId === undefined ? undefined : opts.folderId === null ? isNull(websites.folderId) : eq(websites.folderId, opts.folderId),
+        like
+          ? or(
+              ilike(websites.name, like),
+              ilike(domains.hostname, like),
+              sql`exists (select 1 from public.pages p where p.website_id = ${websites.id} and (p.title ilike ${like} or p.slug ilike ${like}))`,
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(desc(websites.updatedAt));
+  if (!rows.length) return [];
+  const pageRows = await tx
+    .select({ id: pages.id, websiteId: pages.websiteId, live: sql<boolean>`${pages.publishedContent} is not null`, changed: sql<boolean>`${pages.publishedContent} is not null and ${pages.publishedContent} is distinct from ${pages.content}` })
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.websiteId, rows.map((r) => r.id))));
+  const views = await viewsByPage(tx, subAccountId, pageRows.map((p) => p.id));
+  return rows.map((r) => {
+    const own = pageRows.filter((p) => p.websiteId === r.id);
+    return {
+      ...r,
+      status: r.status as "draft" | "published",
+      pageCount: own.length,
+      liveCount: own.filter((p) => p.live).length,
+      unpublishedChanges: own.filter((p) => p.changed).length,
+      views: own.reduce((s, p) => s + (views.get(p.id) ?? 0), 0),
+    };
+  });
+}
+
+export type WebsitePage = {
+  id: string;
+  title: string;
+  slug: string;
+  folderId: string | null;
+  isHtml: boolean;
+  status: "draft" | "live" | "changed";
+  inMenu: boolean;
+  isHome: boolean;
+  /** The funnel this page is a step of, if any. */
+  funnelId: string | null;
+  views: number;
+  updatedAt: Date;
+};
+
+export type WebsiteDetail = NonNullable<Awaited<ReturnType<typeof getWebsite>>>;
+
+/** A website with its pages (folder, status, whether it's in the menu, views over 30 days), page folders and domain. */
+export async function getWebsite(tx: UserTx, subAccountId: string, websiteId: string) {
+  if (!z.string().uuid().safeParse(websiteId).success) return null;
+  const [w] = await tx
+    .select({
+      id: websites.id,
+      name: websites.name,
+      status: websites.status,
+      folderId: websites.folderId,
+      domainId: websites.domainId,
+      domain: domains.hostname,
+      domainStatus: domains.status,
+      homePageId: websites.homePageId,
+      nav: websites.nav,
+      footer: websites.footer,
+      theme: websites.theme,
+      publishedChrome: websites.publishedChrome,
+      publishedAt: websites.publishedAt,
+      updatedAt: websites.updatedAt,
+    })
+    .from(websites)
+    .leftJoin(domains, eq(domains.id, websites.domainId))
+    .where(and(eq(websites.subAccountId, subAccountId), eq(websites.id, websiteId)));
+  if (!w) return null;
+  const [rows, folders] = await Promise.all([
+    tx
+      .select({
+        id: pages.id,
+        title: pages.title,
+        slug: pages.slug,
+        folderId: pages.siteFolderId,
+        isHtml: sql<boolean>`(${pages.content} ->> 'html') is not null`,
+        live: sql<boolean>`${pages.publishedContent} is not null`,
+        changed: sql<boolean>`${pages.publishedContent} is distinct from ${pages.content}`,
+        funnelId: sql<string | null>`(select s.funnel_id from public.funnel_steps s where s.page_id = ${pages.id} limit 1)`,
+        updatedAt: pages.updatedAt,
+      })
+      .from(pages)
+      .where(and(eq(pages.subAccountId, subAccountId), eq(pages.websiteId, websiteId)))
+      .orderBy(asc(pages.title)),
+    tx
+      .select({ id: assetFolders.id, name: assetFolders.name, position: assetFolders.position })
+      .from(assetFolders)
+      .where(and(eq(assetFolders.subAccountId, subAccountId), eq(assetFolders.kind, "page"), eq(assetFolders.websiteId, websiteId)))
+      .orderBy(asc(assetFolders.position), asc(assetFolders.name)),
+  ]);
+  const views = await viewsByPage(tx, subAccountId, rows.map((r) => r.id));
+  const nav = (w.nav ?? { items: [], cta: null }) as SiteNav;
+  const inMenu = new Set(navPageIds(nav));
+  const sitePages: WebsitePage[] = rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    slug: r.slug,
+    folderId: r.folderId,
+    isHtml: r.isHtml,
+    status: !r.live ? "draft" : r.changed ? "changed" : "live",
+    inMenu: inMenu.has(r.id),
+    isHome: r.id === w.homePageId,
+    funnelId: r.funnelId,
+    views: views.get(r.id) ?? 0,
+    updatedAt: r.updatedAt,
+  }));
+  const chromeChanged = w.status === "published" && JSON.stringify(chromeOf(w.name, w)) !== JSON.stringify(w.publishedChrome);
+  return {
+    ...w,
+    status: w.status as "draft" | "published",
+    nav,
+    footer: (w.footer ?? {}) as SiteFooter,
+    theme: (w.theme ?? {}) as SiteTheme,
+    pages: sitePages,
+    folders: folders.map((f) => ({ ...f, count: sitePages.filter((p) => p.folderId === f.id).length })),
+    /** The menu, footer or look changed since the site was last published. */
+    chromeChanged,
+    views: sitePages.reduce((s, p) => s + p.views, 0),
+  };
+}
+
+/** Every page id the menu links to (top level and sub-items, and the button). */
+export function navPageIds(nav: SiteNav): string[] {
+  const out: string[] = [];
+  for (const i of nav.items ?? []) {
+    if (i.pageId) out.push(i.pageId);
+    for (const c of i.children ?? []) if (c.pageId) out.push(c.pageId);
+  }
+  if (nav.cta?.pageId) out.push(nav.cta.pageId);
+  return out;
+}
+
+const chromeOf = (name: string, w: { nav: unknown; footer: unknown; theme: unknown }): SiteChrome => ({
+  name,
+  nav: (w.nav ?? { items: [], cta: null }) as SiteNav,
+  footer: (w.footer ?? {}) as SiteFooter,
+  theme: (w.theme ?? {}) as SiteTheme,
+});
+
+async function websiteRow(tx: UserTx, subAccountId: string, websiteId: string) {
+  if (!z.string().uuid().safeParse(websiteId).success) throw new UserFacingError("No website with that id in this client account.");
+  const [w] = await tx.select().from(websites).where(and(eq(websites.subAccountId, subAccountId), eq(websites.id, websiteId)));
+  if (!w) throw new UserFacingError("No website with that id in this client account.");
+  return w;
+}
+
+async function domainIn(tx: UserTx, subAccountId: string, domainId: string) {
+  const [d] = await tx.select({ id: domains.id, hostname: domains.hostname }).from(domains).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
+  if (!d) throw new UserFacingError("That domain isn't connected to this client account (add it under Domains first).");
+  return d;
+}
+
+/** Points the site's domain root at its home page (only when the site has both). */
+async function syncDomainHome(tx: UserTx, subAccountId: string, w: { domainId: string | null; homePageId: string | null }) {
+  if (w.domainId && w.homePageId) await tx.update(domains).set({ homePageId: w.homePageId }).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, w.domainId)));
+}
+
+/** A new, empty website (draft). Returns its id. */
+export async function createWebsite(tx: UserTx, scope: Scope, input: { name: string; domainId?: string | null; folderId?: string | null; theme?: unknown }): Promise<string> {
+  const name = websiteNameSchema.parse(input.name);
+  const theme = siteThemeSchema.parse(input.theme ?? {});
+  return guarded(async () => {
+    if (input.domainId) await domainIn(tx, scope.subAccountId, input.domainId);
+    const [row] = await tx
+      .insert(websites)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name, domainId: input.domainId ?? null, folderId: input.folderId ?? null, theme, footer: { text: `© ${new Date().getFullYear()} ${name.replace(/ website$/i, "")}`, links: [], showMenu: true }, createdBy: scope.userId })
+      .returning({ id: websites.id });
+    if (!row) throw new UserFacingError("Only people who can edit pages can create websites.");
+    return row.id;
+  });
+}
+
+export const updateWebsiteInput = z.object({
+  name: z.string().optional(),
+  domainId: z.string().uuid().nullish(),
+  homePageId: z.string().uuid().nullish(),
+  nav: z.unknown().optional(),
+  footer: z.unknown().optional(),
+  theme: z.unknown().optional(),
+  folderId: z.string().uuid().nullish(),
+});
+
+/** Changes a website's name, domain, home page, menu, footer, look or folder (draft; publishWebsite makes menu changes live). */
+export async function updateWebsite(tx: UserTx, subAccountId: string, websiteId: string, input: z.input<typeof updateWebsiteInput>) {
+  const i = updateWebsiteInput.parse(input);
+  return guarded(async () => {
+    const w = await websiteRow(tx, subAccountId, websiteId);
+    const set: Partial<typeof websites.$inferInsert> = {};
+    if (i.name !== undefined) set.name = websiteNameSchema.parse(i.name);
+    if (i.domainId !== undefined) {
+      if (i.domainId) await domainIn(tx, subAccountId, i.domainId);
+      set.domainId = i.domainId ?? null;
+    }
+    if (i.homePageId !== undefined) {
+      if (i.homePageId) {
+        const [p] = await tx.select({ websiteId: pages.websiteId }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, i.homePageId)));
+        if (!p) throw new UserFacingError("No page with that id in this client account.");
+        if (p.websiteId !== websiteId) await tx.update(pages).set({ websiteId }).where(eq(pages.id, i.homePageId));
+      }
+      set.homePageId = i.homePageId ?? null;
+    }
+    if (i.nav !== undefined) set.nav = cleanSiteNav(i.nav);
+    if (i.footer !== undefined) set.footer = cleanSiteFooter(i.footer);
+    if (i.theme !== undefined) set.theme = siteThemeSchema.parse(i.theme ?? {});
+    if (i.folderId !== undefined) set.folderId = i.folderId ?? null;
+    if (Object.keys(set).length) {
+      const rows = await tx.update(websites).set(set).where(and(eq(websites.subAccountId, subAccountId), eq(websites.id, websiteId))).returning({ id: websites.id });
+      if (!rows.length) throw new UserFacingError("Only people who can edit pages can change websites.");
+    }
+    await syncDomainHome(tx, subAccountId, { domainId: set.domainId !== undefined ? set.domainId : w.domainId, homePageId: set.homePageId !== undefined ? set.homePageId : w.homePageId });
+  });
+}
+
+/**
+ * Adds pages to a website (moving them from another site if they were in one), optionally into one of its folders and
+ * into the menu (appended at the top level, or under the item `menuParentId`). The first page added becomes the home page.
+ */
+export async function addPagesToWebsite(tx: UserTx, subAccountId: string, websiteId: string, pageIds: string[], opts: { folderId?: string | null; inMenu?: boolean; menuParentId?: string | null } = {}) {
+  const ids = z.array(z.string().uuid()).min(1).max(200).parse(pageIds);
+  return guarded(async () => {
+    const w = await websiteRow(tx, subAccountId, websiteId);
+    const rows = (
+      await tx
+        .update(pages)
+        .set({ websiteId, siteFolderId: opts.folderId ?? null })
+        .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, ids)))
+        .returning({ id: pages.id, title: pages.title })
+    ).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    if (!rows.length) throw new UserFacingError("No page with that id in this client account.");
+    if (!w.homePageId) {
+      await tx.update(websites).set({ homePageId: rows[0]!.id }).where(eq(websites.id, websiteId));
+      await syncDomainHome(tx, subAccountId, { domainId: w.domainId, homePageId: rows[0]!.id });
+    }
+    if (opts.inMenu) for (const r of rows) await setPageInMenu(tx, subAccountId, websiteId, r.id, true, { parentItemId: opts.menuParentId ?? null, label: r.title });
+    return rows.map((r) => r.id);
+  });
+}
+
+/** Takes a page out of its website (and its menu); the page itself stays. */
+export async function removePageFromWebsite(tx: UserTx, subAccountId: string, websiteId: string, pageId: string) {
+  return guarded(async () => {
+    await setPageInMenu(tx, subAccountId, websiteId, pageId, false);
+    await tx.update(pages).set({ websiteId: null }).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId), eq(pages.websiteId, websiteId)));
+    await tx.update(websites).set({ homePageId: null }).where(and(eq(websites.id, websiteId), eq(websites.homePageId, pageId)));
+  });
+}
+
+/** Puts a page of the site in a folder of the site (null = top level). */
+export async function setPageFolder(tx: UserTx, subAccountId: string, pageId: string, folderId: string | null) {
+  return guarded(async () => {
+    const [p] = await tx.select({ websiteId: pages.websiteId }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+    if (!p) throw new UserFacingError("No page with that id in this client account.");
+    if (!p.websiteId && folderId) throw new UserFacingError("Add the page to a website first: folders belong to a website.");
+    await tx.update(pages).set({ siteFolderId: folderId }).where(eq(pages.id, pageId));
+  });
+}
+
+/**
+ * Shows or hides a page in the site's menu (draft). On: added at the end of the menu, or under the item `parentItemId`,
+ * unless it's already there. Off: every menu item linking to the page goes (its sub-items move up to the top level).
+ */
+export async function setPageInMenu(tx: UserTx, subAccountId: string, websiteId: string, pageId: string, on: boolean, opts: { parentItemId?: string | null; label?: string } = {}) {
+  const w = await websiteRow(tx, subAccountId, websiteId);
+  const nav = cleanSiteNav(w.nav);
+  if (on) {
+    if (navPageIds(nav).includes(pageId)) return nav;
+    const [p] = await tx.select({ title: pages.title }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+    if (!p) throw new UserFacingError("No page with that id in this client account.");
+    const item = { id: randomUUID().slice(0, 8), label: (opts.label ?? p.title).slice(0, 60), pageId };
+    const parent = opts.parentItemId ? nav.items.find((i) => i.id === opts.parentItemId) : null;
+    if (opts.parentItemId && !parent) throw new UserFacingError("That menu item isn't in the menu.");
+    if (parent) parent.children = [...(parent.children ?? []), item];
+    else nav.items.push({ ...item, children: [] });
+  } else {
+    const items: SiteNavItem[] = [];
+    for (const i of nav.items) {
+      const children = (i.children ?? []).filter((c) => c.pageId !== pageId);
+      if (i.pageId === pageId) items.push(...children.map((c) => ({ ...c, children: [] })));
+      else items.push({ ...i, children });
+    }
+    nav.items = items;
+    if (nav.cta?.pageId === pageId) nav.cta = null;
+  }
+  await tx.update(websites).set({ nav: cleanSiteNav(nav) }).where(eq(websites.id, websiteId));
+  return nav;
+}
+
+/**
+ * Publishes a website: its menu, footer and look go live on every page of the site, and (unless pages is false) every
+ * page of the site with a draft is published too. Returns how many pages were published.
+ */
+export async function publishWebsite(tx: UserTx, subAccountId: string, websiteId: string, opts: { pages?: boolean } = {}): Promise<{ published: number }> {
+  return guarded(async () => {
+    const w = await websiteRow(tx, subAccountId, websiteId);
+    let published = 0;
+    if (opts.pages !== false) {
+      const due = await tx
+        .select({ id: pages.id })
+        .from(pages)
+        .where(and(eq(pages.subAccountId, subAccountId), eq(pages.websiteId, websiteId), sql`${pages.publishedContent} is distinct from ${pages.content}`));
+      for (const p of due) await publishPage(tx, subAccountId, p.id);
+      published = due.length;
+    }
+    const rows = await tx
+      .update(websites)
+      .set({ status: "published", publishedChrome: chromeOf(w.name, w), publishedAt: new Date() })
+      .where(eq(websites.id, websiteId))
+      .returning({ id: websites.id });
+    if (!rows.length) throw new UserFacingError("Only people who can edit pages can publish websites.");
+    return { published };
+  });
+}
+
+/** Takes the site's menu and footer off its pages (the pages themselves stay as they are). */
+export async function unpublishWebsite(tx: UserTx, subAccountId: string, websiteId: string) {
+  return guarded(async () => {
+    await websiteRow(tx, subAccountId, websiteId);
+    await tx.update(websites).set({ status: "draft", publishedChrome: null, publishedAt: null }).where(eq(websites.id, websiteId));
+  });
+}
+
+/** Deletes a website: its pages stay (in no site), its page folders go. */
+export async function deleteWebsite(tx: UserTx, subAccountId: string, websiteId: string) {
+  return guarded(async () => {
+    await websiteRow(tx, subAccountId, websiteId);
+    const rows = await tx.delete(websites).where(and(eq(websites.subAccountId, subAccountId), eq(websites.id, websiteId))).returning({ id: websites.id });
+    if (!rows.length) throw new UserFacingError("Only people who can edit pages can delete websites.");
+  });
+}
+
+/** Which website each page belongs to (for lists): page id → { id, name }. */
+export async function pageWebsites(tx: UserTx, subAccountId: string): Promise<Map<string, { id: string; name: string }>> {
+  const rows = await tx.select({ pageId: pages.id, id: websites.id, name: websites.name }).from(pages).innerJoin(websites, eq(websites.id, pages.websiteId)).where(eq(pages.subAccountId, subAccountId));
+  return new Map(rows.map((r) => [r.pageId, { id: r.id, name: r.name }]));
+}
+
+/** Which funnel each page is a step of (for lists): page id → { id, name }. */
+export async function pageFunnels(tx: UserTx, subAccountId: string): Promise<Map<string, { id: string; name: string }>> {
+  const rows = await tx.execute<{ page_id: string; id: string; name: string }>(sql`
+    select distinct on (s.page_id) s.page_id, f.id, f.name from public.funnel_steps s join public.funnels f on f.id = s.funnel_id
+    where s.sub_account_id = ${subAccountId} and s.page_id is not null order by s.page_id, s.position`);
+  return new Map(rows.map((r) => [r.page_id, { id: r.id, name: r.name }]));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The header and footer on the live site (read by the page renderer).
+
+export type ResolvedLink = { label: string; href: string; newTab: boolean; active: boolean };
+export type ResolvedSiteChrome = {
+  websiteId: string;
+  name: string;
+  theme: SiteTheme;
+  homeHref: string;
+  nav: (ResolvedLink & { children: ResolvedLink[] })[];
+  cta: ResolvedLink | null;
+  footer: { text: string | null; links: ResolvedLink[]; showMenu: boolean };
+};
+
+/**
+ * Turns a site's menu and footer into links for one page: menu items linking to pages get that page's current address
+ * (`base` + "/" + slug: "" on the client's own domain, "/p/<account>" on the app's address; the home page is `base`
+ * or "/"); items whose page isn't published are left out. `currentPageId` marks the active item.
+ */
+export function resolveSiteChrome(input: { websiteId: string; homePageId: string | null; chrome: SiteChrome; slugs: Record<string, string> }, opts: { base: string; currentPageId?: string | null }): ResolvedSiteChrome {
+  const { chrome, slugs } = input;
+  const pageHref = (id: string) => (id === input.homePageId ? opts.base || "/" : `${opts.base}/${slugs[id]}`);
+  const link = (x: { label: string; pageId?: string | null; href?: string | null; newTab?: boolean }): ResolvedLink | null => {
+    if (x.pageId) return slugs[x.pageId] ? { label: x.label, href: pageHref(x.pageId), newTab: !!x.newTab, active: x.pageId === opts.currentPageId } : null;
+    if (x.href) return { label: x.label, href: x.href, newTab: !!x.newTab, active: false };
+    return { label: x.label, href: "#", newTab: false, active: false };
+  };
+  const nav = (chrome.nav?.items ?? []).flatMap((i) => {
+    const l = link(i);
+    const children = (i.children ?? []).map(link).filter((c): c is ResolvedLink => !!c);
+    // A parent without its own page still shows when it has sub-items (a dropdown heading).
+    if (!l) return children.length ? [{ label: i.label, href: "#", newTab: false, active: false, children }] : [];
+    return [{ ...l, active: l.active || children.some((c) => c.active), children }];
+  });
+  return {
+    websiteId: input.websiteId,
+    name: chrome.name,
+    theme: chrome.theme ?? {},
+    homeHref: input.homePageId && slugs[input.homePageId] ? opts.base || "/" : nav[0]?.href ?? (opts.base || "/"),
+    nav,
+    cta: chrome.nav?.cta ? link(chrome.nav.cta) : null,
+    footer: {
+      text: chrome.footer?.text ?? null,
+      links: (chrome.footer?.links ?? []).map(link).filter((c): c is ResolvedLink => !!c),
+      showMenu: chrome.footer?.showMenu ?? true,
+    },
+  };
+}
+
+/**
+ * The published header menu and footer of the website a published page belongs to, as links for that page, or null
+ * (page in no site, or the site isn't published). For visitors: run with withAnon(). `base` is "" on the client's own
+ * domain and "/p/<account>" on the app's address.
+ */
+export async function getSiteChrome(tx: UserTx, pageId: string, opts: { base: string }): Promise<ResolvedSiteChrome | null> {
+  if (!z.string().uuid().safeParse(pageId).success) return null;
+  const [row] = await tx.execute<{ c: { websiteId: string; homePageId: string | null; chrome: SiteChrome; slugs: Record<string, string> } | null }>(sql`select app.page_site_chrome(${pageId}::uuid) as c`);
+  if (!row?.c?.chrome) return null;
+  return resolveSiteChrome(row.c, { base: opts.base, currentPageId: pageId });
+}
+
+/** The draft header and footer of a page's website, for the editor's preview (as the signed-in person). */
+export async function getDraftSiteChrome(tx: UserTx, subAccountId: string, pageId: string, opts: { base: string }): Promise<ResolvedSiteChrome | null> {
+  const [p] = await tx.select({ websiteId: pages.websiteId }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  if (!p?.websiteId) return null;
+  const [w] = await tx.select().from(websites).where(eq(websites.id, p.websiteId));
+  if (!w) return null;
+  const all = await tx.select({ id: pages.id, slug: pages.slug }).from(pages).where(eq(pages.subAccountId, subAccountId));
+  return resolveSiteChrome({ websiteId: w.id, homePageId: w.homePageId, chrome: chromeOf(w.name, w), slugs: Object.fromEntries(all.map((x) => [x.id, x.slug])) }, { base: opts.base, currentPageId: pageId });
+}
+
+/** Pages of the account that are in no website and no funnel (for "Add page" pickers). */
+export async function unassignedPages(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({ id: pages.id, title: pages.title, slug: pages.slug })
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), isNull(pages.websiteId), sql`not exists (select 1 from public.funnel_steps s where s.page_id = ${pages.id})`))
+    .orderBy(asc(pages.title));
+}
+
