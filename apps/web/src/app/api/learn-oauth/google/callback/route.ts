@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   if (!code) return NextResponse.redirect(`${home}?google=cancelled`);
   try {
     const email = await googleVerifiedEmail(code, appOrigin() ?? url.origin);
-    return NextResponse.redirect(await withService(getDatabase(), (tx) => studentGoogleFinish(tx, state.subAccountId, state.returnOrigin, email)));
+    return NextResponse.redirect(await withService(getDatabase(), (tx) => studentGoogleFinish(tx, state.subAccountId, state.returnOrigin, email, state.next)));
   } catch (error) {
     console.error("student Google sign-in failed", (error as Error).message);
     return NextResponse.redirect(`${home}?google=failed`);

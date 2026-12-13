@@ -1,16 +1,24 @@
 import { googleCalendarLink, isEventLink, studentEvents } from "@asr/core";
+import type { CSSProperties } from "react";
 import { CalendarDays, Download, MapPin, Video } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar", robots: { index: false } };
 
-/** Calendar tab: upcoming live events from the community and every group the member can open. */
-export default async function Calendar({ params }: { params: Promise<{ subAccountId: string }> }) {
+/**
+ * Calendar tab: upcoming live events from the community and every group the member can open. `?e=<event>` is an event's
+ * share link (docs/COURSES.md "Share links"): that event is highlighted.
+ */
+export default async function Calendar({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ e?: string }> }) {
   const { subAccountId: sub } = await params;
-  const { contactId, home, color } = await requirePortal(sub);
+  const base = await portalBase(sub);
+  const { e: shared0 } = await searchParams;
+  const shared = typeof shared0 === "string" && /^[0-9a-f-]{36}$/i.test(shared0) ? shared0 : null;
+  const { contactId, home, color } = await requirePortal(sub, shared ? `/calendar?e=${shared}` : "/calendar");
   const { timezone, events } = await portalTx((tx) => studentEvents(tx, sub, contactId));
   const day = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: timezone });
   const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone });
@@ -31,6 +39,11 @@ export default async function Calendar({ params }: { params: Promise<{ subAccoun
           <h1 className="text-xl font-bold">Calendar</h1>
           <p className="text-xs text-black/50">Times in {zone}</p>
         </div>
+        {shared && !events.some((e) => e.id === shared) ? (
+          <p role="status" data-testid="shared-event-missing" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            That event isn&apos;t in your calendar. It may have ended, or be for a group you haven&apos;t joined.
+          </p>
+        ) : null}
         {events.length === 0 ? (
           <div className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">
             <CalendarDays className="mx-auto mb-2 size-7 text-black/30" aria-hidden="true" />
@@ -47,7 +60,13 @@ export default async function Calendar({ params }: { params: Promise<{ subAccoun
               const soon = !live && start.getTime() - now < 15 * 60_000;
               const link = isEventLink(e.location);
               return (
-                <article key={e.id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+                <article
+                  key={e.id}
+                  id={`event-${e.id}`}
+                  data-shared-event={e.id === shared ? "" : undefined}
+                  className={`scroll-mt-20 rounded-2xl bg-white p-4 shadow-sm ${e.id === shared ? "ring-2" : "ring-1 ring-black/5"}`}
+                  style={e.id === shared ? ({ "--tw-ring-color": color } as CSSProperties) : undefined}
+                >
                   <div className="flex flex-wrap items-start gap-3">
                     <div className="w-20 shrink-0 text-sm">
                       <p className="font-semibold">{time.format(start)}</p>
@@ -68,7 +87,7 @@ export default async function Calendar({ params }: { params: Promise<{ subAccoun
                           </a>
                         ) : null}
                         <a href={googleCalendarLink(e)} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5">Add to Google Calendar</a>
-                        <a href={`/learn/${sub}/calendar/${e.id}/ics`} className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5"><Download className="size-4" aria-hidden="true" /> .ics</a>
+                        <a href={`${base}/calendar/${e.id}/ics`} className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5"><Download className="size-4" aria-hidden="true" /> .ics</a>
                       </div>
                     </div>
                   </div>

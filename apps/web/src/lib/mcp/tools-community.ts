@@ -13,6 +13,8 @@ import {
   approveJoinRequest,
   approvePendingPost,
   createTeamPost,
+  removeCommunityImage,
+  updatePost,
   declineJoinRequest,
   declinePendingPost,
   deleteChannel,
@@ -41,7 +43,11 @@ import {
   sendReplyNotice,
   setMemberStatus,
   setPostPinned,
-  portalOrigin,
+  portalRouteTag,
+  portalShareLinks,
+  portalSlug,
+  portalUrl,
+  setPortalSlug,
   UserFacingError,
   listCommunityRoles,
   setCommunityRole,
@@ -49,6 +55,7 @@ import {
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
+import { purgePublicCache } from "@/lib/public-cache";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -136,6 +143,39 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         const id = await createTeamPost(tx, a.scope, community_id, input);
         return { id, url: adminUrl(sub, community_id) };
       });
+    },
+  );
+
+  tool(
+    "update_community_post",
+    "Edit a community post (moderators, account admins, or the team member who wrote it): title, text (body), image (image_url: https, e.g. from upload_media or pick_library_media; \"\" removes it) or channel (id or name, in the same community). Only what's passed changes. Members aren't notified of the edit.",
+    {
+      ...subArg,
+      post_id: z.uuid(),
+      title: z.string().max(200).optional().describe("\"\" removes the title"),
+      body: z.string().min(1).max(10_000).optional(),
+      image_url: z.string().max(1000).optional(),
+      channel: z.string().min(1).max(80).optional().describe("Move it to this channel (id or name)"),
+    },
+    async ({ sub_account_id, post_id, title, body, image_url, channel }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const replaced = await ctx.as(async (tx) => {
+        const post = await getPost(tx, sub, post_id);
+        if (!post) throw new UserFacingError("No post with that id (list_community_posts shows them).");
+        let channelId: string | undefined;
+        if (channel) {
+          const c = await community(tx, sub, post.communityId);
+          const ch = c.channels.find((x) => x.id === channel) ?? c.channels.find((x) => x.name.toLowerCase() === channel.trim().toLowerCase());
+          if (!ch) throw new UserFacingError(`No channel "${channel}" in this community. Channels: ${c.channels.map((x) => x.name).join(", ")}.`);
+          channelId = ch.id;
+        }
+        return updatePost(tx, sub, post_id, { title, body, imageUrl: image_url, channelId });
+      });
+      // A member's uploaded image that the edit replaced is removed from storage (as delete_community_post does).
+      await removeCommunityImage(replaced, sub);
+      const post = await ctx.as((tx) => getPost(tx, sub, post_id));
+      return { post: post && { id: post.id, communityId: post.communityId, channelId: post.channelId, title: post.title, body: post.body, imageUrl: post.imageUrl, pinned: post.pinned }, url: post ? adminUrl(sub, post.communityId) : null };
     },
   );
 
@@ -313,8 +353,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         return addMemberByEmail(tx, a.scope, community_id, { email, name });
       });
       const invite = send_invite ? await emailPortalLink(ctx.as, sub, email, { communityId: community_id }, { invite: true, origin: ctx.origin }) : null;
-      const portalUrl = invite?.portalUrl ?? `${await ctx.as((tx) => portalOrigin(tx, sub, ctx.origin))}/learn/${sub}`;
-      return { contactId, invite, portalUrl, url: `${adminUrl(sub, community_id)}?tab=members` };
+      const link = invite?.portalUrl ?? (await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)));
+      return { contactId, invite, portalUrl: link, url: `${adminUrl(sub, community_id)}?tab=members` };
     },
   );
 
@@ -578,7 +618,34 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await portalAccount(sub_account_id);
-      return { settings: await ctx.as((tx) => getPortalSettings(tx, a.scope.subAccountId)), adminUrl: `${ctx.origin}/s/${a.scope.subAccountId}/learning/branding` };
+      const sub = a.scope.subAccountId;
+      const [settings, portalAddress, link] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin)] as const);
+      return { settings, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
+    },
+  );
+
+  tool(
+    "list_portal_links",
+    "The member portal's share links (Courses & Community → Overview → Share links): the portal's own link, then one for each published course, live group and upcoming event (with its start time). Someone who opens one while signed out signs in first, then lands on that page. Good for emails, posts and QR codes.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await portalAccount(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const [link, links] = await ctx.as(async (tx) => [await portalUrl(tx, sub, ctx.origin), await portalShareLinks(tx, sub)] as const);
+      return { portalUrl: link, links: links.map((l) => ({ kind: l.kind, id: l.id, name: l.name, url: `${link}${l.path}`, note: l.note, startsAt: l.startsAt ?? null })) };
+    },
+  );
+
+  tool(
+    "set_portal_address",
+    "Set the member portal's address name (account admins; Courses & Community → Domain → Portal address): without its own domain the portal's link becomes <app address>/learn/<name> instead of a long code, and old links keep working. 3–32 lowercase letters, numbers and hyphens, unique across all accounts; \"\" goes back to the code. A live portal domain (add_domain with purpose portal) still comes first.",
+    { ...subArg, name: z.string().max(40) },
+    async ({ sub_account_id, name }) => {
+      const a = await portalAccount(sub_account_id, "Only account admins can change the portal's address.");
+      const sub = a.scope.subAccountId;
+      const { slug, old } = await ctx.as((tx) => setPortalSlug(tx, a.scope, name));
+      purgePublicCache([sub, ...(old ? [old] : []), ...(slug ? [slug] : [])].map(portalRouteTag));
+      return { portalAddress: slug, portalUrl: await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)) };
     },
   );
 

@@ -121,6 +121,21 @@ export async function listLibraryFiles(tx: UserTx, subAccountId: string, opts: {
  * of `kind`, newest first. `folderId`: one folder (`null`: Unfiled; `undefined`: every folder). `query` searches
  * names in every folder. Paged like {@link listLibraryFilesPage}. Runs as the person: RLS decides what they see.
  */
+/**
+ * The public address of one image or video in the account's Library, as "Add from Library" would put it in a media field
+ * (live files in the public media bucket only, never private documents). Read as the person, so RLS applies.
+ */
+export async function libraryMediaUrl(tx: UserTx, subAccountId: string, fileId: string, kind: "image" | "video"): Promise<string> {
+  const [row] = await tx
+    .select()
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.subAccountId, subAccountId), eq(mediaAssets.id, fileId), isNull(mediaAssets.deletedAt), eq(mediaAssets.bucket, "media"), sql`${mediaAssets.mime} like ${`${kind}/%`}`));
+  if (!row) throw new UserFacingError(`No ${kind} with that id in this account's Library (pick_library_media kind ${kind} lists them).`);
+  const url = toLibraryFile(row).url;
+  if (!url) throw new UserFacingError("That Library file has no public address, so it can't go in a lesson or page.");
+  return url;
+}
+
 export async function pickLibraryMedia(
   tx: UserTx,
   subAccountId: string,

@@ -28,6 +28,8 @@ export const communities = pgTable(
     /** The course this group belongs to (ON DELETE SET NULL in SQL: the group stays when the course goes). */
     courseId: uuid("course_id"),
     coverImageUrl: text("cover_image_url"),
+    /** A square icon for the group (280×280) beside its name in the portal (docs/COMMUNITY.md "Group icon"); https only. */
+    iconUrl: text("icon_url"),
     position: integer("position").notNull().default(0),
     /** Main community only: members can message each other in the portal (docs/COMMUNITY.md "Member chat"). */
     memberChat: boolean("member_chat").notNull().default(false),
@@ -54,6 +56,7 @@ export const communities = pgTable(
     check("communities_join_mode_check", sql`${t.joinMode} in ('closed', 'open', 'request')`),
     check("communities_join_group_check", sql`${t.joinMode} = 'closed' or (${t.kind} = 'group' and ${t.courseId} is null)`),
     check("communities_join_questions_check", sql`cardinality(${t.joinQuestions}) <= 3`),
+    check("communities_icon_url_check", sql`${t.iconUrl} is null or (${t.iconUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.iconUrl}) <= 1000)`),
     uniqueIndex("communities_general_key").on(t.subAccountId).where(sql`kind = 'general'`),
     uniqueIndex("communities_course_key").on(t.courseId).where(sql`course_id is not null`),
   ],
@@ -69,12 +72,15 @@ export const communityChannels = pgTable(
     position: integer("position").notNull().default(0),
     /** Only the team can start posts here (e.g. Announcements); members can still comment. */
     teamOnly: boolean("team_only").notNull().default(false),
+    /** An emoji shown before the channel's name (docs/COMMUNITY.md "Channels"); null shows the # sign. */
+    emoji: text("emoji"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     foreignKey({ name: "community_channels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_channels_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
     unique("community_channels_id_community_key").on(t.id, t.communityId),
+    check("community_channels_emoji_check", sql`${t.emoji} is null or char_length(${t.emoji}) between 1 and 16`),
   ],
 );
 

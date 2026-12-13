@@ -9,6 +9,7 @@ import { ConfirmSubmit } from "../../_ui/confirm-submit";
 import { requirePortal } from "../../_ui/load";
 import { PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Chat", robots: { index: false } };
@@ -17,6 +18,7 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 /** One member chat: the messages, a box to reply, and Block / Unblock. Opening it marks it read. */
 export default async function Chat({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
   const { subAccountId: sub, contactId } = await params;
+  const base = await portalBase(sub);
   const portal = await requirePortal(sub);
   const { chat, unread } = await portalTx(async (tx) => {
     const chat = await studentChat(tx, sub, portal.contactId, contactId);
@@ -31,7 +33,7 @@ export default async function Chat({ params }: { params: Promise<{ subAccountId:
       <div className="mx-auto flex max-w-2xl flex-col gap-3 px-4 py-5 sm:px-5">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <Link href={`/learn/${sub}/chats`} className="text-sm text-black/55 hover:text-black">
+            <Link href={`${base}/chats`} className="text-sm text-black/55 hover:text-black">
               ← Chats
             </Link>
             <h1 className="truncate text-xl font-bold">{chat.other.name}</h1>

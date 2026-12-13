@@ -310,10 +310,15 @@ export const domains = pgTable(
     notFoundPageId: uuid("not_found_page_id").references(() => pages.id, { onDelete: "set null" }),
     /** The browser tab icon for pages on this domain: an https image link. */
     faviconUrl: text("favicon_url"),
+    /** site: published pages (the default); portal: the member portal at the domain's root (docs/COURSES.md "Portal domain"). */
+    purpose: text("purpose").notNull().default("site"),
     ...timestamps,
   },
   (t) => [
     unique("domains_id_sub_account_key").on(t.id, t.subAccountId),
+    check("domains_purpose_check", sql`${t.purpose} in ('site', 'portal')`),
+    // At most one portal domain per client account.
+    uniqueIndex("domains_one_portal_idx").on(t.subAccountId).where(sql`${t.purpose} = 'portal'`),
     check("domains_robots_txt_check", sql`${t.robotsTxt} is null or length(${t.robotsTxt}) <= 10000`),
     check("domains_favicon_url_check", sql`${t.faviconUrl} is null or (length(${t.faviconUrl}) <= 1000 and ${t.faviconUrl} ~ '^https://[^[:space:]/?#][^[:space:]]*$')`),
     foreignKey({

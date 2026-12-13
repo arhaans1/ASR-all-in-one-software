@@ -9,6 +9,7 @@ import { requirePortal } from "../../_ui/load";
 import { LOCKED_GROUP, Locked, fromPrice } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Groups", robots: { index: false } };
@@ -19,9 +20,10 @@ export const metadata = { title: "Groups", robots: { index: false } };
  */
 export default async function Groups({ params, searchParams }: { params: Promise<{ subAccountId: string; groupId?: string[] }>; searchParams: Promise<{ ch?: string; paid?: string }> }) {
   const { subAccountId: sub, groupId: path } = await params;
+  const base = await portalBase(sub);
   if (path && path.length > 1) notFound();
   const sp = await searchParams;
-  const portal = await requirePortal(sub);
+  const portal = await requirePortal(sub, `/groups${path?.[0] ? `/${path[0]}` : ""}`);
   const { space, color, home } = portal;
   const groups = space.groups;
   const selected = path?.[0] ? groups.find((g) => g.id === path[0]) : (groups.find((g) => g.access) ?? groups[0]);
@@ -32,7 +34,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   // "Courses in this group" (docs/COURSES.md "Courses in a group"): what the group gives its members.
   const groupCourses = selected?.access ? await portalTx((tx) => studentGroupCourses(tx, sub, portal.contactId, selected.id)).catch(() => []) : [];
   const join = selected && !selected.access ? await portalTx((tx) => studentJoinInfo(tx, sub, portal.contactId, selected.id)) : null;
-  const href = (id: string) => `/learn/${sub}/groups/${id}`;
+  const href = (id: string) => `${base}/groups/${id}`;
 
   return (
     <PortalShell sub={sub} tab="groups" home={home} wide>
@@ -49,9 +51,10 @@ export default async function Groups({ params, searchParams }: { params: Promise
               >
                 <span
                   className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-cover bg-center text-white"
-                  style={g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.cover_image_url)})` } : { backgroundColor: g.access ? color : "#a1a1aa" }}
+                  data-group-icon
+                  style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: g.access ? color : "#a1a1aa" }}
                 >
-                  {g.cover_image_url ? null : <Users className="size-4" aria-hidden="true" />}
+                  {g.icon_url || g.cover_image_url ? null : <Users className="size-4" aria-hidden="true" />}
                 </span>
                 <span className="min-w-0 max-w-[10rem] truncate md:line-clamp-2 md:max-w-none md:flex-1 md:whitespace-normal">{g.name}</span>
                 {g.access ? null : <Lock className="size-3.5 shrink-0 text-black/40" aria-label="Locked" />}
@@ -65,12 +68,17 @@ export default async function Groups({ params, searchParams }: { params: Promise
           {selected ? (
             <>
               <CommunityBanner url={selected.cover_image_url} name={selected.name} />
-              <div>
-                <h1 className="text-xl font-bold">{selected.name}</h1>
-                <p className="mt-0.5 text-sm text-black/60">
-                  {selected.description ? `${selected.description} · ` : ""}
-                  {selected.members} {selected.members === 1 ? "member" : "members"}
-                </p>
+              <div className="flex items-center gap-3">
+                {selected.icon_url?.startsWith("https://") ? (
+                  <span data-testid="group-icon" role="img" aria-label={`${selected.name} icon`} className="size-12 shrink-0 rounded-xl bg-cover bg-center shadow-sm ring-1 ring-black/5" style={{ backgroundImage: `url(${JSON.stringify(selected.icon_url)})` }} />
+                ) : null}
+                <div className="min-w-0">
+                  <h1 className="text-xl font-bold">{selected.name}</h1>
+                  <p className="mt-0.5 text-sm text-black/60">
+                    {selected.description ? `${selected.description} · ` : ""}
+                    {selected.members} {selected.members === 1 ? "member" : "members"}
+                  </p>
+                </div>
               </div>
               {selected.access && groupCourses.length ? (
                 <div data-testid="group-courses-strip">
@@ -81,7 +89,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                       const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : (price ?? "Locked");
                       return (
                         <li key={c.id} className="w-44 shrink-0">
-                          <Link href={`/learn/${sub}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
+                          <Link href={`${base}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
                             <span className="block aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { backgroundColor: color, opacity: 0.85 }} aria-hidden="true" />
                             <span className="flex flex-1 flex-col gap-1 p-2.5">
                               <span className="line-clamp-2 text-sm font-semibold">{c.title}</span>
