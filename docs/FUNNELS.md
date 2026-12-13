@@ -1248,6 +1248,13 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   keep 100 steps (typing in one field is one step). Ctrl/Cmd+Z, Shift+Z or Y, Ctrl/Cmd+D duplicate, Delete removes,
   Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Esc selects the part around it,
   Ctrl/Cmd+S saves.
+- **Changed elsewhere:** each save sends the fingerprint of the tree the builder last loaded or saved (`treeStamp` in
+  `page-tree/ops.ts`, `pageTreeStamp` in `pages.ts`); if the stored page changed since (another tab, a teammate, MCP or
+  the AI), `saveTreeAction` saves nothing and the builder shows a banner: **Load the latest** (reloads the page as
+  stored, dropping the changes made here since the last save) or **Keep my version** (saves over it). Copies of global
+  sections count only by their place, so a global section changed on another page isn't a conflict. Anything that
+  changes the page while the builder is open can fire the window event `asr:page-changed` with `{ pageId }`: the
+  builder reloads the page when it has nothing unsaved, else the next save asks.
 
 ### Saved sections
 

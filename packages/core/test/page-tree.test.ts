@@ -240,3 +240,32 @@ describe("cleanRichText", () => {
     expect(cleanRichText("<b>x</i></b>")).toBe("<b>x</b>");
   });
 });
+
+describe("treeStamp", async () => {
+  const { treeStamp } = await import("../src/page-tree/ops");
+  const tree = () =>
+    [
+      createNode({ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "h1", type: "heading", props: { text: "Hi", level: 2 } }] }] }] }),
+      { ...createNode({ id: "g1", type: "section", props: { tone: "soft" }, children: [] }), globalId: "00000000-0000-4000-8000-000000000001" },
+    ] as PageNode[];
+
+  it("changes with the page, whatever order its keys are in", () => {
+    const a = tree();
+    expect(treeStamp(tree())).toBe(treeStamp(a));
+    const reordered = structuredClone(a);
+    reordered[0]!.children![0]!.children![0]!.children![0]!.props = { level: 2, text: "Hi" };
+    expect(treeStamp(reordered)).toBe(treeStamp(a));
+    expect(treeStamp(updateNodeProps(a, "h1", { text: "Hello" }))).not.toBe(treeStamp(a));
+    expect(treeStamp([...a].reverse())).not.toBe(treeStamp(a));
+  });
+
+  it("counts copies of global sections by their place only", () => {
+    const a = tree();
+    const synced = structuredClone(a);
+    synced[1]!.props = { tone: "dark" };
+    expect(treeStamp(synced)).toBe(treeStamp(a));
+    const unlinked = structuredClone(a);
+    delete unlinked[1]!.globalId;
+    expect(treeStamp(unlinked)).not.toBe(treeStamp(a));
+  });
+});
