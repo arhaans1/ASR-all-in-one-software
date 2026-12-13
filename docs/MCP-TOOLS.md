@@ -984,11 +984,13 @@ block).
 |---|---|
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
-| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
 | `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
 | `remove_node` | Removes a node and everything inside it. |
+| `list_section_templates` | The account's saved sections (templates): id, name, node type and a short outline. Read-only. |
+| `save_section_template` | Saves one node of a page (`node_id`: a section, row, column, element or block) under `name` as a saved section, to copy onto pages with `insert_node` `template_id`. The page doesn't change; links to global sections inside it are dropped. Rename or delete one with `rename_global_section` / `delete_global_section`. |
 
 Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
 `[top, right, bottom, left]`.
