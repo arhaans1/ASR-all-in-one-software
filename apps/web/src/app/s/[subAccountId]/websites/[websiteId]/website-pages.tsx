@@ -297,19 +297,7 @@ export function WebsitePages({
                       />
                     </td>
                     <td className="px-2 py-2">
-                      <label className="relative inline-flex cursor-pointer items-center" title={p.inMenu ? "In the menu" : "Not in the menu"}>
-                        <input
-                          type="checkbox"
-                          className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                          role="switch"
-                          checked={p.inMenu}
-                          disabled={!edit || busy}
-                          aria-label={`Show "${p.title}" in the menu`}
-                          onChange={(e) => run(() => setPageInMenuAction(subAccountId, websiteId, p.id, e.target.checked), e.target.checked ? `"${p.title}" added to the menu. Publish to show it live.` : `"${p.title}" taken out of the menu. Publish to update the live site.`)}
-                        />
-                        <span className="pointer-events-none h-5 w-9 rounded-full bg-line transition peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-disabled:opacity-50" />
-                        <span className="pointer-events-none absolute left-0.5 size-4 rounded-full bg-white shadow transition peer-checked:translate-x-4" />
-                      </label>
+                      <InMenuSwitch key={`${p.id}:${p.inMenu}`} subAccountId={subAccountId} websiteId={websiteId} page={p} disabled={!edit || busy} />
                     </td>
                     <td className="px-2 py-2 whitespace-nowrap">
                       <PageStatus p={p} />
@@ -753,5 +741,37 @@ function AddPageDialog({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** "In the menu" switch: flips at once, saves in the background, and flips back if the save is refused. */
+function InMenuSwitch({ subAccountId, websiteId, page: p, disabled }: { subAccountId: string; websiteId: string; page: SitePage; disabled: boolean }) {
+  const [on, setOn] = useState(p.inMenu);
+  const { busy, run } = useRun();
+  return (
+    <span className="relative inline-flex items-center" title={on ? "In the menu" : "Not in the menu"}>
+      <input
+        type="checkbox"
+        className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+        role="switch"
+        checked={on}
+        disabled={disabled || busy}
+        aria-label={`Show "${p.title}" in the menu`}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setOn(next);
+          run(
+            async () => {
+              const res = await setPageInMenuAction(subAccountId, websiteId, p.id, next);
+              if (!res.ok) setOn(!next);
+              return res;
+            },
+            next ? `"${p.title}" added to the menu. Publish to show it live.` : `"${p.title}" taken out of the menu. Publish to update the live site.`,
+          );
+        }}
+      />
+      <span className="pointer-events-none h-5 w-9 rounded-full bg-line transition peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-disabled:opacity-50" />
+      <span className="pointer-events-none absolute left-0.5 size-4 rounded-full bg-white shadow transition peer-checked:translate-x-4" />
+    </span>
   );
 }

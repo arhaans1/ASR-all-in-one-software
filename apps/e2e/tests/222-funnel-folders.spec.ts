@@ -36,6 +36,8 @@ test("Funnels list: folders, drag a funnel onto a folder, Live / Drafts views an
   for (const name of ["Masterclass A", "Masterclass B"]) {
     await table.locator(`tr[data-funnel-row="${name}"]`).dragTo(folder);
     await expect(page.getByText(/Moved 1 funnel to Masterclasses/).last()).toBeVisible();
+    // The list re-sorts once the move is saved; wait for it before the next drag.
+    await expect(table.locator(`tr[data-funnel-row="${name}"]`)).toContainText("Masterclasses");
   }
   await expect(folder).toContainText("2");
   const rows = await db<{ id: string }[]>`select f.id from funnels f join asset_folders af on af.id = f.folder_id where af.name = 'Masterclasses' and f.sub_account_id = ${subAccountId}`;
