@@ -103,7 +103,7 @@ Filter the timeline by type. Moments must fall within the webinar's length. Clic
 
 Click **Open host console** on a live webinar.
 
-- **Your stream**: shows whether the stream is being received ("Not receiving yet: start streaming from OBS / StreamYard") and a preview.
+- **Your stream**: a preview of your YouTube live link (**Preview your stream**).
 - **Go live** starts the session for everyone; **End** ends it ("End the webinar for everyone?").
 - **Offers**, **Polls** and **Handouts**: **Share** or **Open** the ones you added in Moments, and **Close** a poll.
 - **Banner**: show a line of text above the video, or **Hide banner**.
@@ -116,14 +116,12 @@ Click **Open host console** on a live webinar.
 
 The app doesn't connect to your YouTube account. You go live on YouTube yourself and paste the link. Next to **YouTube live link** in Setup, **How do I get this link?** shows the same steps:
 
-1. In **YouTube Studio**, click **Create** → **Go live**, then choose **Webcam**. It streams from your browser, so you don't need a stream key or any software.
+1. In **YouTube Studio**, click **Create** → **Go live**, then choose **Webcam**.
 2. Give it a title and set the date and time. Unlisted is fine.
 3. Click **Share** and copy the stream's link.
 4. Paste it in **YouTube live link** and save.
 
 **Do it a day early.** The first time a channel goes live, YouTube has to turn on live streaming, which can take up to 24 hours.
-
-Tip: to show slides or share your screen, use **StreamYard** (free, in the browser) and stream to YouTube, then paste that stream's link.
 
 On the day, start the stream on YouTube first, then press **Go live** in the host console.
 

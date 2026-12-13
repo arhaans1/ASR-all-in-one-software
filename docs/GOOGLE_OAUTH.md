@@ -13,7 +13,7 @@ One Google OAuth app, owned by ASR Media Pro, is used for:
 **No YouTube permission.** The app does not ask Google for any YouTube access (the
 `youtube.force-ssl` scope and "Connect YouTube" were removed on 13 Dec 2026, so verification covers
 Calendar and sign-in only). Live webinars take a **YouTube live link** instead: the host goes live in
-YouTube Studio (Create → Go live → Webcam, straight from the browser, no stream key or software),
+YouTube Studio (Create → Go live → Webcam),
 copies the stream's share link and pastes it in the webinar's Setup (or with the MCP tool
 `set_webinar_live_link`); the watch page plays it in the wrapped player. Watch, `/live/` and
 `youtu.be` links are accepted; a channel page is refused.

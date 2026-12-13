@@ -720,12 +720,12 @@ function Reminders({ value, onChange }: { value: Record<ReminderKey, ReminderSet
   );
 }
 
-/** "How do I get this link?": going live on YouTube from the browser, no stream key or software. */
+/** "How do I get this link?": going live from YouTube Studio with the webcam. */
 function LiveLinkHelp() {
   return (
     <Dialog
       title="How do I get this link?"
-      description="Go live from YouTube Studio in your browser: no stream key or software needed."
+      description="Go live from YouTube Studio with your webcam."
       trigger={
         <button type="button" className="text-xs font-medium text-brand hover:underline">
           How do I get this link?
@@ -744,9 +744,6 @@ function LiveLinkHelp() {
       </ol>
       <p className="mt-4 rounded-lg bg-surface-muted p-3 text-sm text-muted">
         <b className="text-ink">Do it a day early.</b> A channel&apos;s first-ever live needs YouTube to turn on live streaming, which can take up to 24 hours.
-      </p>
-      <p className="mt-3 text-sm text-muted">
-        Tip: to show slides or share your screen, use <b className="text-ink">StreamYard</b> (free, in the browser) and send it to YouTube, then paste that stream&apos;s link here.
       </p>
     </Dialog>
   );

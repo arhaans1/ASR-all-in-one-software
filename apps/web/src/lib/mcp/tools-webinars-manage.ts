@@ -311,7 +311,7 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_webinar_live_link",
-    'Set a live webinar\'s YouTube live link: the host starts the stream in YouTube Studio (Create > Go live > Webcam, or Streaming software), copies its share link and pastes it here; the webinar\'s watch page plays it. Takes youtube.com/watch?v=…, youtube.com/live/… or youtu.be/… (a channel page like youtube.com/@name/live is refused: it isn\'t the stream). "" removes it. Live webinars only.',
+    'Set a live webinar\'s YouTube live link: the host starts the stream in YouTube Studio (Create > Go live > Webcam), copies its share link and pastes it here; the webinar\'s watch page plays it. Takes youtube.com/watch?v=…, youtube.com/live/… or youtu.be/… (a channel page like youtube.com/@name/live is refused: it isn\'t the stream). "" removes it. Live webinars only.',
     { ...subArg, webinar_id: z.uuid(), live_link: z.string().max(1000).describe("The YouTube live link, or \"\" to remove it") },
     async ({ sub_account_id, webinar_id, live_link }) => {
       const a = await account(sub_account_id);
