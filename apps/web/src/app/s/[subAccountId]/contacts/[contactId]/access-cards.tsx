@@ -201,7 +201,7 @@ export function AccessCard({
               <div className="flex min-w-0 items-center gap-2">
                 <GraduationCap className="size-4 shrink-0 text-muted" />
                 <div className="min-w-0">
-                  <Link href={`/s/${subAccountId}/courses/${c.courseId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
+                  <Link href={`/s/${subAccountId}/learning/courses/${c.courseId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
                     {c.title}
                   </Link>
                   <p className="text-xs text-muted">
@@ -220,7 +220,7 @@ export function AccessCard({
               <div className="flex min-w-0 items-center gap-2">
                 <Users className="size-4 shrink-0 text-muted" />
                 <div className="min-w-0">
-                  <Link href={`/s/${subAccountId}/community/${m.communityId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
+                  <Link href={`/s/${subAccountId}/learning/community/${m.communityId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
                     {m.name}
                   </Link>
                   <p className="text-xs text-muted">Community · {m.source === "manual" ? "added by hand" : source(m.source)}</p>

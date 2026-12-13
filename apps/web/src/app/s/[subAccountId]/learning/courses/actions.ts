@@ -33,7 +33,7 @@ import { startPortalPreview } from "@/lib/learn-preview";
 import { emailPortalLink } from "@/lib/portal-link";
 import { asUser, requireModule } from "@/lib/session";
 
-const path = (sub: string, id?: string) => `/s/${sub}/courses${id ? `/${id}` : ""}`;
+const path = (sub: string, id?: string) => `/s/${sub}/learning/courses${id ? `/${id}` : ""}`;
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "courses");
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };

@@ -64,7 +64,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
     if (!c) throw new UserFacingError("No community with that id (list_communities shows them).");
     return c;
   };
-  const adminUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/community/${id}`;
+  const adminUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/learning/community/${id}`;
 
   tool(
     "list_community_posts",

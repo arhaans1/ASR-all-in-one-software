@@ -59,13 +59,13 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
   const moderator = manager || ctx.permissions.includes("community.moderate");
-  const base = `/s/${subAccountId}/community/${communityId}`;
+  const base = `/s/${subAccountId}/learning/community/${communityId}`;
   const chName = Object.fromEntries(c.channels.map((x) => [x.id, x.name]));
   const tabs = [["feed", "Feed"], ["events", "Events"], ["members", "Members"], ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
     <>
-      <Link href={`/s/${subAccountId}/community`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Community</Link>
+      <Link href={`/s/${subAccountId}/learning/community`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Community</Link>
       <PageHeader title={c.name} description={c.description ?? undefined} actions={c.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft — members can't see it yet</Badge>} />
       <nav className="mb-6 flex gap-1 border-b border-line">
         {tabs.map(([key, label]) => (

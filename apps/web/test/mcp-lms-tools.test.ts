@@ -124,7 +124,7 @@ describe("MCP course and community tools", () => {
     const lessons = calls.filter((c) => c[0] === "updateLesson").map((c) => c[2]);
     expect(lessons[0]).toEqual({ title: "Welcome", videoUrl: "https://youtu.be/abc", body: "Hello!", attachments: [{ name: "Image 1", url: "https://cdn.example.test/m/roadmap.png" }] });
     expect(lessons[1]).toMatchObject({ attachments: [{ name: "Workbook", url: "https://cdn.example.test/m/workbook.pdf" }], quiz: { questions: [{ id: "q1", prompt: "2+2?", options: ["3", "4"], correct: [1] }], passPercent: 70, required: true } });
-    expect(out).toMatchObject({ created: true, id: "c1", status: "published", adminUrl: `https://crm.example.test/s/${SUB}/courses/c1`, portalUrl: `https://crm.example.test/learn/${SUB}/c/c1`, group: { id: "g1", portalUrl: `https://crm.example.test/learn/${SUB}/community/g1` } });
+    expect(out).toMatchObject({ created: true, id: "c1", status: "published", adminUrl: `https://crm.example.test/s/${SUB}/learning/courses/c1`, portalUrl: `https://crm.example.test/learn/${SUB}/c/c1`, group: { id: "g1", portalUrl: `https://crm.example.test/learn/${SUB}/community/g1` } });
     expect(out.modules.map((m) => [m.title, m.dripDays, m.lessons.map((l) => l.title)])).toEqual([["Start here", 0, ["Welcome"]], ["The method", 7, ["Step 1"]]]);
   });
 
@@ -159,7 +159,7 @@ describe("MCP course and community tools", () => {
       ["saveChannel", { name: "Q&A", teamOnly: false }],
       ["link", COURSE],
     ]);
-    expect(out).toMatchObject({ created: true, id: "k1", adminUrl: `https://crm.example.test/s/${SUB}/community/k1`, portalUrl: `https://crm.example.test/learn/${SUB}/community/k1` });
+    expect(out).toMatchObject({ created: true, id: "k1", adminUrl: `https://crm.example.test/s/${SUB}/learning/community/k1`, portalUrl: `https://crm.example.test/learn/${SUB}/community/k1` });
     calls.length = 0;
     community!.courseId = COURSE;
     expect(await create({ name: "inner circle", channels: [{ name: "General", team_only: true }], course_id: COURSE })).toMatchObject({ created: false });
@@ -168,10 +168,10 @@ describe("MCP course and community tools", () => {
 
   it("portal links are on the account's own domain once one is live, like the emails", async () => {
     const out = await setup("admin", undefined, "lp.example.test")("create_community")({ name: "Inner Circle", status: "published" });
-    expect(out).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/community/k1`, portalUrl: `https://lp.example.test/learn/${SUB}/community/k1` });
+    expect(out).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/learning/community/k1`, portalUrl: `https://lp.example.test/learn/${SUB}/community/k1` });
     expect(await setup("admin", undefined, "lp.example.test")("list_communities")({})).toEqual([{ id: "k1", name: "Inner Circle", portalUrl: `https://lp.example.test/learn/${SUB}/community/k1` }]);
     const built = await setup("admin", undefined, "lp.example.test")("create_course")(BUILD);
-    expect(built).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/courses/c1`, portalUrl: `https://lp.example.test/learn/${SUB}/c/c1`, group: { portalUrl: `https://lp.example.test/learn/${SUB}/community/g1` } });
+    expect(built).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/learning/courses/c1`, portalUrl: `https://lp.example.test/learn/${SUB}/c/c1`, group: { portalUrl: `https://lp.example.test/learn/${SUB}/community/g1` } });
   });
 
   it("is admin-only and needs the module, like the app", async () => {
@@ -191,7 +191,7 @@ describe("MCP assignment review tools", () => {
   it("lists answers (optionally waiting ones) with the Assignments tab link", async () => {
     const out = (await setup("user")("list_assignment_submissions")({ course_id: COURSE, status: "submitted" })) as { submissions: { id: string }[]; url: string };
     expect(out.submissions.map((s) => s.id)).toEqual(["s1"]);
-    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/courses/${COURSE}?tab=assignments`);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/learning/courses/${COURSE}?tab=assignments`);
     await expect(setup("user")("list_assignment_submissions")({ course_id: SUB })).rejects.toThrow(/No course/);
     await expect(setup("user", ["community"])("list_assignment_submissions")({ course_id: COURSE })).rejects.toThrow(/isn't turned on/);
   });
@@ -212,7 +212,7 @@ describe("MCP course progress", () => {
     expect(out.average).toBe(0.417);
     expect(out.lessons).toHaveLength(1);
     expect(out.quizResults[0]!.best).toBe(80);
-    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/courses/${COURSE}?tab=progress`);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/learning/courses/${COURSE}?tab=progress`);
     await expect(setup("user")("get_course_progress")({ course_id: SUB })).rejects.toThrow(/No course/);
   });
 });
@@ -226,7 +226,7 @@ describe("MCP lesson comment tools", () => {
   it("lists a course's comments with the Comments tab link, replies and deletes", async () => {
     const out = (await setup("user")("list_lesson_comments")({ course_id: COURSE })) as { threads: { id: string }[]; url: string };
     expect(out.threads.map((t) => t.id)).toEqual(["t1"]);
-    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/courses/${COURSE}?tab=comments`);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/learning/courses/${COURSE}?tab=comments`);
     await expect(setup("user")("list_lesson_comments")({ course_id: SUB })).rejects.toThrow(/No course/);
     expect(await setup("user")("reply_lesson_comment")({ comment_id: "t1", text: "Thanks!" })).toEqual({ id: "r1" });
     await setup("user")("delete_lesson_comment")({ comment_id: "t1" });

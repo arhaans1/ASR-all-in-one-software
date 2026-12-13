@@ -103,8 +103,15 @@ export default async function SubAccountLayout({
           : []),
         // Client onboarding and Projects are tabs of the Dashboard (docs/ONBOARDING-REVAMP.md §2), not sidebar items;
         // docs and sheets live in the Library (docs/SHEETS.md "In the Library") for everyone who has it.
+        // Courses and Community are one item, "Courses & Community" (docs/COURSES.md "Courses & Community area"): shown
+        // once for whoever has either; its tabs follow the two permissions.
         ...visible.flatMap((m) => [
-          ...(m.key === "onboarding" || m.key === "projects" || (m.key === "docs" && library) ? [] : [{
+          ...(m.key === "community" && visible.some((v) => v.key === "courses") ? [] : (m.key === "courses" || m.key === "community") ? [{
+            href: `${base}/learning`,
+            label: "Courses & Community",
+            icon: "courses" as NavIcon,
+          }] : []),
+          ...(m.key === "onboarding" || m.key === "projects" || m.key === "courses" || m.key === "community" || (m.key === "docs" && library) ? [] : [{
             href: `${base}/${modulePath(m.key)}`,
             label: m.label,
             icon:

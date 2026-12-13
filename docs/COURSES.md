@@ -51,8 +51,8 @@ pages are never linked.
 
 Everyone on the team with **Courses** or **Community** in a client account (`courses.view` or `community.view`) has their
 own identity in that account's member portal: a contact linked to them (`contacts.team_user_id`, 0925/0926), tagged
-**Team**, with every course (drafts too) and the main community and every group. **Open member portal** on the Courses
-and Community pages opens the portal in a new tab, signed in as them. It isn't a preview: what they post, like or
+**Team**, with every course (drafts too) and the main community and every group. **Open member portal** at the top of
+Courses & Community opens the portal in a new tab, signed in as them. It isn't a preview: what they post, like or
 complete is saved, as them.
 
 - Linked automatically: a client-account member when their membership, role or permissions change (and, once, for
@@ -80,11 +80,40 @@ complete is saved, as them.
   straight in as their Team contact (`teamPortalLogin` in `apps/web/src/lib/team-portal.ts` reads the app session, never
   redirecting, and sends them through `/s/<account>/open-portal`). After **Sign out** in the portal
   (`?signedout=1`) the sign-in page shows **Continue as <email>** instead. No second password or sign-up. On a client's
-  own domain the app's session isn't sent, so there it's the button on the Courses or Community page, or the email link.
+  own domain the app's session isn't sent, so there it's the button at the top of Courses & Community, or the email link.
 - Never the other way: signing in to the portal (email link or Google) or being given a course or group never creates
   an app user, a membership or a team link. Only a staff membership with Courses or Community links a contact.
 - Code: `openTeamPortal` (`packages/core/src/team-portal.ts`), `apps/web/src/app/s/[subAccountId]/open-portal/route.ts`,
   `OpenPortalButton`; tests in `packages/db/test/team-portal.test.ts`.
+
+## Courses & Community area
+
+Courses and Community are one sidebar item, **Courses & Community** (`/s/<sub>/learning`), shown to anyone with the
+Courses or Community module; both permission keys stay as they are and each tab follows its own
+(`learning/access.ts` `requireLearning`):
+
+- **Overview** (`learning/page.tsx`, core `learningOverview`): the portal link (`portalOrigin`, with a QR code), members
+  (people with access of their own: active course access or group membership, not `source = 'team'`), active this week
+  (seen in a course, or posted or commented, in 7 days), courses and average completion, **Needs attention** (waiting
+  posts, join requests, submitted assignments, top-level lesson comments by a member with no team reply) and the
+  set-up list (a published course, a live community, a team post in the main community, a first member). Branding and
+  the portal domain join the list in Phases 3 and 4.
+- **Courses** (`learning/courses`) and **Community** (`learning/community`): the old list pages; a course, group or
+  post keeps its own header and tabs (the area's header shows on the tab pages only, `learning-nav.tsx`).
+- **Members & access** (`learning/members`, core `listPortalMembers`): every contact with active course access or an
+  active group membership, with groups, courses (lessons done of total), average progress, last active (latest of the
+  enrolments' `last_seen_at` and their posts and comments) and role (Member, Team, Blocked). Filters: search, group,
+  course, role, not started, inactive 30 days. Bulk actions as the person (RLS): give a course
+  (`giveCourseToContacts`, source `manual`), add to a group (`addContactsToGroup`), send sign-in links (at most 100,
+  `emailPortalSignIn`: `app.student_lookup` decides who gets one), remove or remove and block (`app.remove_member`, one
+  transaction). **Add people**: pasted addresses or a CSV (`parsePeopleList`: one per line, a name before or after,
+  header and blank lines skipped), matched to contacts by email or added (`addPeopleToPortal`), up to 500. Remove member
+  on each row and the Blocked card as elsewhere.
+- **Settings** (account admins with Community): member chat, post approval per space, and how points and levels work.
+
+Old addresses `/s/<sub>/courses…` and `/s/<sub>/community…` redirect (307, query kept) to `/s/<sub>/learning/…`
+(`next.config.ts` `redirects()`), so links in emails, help articles and the MCP keep working; the app and the MCP now
+build the new addresses.
 
 ## Remove a member
 

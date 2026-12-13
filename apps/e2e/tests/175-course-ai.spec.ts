@@ -17,5 +17,5 @@ test("courses: Build with AI asks for a description, then for the account's AI k
   await plan.click();
   await expect(page.getByText(/Add your AI key first/)).toBeVisible();
   await expect(dialog.getByLabel("What's the course about?")).toHaveValue(/mock interviews/);
-  await expect(page).toHaveURL(new RegExp(`/s/${subAccountId}/courses$`));
+  await expect(page).toHaveURL(new RegExp(`/s/${subAccountId}/learning/courses$`));
 });

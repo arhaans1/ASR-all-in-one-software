@@ -1,0 +1,160 @@
+import { canRemoveMembers, listBlockedMembers, listCommunities, listCourses, listPortalMembers, oneByOne, portalMemberFilters, type PortalMemberFilters } from "@asr/core";
+import { Users } from "lucide-react";
+import { BlockedMembersCard } from "@/components/blocked-members-card";
+import { FormDialog } from "@/components/form-dialog";
+import { Button, EmptyState, Input, Label, Select, Textarea } from "@/components/ui";
+import { asUser, startLoading } from "@/lib/session";
+import { requireLearning } from "../access";
+import { addPeopleAction } from "./actions";
+import { MembersTable } from "./members-table";
+
+export const metadata = { title: "Members & access · Courses & Community" };
+
+type Search = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
+
+/** Members & access (docs/COURSES.md "Courses & Community area"): everyone in the portal, with filters and bulk actions. */
+export default async function MembersPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<Search> }) {
+  const { subAccountId } = await params;
+  const sp = await searchParams;
+  const filters: PortalMemberFilters = portalMemberFilters.parse({
+    q: one(sp.q),
+    group: one(sp.group),
+    course: one(sp.course),
+    role: one(sp.role),
+    notStarted: one(sp.status) === "not-started" || undefined,
+    inactive: one(sp.status) === "inactive" || undefined,
+  });
+  const load = startLoading(
+    asUser((tx) =>
+      oneByOne(
+        () => listPortalMembers(tx, subAccountId, filters),
+        () => listCourses(tx, subAccountId).catch(() => []),
+        () => listCommunities(tx, subAccountId).catch(() => []),
+        () => canRemoveMembers(tx, subAccountId),
+        () => listBlockedMembers(tx, subAccountId).catch(() => []),
+      ),
+    ),
+  );
+  const ctx = await requireLearning(subAccountId);
+  const [list, courses, groups, canRemove, blocked] = await load();
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
+  const base = `/s/${subAccountId}/learning/members`;
+  const filtered = !!(filters.q || filters.group || filters.course || filters.role || filters.notStarted || filters.inactive);
+  const courseOptions = ctx.courses ? courses.map((c) => ({ id: c.id, label: c.status === "published" ? c.title : `${c.title} (draft)` })) : [];
+  const groupOptions = ctx.community ? groups.map((g) => ({ id: g.id, label: g.kind === "general" ? `${g.name} (main community)` : g.status === "published" ? g.name : `${g.name} (draft)` })) : [];
+  const canAdd = ctx.manager || ctx.permissions.includes("courses.edit") || ctx.permissions.includes("community.moderate");
+
+  const add = canAdd && (courseOptions.length || groupOptions.length) ? (
+    <FormDialog
+      trigger="Add people"
+      title="Add people"
+      description="Type or paste email addresses, one per line (a name before or after each is fine), or pick a CSV file with an email column. They get the course and / or group you choose."
+      action={addPeopleAction.bind(null, subAccountId)}
+      submitLabel="Add"
+    >
+      <div className="space-y-3">
+        <div>
+          <Label htmlFor="emails">Email addresses</Label>
+          <Textarea id="emails" name="emails" rows={5} placeholder={"priya@example.com\nRahul Mehta, rahul@example.com"} />
+        </div>
+        <div>
+          <Label htmlFor="file">Or a CSV file</Label>
+          <Input id="file" name="file" type="file" accept=".csv,text/csv,text/plain" />
+        </div>
+        {courseOptions.length ? (
+          <div>
+            <Label htmlFor="courseId">Give the course</Label>
+            <Select id="courseId" name="courseId" defaultValue="">
+              <option value="">No course</option>
+              {courseOptions.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </Select>
+          </div>
+        ) : null}
+        {groupOptions.length ? (
+          <div>
+            <Label htmlFor="communityId">Add to the group</Label>
+            <Select id="communityId" name="communityId" defaultValue="">
+              <option value="">No group</option>
+              {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+            </Select>
+          </div>
+        ) : null}
+        <label className="flex items-start gap-2 text-sm text-ink">
+          <input type="checkbox" name="invite" defaultChecked className="mt-0.5 accent-brand" />
+          <span>Email each of them a sign-in link<span className="block text-xs text-muted">Up to 100 people at a time. Drafts can&apos;t be opened until you publish them.</span></span>
+        </label>
+      </div>
+    </FormDialog>
+  ) : null;
+
+  return (
+    <div className="space-y-6">
+      <form method="get" action={base} className="flex flex-wrap items-end gap-2" data-testid="member-filters">
+        <div className="min-w-48 flex-1">
+          <Label htmlFor="q">Search</Label>
+          <Input id="q" name="q" defaultValue={filters.q ?? ""} placeholder="Name or email" />
+        </div>
+        {groupOptions.length ? (
+          <div>
+            <Label htmlFor="group">Group</Label>
+            <Select id="group" name="group" defaultValue={filters.group ?? ""} className="w-auto max-w-56">
+              <option value="">Any group</option>
+              {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+            </Select>
+          </div>
+        ) : null}
+        {courseOptions.length ? (
+          <div>
+            <Label htmlFor="course">Course</Label>
+            <Select id="course" name="course" defaultValue={filters.course ?? ""} className="w-auto max-w-56">
+              <option value="">Any course</option>
+              {courseOptions.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </Select>
+          </div>
+        ) : null}
+        <div>
+          <Label htmlFor="role">Role</Label>
+          <Select id="role" name="role" defaultValue={filters.role ?? ""} className="w-auto">
+            <option value="">Everyone</option>
+            <option value="member">Members</option>
+            <option value="team">Team</option>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="status">Activity</Label>
+          <Select id="status" name="status" defaultValue={filters.notStarted ? "not-started" : filters.inactive ? "inactive" : ""} className="w-auto">
+            <option value="">Any</option>
+            {courseOptions.length ? <option value="not-started">Not started</option> : null}
+            <option value="inactive">Inactive 30 days</option>
+          </Select>
+        </div>
+        <Button type="submit" variant="secondary">Filter</Button>
+        {filtered ? <a href={base} className="px-2 py-2 text-sm text-muted hover:text-ink">Clear</a> : null}
+        <span className="ml-auto">{add}</span>
+      </form>
+
+      {list.total === 0 ? (
+        <EmptyState icon={Users} title="No members yet" action={add}>
+          People appear here once they have a course or a group: when they buy, when an automation gives access, or when you add them.
+        </EmptyState>
+      ) : (
+        <MembersTable
+          subAccountId={subAccountId}
+          timeZone={tz}
+          members={list.members.map((m) => ({ ...m, lastActive: m.lastActive?.toISOString() ?? null }))}
+          total={list.total}
+          capped={list.capped}
+          filtered={filtered}
+          showCourses={ctx.courses}
+          showGroups={ctx.community}
+          courses={courseOptions}
+          groups={groupOptions}
+          canRemove={canRemove}
+          canGive={canAdd}
+        />
+      )}
+      {canRemove ? <BlockedMembersCard subAccountId={subAccountId} blocked={blocked} timeZone={tz} back={base} /> : null}
+    </div>
+  );
+}
