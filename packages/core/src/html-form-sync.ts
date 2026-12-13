@@ -7,7 +7,7 @@ import { QUESTION_KINDS, scoringOutcomeSchema, type FieldKind, type FormField, t
 import { createForm, getForm, saveForm, saveFormInput } from "./forms";
 import { ZodError } from "zod";
 import { labelName, normName, resolveHeadlessField } from "./headless-forms";
-import { listCustomFields } from "./custom-fields";
+import { createCustomField, listCustomFields } from "./custom-fields";
 import { isTrackingKey } from "./tracking-fields";
 
 /**
@@ -222,7 +222,7 @@ function mapping(fields: FormField[], inputs: DetectedInput[]): FormSyncResult["
  * forms' ids in place of "auto") and what happened to each form. Runs in a savepoint: a refused or failed form leaves
  * the page's own save untouched.
  */
-export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: string, opts: { pageTitle: string }): Promise<{ html: string; forms: FormSyncResult[] }> {
+export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: string, opts: { pageTitle: string; /** The page's HTML before this save: its forms are reused for "auto" again. */ previousHtml?: string }): Promise<{ html: string; forms: FormSyncResult[] }> {
   if (!/data-asr-form/i.test(html)) return { html, forms: [] };
   const detected = detectHtmlForms(html);
   if (!detected.length) return { html, forms: [] };
@@ -230,12 +230,33 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
   let out = html;
   const scope = await scopeOf(tx, subAccountId);
   let autoIndex = 0;
-  for (const d of detected) {
-    const isAuto = d.ref.toLowerCase() === "auto";
+  // Saving the page's first HTML again (data-asr-form="auto" where it now has a form's id) updates that form instead of
+  // making another: the previous HTML's form with the same name, else the one in the same place.
+  const previous = opts.previousHtml && /data-asr-form/i.test(opts.previousHtml) ? detectHtmlForms(opts.previousHtml) : [];
+  const taken = new Set(detected.filter((d) => UUID.test(d.ref)).map((d) => d.ref.toLowerCase()));
+  const reuse = async (d: DetectedForm, at: number) => {
+    const free = (p: DetectedForm | undefined) => (p && UUID.test(p.ref) && !taken.has(p.ref.toLowerCase()) ? p.ref.toLowerCase() : null);
+    const same = previous[at] && !(d.name && previous[at].name && previous[at].name !== d.name) ? previous[at] : undefined;
+    const id = (d.name ? free(previous.find((p) => p.name === d.name)) : null) ?? free(same);
+    if (!id || !(await getForm(tx, subAccountId, id))) return null;
+    taken.add(id);
+    return id;
+  };
+  for (const [at, d] of detected.entries()) {
+    let ref = d.ref;
+    let isAuto = ref.toLowerCase() === "auto";
+    if (isAuto && previous.length) {
+      const id = await reuse(d, at);
+      if (id) {
+        out = replaceAutoRef(out, autoIndex, id);
+        ref = id;
+        isAuto = false;
+      }
+    }
     const name = (d.name ?? `${opts.pageTitle} form${detected.length > 1 ? ` ${results.length + 1}` : ""}`).slice(0, 120);
     const result: FormSyncResult = { formId: null, name, created: false, updated: false, fields: [], warnings: [] };
     results.push(result);
-    if (!isAuto && !UUID.test(d.ref)) {
+    if (!isAuto && !UUID.test(ref)) {
       result.warnings.push(d.ref ? `data-asr-form="${d.ref.slice(0, 60)}" isn't a form id: use a form's id, or "auto" to make one from this HTML.` : `A form has data-asr-form with no value: write data-asr-form="auto" to make one from this HTML, or a form's id.`);
       continue;
     }
@@ -251,7 +272,7 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
           const defs = await listCustomFields(sp, subAccountId);
           const checked = checkNewFormSpec({ name, fields: d.inputs.map(specOf) }, defs);
           const fields = withAnswerKeys(checked.fields, d.inputs);
-          const settings = scoringFromHtml(checked.settings, fields, d, result.warnings);
+          const settings = await withScoreField(sp, scope, scoringFromHtml(checked.settings, fields, d, result.warnings), result.warnings);
           // Pages built in code pass the person on to the next page (contactLink: the asr_c link).
           const data = saveFormInput.parse({ name: checked.name, fields, settings: { ...(settings ?? checked.settings), contactLink: true } });
           const id = await createForm(sp, scope, data.name, { fields: data.fields, settings: data.settings });
@@ -261,8 +282,8 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
           result.fields = mapping(saved.fields, d.inputs);
           out = replaceAutoRef(out, autoIndex, id);
         } else {
-          const form = await getForm(sp, subAccountId, d.ref);
-          if (!form) throw new UserFacingError(`There's no form with the id ${d.ref} in this account.`);
+          const form = await getForm(sp, subAccountId, ref);
+          if (!form) throw new UserFacingError(`There's no form with the id ${ref} in this account.`);
           result.formId = form.id;
           result.name = form.name;
           const missing = d.inputs.filter((i) => !resolveHeadlessField(form, i.name));
@@ -283,7 +304,7 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
             result.warnings.push(`"${f.label}" isn't in the HTML, so it's no longer required.`);
             return { ...f, required: false };
           });
-          let settings = scoringFromHtml(form.settings, fields, d, result.warnings);
+          let settings = scope ? await withScoreField(sp, scope, scoringFromHtml(form.settings, fields, d, result.warnings), result.warnings) : scoringFromHtml(form.settings, fields, d, result.warnings);
           if (!form.settings.contactLink) settings = { ...(settings ?? form.settings), contactLink: true };
           if (settings) changed = true;
           if (changed) {
@@ -302,10 +323,37 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
       );
       if (!known) console.error("html form sync", error);
     }
-    if (isAuto && !result.created) autoIndex++;
+    if (d.ref.toLowerCase() === "auto" && ref === d.ref && !result.created) autoIndex++;
   }
   return { html: out, forms: results };
 }
+
+/** The contact field a scored form made from HTML saves the total in. */
+const SCORE_FIELD = { key: "score", label: "Score" };
+
+/**
+ * A scored form keeps the person's total on the contact (the "Score" number field, made when missing), so it can be
+ * filtered on (score 5 or more) and used in automations; the outcome's label is a tag. Left as it is when the form
+ * already saves the score elsewhere, or when the account has a "score" field that isn't a number.
+ */
+async function withScoreField(tx: UserTx, scope: { agencyId: string; subAccountId: string }, settings: FormSettings | null, warnings: string[]): Promise<FormSettings | null> {
+  if (!settings?.scoring.enabled || settings.scoring.scoreFieldKey) return settings;
+  const defs = await listCustomFields(tx, scope.subAccountId);
+  let field = defs.find((f) => f.key === SCORE_FIELD.key) ?? defs.find((f) => f.label.toLowerCase() === SCORE_FIELD.label.toLowerCase());
+  if (!field) {
+    await tx.transaction((sp) => createCustomField(sp, scope, { label: SCORE_FIELD.label, type: "number" })).catch(() => null);
+    field = (await listCustomFields(tx, scope.subAccountId)).find((f) => f.label.toLowerCase() === SCORE_FIELD.label.toLowerCase());
+  }
+  if (!field || field.type !== "number") {
+    warnings.push(`The score isn't saved on the contact: the account's "${SCORE_FIELD.label}" field isn't a number field. Choose one in the form's Scoring settings.`);
+    return settings;
+  }
+  return { ...settings, scoring: { ...settings.scoring, scoreFieldKey: field.key } };
+}
+
+/** The open ends of an outcome's range (the form's own limits). */
+const OPEN_MIN = -100000;
+const OPEN_MAX = 100000;
 
 /**
  * Scoring written in the HTML (docs/CUSTOM-PAGES.md "Scores and outcomes"): points from data-asr-score on answers
@@ -324,8 +372,10 @@ function scoringFromHtml(current: FormSettings, fields: FormField[], d: Detected
     try {
       const raw = JSON.parse(d.outcomes) as unknown;
       if (!Array.isArray(raw)) throw new Error("not a list");
+      // An outcome may give only min ("5 and up") or only max ("up to 4"): the other end is open.
+      const bound = (v: unknown, open: number) => (v === undefined || v === null || v === "" ? open : typeof v === "string" && /^-?\d+$/.test(v.trim()) ? Number(v) : v);
       outcomes = raw.slice(0, 10).map((o: Record<string, unknown>) =>
-        scoringOutcomeSchema.parse({ label: o.label, min: o.min, max: o.max, tags: o.tags ?? [], message: o.message ?? "", redirectUrl: (o.redirect_url ?? o.redirectUrl ?? null) || null }),
+        scoringOutcomeSchema.parse({ label: o.label, min: bound(o.min, OPEN_MIN), max: bound(o.max, OPEN_MAX), tags: o.tags ?? (typeof o.label === "string" && o.label.trim() ? [o.label.trim().slice(0, 50)] : []), message: o.message ?? "", redirectUrl: (o.redirect_url ?? o.redirectUrl ?? null) || null }),
       );
       for (const o of outcomes) {
         if (o.redirectUrl && !/^https:\/\//i.test(o.redirectUrl)) {
@@ -333,8 +383,10 @@ function scoringFromHtml(current: FormSettings, fields: FormField[], d: Detected
           o.redirectUrl = null;
         }
       }
-    } catch {
-      warnings.push('data-asr-outcomes isn\'t a list like [{"label":"Hot","min":8,"max":100,"redirect_url":"https://…/book","tags":["hot"]}], so the outcomes weren\'t changed.');
+    } catch (error) {
+      const why = error instanceof ZodError ? ` (${error.issues.map((i) => `${i.path.join(".") || "outcome"}: ${i.message}`).join("; ")})` : "";
+      warnings.push(`data-asr-outcomes isn't a list like [{"label":"Hot","min":8,"redirect_url":"https://…/book","tags":["hot"]},{"label":"Cold","max":7}]${why}, so the outcomes weren't changed.`);
+      outcomes = null;
     }
   }
   if (!Object.keys(points).length && !outcomes) return null;
