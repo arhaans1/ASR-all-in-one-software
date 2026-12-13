@@ -151,6 +151,7 @@ export * from "./learning";
 export * from "./member-learning";
 export * from "./portal-about";
 export * from "./portal-onboarding";
+export * from "./portal-search";
 export * from "./team-portal";
 export * from "./member-block";
 export * from "./contact-messages-block";

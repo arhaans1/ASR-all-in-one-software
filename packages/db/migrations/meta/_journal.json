@@ -4138,6 +4138,13 @@
       "when": 1797178800642,
       "tag": "0992_portal_onboarding_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 591,
+      "version": "7",
+      "when": 1797178801642,
+      "tag": "0993_portal_search_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -644,6 +644,20 @@ What members see when they first sign in to the portal (0991 / 0992), set on the
   `onboardingDoneAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`, `onboardingAction` in
   `apps/web/src/app/s/[subAccountId]/learning/community/actions.ts`.
 
+## Portal search
+
+The magnifying glass in the portal's header opens `/learn/<account>/search` (0993): one search across posts, comments,
+members, courses and lessons, 2–100 characters, case ignored, up to 10 of each, grouped on one page.
+
+- Only what the member could open anyway (`app.student_search(sub, contact, q)`, `app_service` after the signed
+  student session): posts and comments in communities they're in (`app.community_is_member`), members of the portal
+  (`app.portal_members`, matched on the name the portal shows: first name and last initial, never the rest), published
+  courses (marked "Not in your courses yet" without access; drafts never), and lessons of the courses they have
+  (`app.course_visible`, so the team's drafts only for the team's own identity).
+- `%` and `_` are searched as plain text. Results link to the post (comments too), the Members tab filtered by the
+  name, the course, or the lesson (`/c/<course>?l=<lesson>`).
+- Code: `packages/core/src/portal-search.ts`, `apps/web/src/app/learn/[subAccountId]/search/page.tsx`.
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)
