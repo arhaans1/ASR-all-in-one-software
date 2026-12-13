@@ -81,6 +81,23 @@ export async function listInvites(tx: UserTx, subAccountId: string, communityId:
   return rows.map((r) => ({ ...r, state: inviteState(r) }));
 }
 
+/**
+ * The latest people (up to 3) who joined this space by each of its links, newest first, keyed by link id: the link's
+ * card shows them (RLS: the Community module, as listMembers).
+ */
+export async function recentInviteJoins(tx: UserTx, subAccountId: string, communityId: string): Promise<Record<string, string[]>> {
+  const rows = await tx.execute<{ invite_id: string; name: string }>(sql`
+    select invite_id, name from (
+      select m.invite_id, coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, 'Contact') as name,
+             row_number() over (partition by m.invite_id order by m.joined_at desc) as n
+      from community_members m join contacts c on c.id = m.contact_id
+      where m.sub_account_id = ${subAccountId}::uuid and m.community_id = ${communityId}::uuid and m.invite_id is not null
+    ) x where n <= 3 order by n`);
+  const out: Record<string, string[]> = {};
+  for (const r of rows) (out[r.invite_id] ??= []).push(r.name);
+  return out;
+}
+
 /** Makes a link for the main community or a group without a course (account managers; RLS). */
 export async function createInvite(tx: UserTx, subAccountId: string, communityId: string, input: z.input<typeof inviteInput>): Promise<CommunityInvite> {
   const parsed = inviteInput.safeParse(input);

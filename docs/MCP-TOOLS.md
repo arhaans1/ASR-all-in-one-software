@@ -890,7 +890,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | Tool | What it does |
 |---|---|
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course, and the main community, where it decides joining from the portal's About page) and member chat (main community); only what's passed changes. |
-| `list_invite_links` | The invite links of the main community or a group without a course: name, `url`, `state` (`ok`, `off`, `expired`, `used_up`), joins so far, most joins and when it ends (docs/COURSES.md "Invite links"). |
+| `list_invite_links` | The invite links of the main community or a group without a course: name, `url`, `state` (`ok`, `off`, `expired`, `used_up`), joins so far, the `latest` people who joined by it, most joins and when it ends (docs/COURSES.md "Invite links"). |
 | `create_invite_link` | Make an invite link (admins), optionally with a `label`, `expires_on` (last day, account time zone) and `max_uses`. Anyone with it joins, even when joining is closed or by request; removed and blocked people can't. |
 | `update_invite_link` | Change a link's name, end date or most joins, or turn it `off` and on; only what's passed changes. |
 | `delete_invite_link` | Delete an invite link for good; people who joined by it stay. |
