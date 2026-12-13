@@ -38,7 +38,7 @@ CREATE TRIGGER opportunity_change AFTER UPDATE OF value, owner_user_id, status O
   FOR EACH ROW EXECUTE FUNCTION app.opportunity_change();
 --> statement-breakpoint
 
--- Business phone and address (Settings → Account; docs/CUSTOM-VALUES.md): set by people who can change the account's
+-- Business phone and address (Settings → Account; merge fields {{location.phone}} / {{location.address}}): set by people who can change the account's
 -- settings, as app.update_sub_account. Empty clears it.
 CREATE FUNCTION app.set_sub_account_business(p_sub_account_id uuid, p_phone text, p_address text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
