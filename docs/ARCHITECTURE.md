@@ -263,11 +263,12 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   A cheap read-only list the check only filters may start early and be dropped afterwards (the page editor loads its
   calendar picker with the forms, and shows it only to people who may see calendars).
 - **Heavy independent queries go in separate `asUser` calls** in one `Promise.all`: each transaction has its own
-  connection (the pool holds 5), so they run side by side in the database. Inside one transaction run queries one by one
+  connection (the pool holds 3), so they run side by side in the database. Inside one transaction run queries one by one
   (`oneByOne` from `@asr/core`, or plain `await`s): `Promise.all` there was measured slower (the /admin pages took 100-140 ms
   instead of 65-70 ms), as statements sent together on one connection wait on TCP delayed acks.
 - **Database connections are few: 200 pooler clients for the whole platform** (Supabase's pooler on this plan), and
-  every server instance holds up to 5. A burst of visitors starts many instances, so public pages must not need the
+  every server instance holds up to 3 (`DB_POOL_MAX`, 1–10; it was 5 until a load test of 50 pages filled the pooler with
+  about 40 instances). A burst of visitors starts many instances, so public pages must not need the
   database per visit: they come from the edge cache, and the proxy routes them from edge-cached answers
   (`/api/site-route`, `/api/page-route`). Connections close after 20 s unused (`idle_timeout`) so a burst's instances
   give theirs back. `apps/e2e/perf` and the live burst test (`scripts/perf/live-load.mjs`, test pages only) check this.
