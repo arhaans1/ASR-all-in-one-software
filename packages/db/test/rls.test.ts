@@ -6839,6 +6839,9 @@ describe("folders and websites (asset_folders, websites; docs/FUNNELS.md \"Folde
     expect(audits.map((a) => a.action).sort()).toEqual(["delete", "insert", "update", "update"]);
     await t.admin.delete(pages).where(eq(pages.id, p!.id));
     await t.admin.delete(funnels).where(eq(funnels.id, f!.id));
+  });
+});
+
 describe("portal branding (portal_settings, docs/COURSES.md \"Portal branding\")", () => {
   it("Courses or Community reads, account admins write, other agencies and visitors see nothing; app.portal_look is the server's only", async () => {
     const { portalSettings } = await import("../src/schema");
