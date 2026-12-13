@@ -69,6 +69,8 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
         phone,
         notes: String(body.notes ?? ""),
         answers: bookingAnswersByName(cal?.bookingQuestions ?? [], rawAnswers),
+        // Lengths to choose from: the one they picked (booking.js sends duration_minutes).
+        durationMinutes: body.durationMinutes ?? body.duration_minutes ?? undefined,
       },
       context,
     );

@@ -56,6 +56,7 @@ On that date these hours replace the weekly hours. Up to 4 ranges per date and 2
 | **Minimum notice** | How soon before a time someone can book it | 0 to 43,200 minutes (30 days) |
 | **Bookable up to** | How far ahead people can book | 1 to 365 days ahead |
 | **People per time** | 1 = one booking per time. More than 1 makes a group or class | 1 to 500 |
+| **Other lengths visitors can pick** | Lets the visitor choose how long, for example 30 or 60 minutes. Type the other lengths in minutes, like "60, 90"; the appointment length is chosen first. Not for group calendars | Up to 4 lengths, 5 to 480 minutes |
 | **Most bookings a day** | Once a day has this many bookings, the booking page shows no more times that day. Empty = no limit. You can still book over it yourself | 1 to 100 |
 | **Time zone** | The zone the hours are set in | |
 | **Days off** | Holidays and leave: no bookings on these dates | up to 200 dates |
@@ -222,6 +223,7 @@ Filters are kept in the page address, so you can bookmark a view or share it wit
 Click any appointment to open its details: contact, email, phone, calendar, person, meeting link, location, notes, booking answers, how it was booked and when. From there:
 
 - **Reschedule**: pick a **New date** and **New time**. The length stays the same. Your team isn't held to the booking hours or notice, but a clash with another booking (or a full group time) is refused. Reminders go out again, and the Google / Outlook event and Zoom meeting move. Only booked appointments can be moved.
+- **Change who it's with** (round robin calendars): pick another person from the calendar's team. The time stays the same. Someone who already has a booking on this calendar at that time can't be picked. The contact gets a note, the lead follows the new person (as set in **Assign the lead to the booked team member**), and the event in their Google / Outlook calendar and the Zoom meeting move to them. If the meeting link changes, you'll see "The meeting link changed too": send the person the new one (their reminders have it).
 - **Mark completed**, **Mark no-show**, **Cancel appointment** or **Mark booked again**.
 - **Start Zoom** (the host only).
 
@@ -231,7 +233,7 @@ Each calendar's settings page also has an **Appointments** card with the next 90
 
 1. Click **Book appointment** on the Calendars page (or in the Appointments card on a contact's page).
 2. Pick the **Calendar** and the **Contact**. On a round robin calendar, pick who it's **With**.
-3. Set the **Date** and **Time** (in the account's time zone) and optional notes.
+3. Set the **Date**, **Time** (in the account's time zone) and **Length (min)**, and add notes if you like. The length starts at the calendar's own; change it for a longer or shorter meeting (5 to 480 minutes). Group calendars keep their own length.
 4. To book a series (weekly sessions, for example), pick how often in **Repeat** (every week, 2 weeks, 4 weeks or month) and how many **Bookings in all** (2 to 12).
 5. Untick **Send them the booking confirmation** if you don't want it sent.
 6. Click **Book**.
@@ -264,6 +266,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - `list_appointments`: appointments between two dates (default the next 14 days), for one calendar or contact.
 - `get_free_slots`: the open times on a calendar for a date or a range of dates, in any time zone: the same times the booking page offers.
 - `book_appointment`: books a free time on an active calendar, just like the booking page: the Google Meet or Zoom link, the event in your connected calendar, and the usual confirmation and reminders with the person's reschedule / cancel link. Paid calendars are refused: send the booking link instead.
+- `change_appointment_host`: changes who a round robin appointment is with, at the same time. Its calendar event and Zoom meeting move to the new person.
 - `set_appointment_status`: marks an appointment completed, no-show, cancelled or booked. Cancelling removes the event from your connected calendar.
 - `delete_appointment`: deletes an appointment for good, and its event in your connected calendar. Nothing is sent to the person.
 - `get_appointment_report`: appointment numbers for reporting.

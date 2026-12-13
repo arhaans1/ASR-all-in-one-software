@@ -4238,6 +4238,20 @@
       "breakpoints": true
     },
     {
+      "idx": 607,
+      "version": "7",
+      "when": 1797197672596,
+      "tag": "1000_calendar_duration_options",
+      "breakpoints": true
+    },
+    {
+      "idx": 608,
+      "version": "7",
+      "when": 1797197681499,
+      "tag": "1001_calendar_duration_options_fns",
+      "breakpoints": true
+    },
+    {
       "idx": 609,
       "version": "7",
       "when": 1797199100000,

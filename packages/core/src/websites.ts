@@ -108,6 +108,8 @@ export type WebsiteListItem = {
   domain: string | null;
   domainStatus: string | null;
   homePageId: string | null;
+  /** The home page's address when it is live (the list's "Open live site" without a connected domain). */
+  homeSlug: string | null;
   pageCount: number;
   liveCount: number;
   unpublishedChanges: number;
@@ -148,15 +150,17 @@ export async function listWebsites(tx: UserTx, subAccountId: string, opts: { sea
     .orderBy(desc(websites.updatedAt));
   if (!rows.length) return [];
   const pageRows = await tx
-    .select({ id: pages.id, websiteId: pages.websiteId, live: sql<boolean>`${pages.publishedContent} is not null`, changed: sql<boolean>`${pages.publishedContent} is not null and ${pages.publishedContent} is distinct from ${pages.content}` })
+    .select({ id: pages.id, slug: pages.slug, websiteId: pages.websiteId, live: sql<boolean>`${pages.publishedContent} is not null`, changed: sql<boolean>`${pages.publishedContent} is not null and ${pages.publishedContent} is distinct from ${pages.content}` })
     .from(pages)
     .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.websiteId, rows.map((r) => r.id))));
   const views = await viewsByPage(tx, subAccountId, pageRows.map((p) => p.id));
   return rows.map((r) => {
     const own = pageRows.filter((p) => p.websiteId === r.id);
+    const home = own.find((p) => p.id === r.homePageId);
     return {
       ...r,
       status: r.status as "draft" | "published",
+      homeSlug: home?.live ? home.slug : null,
       pageCount: own.length,
       liveCount: own.filter((p) => p.live).length,
       unpublishedChanges: own.filter((p) => p.changed).length,

@@ -5,7 +5,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Checkbox, Field, Label, SelectField, Textarea } from "@/components/ui";
 import { bookAppointmentAction } from "./actions";
 
-type CalendarChoice = { id: string; name: string; kind: string; durationMinutes: number; status: string };
+type CalendarChoice = { id: string; name: string; kind: string; durationMinutes: number; seatsPerSlot?: number; status: string };
 type ContactChoice = { id: string; name: string; detail: string };
 
 /**
@@ -82,9 +82,13 @@ export function BookAppointmentButton({
           ))}
         </SelectField>
       ) : null}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Field label="Date" name="date" type="date" min={today} defaultValue={today} required />
         <Field label="Time" name="time" type="time" step={300} required />
+        {/* Any length for the team; a group time keeps the calendar's own. */}
+        {(picked?.seatsPerSlot ?? 1) > 1 ? null : (
+          <Field key={cal} label="Length (min)" name="durationMinutes" type="number" min={5} max={480} step={5} defaultValue={picked?.durationMinutes ?? 30} required />
+        )}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <SelectField label="Repeat" name="repeatEvery" value={repeat} onChange={(e) => setRepeat(e.target.value)}>

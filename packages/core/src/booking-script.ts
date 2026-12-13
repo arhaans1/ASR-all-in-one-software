@@ -5,12 +5,15 @@
  * - `<form data-asr-booking="CALENDAR_ID">`: fills `[data-asr-slots]` with the open days and times (buttons, or
  *   `<option>`s when it's a `<select>`), books on submit by the form's own input names (name or first_name/last_name,
  *   email, phone, notes, and each booking question by its id or label in snake_case), shows errors in
- *   `[data-asr-error]`, then goes to the checkout (paid calendars), `data-asr-redirect` / the calendar's page after
- *   booking, or shows `[data-asr-success]` (with `[data-asr-manage]` / `[data-asr-meeting]` links filled in).
+ *   `[data-asr-error]`, then goes to the checkout (paid calendars), `data-asr-redirect` (else, on a funnel step, the
+ *   funnel's next step from `<meta name="asr-next-step">`, which the server adds) / the calendar's page after booking,
+ *   or shows `[data-asr-success]` (with `[data-asr-manage]` / `[data-asr-meeting]` links filled in).
  * - A page reached from a form carries `asr_c` (a signed contact link): `[data-asr-contact="first_name"]` shows their
  *   first name, a booking form books them without asking their details again (`[data-asr-hide-if-known]` is hidden
  *   and its inputs aren't required), and the next page gets the link too.
- * - `window.asrBooking`: `slots(calendarId, {days, timeZone})`, `book(calendarId, data)`, `contact()` (promises).
+ * - Lengths to choose from: a `duration_minutes` input, select or radio group in the form shows the times for the
+ *   length picked (they reload when it changes) and books that length.
+ * - `window.asrBooking`: `slots(calendarId, {days, timeZone, duration})`, `book(calendarId, data)`, `contact()` (promises).
  */
 export const BOOKING_SCRIPT = `(function(w,d){
 if(w.asrBooking)return;
@@ -19,7 +22,7 @@ var Q=(function(){try{return new URLSearchParams(location.search)}catch(e){retur
 var tok=Q.get('asr_c')||'';
 var tz=(function(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){return ''}})();
 function j(u,o){return fetch(u,o).then(function(r){return r.json().catch(function(){return{}}).then(function(b){if(!r.ok)throw new Error(b&&b.error||'Something went wrong. Please try again.');return b})})}
-function slots(id,o){o=o||{};return j(O+'/api/book/'+encodeURIComponent(id)+'/slots?tz='+encodeURIComponent(o.timeZone||tz)+(o.days?'&days='+o.days:''))}
+function slots(id,o){o=o||{};return j(O+'/api/book/'+encodeURIComponent(id)+'/slots?tz='+encodeURIComponent(o.timeZone||tz)+(o.days?'&days='+o.days:'')+(o.duration?'&duration='+encodeURIComponent(o.duration):''))}
 function tracking(){var t=w.asrTracking,o={};if(t&&typeof t.get==='function'){try{o=t.get()||{}}catch(e){o={}}}o.event_source_url=String(location.href).slice(0,1000);if(!o.event_id)o.event_id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);return o}
 function book(id,data){var b={};for(var k in data)b[k]=data[k];if(tok&&!b.contact_token)b.contact_token=tok;if(!b.tracking)b.tracking=tracking();
 return j(O+'/api/book/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(w.fbq&&b.tracking.event_id){try{w.fbq('track','Schedule',{},{eventID:b.tracking.event_id})}catch(e){}}return r})}
@@ -29,9 +32,11 @@ function fmt(iso,opt){try{return new Intl.DateTimeFormat(undefined,opt).format(n
 function day(ymd){return fmt(ymd+'T12:00:00Z',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}
 function el(t,c,txt){var e=d.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e}
 function err(f,m){var e=f.querySelector('[data-asr-error=""]');if(e){e.textContent=m||'';e.hidden=!m}else if(m)alert(m)}
+function len(f){var x=f.querySelector('select[name="duration_minutes"],input[name="duration_minutes"]:checked,input[name="duration_minutes"]:not([type="radio"]):not([type="checkbox"])');return x?x.value:''}
 function picker(f,id){var box=f.querySelector('[data-asr-slots]');var hid=f.querySelector('input[name="startsAt"]');if(!hid){hid=el('input');hid.type='hidden';hid.name='startsAt';f.appendChild(hid)}
-if(!box)return;var sel=box.tagName==='SELECT';box.setAttribute('data-asr-loading','');
-slots(id).then(function(r){box.removeAttribute('data-asr-loading');var days=r&&r.days||[];
+if(!box)return;var sel=box.tagName==='SELECT';box.setAttribute('data-asr-loading','');var n=f.__asrN=(f.__asrN||0)+1;
+if(n>1){hid.value='';f.removeAttribute('data-asr-picked');if(sel){while(box.options.length)box.remove(0)}else box.innerHTML='';var gone=f.querySelector('[data-asr-no-slots]');if(gone)gone.hidden=true}
+slots(id,{duration:len(f)}).then(function(r){if(n!==f.__asrN)return;box.removeAttribute('data-asr-loading');var days=r&&r.days||[];
 if(!days.length){var none=f.querySelector('[data-asr-no-slots]');if(none)none.hidden=false;else if(!sel)box.appendChild(el('p','asr-no-slots','No times are open right now. Please check back soon.'));return}
 if(sel){box.name=box.name||'startsAt';hid.parentNode.removeChild(hid);if(!box.options.length){var p=el('option',null,'Choose a time');p.value='';box.appendChild(p)}
 days.forEach(function(dd){var g=el('optgroup');g.label=day(dd.date);dd.times.forEach(function(t){var o=el('option',null,fmt(t,{hour:'numeric',minute:'2-digit'}));o.value=t;g.appendChild(o)});box.appendChild(g)});return}
@@ -40,16 +45,17 @@ function show(dd,btn){[].forEach.call(row.children,function(b){b.setAttribute('a
 dd.times.forEach(function(t){var b=el('button','asr-time',fmt(t,{hour:'numeric',minute:'2-digit'}));b.type='button';b.setAttribute('data-time',t);b.setAttribute('aria-pressed','false');
 b.onclick=function(){[].forEach.call(times.children,function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});hid.value=t;f.setAttribute('data-asr-picked',t);err(f,'')};times.appendChild(b)})}
 days.forEach(function(dd,i){var b=el('button','asr-day',day(dd.date));b.type='button';b.setAttribute('data-date',dd.date);b.onclick=function(){show(dd,b)};row.appendChild(b);if(!i)show(dd,b)})
-}).catch(function(e){box.removeAttribute('data-asr-loading');err(f,e.message)})}
+}).catch(function(e){if(n!==f.__asrN)return;box.removeAttribute('data-asr-loading');err(f,e.message)})}
 function known(f){if(!tok)return;contact().then(function(c){if(!c||!c.known)return;[].forEach.call(f.querySelectorAll('[data-asr-hide-if-known]'),function(x){x.hidden=true;[].forEach.call(x.querySelectorAll('input,select,textarea'),function(i){i.required=false})})})}
-function values(f){var o={},a={},skip={startsAt:1,name:1,first_name:1,last_name:1,email:1,phone:1,notes:1,hp:1};
+function values(f){var o={},a={},skip={startsAt:1,name:1,first_name:1,last_name:1,email:1,phone:1,notes:1,hp:1,duration_minutes:1};
 [].forEach.call(f.elements,function(i){if(!i.name||i.disabled||/^(submit|button|reset|file)$/.test(i.type))return;if((i.type==='checkbox'||i.type==='radio')&&!i.checked)return;
 var v=i.value;if(skip[i.name]){o[i.name]=o[i.name]?o[i.name]+', '+v:v}else if(i.name.charAt(0)!=='_'){a[i.name]=a[i.name]?a[i.name]+', '+v:v}});
 if(!o.name&&(o.first_name||o.last_name))o.name=((o.first_name||'')+' '+(o.last_name||'')).trim();delete o.first_name;delete o.last_name;o.answers=a;return o}
 function go(u){try{w.top.location.href=u}catch(e){location.href=u}}
 function wire(f){if(f.__asrB)return;f.__asrB=1;var id=f.getAttribute('data-asr-booking');picker(f,id);known(f);
+f.addEventListener('change',function(e){if(e.target&&e.target.name==='duration_minutes')picker(f,id)});
 f.addEventListener('submit',function(e){e.preventDefault();if(f.hasAttribute('data-asr-loading'))return;var v=values(f);
-if(!v.startsAt){err(f,'Pick a time first.');return}var next=f.getAttribute('data-asr-redirect');if(next){try{v.next=new URL(next,location.href).href}catch(x){}}
+if(!v.startsAt){err(f,'Pick a time first.');return}var next=f.getAttribute('data-asr-redirect');if(!next){var ns=d.querySelector('meta[name="asr-next-step"]');if(ns)next=ns.getAttribute('content')}if(next){try{v.next=new URL(next,location.href).href}catch(x){}}
 err(f,'');f.setAttribute('data-asr-loading','');
 book(id,v).then(function(r){f.removeAttribute('data-asr-loading');
 try{f.dispatchEvent(new CustomEvent('asr:booked',{detail:r}))}catch(x){}
@@ -68,6 +74,12 @@ if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',run);else run(
 })(window,document);`;
 
 /** The tag that loads the booking script on our own pages. */
+/** On a funnel step: where the page's booking forms send people once booked (unless a form says otherwise). */
+export function nextStepMeta(url: string | null | undefined): string {
+  if (!url || !/^(https?:\/\/|\/(?!\/))/i.test(url)) return "";
+  return `<meta name="asr-next-step" content="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}">`;
+}
+
 export const BOOKING_SCRIPT_TAG = '<script src="/booking.js" defer data-asr-booking-js></script>';
 
 /** True when a page uses the booking script: booking forms or the visitor's name. */

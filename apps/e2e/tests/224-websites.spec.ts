@@ -150,8 +150,17 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
   const live = await db<{ n: number }[]>`select count(*)::int as n from pages where website_id = ${websiteId} and published_content is not null`;
   expect(live[0]!.n).toBe(2);
 
-  // Duplicate the website from the list: a draft copy with copies of both pages.
+  // Publish the website from the list's row menu; then Open live site opens its home page.
   await page.goto(`/s/${subAccountId}/websites`);
+  await page.getByRole("button", { name: "Studio options" }).click();
+  await page.getByRole("menuitem", { name: "Publish", exact: true }).click();
+  await expect(page.getByText('"Studio" published: the menu and footer are on every page.')).toBeVisible();
+  await expect(page.locator('tr[data-website-row="Studio"]')).toContainText("Live");
+  await page.getByRole("button", { name: "Studio options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Open live site" })).toHaveAttribute("href", `/p/${subAccountId}/welcome`);
+  await page.keyboard.press("Escape");
+
+  // Duplicate the website from the list: a draft copy with copies of both pages.
   await page.getByRole("button", { name: "Studio options" }).click();
   await page.getByRole("menuitem", { name: "Duplicate" }).click();
   await expect(page.getByText('Copied as "Studio (copy)" with 2 draft pages.')).toBeVisible();

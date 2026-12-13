@@ -1,11 +1,14 @@
 "use server";
 
 import {
+  appointmentMeetingUrl,
   bookAppointmentForContact,
   createCalendar,
   deleteCalendar,
   disconnectCalendar,
+  listCalendarMembers,
   pushAppointment,
+  reassignAppointment,
   rescheduleAppointment,
   setAppointmentStatus,
   setCalendarStatus,
@@ -36,7 +39,7 @@ export async function createCalendarAction(subAccountId: string, _: ActionState,
   redirect(`${base(subAccountId)}/${id}`);
 }
 
-export async function saveCalendarAction(subAccountId: string, calendarId: string, data: CalendarInput): Promise<DataResult<null>> {
+export async function saveCalendarAction(subAccountId: string, calendarId: string, data: Parameters<typeof updateCalendar>[3]): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "calendars");
     await asUser((tx) => updateCalendar(tx, subAccountId, calendarId, data));
@@ -89,6 +92,32 @@ export async function rescheduleAppointmentAction(subAccountId: string, appointm
   });
 }
 
+/** The people a round robin booking can be with: its calendar's team. */
+export async function appointmentHostOptionsAction(subAccountId: string, calendarId: string): Promise<DataResult<{ userId: string; name: string }[]>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "calendars");
+    const rows = await asUser((tx) => listCalendarMembers(tx, calendarId));
+    return rows.map((r) => ({ userId: r.userId, name: r.name || r.email || "Team member" }));
+  });
+}
+
+/**
+ * The team changes who a round robin booking is with. The Google / Outlook event and the Zoom meeting move to the new
+ * person when they were in the previous person's own calendar or Zoom; `linkChanged` says the visitor's meeting link changed.
+ */
+export async function reassignAppointmentAction(subAccountId: string, appointmentId: string, hostUserId: string): Promise<DataResult<{ changed: boolean; linkChanged: boolean }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "calendars");
+    if (!/^[0-9a-f-]{36}$/i.test(hostUserId)) throw new UserFacingError("Pick who it's with.");
+    const { changed, meetingUrl } = await asUser((tx) => reassignAppointment(tx, { subAccountId, userId: ctx.userId }, appointmentId, hostUserId));
+    if (!changed) return { changed, linkChanged: false };
+    await withService(getDatabase(), (tx) => pushAppointment(tx, appointmentId, fetch, { rehost: true }));
+    const now = await asUser((tx) => appointmentMeetingUrl(tx, subAccountId, appointmentId));
+    revalidatePath(base(subAccountId));
+    return { changed, linkChanged: !!meetingUrl && now !== meetingUrl };
+  });
+}
+
 export async function disconnectCalendarSyncAction(subAccountId: string, calendarId: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await requireModule(subAccountId, "calendars");
@@ -136,6 +165,7 @@ export async function bookAppointmentAction(subAccountId: string, _: ActionState
         hostUserId: formText(form, "hostUserId") || null,
         notes: formText(form, "notes"),
         sendConfirmation: form.get("sendConfirmation") === "on",
+        durationMinutes: formText(form, "durationMinutes") || null,
         repeat: every ? { every: every as never, times: Number(formText(form, "repeatTimes")) } : null,
       }),
     );

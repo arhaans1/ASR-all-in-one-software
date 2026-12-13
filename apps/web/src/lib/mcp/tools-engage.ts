@@ -18,6 +18,8 @@ import {
   appointmentStatus,
   deleteAppointment,
   pushAppointment,
+  appointmentMeetingUrl,
+  reassignAppointment,
   rescheduleAppointment,
   createSnippet,
   deleteSnippet,
@@ -76,7 +78,7 @@ import {
   workflowProgress,
 } from "@asr/core";
 import { formSteps } from "@asr/core/form-steps";
-import { bookingPageSlots, ymdInZone, type Busy } from "@asr/core/availability";
+import { bookingLengths, bookingPageSlots, withLength, ymdInZone, type Busy } from "@asr/core/availability";
 import { z } from "zod";
 import { bookingContext, finishFreeBooking, placeBooking } from "@/lib/booking";
 import { sendBookingMessagesNow } from "@/lib/booking-messages";
@@ -160,8 +162,9 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "get_free_slots",
     "Open times on a calendar: exactly the times its public booking page offers (its hours, date-specific hours, notice period, buffers, booking window, bookings, group seats, team members and busy times in connected Google / Outlook calendars). Give a date, or from / to (at most 31 days; default the next 7 days). Times are grouped by date in `timezone` (default: the calendar's). Pass a slot's startsAt to book_appointment.",
-    { ...subArg, calendar_id: z.uuid(), date: ymd.optional().describe("One day, YYYY-MM-DD (in timezone)"), from: ymd.optional().describe("First day, YYYY-MM-DD"), to: ymd.optional().describe("Last day, YYYY-MM-DD (included)"), timezone: z.string().max(64).optional().describe("IANA time zone, e.g. Asia/Kolkata (default: the calendar's)") },
-    async ({ sub_account_id, calendar_id, date, from, to, timezone }) => {
+    { ...subArg, calendar_id: z.uuid(), date: ymd.optional().describe("One day, YYYY-MM-DD (in timezone)"), from: ymd.optional().describe("First day, YYYY-MM-DD"), to: ymd.optional().describe("Last day, YYYY-MM-DD (included)"), timezone: z.string().max(64).optional().describe("IANA time zone, e.g. Asia/Kolkata (default: the calendar's)"),
+      duration_minutes: z.number().int().min(5).max(480).optional().describe("Lengths to choose from: the times for one of the calendar's lengths (lengths in the result; default its own length)") },
+    async ({ sub_account_id, calendar_id, date, from, to, timezone, duration_minutes }) => {
       const a = await ctx.account(sub_account_id);
       const cal = await ctx.as((tx) => getCalendar(tx, a.scope.subAccountId, calendar_id));
       if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
@@ -182,13 +185,16 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const data = cal.status === "active" ? await loadBookingCalendar(calendar_id) : null;
       if (!data || data.subAccountId !== a.scope.subAccountId || data.status !== "active")
         return { calendarId: calendar_id, timezone: tz, from: first, to: last, bookingUrl, days: [], note: "This calendar isn't taking bookings (it isn't active), so it has no open times." };
+      const lengths = bookingLengths(data);
+      const length = duration_minutes ?? data.durationMinutes;
+      if (!lengths.includes(length)) throw new UserFacingError(`This calendar offers ${lengths.join(", ")} minutes. Pass one of those as duration_minutes.`);
       const toBusy = (list: [string, string][]): Busy[] => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
       const team = data.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
       const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
       const label = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
       const seats = (data.seatsPerSlot ?? 1) > 1;
       const days = new Map<string, { startsAt: string; time: string; label: string; seatsLeft?: number }[]>();
-      for (const t of bookingPageSlots(data, toBusy(data.busy), team)) {
+      for (const t of bookingPageSlots(withLength(data, length), toBusy(data.busy), team)) {
         const day = ymdInZone(t, tz);
         if (day < first || day > last) continue;
         const list = days.get(day) ?? [];
@@ -200,7 +206,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         calendarId: calendar_id,
         timezone: tz,
         calendarTimezone: data.timezone,
-        durationMinutes: data.durationMinutes,
+        durationMinutes: length,
+        ...(lengths.length > 1 ? { lengths } : {}),
         from: first,
         to: last,
         paid: data.price !== null,
@@ -216,8 +223,9 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     "Book a slot on an active calendar for someone, through the same path as the public booking page: the slot must be free (get_free_slots lists them), the Google Meet or Zoom link is made, the booking goes into the connected Google / Outlook calendar, and the person gets the usual confirmation and reminders with their reschedule / cancel link. Returns appointmentId, manageUrl, meetingUrl and calendar_sync.",
     { ...subArg, calendar_id: z.uuid(), starts_at: z.iso.datetime({ offset: true }), name: z.string().min(1).max(120), email: z.email(), phone: z.string().max(40).default(""), notes: z.string().max(2000).default(""),
       answers: z.record(z.string(), z.string().max(2000)).default({}).describe("Answers to the calendar's booking questions, by question id (see list_calendars)"),
+      duration_minutes: z.number().int().min(5).max(480).optional().describe("Lengths to choose from: how long, one of the calendar's lengths (get_free_slots with the same duration_minutes lists its times; default the calendar's length)"),
     },
-    async ({ sub_account_id, calendar_id, starts_at, name, email, phone, notes, answers }) => {
+    async ({ sub_account_id, calendar_id, starts_at, name, email, phone, notes, answers, duration_minutes }) => {
       // The person must be able to see the calendar; then it books through the public booking path.
       const a = await ctx.account(sub_account_id);
       const cal = await ctx.as((tx) => getCalendar(tx, a.scope.subAccountId, calendar_id));
@@ -226,11 +234,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       if (cal.productId) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
       const context = await bookingContext(calendar_id, starts_at);
       if (context.price) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
-      const booked = await placeBooking(calendar_id, { startsAt: starts_at, name, email, phone, notes, answers }, context);
+      const booked = await placeBooking(calendar_id, { startsAt: starts_at, name, email, phone, notes, answers, durationMinutes: duration_minutes }, context);
       const done = await finishFreeBooking(booked.appointmentId, ctx.origin);
       // The confirmation email (with the manage link and Meet link) goes out now, as for a booking on the page.
       await sendBookingMessagesNow(booked.appointmentId);
-      return { appointmentId: booked.appointmentId, startsAt: booked.start.toISOString(), manageUrl: done.manageUrl, meetingUrl: done.meetingUrl, calendar_sync: done.calendarSync };
+      return { appointmentId: booked.appointmentId, startsAt: booked.start.toISOString(), durationMinutes: booked.durationMinutes, manageUrl: done.manageUrl, meetingUrl: done.meetingUrl, calendar_sync: done.calendarSync };
     },
   );
 
@@ -275,6 +283,25 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const { moved } = await ctx.as((tx) => rescheduleAppointment(tx, { subAccountId: a.scope.subAccountId, userId: a.scope.userId }, appointment_id, new Date(starts_at)));
       return { moved, calendar_sync: moved ? await syncAppointment(appointment_id, true) : "unchanged" };
+    },
+  );
+
+  tool(
+    "change_appointment_host",
+    "Change who a booked round robin appointment is with, at the same time (like Change who it's with in the app). `host_user_id` must be on the calendar's team (get_calendar lists it); a time that person already has booked on the calendar is refused. A note is added to the contact. The Google / Outlook event and the Zoom meeting move to the new person when they were in the previous person's own calendar or Zoom, which gives the visitor a new meeting link (`link_changed`: send it to them).",
+    { ...subArg, appointment_id: z.uuid(), host_user_id: z.uuid() },
+    async ({ sub_account_id, appointment_id, host_user_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const { changed, meetingUrl } = await ctx.as((tx) => reassignAppointment(tx, { subAccountId: a.scope.subAccountId, userId: a.scope.userId }, appointment_id, host_user_id));
+      if (!changed) return { changed, calendar_sync: "unchanged", link_changed: false };
+      let calendarSync: string;
+      try {
+        calendarSync = await ctx.service((tx) => pushAppointment(tx, appointment_id, fetch, { rehost: true }));
+      } catch {
+        calendarSync = "failed";
+      }
+      const now = await ctx.as((tx) => appointmentMeetingUrl(tx, a.scope.subAccountId, appointment_id));
+      return { changed, calendar_sync: calendarSync, link_changed: !!meetingUrl && now !== meetingUrl, meeting_url: now };
     },
   );
 
