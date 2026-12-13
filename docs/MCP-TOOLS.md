@@ -866,6 +866,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
 | `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
 | `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+| `copy_team_member_permissions` | Team › Copy permissions from: `to_user_id` gets `from_user_id`'s role, records setting and overrides (admins, for people below them). |
 | `list_teams` | The account's teams and who is on each (for the `team` data scope). |
 | `save_team` | Creates a team (`name`) or changes one (`team_id`): its name and, with `member_ids`, exactly who is on it (people who work in the account). |
 | `delete_team` | Deletes a team; nobody loses access to the account. |
@@ -982,6 +983,11 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `set_plan_template` | The template new accounts on the plan are set up from (or none). |
 | `set_client_plan` | Puts a client account on a plan, or none. |
 | `set_client_feature` | Overrides one feature for one account (null removes the override). |
+| `get_agency_entitlements` | What the agency may use: each feature's state from its ASR plan, the platform owner's override and the result (members, or the platform owner for any agency). |
+| `set_agency_entitlement` | Platform owner only: override one feature for one agency (null goes back to its ASR plan). |
+| `list_agency_superadmin_keys` | The super-admin-only permission keys (unofficial WhatsApp, custom code, custom domains, Log in as, write tokens…) and whether each is on for the agency (members, or the platform owner). |
+| `set_agency_superadmin_key` | Platform owner only: switch one of those `on` or off for an agency. |
+| `request_upgrade` | From a client account: ask the agency for a locked `feature` (the upgrade prompt's button); shows in `list_upgrade_requests`. |
 | `list_upgrade_requests` | Open requests from clients for locked features. |
 | `resolve_upgrade_request` | Marks one handled. |
 | `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
@@ -1143,11 +1149,11 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
 | `list_page_buttons` | Every button on a section page (draft) and what it does when clicked, as the builder's **When clicked** shows it: `section_id` and `path` (a section's `ctaHref`, `secondaryCtaHref`, `plans.<n>.ctaHref`; on a page tree a button element's node id with `href`), `label`, `where`, `href` and `action`: `none`, `popup` (`popup_id`, `popup_name`, `on_page`), `scroll` (`to`), `step` (`step_name`, `page_id`) or `link` (`url`). Read-only. |
 | `set_button_action` | Sets what the named `buttons` (`[{section_id, path}]` from `list_page_buttons`) do when clicked, on the draft: `popup` (`popup_id`, default the main one), `scroll` (`to`: a section type the page has, or `contact`), `step` (a page step of the page's funnel by name, page id or `"next"`), `link` (`url`: https, a `/path`, `tel:` or `mailto:`) or `none`. Refuses targets the page or funnel doesn't have, naming what it has. Returns `href`, `action` and `buttons`. |
-| `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up shows a form (`form_id`), a booking calendar (`calendar_id`, a "Book a call" pop-up) or, without either, a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
+| `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up shows a form (`form_id`), a booking calendar (`calendar_id`, a "Book a call" pop-up), a product's order form (`product_id`, a "Buy now" pop-up the buyer pays from) or, without any of those, a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
 | `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
 | `embed_calendar` | Puts a calendar on a page: `mode` `inline` (the default; a booking section), `popup` (a "Book a call" pop-up showing the calendar, large by default; `popup_id`, `popup`) or `cta` (that pop-up, opened by the page's free buttons, or the `buttons` named, as in `embed_form`). Idempotent: the pop-up already showing the calendar is updated. On a funnel page a booking goes on to the next step. |
-| `embed_order_form` | Puts an order form (checkout section) on a page, for an existing product or a new one-time product (`product`: name, price), with an optional order bump and upsell. Charges nothing itself. |
+| `embed_order_form` | Puts an order form (checkout) on a page, for an existing product or a new one-time product (`product`: name, price), with an optional order bump and upsell: `mode` `inline` (the default; an order form section), `popup` (a "Buy now" pop-up showing it; `popup_id`, `popup`) or `cta` (that pop-up, opened by the page's free buttons, or the `buttons` named, as in `embed_form`). Idempotent: the section or pop-up already showing the product is updated. Charges nothing itself. |
 
 ## Folders and websites
 
@@ -1204,6 +1210,7 @@ block).
 |---|---|
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections, and where it lives (`place`: its funnel, with the step showing it and the funnel's pages in step order, or its website with its pages; null for neither). Read-only. |
+| `set_page_look` | One section page's look, like the builder's Theme panel: `primary_color`, `style`, `font`, `heading_font`, `body_font` and the theme tokens of `set_funnel_look` (`background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`; null clears one, `clear_tokens` all). Omitted fields are kept; changes the draft. With only `page_id` it reads the look. |
 | `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
 | `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
@@ -1232,6 +1239,26 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 | `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
 
 `create_website_page` and `update_website_page` sync forms the same way and return `forms` when the page has any.
+
+## Bulk actions (Contacts, Deals, the Inbox and Members & access)
+
+The same core functions and module checks as the bulk bars in the app, as the person (RLS). Contact tools take
+`contact_ids` (up to 5,000) or a `tag` and / or `smart_list_id` (every matching contact, like "Select all matching"),
+not both.
+
+| Tool | What it does |
+|---|---|
+| `bulk_set_contact_owner` | `user_id` (someone on the account's team) or null to clear. Returns `matched` and `changed`. |
+| `bulk_set_contact_field` | `field` (`company_name`, `source` or a custom field key) to `value`, or null to clear; checked like the contact form. |
+| `bulk_set_contact_dnd` | Do not disturb `on` / off for `channels` (email, whatsapp); each change is noted on the contact. |
+| `bulk_add_contacts_to_pipeline` | A new open deal in `stage_id` per contact; contacts with an open deal in that pipeline are skipped. Needs Opportunities. |
+| `bulk_delete_contacts` | Deletes the contacts with their history. Admins only; destructive. |
+| `create_broadcast_for_contacts` | A draft broadcast to exactly these contacts; nothing is sent. Returns its id and link. Needs Conversations. |
+| `bulk_update_deals` | Up to 500 `deal_ids`: `stage_id` and / or `status` (with `lost_reason`). |
+| `bulk_assign_deal_owner` / `bulk_tag_deal_contacts` / `bulk_add_deal_contacts_to_automation` | Owner (or null), a tag on the deals' contacts (`remove` to take it off), or an automation for them (each contact once). |
+| `bulk_delete_deals` | Deletes the deals; the contacts stay. Destructive. |
+| `bulk_update_conversations` | Up to 200 `conversation_ids`: `read`, `unread`, `close`, `reopen`, `star`, `unstar` or `assign` (with `user_id`, null for nobody). |
+| `add_people_to_portal` | Courses & Community › Members & access › Add people: up to 500 `people` (`email`, `name`) given a `course_id` and / or `community_id`; new contacts are added. `send_links` emails sign-in links (at most 100). Needs Courses or Community for what's given. |
 
 ## Super admin panel
 

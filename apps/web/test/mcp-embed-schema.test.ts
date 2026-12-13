@@ -22,6 +22,7 @@ describe("embed tools in tools/list", () => {
     expect(props("list_page_popups")).toEqual(expect.arrayContaining(["with_numbers", "days"]));
     expect(props("list_page_buttons")).toEqual(expect.arrayContaining(["page_id"]));
     expect(props("embed_calendar")).toEqual(expect.arrayContaining(["mode", "popup_id", "popup", "buttons"]));
+    expect(props("embed_order_form")).toEqual(expect.arrayContaining(["mode", "popup_id", "popup", "buttons"]));
     expect(props("set_button_action")).toEqual(expect.arrayContaining(["page_id", "buttons", "action"]));
     await client.close();
   });

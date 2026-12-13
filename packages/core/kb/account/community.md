@@ -203,6 +203,7 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - `create_community_post`, `reschedule_community_post`, `post_scheduled_community_post_now`, `delete_scheduled_community_post`: post as the team now or later, move a scheduled post, post it now or delete it.
 - `email_community_post`: **Email members** for a live post (admins, once per post).
 - `remove_community_post_image`, `pin_community_post`, `delete_community_post`: moderate posts.
+- `add_people_to_portal`: **Add people** by email (up to 500), given a group and / or course, with sign-in links if you ask.
 - `add_contacts_to_group`, `give_course_to_contacts`: add existing contacts to a group or give them a course, as the bulk actions under **Members & access** do (no email is sent).
 - `list_invite_links`, `create_invite_link`, `update_invite_link`, `delete_invite_link`: see, make, change, turn off and delete invite links.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.

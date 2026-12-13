@@ -865,6 +865,15 @@ the page (`loadPageCalendars`, `popupCalendarIds`); the booking widget's chunk o
 MCP: `embed_calendar` with `mode` `popup` or `cta` (the page's free buttons open it), and `calendar_id` in
 `set_page_popups`.
 
+**Buy now pop-ups** show a product's order form (its checkout) instead (`productId`; a pop-up shows one form, calendar
+or order form, and the main pop-up keeps its form). In the Pop-ups panel pick it under **Buy now: an order form…**
+(medium by default; the order form's own card sits on the pop-up), and **Edit products in Payments** opens Payments in
+a new tab. The buyer fills in their details and pays from it, as in an Order form section: one-time payments go to the
+gateway's page, and so do subscriptions, which elsewhere open Razorpay's own window (that window can't be used under
+the pop-up). The checkout is rendered by the app on the server with the page (`loadPageCheckouts`, `popupProductIds`),
+so a page with one is never a light page ("Speed"). The editor's preview shows it but it can't be filled in. Through
+MCP: `embed_order_form` with `mode` `popup` or `cta`, and `product_id` in `set_page_popups`.
+
 In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
 the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
 **Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was
@@ -896,11 +905,13 @@ under Calendars, a product under Payments.
 
 In the editor:
 
-- **⋯ → Pop-ups** lists the page's pop-ups (form or message, header, offer, when it opens by itself, how often, size,
-  position and the link that opens it) and adds new ones: a new form, a form the account has, or a message.
+- **⋯ → Pop-ups** lists the page's pop-ups (form, calendar, order form or message, header, offer, when it opens by
+  itself, how often, size, position and the link that opens it) and adds new ones: a new form, a form the account has,
+  a message, a "Book a call" calendar or a "Buy now" order form.
 - A button's link (in a section's settings) is a **When clicked** choice: go to a link, open a pop-up (one of the
   page's, a form the account has, or **Create new form**; or a "Book a call" pop-up with **Book a call: new calendar**
-  or a calendar the account has), scroll to a section, or go to another funnel step. A pop-up
+  or a calendar the account has; or a "Buy now" pop-up with **Buy now: order form**, for a new product or one the
+  account has), scroll to a section, or go to another funnel step. A pop-up
   made from a button is wired to that button on the server (call to action, hero and pricing buttons, and on a page
   tree its button elements; other links choose one of the page's pop-ups). "Scroll to" links are `#form`, `#booking`,
   `#checkout`, `#pricing`…: the first section of that type at the page's top level carries the anchor. On a builder page
@@ -1254,7 +1265,9 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   drag onto the page or click to add after the selection), Layers (the tree: click to select, drag to reorder, the eye
   hides a part on the device being edited, double-click renames), Pages (the funnel's steps or the website's pages first,
   then the account's other pages), Saved (global sections), Media (Library images
-  and videos), Theme (brand colour, light / dark, fonts) and AI (rewrite a ready-made section, write a new one, with the
+  and videos), Theme (brand colour, light / dark, fonts, and Colours and corners: the page's theme tokens of "Funnel theme" (background,
+  cards and boxes, text, headings, secondary text, lines, button gradient and button text, card and button corners), each
+  "Default" until set and cleared again with Clear) and AI (rewrite a ready-made section, write a new one, with the
   account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
   the AI chat).
 - **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
@@ -1428,7 +1441,7 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   the server notes which ones the page showed, and the browser loads those before taking over). `/cdn/site` renders
   them itself (no second request to `/cdn/page`); visits of their own (split tests, thank-you pages, watch links, and
   `/p/<account>/<slug>` addresses) go to `/site/<account>/<slug>` instead of `/p`. Pages with an Order form section
-  stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it, and so do pages with an Order
+  or a "Buy now" pop-up stay on the Next.js app (`/cdn/page`, `/p`), because their checkout is rendered by it, and so do pages with an Order
   confirmation section, which reads the buyer's order on the server. `PAGE_LITE=off` sends every
   built page back to the Next.js app.
 - **Timing headers:** every response from `/cdn/site` has `server-timing: render;dur=…;desc="cached copy made <time>"`

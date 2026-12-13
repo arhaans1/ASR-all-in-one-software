@@ -492,6 +492,7 @@ export async function setPagePopups(
   for (const p of withIds) {
     if (p.formId && !(await getForm(tx, subAccountId, p.formId))) throw new UserFacingError(`"${p.name}": no form with that id in this account.`);
     if (p.calendarId && !(await getCalendar(tx, subAccountId, p.calendarId))) throw new UserFacingError(`"${p.name}": no calendar with that id in this account.`);
+    if (p.productId && !(await getProduct(tx, subAccountId, p.productId))) throw new UserFacingError(`"${p.name}": no product with that id in this account.`);
   }
   const content = withPagePopups(page.content, withIds);
   await saveDraft(tx, subAccountId, pageId, content);
@@ -689,34 +690,50 @@ export async function embedCalendar(tx: UserTx, scope: Scope, raw: z.input<typeo
     await saveDraft(tx, sub, input.pageId, placed.content);
     return { pageId: input.pageId, calendarId: cal.id, mode, sectionId: placed.sectionId, added: placed.added, popup: null, buttons: [], skippedButtons: [], afterBooking };
   }
-  const list = pagePopups(page.content);
-  const current = (input.popupId ? list.find((p) => p.id === input.popupId) : list.find((p) => p.calendarId === cal.id)) ?? null;
+  const placed = placePopup(page.content, input, (p) => p.calendarId === cal.id, { name: cal.name, what: "the calendar", show: { calendarId: cal.id } });
+  await saveDraft(tx, sub, input.pageId, placed.content);
+  const { popup, added, wired, skipped } = placed;
+  return { pageId: input.pageId, calendarId: cal.id, mode, sectionId: null, added, popup, buttons: wired, skippedButtons: skipped, afterBooking };
+}
+
+/**
+ * A pop-up showing a calendar or an order form (`show`): `input.popupId`, else the one already showing it
+ * (`matches`), else a new one, with `input.popup`'s settings and header. `mode` cta also points `input.buttons` at it.
+ */
+function placePopup(
+  content: PageContent,
+  input: { mode?: "inline" | "popup" | "cta"; popupId?: string; popup?: Record<string, unknown>; heading?: string | null; subheading?: string | null; buttons?: z.infer<typeof buttonTargetsInput> },
+  matches: (p: PagePopupEntry) => boolean,
+  opts: { name: string; what: string; show: { calendarId?: string; productId?: string } },
+) {
+  const list = pagePopups(content);
+  const current = (input.popupId ? list.find((p) => p.id === input.popupId) : list.find(matches)) ?? null;
   if (input.popupId && !current) throw new UserFacingError("There's no pop-up with that id on the page (list_page_popups).");
-  if (current?.id === MAIN_POPUP_ID) throw new UserFacingError('The main pop-up ("#popup") shows a form; put the calendar in another pop-up.');
+  if (current?.id === MAIN_POPUP_ID) throw new UserFacingError(`The main pop-up ("#popup") shows a form; put ${opts.what} in another pop-up.`);
   const id = current?.id ?? newPopupId();
   const given = (input.popup ?? {}) as Partial<PagePopupInput>;
   const entry = {
-    ...(current ?? { name: cal.name.slice(0, 80), heading: input.heading ?? null, subheading: input.subheading ?? null, size: "lg" }),
+    ...(current ?? { name: opts.name.slice(0, 80), heading: input.heading ?? null, subheading: input.subheading ?? null, size: "lg" }),
     ...given,
     id,
     formId: null,
     message: null,
-    calendarId: cal.id,
+    calendarId: opts.show.calendarId ?? null,
+    productId: opts.show.productId ?? null,
     ...(input.heading !== undefined ? { heading: input.heading } : {}),
     ...(input.subheading !== undefined ? { subheading: input.subheading } : {}),
   } as PagePopupInput;
-  let content = withPagePopups(page.content, current ? list.map((p) => (p.id === id ? (entry as PagePopupEntry) : p)) : [...list, entry as PagePopupEntry]);
-  const popup = { ...(pagePopups(content).find((p) => p.id === id) as PagePopupEntry), href: popupHref(id) };
+  let next = withPagePopups(content, current ? list.map((p) => (p.id === id ? (entry as PagePopupEntry) : p)) : [...list, entry as PagePopupEntry]);
+  const popup = { ...(pagePopups(next).find((p) => p.id === id) as PagePopupEntry), href: popupHref(id) };
   let wired: Wired[] = [];
   let skipped: Wired[] = [];
-  if (mode === "cta") {
-    const r = wirePageButtons(content, input.buttons ?? "all", popup.href);
-    content = r.content;
+  if (input.mode === "cta") {
+    const r = wirePageButtons(next, input.buttons ?? "all", popup.href);
+    next = r.content;
     wired = r.wired;
     skipped = r.skipped;
   }
-  await saveDraft(tx, sub, input.pageId, content);
-  return { pageId: input.pageId, calendarId: cal.id, mode, sectionId: null, added: !current, popup, buttons: wired, skippedButtons: skipped, afterBooking };
+  return { content: next, popup, added: !current, wired, skipped };
 }
 
 /** Updates the section `sectionId` (it must be of `type`), else the first matching one, else adds a new one. */
@@ -755,11 +772,20 @@ export const embedOrderFormInput = z.object({
   placement: placementInput.optional(),
   heading: z.string().trim().max(200).nullable().optional(),
   subheading: z.string().trim().max(500).nullable().optional(),
+  /** inline (default): an order form section; popup: a "Buy now" pop-up with it; cta: a pop-up the page's buttons open. */
+  mode: z.enum(["inline", "popup", "cta"]).optional(),
+  /** popup / cta: the pop-up's name, header and when it opens by itself (see page-popups.ts). */
+  popup: z.record(z.string(), z.unknown()).optional(),
+  /** popup / cta: which pop-up to update (else the one already showing this product, else a new one). */
+  popupId: z.string().max(30).optional(),
+  /** cta: the buttons that open it ("all" by default: free buttons only, as for forms). */
+  buttons: buttonTargetsInput.optional(),
 });
 
 /**
- * Puts an order form (a checkout section) on a page, creating the product first when asked, with its order bump and
- * upsell. Nobody pays until a visitor does: the product uses the account's connected payment gateway.
+ * Puts an order form (a checkout) on a page, creating the product first when asked, with its order bump and upsell:
+ * an order form section, or a "Buy now" pop-up (`mode` popup) the page's buttons can open (`mode` cta). Nobody pays
+ * until a visitor does: the product uses the account's connected payment gateway.
  */
 export async function embedOrderForm(tx: UserTx, scope: Scope, raw: z.input<typeof embedOrderFormInput>) {
   const input = embedOrderFormInput.parse(raw);
@@ -790,8 +816,15 @@ export async function embedOrderForm(tx: UserTx, scope: Scope, raw: z.input<type
   if (input.upsell) {
     await setProductOffers(tx, sub, product.id, { upsellProductId: input.upsell.productId, upsellHeadline: input.upsell.headline ?? null, downsellProductId: input.upsell.downsellProductId ?? null });
   }
-  const text = { ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) };
-  const placed = placeSection(page.content, "checkout", input.sectionId, (s) => s.type === "checkout" && s.productId === product.id, { productId: product.id, ...text }, input.placement);
+  const out = { pageId: input.pageId, productId: product.id, productCreated: created, price: product.amount / 100, currency: product.currency, checkoutUrl: `/pay/${product.id}` };
+  const mode = input.mode ?? "inline";
+  if (mode === "inline") {
+    const text = { ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) };
+    const placed = placeSection(page.content, "checkout", input.sectionId, (s) => s.type === "checkout" && s.productId === product.id, { productId: product.id, ...text }, input.placement);
+    await saveDraft(tx, sub, input.pageId, placed.content);
+    return { ...out, mode, sectionId: placed.sectionId, added: placed.added, popup: null, buttons: [] as Wired[], skippedButtons: [] as Wired[] };
+  }
+  const placed = placePopup(page.content, input, (p) => p.productId === product.id, { name: product.name, what: "the order form", show: { productId: product.id } });
   await saveDraft(tx, sub, input.pageId, placed.content);
-  return { pageId: input.pageId, productId: product.id, productCreated: created, price: product.amount / 100, currency: product.currency, sectionId: placed.sectionId, added: placed.added, checkoutUrl: `/pay/${product.id}` };
+  return { ...out, mode, sectionId: null, added: placed.added, popup: placed.popup, buttons: placed.wired, skippedButtons: placed.skipped };
 }

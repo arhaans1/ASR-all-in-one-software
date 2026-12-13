@@ -429,3 +429,31 @@ test("page builder: the breadcrumb, step switcher and Pages panel start from the
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Pages" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch page" })).toHaveText(/Other page/);
 });
+
+test("page builder: Theme sets the page's colours and corners, shown on the canvas and cleared again", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderLook");
+  const pageId = await newPage(page, subAccountId, "Look page", "look-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Look page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "b1", type: "button", props: { label: "Join now", href: "#", variant: "primary" } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(canvas.locator(".asr-btn-primary")).toBeVisible();
+  await page.getByRole("button", { name: "Theme", exact: true }).click();
+  const look = page.getByRole("region", { name: "Colours and corners" });
+  await look.getByLabel("Background").fill("#fafaf9");
+  await look.getByLabel("Button corners").fill("0");
+  const theme = async () => (await db<{ theme: { tokens?: Record<string, unknown> } }[]>`select content -> 'theme' as theme from pages where id = ${pageId}`)[0]!.theme;
+  await eventually(async () => (await theme()).tokens?.buttonRadius === 0 && (await theme()).tokens?.background === "#fafaf9", "colours and corners saved");
+  // The canvas shows them: square button corners.
+  await expect(canvas.locator(".asr-btn-primary")).toHaveCSS("border-radius", "0px");
+  // Clear goes back to the page's own look.
+  await look.getByRole("button", { name: "Clear background" }).click();
+  await look.getByRole("button", { name: "Clear button corners" }).click();
+  await eventually(async () => (await theme()).tokens === undefined, "tokens cleared");
+  await expect(canvas.locator(".asr-btn-primary")).not.toHaveCSS("border-radius", "0px");
+});

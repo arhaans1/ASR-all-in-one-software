@@ -15,6 +15,8 @@ import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
 import { syncHtmlForms } from "./html-form-sync";
 import { syncGlobalNodes, syncGlobalSections } from "./global-sections";
+import { funnelLookSchema } from "./funnel-look";
+import { cleanPageTokens } from "./page-tokens";
 import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import type { PageNode } from "./page-tree/types";
@@ -523,4 +525,51 @@ export async function pagePlace(tx: UserTx, subAccountId: string, pageId: string
     .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.funnelId, step.funnelId)))
     .orderBy(asc(funnelSteps.position));
   return { kind: "funnel", id: step.funnelId, name: step.name, step: step.step, pages: list };
+}
+
+/** One section page's look (docs/FUNNELS.md "Funnel theme"): set_funnel_look's fields, for this page alone. */
+export const pageLookSchema = funnelLookSchema.omit({ forms: true });
+export type PageLookInput = z.input<typeof pageLookSchema>;
+
+/** A theme with a look applied: omitted fields kept, a font of "" or null cleared, a token of null cleared, `tokens: null` clears them all. */
+export function applyPageLook(theme: PageContent["theme"], input: PageLookInput): PageContent["theme"] {
+  const look = pageLookSchema.parse(input);
+  const next = { ...theme };
+  if (look.primaryColor) next.primaryColor = look.primaryColor.toLowerCase();
+  if (look.style) next.style = look.style;
+  if (look.font) next.font = look.font;
+  for (const key of ["headingFont", "bodyFont"] as const) {
+    const v = look[key];
+    if (v === undefined) continue;
+    if (v) next[key] = v;
+    else delete next[key];
+  }
+  if (look.tokens === null) delete next.tokens;
+  else if (look.tokens) {
+    const merged: Record<string, unknown> = { ...(next.tokens ?? {}) };
+    for (const [k, v] of Object.entries(look.tokens)) {
+      if (v === undefined) continue;
+      if (v === null) delete merged[k];
+      else merged[k] = v;
+    }
+    const clean = cleanPageTokens(merged);
+    if (clean) next.tokens = clean;
+    else delete next.tokens;
+  }
+  return next;
+}
+
+/** Sets one section page's look (its draft; publishing makes it live) and returns the page's theme. */
+export async function setPageLook(tx: UserTx, subAccountId: string, pageId: string, input: PageLookInput) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  if (isHtmlPage(page.content)) throw new UserFacingError("This is a website (HTML) page: its look is in its HTML.");
+  const theme = applyPageLook(page.content.theme, input);
+  const rows = await tx
+    .update(pages)
+    .set({ content: sql`jsonb_set(${pages.content}, '{theme}', ${JSON.stringify(theme)}::jsonb)` })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
+    .returning({ id: pages.id });
+  if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  return theme;
 }

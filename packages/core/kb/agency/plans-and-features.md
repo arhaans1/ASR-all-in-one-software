@@ -162,6 +162,10 @@ Set **Grace period after a failed payment (days)** in the **Sell client accounts
   features.
 - `list_client_billing`: each client account's pause state and your grace days.
 - `set_client_grace_days`, `set_client_paused`: set the grace days, or pause or resume an account by hand.
+- `get_agency_entitlements`: what your agency may use on its ASR plan. The platform owner can change one with
+  `set_agency_entitlement`.
+- `list_agency_superadmin_keys`: the super-admin-only permissions and whether each is on for your agency. The platform
+  owner switches them with `set_agency_superadmin_key`.
 
 ## Troubleshooting
 

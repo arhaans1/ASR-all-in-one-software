@@ -333,6 +333,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `duplicate_course`: copy a course as a new draft.
 - `set_course_order`, `duplicate_lesson`, `import_lesson`: reorder a course in one go (lessons can change module), copy a lesson, or import one from another course.
 - `enroll_student`: give someone access to a course by email.
+- `add_people_to_portal`: **Add people** by email (up to 500), given a course and / or group, with sign-in links if you ask.
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change), including the About page (`about_page`, `about_text`) and its visit and join counts, and onboarding (`welcome_popup`, `welcome_title`, `welcome_text`, `guidelines`, `checklist`).
 - `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).

@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
 import { aiBuildTools } from "./tools-ai-build";
 import { customPageTools } from "./tools-custom-pages";
+import { bulkTools } from "./tools-bulk";
 import { platformAdminTools } from "./tools-platform-admin";
 import { supportAccessTools } from "./tools-support-access";
 import { readExtraTools } from "./tools-read-extras";
@@ -147,6 +148,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   accountExtraTools(tool, ctx);
   aiBuildTools(tool, ctx);
   customPageTools(tool, ctx);
+  bulkTools(tool, ctx);
   platformAdminTools(tool, ctx);
   supportAccessTools(tool, ctx);
   readExtraTools(tool, ctx);

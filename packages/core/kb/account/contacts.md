@@ -219,6 +219,7 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - `list_account_people`: team members (for owners and task assignees).
 - `list_manual_actions`, `finish_manual_action`: the Manual actions queue.
 - `get_contact_billing`, `request_billing_details`: billing details.
+- Bulk actions, on ticked contacts (`contact_ids`, up to 5,000) or every contact with a `tag` and / or in a `smart_list_id`: `bulk_set_contact_owner`, `bulk_set_contact_field`, `bulk_set_contact_dnd`, `bulk_add_contacts_to_pipeline`, `bulk_delete_contacts` (admins) and `create_broadcast_for_contacts` (a draft broadcast to write and send). Adding tags and starting an automation are `tag_contacts` and `add_contacts_to_automation`.
 
 ## Troubleshooting
 

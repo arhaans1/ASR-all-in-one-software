@@ -1,5 +1,5 @@
 import "server-only";
-import { deleteRole, listSubAccountAccess, listSubAccountRoles, saveRole, setMembership, setMembershipOverride, UserFacingError } from "@asr/core";
+import { copyMembershipPermissions, deleteRole, listSubAccountAccess, listSubAccountRoles, saveRole, setMembership, setMembershipOverride, UserFacingError } from "@asr/core";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -97,6 +97,23 @@ export function roleTools(tool: ToolFn, ctx: McpCtx) {
       const m = await membership(sub, user_id);
       await ctx.as((tx) => setMembershipOverride(tx, m.membershipId, permission_key, effect));
       return out(await membership(sub, user_id));
+    },
+  );
+
+  tool(
+    "copy_team_member_permissions",
+    "Team › Copy permissions from: give a team member the same role, records setting and permission changes as another person on this client account's team. Admins, for people ranked below them, never beyond what they hold.",
+    { ...subArg, from_user_id: z.uuid().describe("Whose permissions to copy"), to_user_id: z.uuid().describe("Who gets them") },
+    async ({ sub_account_id, from_user_id, to_user_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (to_user_id === a.scope.userId) throw new UserFacingError("You can't change your own access.");
+      if (from_user_id === to_user_id) throw new UserFacingError("Pick two different people.");
+      const from = (await ctx.as((tx) => listSubAccountAccess(tx, sub))).find((x) => x.userId === from_user_id);
+      if (!from) throw new UserFacingError("The person to copy from isn't on this client account's team (list_team shows who is).");
+      const to = await membership(sub, to_user_id);
+      await ctx.as((tx) => copyMembershipPermissions(tx, from.membershipId, to.membershipId));
+      return out(await membership(sub, to_user_id));
     },
   );
 }

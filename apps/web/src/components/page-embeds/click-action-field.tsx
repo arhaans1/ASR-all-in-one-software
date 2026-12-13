@@ -1,7 +1,7 @@
 "use client";
 
 import { popupHref, popupIdFromHref } from "@asr/core/page-popup-links";
-import { CalendarPlus, Loader2, Plus } from "lucide-react";
+import { CalendarPlus, Loader2, Plus, ShoppingCart } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
@@ -10,6 +10,7 @@ import { calendarPopupAction, formPopupAction } from "./actions";
 import { CalendarDrawer } from "./calendar-drawer";
 import { usePageEmbeds } from "./embeds-context";
 import { FormDrawer } from "./form-drawer";
+import { OrderFormDrawer } from "./order-form-drawer";
 
 type Mode = "link" | "popup" | "scroll" | "step";
 
@@ -48,11 +49,13 @@ export function ClickActionField({
   const embeds = usePageEmbeds();
   const [creating, setCreating] = useState(false);
   const [creatingCalendar, setCreatingCalendar] = useState(false);
+  const [creatingOrder, setCreatingOrder] = useState(false);
   const [busy, start] = useTransition();
   const popups = embeds?.popups ?? [];
   const steps = embeds?.info?.funnel?.steps.filter((s) => !s.current && s.url) ?? [];
   const forms = embeds?.info?.forms ?? [];
   const calendars = embeds?.info?.calendars ?? [];
+  const products = embeds?.info?.products ?? [];
   const anchors = [...new Set((embeds?.sections ?? []).map((s) => s.type))].filter((t) => SCROLL_LABELS[t]);
   const href = value.trim();
   const inferred: Mode = popupIdFromHref(href) ? "popup" : steps.some((s) => s.url === href) ? "step" : href.startsWith("#") && href.length > 1 ? "scroll" : "link";
@@ -95,7 +98,7 @@ export function ClickActionField({
       {bare ? null : <Label htmlFor={`click-${sectionId}-${path}`}>{label}</Label>}
       <Select id={`click-${sectionId}-${path}`} aria-label={bare ? `${label}: when clicked` : undefined} value={mode} onChange={(e) => setChosen(e.target.value as Mode)}>
         <option value="link">Go to a link</option>
-        <option value="popup">Open a pop-up (form or calendar)</option>
+        <option value="popup">Open a pop-up (form, calendar or order form)</option>
         <option value="scroll">Scroll to a section</option>
         {steps.length ? <option value="step">Go to a funnel step</option> : null}
       </Select>
@@ -110,7 +113,13 @@ export function ClickActionField({
               {popups.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
-                  {p.formId ? ` (${forms.find((f) => f.id === p.formId)?.name ?? "form"})` : p.calendarId ? ` (calendar: ${calendars.find((c) => c.id === p.calendarId)?.name ?? "booking"})` : " (message)"}
+                  {p.formId
+                    ? ` (${forms.find((f) => f.id === p.formId)?.name ?? "form"})`
+                    : p.calendarId
+                      ? ` (calendar: ${calendars.find((c) => c.id === p.calendarId)?.name ?? "booking"})`
+                      : p.productId
+                        ? ` (order form: ${products.find((x) => x.id === p.productId)?.name ?? "product"})`
+                        : " (message)"}
                 </option>
               ))}
             </Select>
@@ -148,6 +157,9 @@ export function ClickActionField({
                 ))}
               </Select>
             ) : null}
+            <Button size="sm" variant="secondary" onClick={() => setCreatingOrder(true)} disabled={busy} data-create-popup-order>
+              <ShoppingCart /> Buy now: order form
+            </Button>
           </div>
           ) : popups.length ? null : (
             <p className="text-xs text-muted">This page has no pop-up yet. Add one under ⋯ → Pop-ups, then choose it here.</p>
@@ -187,6 +199,7 @@ export function ClickActionField({
       />
       ) : null}
       {wireable ? <CalendarDrawer open={creatingCalendar} onOpenChange={setCreatingCalendar} popupButtons={[{ sectionId, path }]} /> : null}
+      {wireable ? <OrderFormDrawer open={creatingOrder} onOpenChange={setCreatingOrder} popupButtons={[{ sectionId, path }]} /> : null}
     </div>
   );
 }

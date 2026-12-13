@@ -7,7 +7,7 @@
  * real (paid) service. Local addresses pass through unchanged.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? "http://127.0.0.1:4010";
-const MOCKED = [/^api\.razorpay\.com$/, /^api\.stripe\.com$/, /^sandbox\.cashfree\.com$/, /^test\.instamojo\.com$/, /^test\.payu\.in$/, /\.amazonaws\.com$/, /^api\.resend\.com$/, /^graph\.facebook\.com$/, /^oauth2\.googleapis\.com$/, /^openidconnect\.googleapis\.com$/, /^www\.googleapis\.com$/, /^backend\.composio\.dev$/, /^93\.184\.216\.34$/, /^fcm\.googleapis\.com$/, /^api\.openai\.com$/, /^api\.anthropic\.com$/];
+const MOCKED = [/^api\.razorpay\.com$/, /^api\.stripe\.com$/, /^sandbox\.cashfree\.com$/, /^test\.instamojo\.com$/, /^test\.payu\.in$/, /\.amazonaws\.com$/, /^api\.resend\.com$/, /^graph\.facebook\.com$/, /^oauth2\.googleapis\.com$/, /^openidconnect\.googleapis\.com$/, /^www\.googleapis\.com$/, /^backend\.composio\.dev$/, /^93\.184\.216\.34$/, /^fcm\.googleapis\.com$/, /^api\.openai\.com$/, /^api\.anthropic\.com$/, /^api\.x\.ai$/];
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
 const realFetch = globalThis.fetch;
 

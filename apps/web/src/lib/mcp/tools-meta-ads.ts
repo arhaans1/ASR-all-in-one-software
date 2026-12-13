@@ -5,6 +5,7 @@ import {
   agencyMetaAdsSummary,
   agencyMetaClient,
   canManage,
+  checkPlacementsWithMeta,
   deleteMetaLaunchDraft,
   linkVisibleMetaAdAccount,
   listCustomConversions,
@@ -248,6 +249,30 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
       const a = await launcher(sub_account_id);
       const { client } = await connection(a.scope.subAccountId, ad_account_id);
       return metaErrors(() => searchLocations(client, q));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "check_meta_placements",
+    "Ask Meta which placements it would use for these campaign and ad set settings (the builder's \"Check placements with Meta\"), before create_meta_campaign. " +
+      "Returns the manually chosen positions Meta wouldn't use for this objective and goal (unavailable) and Meta's recommendations. Creates nothing. " +
+      "checked=false means Meta couldn't answer (or the settings aren't complete yet); placements are then checked again when the campaign is created.",
+    {
+      ...subArg,
+      ...adAccountArg,
+      identity: metaLaunchInput.shape.identity.optional(),
+      campaign: metaLaunchInput.shape.campaign,
+      budget: metaLaunchInput.shape.budget,
+      adset: metaLaunchInput.shape.adset,
+      ad: metaLaunchInput.shape.ad,
+    },
+    async ({ sub_account_id, ad_account_id, identity, campaign, budget, adset, ad }) => {
+      const a = await launcher(sub_account_id);
+      const { account, client } = await connection(a.scope.subAccountId, ad_account_id);
+      const who = identity ?? { pageId: account.pageId ?? "", pageName: account.pageName ?? "", instagramUserId: account.instagramUserId, instagramUsername: account.instagramUsername };
+      const result = await checkPlacementsWithMeta(client, account.adAccountId, { identity: who, campaign, budget, adset, ad });
+      return result ? { checked: true, ...result } : { checked: false, unavailable: [], recommendations: [] };
     },
     { readOnly: true },
   );

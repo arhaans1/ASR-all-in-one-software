@@ -1,4 +1,4 @@
-import { getPublishedPage, PUBLIC_PAGE_REVALIDATE, siteCacheTag, type PageRoute } from "@asr/core";
+import { getPublishedPage, popupProductIds, PUBLIC_PAGE_REVALIDATE, siteCacheTag, type PageRoute } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 import { tagPublicRender } from "@/lib/public-cache";
 
@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ sub
     const page = await getPublishedPage(tx, subAccountId, slug);
     if (!page) return { kind: null, light: false };
     if (page.content.html) return { kind: "html", light: false };
-    const heavy = (page.content.sections ?? []).some((s) => s.type === "checkout" || s.type === "orderConfirmation");
+    const heavy = (page.content.sections ?? []).some((s) => s.type === "checkout" || s.type === "orderConfirmation") || popupProductIds(page.content).length > 0;
     return { kind: "sections", light: process.env.PAGE_LITE !== "off" && !heavy };
   });
   // Publishing or a change to the account's pages purges this tag; nothing live here is asked again within 5 minutes.

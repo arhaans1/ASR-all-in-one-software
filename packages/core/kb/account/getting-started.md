@@ -149,6 +149,7 @@ If you connect an AI app, these tools help it find its way around:
 
 - `list_workspaces`: the agencies and client accounts you can work in, with your role. The AI starts here.
 - `get_workspace`: your access in one client account: your role and which modules you can use.
+- `request_upgrade`: ask your agency for a locked module, like **Request upgrade**.
 
 See [Connect AI apps (MCP)](/help/mcp-connector) for how to connect one.
 
