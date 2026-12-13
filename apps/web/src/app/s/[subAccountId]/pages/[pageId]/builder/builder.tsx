@@ -1,0 +1,914 @@
+"use client";
+
+import { FORM_FONTS } from "@asr/core/form-theme";
+import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
+import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
+import { clearNodeOverride, createFromCatalog, duplicateNode, findNode, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { treeCss } from "@asr/core/page-tree/style";
+import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
+import { isBlockType, sectionsOf } from "@asr/core/page-tree/walk";
+import { ArrowLeft, Check, ChevronDown, Code2, Copy, ExternalLink, Eye, FlaskConical, Globe, History, Layers, Loader2, MoreHorizontal, PanelLeft, PanelRight, Redo2, Save, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { toast } from "sonner";
+import type { BookingCalendarData } from "@/components/booking/booking-widget";
+import type { PublicFormData } from "@/components/forms/public-form";
+import { EditContext, type FieldPath } from "@/components/page/editable";
+import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
+import { Button, Input, Label, Select, Textarea } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { emptyHistory, isTextTarget, recordChange, redoStep, undoStep } from "@/lib/edit-history";
+import { duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, setFunnelBookDelayAction, type GlobalSectionItem } from "../../actions";
+import { GlobalSectionsDialog } from "../global-sections";
+import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
+import { SectionSettings } from "../section-settings";
+import { builderPagesAction, saveTreeAction } from "./actions";
+import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
+import { DEVICE_ICONS } from "./fields";
+import { Inspector, type InspectorTab } from "./inspector";
+import { AddPanel, LayersPanel, MediaPanel, PagesPanel, RAIL_TABS, SavedPanel, type RailTab, type SavedItem } from "./left-rail";
+import { accepts, dropItem, isWithin, pasteNode, pathTo, type DragItem, type DropTarget } from "./tree-edit";
+
+type SaveState = "saved" | "dirty" | "saving" | "error";
+type Tree = PageContent & { version: 2; root: PageNode[] };
+type DragState = { item: DragItem; x: number; y: number; target: DropTarget | null; indicator: DropIndicator | null; layer: { id: string; where: "before" | "after" | "inside" } | null };
+
+const CLIPBOARD_KEY = "asr-builder-clipboard";
+const DEVICE_LABELS: Record<Device, string> = { desktop: "Desktop", tablet: "Tablet", mobile: "Mobile" };
+const REWRITE_CHIPS = ["Make it shorter", "More persuasive", "Friendlier tone", "More professional", "Translate to Hindi"];
+
+function setIn(obj: unknown, path: FieldPath, value: unknown): unknown {
+  if (path.length === 0) return value;
+  const [head, ...rest] = path;
+  if (Array.isArray(obj)) return obj.map((v, i) => (i === head ? setIn(v, rest, value) : v));
+  const o = (obj ?? {}) as Record<string, unknown>;
+  return { ...o, [head as string]: setIn(o[head as string], rest, value) };
+}
+
+function ago(at: number | null, now: number): string {
+  if (!at) return "";
+  const s = Math.round((now - at) / 1000);
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  return new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export function PageBuilder({
+  subAccountId,
+  pageId,
+  initial,
+  businessName,
+  published,
+  liveUrl,
+  title,
+  slug,
+  forms,
+  formOptions,
+  calendars,
+  calendarOptions,
+  reviews,
+  checkouts = {},
+  productOptions = [],
+  brandColors = [],
+  globals: initialGlobals = [],
+  bookDelay: initialBookDelay = null,
+  classicHref,
+}: {
+  subAccountId: string;
+  pageId: string;
+  initial: Tree;
+  businessName: string;
+  published: { at: string | null; inSync: boolean };
+  liveUrl: string;
+  title: string;
+  slug: string;
+  forms: Record<string, PublicFormData>;
+  formOptions: { id: string; name: string }[];
+  calendars: Record<string, BookingCalendarData>;
+  calendarOptions: { id: string; name: string }[];
+  reviews: PageReviews;
+  checkouts?: Record<string, ReactNode>;
+  productOptions?: { id: string; name: string }[];
+  brandColors?: string[];
+  globals?: GlobalSectionItem[];
+  bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
+  /** The classic (section) editor for this page. */
+  classicHref: string;
+}) {
+  const router = useRouter();
+  const [content, setContent] = useState<Tree>(initial);
+  const latest = useRef(content);
+  const root = content.root;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [device, setDevice] = useState<Device>("desktop");
+  const [zoom, setZoom] = useState<"fit" | number>("fit");
+  const [rail, setRail] = useState<RailTab>("add");
+  const [railOpen, setRailOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("content");
+  const [save, setSave] = useState<SaveState>("saved");
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [live, setLive] = useState(published);
+  const [globals, setGlobals] = useState(initialGlobals);
+  const [bookDelay, setBookDelay] = useState(initialBookDelay);
+  const [pages, setPages] = useState<{ id: string; title: string; slug: string; live: boolean }[] | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [details, setDetails] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [manageGlobals, setManageGlobals] = useState(false);
+  const [publishing, startPublish] = useTransition();
+  const canvas = useRef<CanvasApi>(null);
+  const editedGlobals = useRef(new Set<string>());
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // ---- Saving ----------------------------------------------------------------------------------------------------
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setSave("saving");
+    const sent = latest.current;
+    const res = await saveTreeAction(subAccountId, pageId, sent, [...editedGlobals.current]);
+    if (!res.ok) {
+      setSave("error");
+      toast.error(res.error);
+      return false;
+    }
+    setSave((s) => (s === "saving" ? "saved" : s));
+    setSavedAt(Date.now());
+    // Global sections someone changed on another page came back current: show them (unless edited since).
+    if (res.data.root && latest.current === sent) {
+      const next = { ...sent, root: res.data.root, sections: sectionsOf(res.data.root) };
+      latest.current = next;
+      setContent(next);
+    }
+    return true;
+  }, [subAccountId, pageId]);
+
+  const apply = useCallback(
+    (next: Tree) => {
+      latest.current = next;
+      setContent(next);
+      setSave("dirty");
+      setLive((l) => ({ ...l, inSync: false }));
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => void flush(), 900);
+    },
+    [flush],
+  );
+
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (save === "dirty" || save === "saving") e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [save]);
+
+  // ---- Changes and history (100 steps; typing in one field is one step) ------------------------------------------
+  const history = useRef(emptyHistory<Tree>());
+  const [, setHistoryTick] = useState(0);
+  const changeContent = useCallback(
+    (next: Tree, key: string | null) => {
+      history.current = recordChange(history.current, latest.current, key, Date.now());
+      setHistoryTick((t) => t + 1);
+      apply(next);
+    },
+    [apply],
+  );
+  /** Applies a change to the tree; a refused change (a part that can't go there) shows why. */
+  const change = useCallback(
+    (fn: (root: PageNode[]) => PageNode[], key: string | null, touched?: string) => {
+      try {
+        const nextRoot = fn(latest.current.root);
+        if (touched) {
+          const n = findNode(nextRoot, touched) ?? findNode(latest.current.root, touched);
+          if (n?.globalId) editedGlobals.current.add(n.globalId);
+        }
+        changeContent({ ...latest.current, root: nextRoot, sections: sectionsOf(nextRoot) }, key);
+        return nextRoot;
+      } catch (e) {
+        toast.error(e instanceof TreeOpError ? e.message : "That change couldn't be made.");
+        return null;
+      }
+    },
+    [changeContent],
+  );
+  const step = useCallback(
+    (dir: "undo" | "redo") => {
+      const res = (dir === "undo" ? undoStep : redoStep)(history.current, latest.current);
+      if (!res) return;
+      history.current = res.history;
+      setHistoryTick((t) => t + 1);
+      for (const s of res.value.sections) if (s.globalId) editedGlobals.current.add(s.globalId);
+      apply(res.value);
+      if (selectedId && !findNode(res.value.root, selectedId)) setSelectedId(null);
+    },
+    [apply, selectedId],
+  );
+
+  // ---- Node actions ------------------------------------------------------------------------------------------------
+  const select = useCallback((id: string | null) => {
+    setSelectedId(id);
+    if (id) setInspectorOpen(true);
+  }, []);
+  const removeSelected = useCallback(
+    (id: string) => {
+      const found = locateNode(latest.current.root, id);
+      if (!found) return;
+      if (change((r) => removeNode(r, id), null)) select(found.parent?.id ?? null);
+    },
+    [change, select],
+  );
+  const duplicate = useCallback(
+    (id: string) => {
+      let newId: string | null = null;
+      change((r) => {
+        const res = duplicateNode(r, id);
+        newId = res.id;
+        return res.root;
+      }, null);
+      if (newId) select(newId);
+    },
+    [change, select],
+  );
+  const insertNear = useCallback(
+    (node: PageNode, opts: { keepGlobal?: boolean } = {}) => {
+      let newId: string | null = null;
+      change((r) => {
+        const res = pasteNode(r, node, selectedId, opts);
+        newId = res.id;
+        return res.root;
+      }, null);
+      if (newId) {
+        select(newId);
+        requestAnimationFrame(() => canvas.current?.scrollTo(newId!));
+      }
+    },
+    [change, select, selectedId],
+  );
+  const copySelected = useCallback(() => {
+    const n = selectedId ? findNode(latest.current.root, selectedId) : null;
+    if (!n) return false;
+    try {
+      localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(n));
+    } catch {
+      return false;
+    }
+    toast.success(`${nodeLabel(n)} copied. Paste it here or on another page.`);
+    return true;
+  }, [selectedId]);
+  const paste = useCallback(() => {
+    let node: PageNode | null = null;
+    try {
+      node = JSON.parse(localStorage.getItem(CLIPBOARD_KEY) ?? "null") as PageNode | null;
+    } catch {
+      node = null;
+    }
+    if (!node || typeof node.type !== "string") return false;
+    insertNear(node);
+    return true;
+  }, [insertNear]);
+
+  // ---- Keyboard ----------------------------------------------------------------------------------------------------
+  const onKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (isTextTarget(e.target)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      if (mod && k === "z" && !e.shiftKey) step("undo");
+      else if (mod && ((k === "z" && e.shiftKey) || k === "y")) step("redo");
+      else if (mod && k === "s") void flush();
+      else if (mod && k === "d" && selectedId) duplicate(selectedId);
+      else if (mod && k === "c" && selectedId && !(e.target as Node | null)?.ownerDocument?.getSelection()?.toString()) {
+        if (!copySelected()) return;
+      } else if (mod && k === "v") {
+        if (!paste()) return;
+      } else if ((k === "delete" || k === "backspace") && selectedId && !mod) removeSelected(selectedId);
+      else if (k === "escape" && selectedId) select(locateNode(latest.current.root, selectedId)?.parent?.id ?? null);
+      else return;
+      e.preventDefault();
+    },
+    [step, flush, selectedId, duplicate, copySelected, paste, removeSelected, select],
+  );
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onKey]);
+
+  // ---- Drag and drop (library, Saved, Layers, the canvas) ------------------------------------------------------------
+  const dragRef = useRef<{ item: DragItem; startX: number; startY: number; active: boolean; target: DropTarget | null } | null>(null);
+  const layerTarget = (x: number, y: number, item: DragItem): DragState["layer"] & { target: DropTarget } | null => {
+    const row = document.elementsFromPoint(x, y).find((el) => el instanceof HTMLElement && el.dataset.layerId) as HTMLElement | undefined;
+    if (!row) return null;
+    const r = latest.current.root;
+    const found = locateNode(r, row.dataset.layerId!);
+    if (!found) return null;
+    const type = item.kind === "node" ? item.node.type : item.type;
+    const moving = item.kind === "move" ? item.id : null;
+    const rect = row.getBoundingClientRect();
+    const rel = (y - rect.top) / rect.height;
+    const n = found.node;
+    if (n.children && accepts(n.type, type) && (rel > 0.25 && rel < 0.75) && !(moving && isWithin(r, n.id, moving))) {
+      return { id: n.id, where: "inside", target: { parentId: n.id, index: n.children.length } };
+    }
+    if (!accepts(found.parent?.type ?? null, type) || (moving && found.parent && isWithin(r, found.parent.id, moving))) return null;
+    const before = rel < 0.5;
+    return { id: n.id, where: before ? "before" : "after", target: { parentId: found.parent?.id ?? null, index: found.index + (before ? 0 : 1) } };
+  };
+  const startDrag = useCallback(
+    (item: DragItem, start: { clientX: number; clientY: number }, fromFrame: boolean) => {
+      const toParent = (x: number, y: number) => (fromFrame || false ? canvas.current!.toParent(x, y) : { x, y });
+      const p = toParent(start.clientX, start.clientY);
+      dragRef.current = { item, startX: p.x, startY: p.y, active: false, target: null };
+      const frameWin = canvas.current?.frameWindow() ?? null;
+      const move = (ev: PointerEvent, inFrame: boolean) => {
+        const d = dragRef.current;
+        if (!d) return;
+        const pt = inFrame ? canvas.current!.toParent(ev.clientX, ev.clientY) : { x: ev.clientX, y: ev.clientY };
+        if (!d.active) {
+          if (Math.hypot(pt.x - d.startX, pt.y - d.startY) < 5) return;
+          d.active = true;
+        }
+        ev.preventDefault();
+        const layer = layerTarget(pt.x, pt.y, d.item);
+        if (layer) {
+          d.target = layer.target;
+          setDrag({ item: d.item, x: pt.x, y: pt.y, target: layer.target, indicator: null, layer: { id: layer.id, where: layer.where } });
+          return;
+        }
+        const res = canvas.current?.dropAt(pt.x, pt.y, d.item) ?? null;
+        const hit = res && res !== "outside" ? res : null;
+        d.target = hit?.target ?? null;
+        setDrag({ item: d.item, x: pt.x, y: pt.y, target: d.target, indicator: hit?.indicator ?? null, layer: null });
+      };
+      const onParentMove = (ev: PointerEvent) => move(ev, false);
+      const onFrameMove = (ev: PointerEvent) => move(ev, true);
+      const end = (commit: boolean) => {
+        window.removeEventListener("pointermove", onParentMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onEsc, true);
+        frameWin?.removeEventListener("pointermove", onFrameMove);
+        frameWin?.removeEventListener("pointerup", onUp);
+        frameWin?.removeEventListener("pointercancel", onCancel);
+        const d = dragRef.current;
+        dragRef.current = null;
+        setDrag(null);
+        if (!commit || !d?.active || !d.target) return;
+        let newId: string | null = null;
+        const target = d.target;
+        change((r) => {
+          const res = dropItem(r, d.item, target);
+          if (!res) return r;
+          newId = res.id;
+          return res.root;
+        }, null, d.item.kind === "move" ? d.item.id : undefined);
+        if (newId) select(newId);
+      };
+      const onUp = () => end(true);
+      const onCancel = () => end(false);
+      const onEsc = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") {
+          ev.stopPropagation();
+          end(false);
+        }
+      };
+      window.addEventListener("pointermove", onParentMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onEsc, true);
+      frameWin?.addEventListener("pointermove", onFrameMove);
+      frameWin?.addEventListener("pointerup", onUp);
+      frameWin?.addEventListener("pointercancel", onCancel);
+    },
+    // layerTarget reads only refs and the DOM.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [change, select],
+  );
+
+  // ---- Saved sections ------------------------------------------------------------------------------------------------
+  const savedItems: SavedItem[] = useMemo(
+    () => globals.map((g) => ({ id: g.id, name: g.name, label: g.label, kind: "global" as const, node: nodeFromSection({ ...(g.section as StoredSection), id: newNodeId(), globalId: g.id }) })),
+    [globals],
+  );
+
+  // ---- Inline text on the canvas (headlines, buttons, blocks' text) ----------------------------------------------------
+  const editApi = useMemo(
+    () => ({
+      update: (nodeId: string, path: FieldPath, value: unknown) => {
+        const n = findNode(latest.current.root, nodeId);
+        if (!n) return;
+        change((r) => updateNodeProps(r, nodeId, setIn(n.props, path, value) as Record<string, unknown>, { replace: true }), `${nodeId}:${path.join(".")}`, nodeId);
+      },
+    }),
+    [change],
+  );
+
+  const publish = (on: boolean) =>
+    startPublish(async () => {
+      if (save !== "saved" && !(await flush())) return;
+      const res = await publishPageAction(subAccountId, pageId, on);
+      if (!res.ok) return void toast.error(res.error);
+      setLive({ at: on ? new Date().toISOString() : null, inSync: on });
+      toast.success(on ? "Your page is live." : "Page unpublished.");
+    });
+  const openPreview = (e: React.MouseEvent) => {
+    if (save === "saved") return;
+    e.preventDefault();
+    const tab = window.open("about:blank", "_blank");
+    void flush().then(() => {
+      if (tab) tab.location.href = `/preview/${subAccountId}/${pageId}`;
+    });
+  };
+  const loadPages = () => {
+    if (pages !== null) return;
+    void builderPagesAction(subAccountId).then((res) => (res.ok ? setPages(res.data) : toast.error(res.error)));
+  };
+  useEffect(() => {
+    if (rail === "pages") loadPages();
+    // loadPages only loads once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rail]);
+
+  const selected = selectedId ? findNode(root, selectedId) : null;
+  const askAi = (id: string) => {
+    select(id);
+    setRail("ai");
+    setRailOpen(true);
+    window.dispatchEvent(new CustomEvent("asr:page-ai", { detail: { subAccountId, pageId, nodeId: id } }));
+  };
+  const canUndo = history.current.past.length > 0;
+  const canRedo = history.current.future.length > 0;
+  const css = useMemo(() => treeCss(root, { showHidden: true }), [root]);
+
+  const theme = content.theme;
+  const setTheme = (patch: Partial<PageContent["theme"]>, key: string) => changeContent({ ...latest.current, theme: { ...latest.current.theme, ...patch } }, `theme.${key}`);
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-canvas text-ink" data-page-builder>
+      {/* Top bar */}
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2">
+        <Link href={`/s/${subAccountId}/pages`} className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-muted hover:text-ink" aria-label="Back to pages">
+          <ArrowLeft className="size-4" />
+        </Link>
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
+          <Link href={`/s/${subAccountId}/pages`} className="hidden text-muted hover:text-ink sm:inline">Pages</Link>
+          <span className="hidden text-muted sm:inline">/</span>
+          <DropdownMenu
+            trigger={
+              <button type="button" onPointerDown={loadPages} className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 font-medium hover:bg-surface-muted" aria-label="Switch page">
+                <span className="truncate">{title}</span>
+                <ChevronDown className="size-3.5 shrink-0 text-muted" />
+              </button>
+            }
+          >
+            {pages === null ? (
+              <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+            ) : (
+              pages.map((p) => (
+                <DropdownItem key={p.id} asChild>
+                  <Link href={`/s/${subAccountId}/pages/${p.id}`}>{p.id === pageId ? <Check /> : <span className="size-4" />} {p.title}</Link>
+                </DropdownItem>
+              ))
+            )}
+          </DropdownMenu>
+        </nav>
+        <div className="mx-auto flex items-center gap-1">
+          <div role="radiogroup" aria-label="Device" className="flex rounded-md border border-line p-0.5">
+            {DEVICES.map((d) => {
+              const Icon = DEVICE_ICONS[d];
+              return (
+                <button key={d} type="button" role="radio" aria-checked={device === d} title={DEVICE_LABELS[d]} aria-label={DEVICE_LABELS[d]} onClick={() => setDevice(d)} className={cn("inline-flex h-7 w-8 items-center justify-center rounded text-muted hover:text-ink", device === d && "bg-brand-soft text-brand")}>
+                  <Icon className="size-4" />
+                </button>
+              );
+            })}
+          </div>
+          <select aria-label="Zoom" value={String(zoom)} onChange={(e) => setZoom(e.target.value === "fit" ? "fit" : Number(e.target.value))} className="hidden h-8 rounded-md border border-line bg-surface px-1 text-xs md:block">
+            <option value="fit">Fit</option>
+            <option value="0.5">50%</option>
+            <option value="0.75">75%</option>
+            <option value="1">100%</option>
+            <option value="1.25">125%</option>
+          </select>
+          <div className="ml-1 flex items-center">
+            <IconButton label="Undo" hint="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => step("undo")}><Undo2 /></IconButton>
+            <IconButton label="Redo" hint="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => step("redo")}><Redo2 /></IconButton>
+          </div>
+          <SaveStatus state={save} at={ago(savedAt, now)} />
+        </div>
+        <div className="flex items-center gap-1">
+          <IconButton label={inspectorOpen ? "Hide settings" : "Show settings"} onClick={() => setInspectorOpen((o) => !o)}><PanelRight /></IconButton>
+          <Link href={`/s/${subAccountId}/pages/${pageId}/history`} className="hidden h-8 items-center gap-1 rounded-md px-2 text-sm text-muted hover:bg-surface-muted hover:text-ink lg:inline-flex">
+            <History className="size-4" /> History
+          </Link>
+          <a href={`/preview/${subAccountId}/${pageId}`} target="_blank" rel="noreferrer" onClick={openPreview} className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-sm text-muted hover:bg-surface-muted hover:text-ink">
+            <Eye className="size-4" /> <span className="hidden md:inline">Preview</span>
+          </a>
+          <Button size="sm" variant="secondary" onClick={() => void flush()} disabled={save === "saving"} className="hidden sm:inline-flex">
+            <Save /> Save
+          </Button>
+          <Button size="sm" onClick={() => publish(true)} disabled={publishing || (live.at !== null && live.inSync && save === "saved")}>
+            {publishing ? <Loader2 className="animate-spin" /> : <Globe />}
+            {live.at ? (live.inSync && save === "saved" ? "Live" : "Update live") : "Publish"}
+          </Button>
+          <DropdownMenu trigger={<Button size="sm" variant="secondary" aria-label="More"><MoreHorizontal /></Button>}>
+            <DropdownItem onSelect={() => setDetails(true)}><Settings2 /> Page details & SEO</DropdownItem>
+            {live.at ? (
+              <DropdownItem asChild>
+                <a href={liveUrl} target="_blank" rel="noreferrer"><ExternalLink /> View live page</a>
+              </DropdownItem>
+            ) : null}
+            <DropdownItem asChild><Link href={`/s/${subAccountId}/pages/${pageId}/tracking`}><Code2 /> Tracking code</Link></DropdownItem>
+            <DropdownItem asChild><Link href={`/s/${subAccountId}/pages/${pageId}/history`}><History /> Version history</Link></DropdownItem>
+            <DropdownItem asChild><Link href={`/s/${subAccountId}/pages/${pageId}/split-test`}><FlaskConical /> A/B test</Link></DropdownItem>
+            <DropdownItem
+              onSelect={async () => {
+                if ((save === "dirty" || save === "saving") && !(await flush())) return;
+                const res = await duplicatePageAction(subAccountId, pageId);
+                if (!res.ok) return void toast.error(res.error);
+                toast.success("Copy made. It's a draft until you publish it.");
+                router.push(`/s/${subAccountId}/pages/${res.data}`);
+              }}
+            >
+              <Copy /> Duplicate page
+            </DropdownItem>
+            <DropdownItem onSelect={() => setManageGlobals(true)}><Layers /> Global sections</DropdownItem>
+            <DropdownItem asChild><Link href={classicHref}><PanelLeft /> Classic editor</Link></DropdownItem>
+            {live.at ? <DropdownItem onSelect={() => publish(false)}><Globe /> Unpublish</DropdownItem> : null}
+            <DropdownSeparator />
+            <DropdownItem danger onSelect={() => setConfirmDelete(true)}><Trash2 /> Delete page</DropdownItem>
+          </DropdownMenu>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {/* Left rail */}
+        <nav aria-label="Builder panels" className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-2">
+          {RAIL_TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              aria-pressed={railOpen && rail === t.key}
+              onClick={() => {
+                if (rail === t.key) setRailOpen((o) => !o);
+                else {
+                  setRail(t.key);
+                  setRailOpen(true);
+                }
+              }}
+              className={cn("flex w-12 flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px] font-medium text-muted hover:bg-surface-muted hover:text-ink", railOpen && rail === t.key && "bg-brand-soft text-brand")}
+            >
+              <t.icon className="size-4" />
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        {railOpen ? (
+          <aside className="w-72 shrink-0 overflow-y-auto border-r border-line bg-surface" aria-label={RAIL_TABS.find((t) => t.key === rail)?.label}>
+            {rail === "add" ? (
+              <AddPanel
+                onPointerDown={(item: CatalogItem, e) => startDrag({ kind: "new", key: item.key, type: item.template().type, label: item.label }, e, false)}
+                onAdd={(item) => insertNear(createFromCatalog(item.key))}
+              />
+            ) : rail === "layers" ? (
+              <LayersPanel
+                root={root}
+                selectedId={selectedId}
+                device={device}
+                drop={drag?.layer ?? null}
+                onSelect={(id) => {
+                  select(id);
+                  canvas.current?.scrollTo(id);
+                }}
+                onPointerDown={(n, e) => startDrag({ kind: "move", id: n.id, type: n.type, label: nodeLabel(n) }, e, false)}
+                onHidden={(id, hidden) => change((r) => setNodeHidden(r, id, device, hidden), null, id)}
+                onRename={(id, name) => change((r) => renameNode(r, id, name), null)}
+              />
+            ) : rail === "pages" ? (
+              <PagesPanel subAccountId={subAccountId} pageId={pageId} pages={pages} />
+            ) : rail === "saved" ? (
+              <SavedPanel
+                items={savedItems}
+                onPointerDown={(item, e) => startDrag({ kind: "node", node: item.node, label: item.name }, e, false)}
+                onAdd={(item) => insertNear(item.node, { keepGlobal: item.kind === "global" })}
+                onManage={() => setManageGlobals(true)}
+              />
+            ) : rail === "media" ? (
+              <MediaPanel
+                onImage={(url) => {
+                  if (selected?.type === "picture") return void change((r) => updateNodeProps(r, selected.id, { src: url }), null);
+                  const n = createFromCatalog("image");
+                  n.props.src = url;
+                  insertNear(n);
+                }}
+                onVideo={(url) => {
+                  if (selected?.type === "video_embed") return void change((r) => updateNodeProps(r, selected.id, { url }), null);
+                  const n = createFromCatalog("video");
+                  n.props.url = url;
+                  insertNear(n);
+                }}
+              />
+            ) : rail === "theme" ? (
+              <ThemePanel theme={theme} brandColors={brandColors} onTheme={setTheme} />
+            ) : (
+              <AiPanel
+                subAccountId={subAccountId}
+                pageId={pageId}
+                selected={selected}
+                saveFirst={async () => save === "saved" || (await flush())}
+                onRewrite={(id, s) => change((r) => updateNodeProps(r, id, nodeFromSection({ ...s, id }).props, { replace: true }), null, id)}
+                onNew={(s) => insertNear(nodeFromSection({ ...s, id: newNodeId() }))}
+              />
+            )}
+          </aside>
+        ) : null}
+
+        {/* Canvas */}
+        <main className="min-w-0 flex-1" aria-label="Page canvas">
+          <Canvas
+            apiRef={canvas}
+            root={root}
+            device={device}
+            zoom={zoom}
+            selectedId={selectedId}
+            dragging={drag !== null}
+            drop={drag?.indicator ?? null}
+            onSelect={select}
+            onStartMove={(id, e) => {
+              const n = findNode(latest.current.root, id);
+              if (n) startDrag({ kind: "move", id, type: n.type, label: nodeLabel(n) }, e, true);
+            }}
+            onDuplicate={duplicate}
+            onRemove={removeSelected}
+            onAskAi={askAi}
+            onFrameKey={onKey}
+          >
+            <EditContext.Provider value={editApi}>
+              <PageRenderer content={content} businessName={businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} tree={{ editor: {} }} treeStyle={css} />
+            </EditContext.Provider>
+          </Canvas>
+        </main>
+
+        {/* Right panel */}
+        {inspectorOpen ? (
+          <aside className="hidden w-80 shrink-0 border-l border-line bg-surface md:block" aria-label="Settings">
+            {selected ? (
+              <Inspector
+                key={selected.id}
+                node={selected}
+                path={pathTo(root, selected.id)}
+                device={device}
+                tab={inspectorTab}
+                onTab={setInspectorTab}
+                swatches={brandColors}
+                onSelect={select}
+                onProps={(patch, opts) => change((r) => updateNodeProps(r, selected.id, patch, { device: opts.device }), `${selected.id}:${opts.device ?? "desktop"}:${opts.key}`, selected.id)}
+                onClearOverride={(key) => device !== "desktop" && change((r) => clearNodeOverride(r, selected.id, device, key), null, selected.id)}
+                onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
+                onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
+                blockContent={
+                  isBlockType(selected.type) ? (
+                    <SectionSettings
+                      section={sectionFromNode(selected)}
+                      formOptions={formOptions}
+                      calendarOptions={calendarOptions}
+                      productOptions={productOptions}
+                      onChange={(s) => change((r) => updateNodeProps(r, selected.id, nodeFromSection({ ...s, id: selected.id }).props, { replace: true }), `${selected.id}:settings`, selected.id)}
+                      bookDelay={
+                        bookDelay
+                          ? {
+                              funnelName: bookDelay.funnelName,
+                              minutes: bookDelay.minutes,
+                              save: async (m) => {
+                                const res = await setFunnelBookDelayAction(subAccountId, bookDelay.funnelId, m);
+                                if (!res.ok) return res.error;
+                                setBookDelay({ ...bookDelay, minutes: res.data });
+                                return null;
+                              },
+                            }
+                          : null
+                      }
+                    />
+                  ) : null
+                }
+              />
+            ) : (
+              <div className="space-y-3 p-4 text-sm text-muted">
+                <p className="font-medium text-ink">Nothing selected</p>
+                <p>Click a part of the page to change its text, look and settings. Drag elements in from Add.</p>
+                <ul className="list-disc space-y-1 pl-4 text-xs">
+                  <li>Ctrl/Cmd+Z undo, Shift+Z redo</li>
+                  <li>Ctrl/Cmd+D duplicate, Delete removes</li>
+                  <li>Ctrl/Cmd+C / V copy and paste, also between pages</li>
+                  <li>Esc selects the part around it</li>
+                </ul>
+              </div>
+            )}
+          </aside>
+        ) : null}
+      </div>
+
+      {drag ? (
+        <div className="fixed inset-0 z-[60] cursor-grabbing" aria-hidden>
+          <div className="pointer-events-none fixed rounded-md bg-[#7c3aed] px-2 py-1 text-xs font-medium text-white shadow-lg" style={{ left: drag.x + 12, top: drag.y + 12 }}>
+            {drag.item.label}
+            {drag.target ? null : <span className="ml-1 opacity-70">· can&apos;t drop here</span>}
+          </div>
+        </div>
+      ) : null}
+
+      <PageDetailsDialog
+        open={details}
+        onOpenChange={setDetails}
+        subAccountId={subAccountId}
+        pageId={pageId}
+        title={title}
+        slug={slug}
+        liveUrl={liveUrl}
+        seo={content.seo}
+        onSeo={(seo, key) => changeContent({ ...latest.current, seo }, `seo.${key}`)}
+      />
+      <DeletePageDialog open={confirmDelete} onOpenChange={setConfirmDelete} subAccountId={subAccountId} pageId={pageId} />
+      <GlobalSectionsDialog
+        subAccountId={subAccountId}
+        open={manageGlobals}
+        onOpenChange={setManageGlobals}
+        onChanged={setGlobals}
+        onDeleted={(id) => {
+          // Its copies on this page become ordinary sections.
+          const strip = (nodes: PageNode[]): PageNode[] => nodes.map((n) => (n.globalId === id ? (({ globalId: _g, ...rest }) => rest)(n) : n.children ? { ...n, children: strip(n.children) } : n));
+          const next = strip(latest.current.root);
+          const c = { ...latest.current, root: next, sections: sectionsOf(next) };
+          latest.current = c;
+          setContent(c);
+        }}
+      />
+    </div>
+  );
+}
+
+function IconButton({ label, hint, onClick, disabled, children }: { label: string; hint?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button type="button" title={hint ?? label} aria-label={label} disabled={disabled} onClick={onClick} className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">
+      {children}
+    </button>
+  );
+}
+
+function SaveStatus({ state, at }: { state: SaveState; at: string }) {
+  const map = {
+    saved: { text: at ? `Saved · ${at}` : "Saved", cls: "text-success", icon: <Check className="size-3.5" /> },
+    dirty: { text: "Editing…", cls: "text-muted", icon: null },
+    saving: { text: "Saving…", cls: "text-muted", icon: <Loader2 className="size-3.5 animate-spin" /> },
+    error: { text: "Not saved", cls: "text-danger", icon: null },
+  }[state];
+  return (
+    <span role="status" className={cn("ml-2 hidden items-center gap-1 text-xs font-medium whitespace-nowrap sm:inline-flex", map.cls)} data-save-status>
+      {map.icon} {map.text}
+    </span>
+  );
+}
+
+function ThemePanel({ theme, brandColors, onTheme }: { theme: PageContent["theme"]; brandColors: string[]; onTheme: (patch: Partial<PageContent["theme"]>, key: string) => void }) {
+  return (
+    <div className="space-y-4 p-3">
+      <div className="space-y-1">
+        <Label htmlFor="theme-color">Brand colour</Label>
+        <div className="flex items-center gap-2">
+          <input id="theme-color" type="color" value={theme.primaryColor} onChange={(e) => onTheme({ primaryColor: e.target.value }, "primaryColor")} className="h-8 w-10 cursor-pointer rounded border border-line" />
+          <span className="font-mono text-xs text-muted">{theme.primaryColor}</span>
+        </div>
+        {brandColors.length ? (
+          <div className="flex flex-wrap gap-1 pt-1">
+            {brandColors.map((c) => (
+              <button key={c} type="button" title={c} aria-label={`Use brand colour ${c}`} onClick={() => onTheme({ primaryColor: c }, "primaryColor")} className={cn("size-6 rounded-full border border-line", theme.primaryColor.toLowerCase() === c && "ring-2 ring-ink ring-offset-1")} style={{ background: c }} />
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="theme-style">Page style</Label>
+        <Select id="theme-style" value={theme.style} onChange={(e) => onTheme({ style: e.target.value as "light" | "dark" }, "style")}>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </Select>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="theme-font">Font</Label>
+        <Select id="theme-font" value={theme.font} onChange={(e) => onTheme({ font: e.target.value as "sans" | "serif" }, "font")}>
+          <option value="sans">Modern</option>
+          <option value="serif">Classic</option>
+        </Select>
+      </div>
+      {(["headingFont", "bodyFont"] as const).map((key) => (
+        <div key={key} className="space-y-1">
+          <Label htmlFor={`theme-${key}`} hint="Any Google font">{key === "headingFont" ? "Headings font" : "Text font"}</Label>
+          <Input
+            id={`theme-${key}`}
+            list="builder-font-list"
+            value={theme[key] ?? ""}
+            placeholder={key === "headingFont" ? "e.g. Playfair Display" : "e.g. Poppins"}
+            onChange={(e) => {
+              const v = e.target.value.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 40);
+              onTheme({ [key]: v.trim() ? v : undefined }, key);
+            }}
+          />
+        </div>
+      ))}
+      <datalist id="builder-font-list">
+        {FORM_FONTS.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
+    </div>
+  );
+}
+
+function AiPanel({
+  subAccountId,
+  pageId,
+  selected,
+  saveFirst,
+  onRewrite,
+  onNew,
+}: {
+  subAccountId: string;
+  pageId: string;
+  selected: PageNode | null;
+  saveFirst: () => Promise<boolean>;
+  onRewrite: (id: string, s: StoredSection) => void;
+  onNew: (s: StoredSection) => void;
+}) {
+  const [busy, start] = useTransition();
+  const [type, setType] = useState<SectionType | "">("");
+  const rewritable = selected && isBlockType(selected.type) && AI_SECTION_TYPES.includes(selected.type as SectionType);
+  return (
+    <div className="space-y-5 p-3" data-builder-ai>
+      <p className="text-xs text-muted">Uses your account&apos;s AI connection.</p>
+      {rewritable ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const instruction = String(new FormData(e.currentTarget).get("instruction") ?? "");
+            const id = selected.id;
+            start(async () => {
+              if (!(await saveFirst())) return;
+              const res = await rewriteSectionAction(subAccountId, pageId, id, instruction);
+              if (!res.ok) return void toast.error(res.error);
+              onRewrite(id, res.data);
+              toast.success("Section rewritten.");
+            });
+          }}
+          className="space-y-2"
+        >
+          <Label htmlFor="ai-rewrite">Rewrite “{nodeLabel(selected)}”</Label>
+          <Textarea id="ai-rewrite" name="instruction" rows={3} required minLength={5} placeholder="e.g. Focus on busy parents, and mention free parking" />
+          <div className="flex flex-wrap gap-1">
+            {REWRITE_CHIPS.map((c) => (
+              <button key={c} type="button" onClick={(e) => { const ta = e.currentTarget.form?.elements.namedItem("instruction") as HTMLTextAreaElement | null; if (ta) ta.value = c; }} className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] text-muted hover:text-ink">
+                {c}
+              </button>
+            ))}
+          </div>
+          <Button type="submit" size="sm" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Sparkles />} Rewrite</Button>
+        </form>
+      ) : selected ? (
+        <p className="rounded-md bg-surface-muted p-2 text-xs text-muted">Ask the page&apos;s AI assistant to change “{nodeLabel(selected)}”. Ready-made sections can be rewritten here.</p>
+      ) : null}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const instruction = String(new FormData(e.currentTarget).get("instruction") ?? "");
+          start(async () => {
+            if (!(await saveFirst())) return;
+            const res = await newSectionAction(subAccountId, pageId, instruction, type || null);
+            if (!res.ok) return void toast.error(res.error);
+            onNew(res.data);
+            toast.success("Section added.");
+          });
+        }}
+        className="space-y-2"
+      >
+        <Label htmlFor="ai-new">Write a new section</Label>
+        <Textarea id="ai-new" name="instruction" rows={3} required minLength={5} placeholder="e.g. Three reasons parents choose us, with icons" />
+        <Select aria-label="Section type" value={type} onChange={(e) => setType(e.target.value as SectionType | "")}>
+          <option value="">Any type</option>
+          {AI_SECTION_TYPES.map((t) => (
+            <option key={t} value={t}>{t}</option>
+          ))}
+        </Select>
+        <Button type="submit" size="sm" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Sparkles />} Write section</Button>
+      </form>
+      <div id="builder-ai-slot" data-sub-account-id={subAccountId} data-page-id={pageId} data-node-id={selected?.id ?? ""} />
+    </div>
+  );
+}
