@@ -8,6 +8,7 @@ import {
   checkTimeZone,
   contactLinkPerson,
   contactLinkToken,
+  nextStepMeta,
   createAgency,
   createFormFromSpec,
   createSubAccount,
@@ -136,5 +137,17 @@ describe("booking from your own design", () => {
     expect(usesBookingScript('<h1>Hi <span data-asr-contact="first_name">there</span></h1>')).toBe(true);
     expect(usesBookingScript('<script src="https://crm.example.test/booking.js"></script><form data-asr-booking="x">')).toBe(false);
     expect(usesBookingScript("<h1>Hi</h1>")).toBe(false);
+  });
+});
+
+describe("nextStepMeta (a funnel step's booking forms go on to its next step)", () => {
+  it("carries an app or relative address, escaped, and nothing else", () => {
+    expect(nextStepMeta("https://crm.example.test/p/s1/thanks?a=1&b=2")).toBe('<meta name="asr-next-step" content="https://crm.example.test/p/s1/thanks?a=1&amp;b=2">');
+    expect(nextStepMeta('/p/s1/x"><script>')).toBe('<meta name="asr-next-step" content="/p/s1/x&quot;&gt;&lt;script&gt;">');
+    for (const bad of [null, undefined, "", "javascript:alert(1)", "//evil.example.com/x", "data:text/html,x"]) expect(nextStepMeta(bad)).toBe("");
+  });
+
+  it("booking.js uses it only when the form has no data-asr-redirect", () => {
+    expect(BOOKING_SCRIPT).toContain(`var next=f.getAttribute('data-asr-redirect');if(!next){var ns=d.querySelector('meta[name="asr-next-step"]')`);
   });
 });

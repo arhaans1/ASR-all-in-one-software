@@ -77,8 +77,8 @@ Write the form in HTML and let ASR make the matching form in Forms:
   one; a <select data-asr-slots> gets <option>s instead), inputs name (or first_name + last_name), email, phone, notes,
   and one input per booking question named by its label in snake_case (or its id). Answers are saved on the
   appointment and in a note on the contact.
-- After booking: data-asr-redirect="https://…/thank-you" (a page of this account), else the calendar's page after
-  booking; paid calendars go to their checkout first. Without either, [data-asr-success] shows, with
+- After booking: data-asr-redirect="https://…/thank-you" (a page of this account), else on a funnel step the
+  funnel's next step (automatic: leave data-asr-redirect out there), else the calendar's page after booking; paid calendars go to their checkout first. Without either, [data-asr-success] shows, with
   <a data-asr-manage> (change or cancel) and <a data-asr-meeting> filled in. Errors show in <div data-asr-error="">.
 - Qualify, then book: a data-asr-form form whose redirect (update_form settings.redirect_url, or an outcome's) is the
   booking page. That page knows the person: wrap the contact inputs in <div data-asr-hide-if-known> and they're hidden

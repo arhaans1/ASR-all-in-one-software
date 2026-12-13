@@ -243,7 +243,8 @@ pages that use it; elsewhere `<script src="https://crm.asrmediapro.com/booking.j
 - Booking: `POST /api/book/<calendar>` (CORS) with the page's input names; `contact_token` (the page's `asr_c`) fills
   in the contact's name, email and phone on the server when the page didn't ask.
 - After booking: paid calendars go to their checkout; otherwise `data-asr-redirect` (this account's pages only, the
-  contact link passed on), else the calendar's page after booking, else `[data-asr-success]` with `[data-asr-manage]`
+  contact link passed on), else on a funnel step the funnel's next step (the published page carries it in
+  `<meta name="asr-next-step">`), else the calendar's page after booking, else `[data-asr-success]` with `[data-asr-manage]`
   and `[data-asr-meeting]` links. The Meta Pixel's Schedule event fires with the server's event id. The form fires
   `asr:booked` / `asr:error`.
 - **Qualify, then book**: a `data-asr-form` form whose redirect (or a high-score outcome's) is the booking page; people
