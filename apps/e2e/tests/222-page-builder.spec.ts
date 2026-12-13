@@ -516,3 +516,59 @@ test("page builder: Tabs hold any element, switch on the canvas and on the live 
   await expect(live.getByRole("link", { name: "Get started" })).toBeVisible();
   await live.close();
 });
+
+test("page builder: an Accordion's items hold any element and open on the canvas and the live page without script", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderAccordion");
+  const pageId = await newPage(page, subAccountId, "Accordion page", "accordion-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Accordion page", description: "" },
+    root: [{ id: "s1", type: "section", props: { style: { padding: [64, 0, 64, 0] } }, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const node = (type: string) => canvas.locator(`[data-node-type="${type}"]`);
+  const body = (i: number) => node("accordion_item").nth(i).locator(".asr-acc-b");
+  await expect(node("column")).toHaveCount(1);
+
+  // Accordion from the library: three items, the first one open.
+  await dragTo(page, page.locator('[data-element="accordion"]'), node("column").first());
+  await expect(node("accordion_item")).toHaveCount(3);
+  await expect(body(0)).toBeVisible();
+  await expect(body(2)).toBeHidden();
+
+  // Clicking an item's title selects and opens it; one open at a time closes the first.
+  await node("accordion_item").nth(2).locator(".asr-acc-s").click();
+  await expect(body(2)).toBeVisible();
+  await expect(body(0)).toBeHidden();
+  await page.locator('[id^="f-"][id$="-title"]').fill("How do I book?");
+  await expect(node("accordion_item").nth(2).locator(".asr-acc-s")).toHaveText("How do I book?");
+  await dragTo(page, page.locator('[data-element="button"]'), body(2));
+  await expect(body(2).locator('[data-node-type="button"]')).toHaveCount(1);
+
+  // Add item on the Accordion's panel.
+  await page.getByRole("navigation", { name: "Selected part" }).getByRole("button", { name: "Accordion" }).click();
+  await page.getByRole("button", { name: "Add item" }).click();
+  await expect(node("accordion_item")).toHaveCount(4);
+  await eventually(async () => {
+    const acc = find((await storedRoot(pageId)).root!, (n) => n.type === "accordion");
+    return acc?.children?.map((t) => t.props.title).join() === "First question,Second question,How do I book?,Item 4" && !!acc.children[2]?.children?.some((n) => n.type === "button");
+  }, "the accordion saved");
+
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  // The live page: <details>, the first item open; a title opens its item and closes the other.
+  const live = await browser.newPage({ javaScriptEnabled: false });
+  await live.goto(`/p/${subAccountId}/accordion-page`);
+  const items = live.locator("details.asr-acc-i");
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(0)).toHaveAttribute("open", "");
+  await expect(live.getByRole("link", { name: "Get started" })).toBeHidden();
+  await live.getByText("How do I book?").click();
+  await expect(live.getByRole("link", { name: "Get started" })).toBeVisible();
+  await expect(items.nth(0)).not.toHaveAttribute("open", "");
+  await live.close();
+});

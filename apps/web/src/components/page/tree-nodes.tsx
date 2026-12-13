@@ -309,6 +309,53 @@ function TabPanel({ node }: { node: PageNode }) {
   );
 }
 
+/**
+ * Accordion: on live pages each item is a <details> (opened and closed by the browser, no script; one `name` per
+ * accordion when only one item may be open). The editor draws divs with click-to-edit titles; the canvas opens the item
+ * around the selected part (data-open).
+ */
+function Accordion({ node }: { node: PageNode }) {
+  const variant = node.props.variant === "lines" ? "lines" : "boxed";
+  const attrs = useNodeAttrs(node, `asr-acc asr-acc-${variant}`);
+  const items = (node.children ?? []).filter((c) => c.type === "accordion_item");
+  const group = node.props.exclusive === true ? `asr-acc-${node.id}` : undefined;
+  return (
+    <div {...attrs}>
+      {items.length ? items.map((item) => <AccordionItem key={item.id} node={item} group={group} />) : <Empty label="Empty accordion: add an item" />}
+    </div>
+  );
+}
+
+function AccordionItem({ node, group }: { node: PageNode; group?: string }) {
+  const ctx = useContext(TreeRenderContext);
+  const attrs = useNodeAttrs(node, "asr-acc-i");
+  const title = str(node.props.title);
+  const open = node.props.open === true;
+  const body = (
+    <div className="asr-acc-b">
+      <Children nodes={node.children} empty="Drop elements here" />
+    </div>
+  );
+  if (ctx?.editor) {
+    return (
+      <div {...attrs} {...(open ? { "data-open": "" } : {})} {...(group ? { "data-acc-group": group } : {})}>
+        <div className="asr-acc-s">
+          <SectionIdContext.Provider value={node.id}>
+            <T value={title} path={["title"]} placeholder="Title" />
+          </SectionIdContext.Provider>
+        </div>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <details {...attrs} open={open} name={group}>
+      <summary className="asr-acc-s">{title || "Details"}</summary>
+      {body}
+    </details>
+  );
+}
+
 function BlockNode({ node }: { node: PageNode }) {
   const ctx = useContext(TreeRenderContext)!;
   const attrs = useNodeAttrs(node, "asr-el asr-blk");
@@ -334,6 +381,8 @@ export function TreeNode({ node }: { node: PageNode }) {
       );
     case "tab_group":
       return <TabGroup node={node} />;
+    case "accordion":
+      return <Accordion node={node} />;
     case "heading":
       return <Heading node={node} />;
     case "paragraph":
