@@ -1,4 +1,4 @@
-import { composioFailureReason, googleViaComposio, startComposioGoogle, UserFacingError } from "@asr/core";
+import { composioFailureReason, googleDirectFallback, googleViaComposio, startComposioGoogle, UserFacingError } from "@asr/core";
 import { NextResponse } from "next/server";
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireUser } from "@/lib/session";
@@ -17,6 +17,9 @@ export async function GET() {
     const reason = composioFailureReason(error);
     // "setup" means the server's Composio settings need fixing (e.g. COMPOSIO_API_KEY isn't a valid project API key).
     if (!(error instanceof UserFacingError)) console.error(`google calendar connect failed (${reason})`, (error instanceof Error ? error.message : String(error)).replace(/\b[a-z]{2,4}_[\w*-]{2,}/gi, "[key]"));
+    // Composio's settings are broken on our side: connect through ASR's own Google app instead (when it's set up), so
+    // the person still reaches Google's screen and bookings still get Meet links. A direct connection wins anyway.
+    if (googleDirectFallback(error)) return NextResponse.redirect(`${origin}/api/calendar-oauth/google/start?for=me`);
     return NextResponse.redirect(`${origin}/account/calendar?gcal=${reason === "setup" ? "setup" : "error"}`);
   }
 }
