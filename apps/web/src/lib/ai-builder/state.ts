@@ -1,5 +1,5 @@
 import "server-only";
-import { buildPages, getBuildSession, getFunnel, getPage, listBuildCheckpoints, listBuildMessages, pagePreviewToken, type BuildAsset } from "@asr/core";
+import { buildPages, getBuildSession, getFunnel, getPage, getWebsite, listBuildCheckpoints, listBuildMessages, pagePreviewToken, type BuildAsset } from "@asr/core";
 import type { UserTx } from "@asr/db";
 
 /** One page or step the preview can show. */
@@ -49,6 +49,10 @@ export async function loadBuildState(tx: UserTx, subAccountId: string, sessionId
   if (!target && session.targetKind === "page" && session.targetId) {
     const page = await getPage(tx, subAccountId, session.targetId);
     if (page) target = { kind: "page", id: page.id, name: page.title, url: editor(page.id) };
+  }
+  if (!target && session.targetKind === "website" && session.targetId) {
+    const w = await getWebsite(tx, subAccountId, session.targetId);
+    if (w) target = { kind: "website", id: w.id, name: w.name, url: `/s/${subAccountId}/websites/${w.id}` };
   }
   if (!target && session.targetKind === "website") target = { kind: "website", id: null, name: "Website", url: `/s/${subAccountId}/pages` };
   return {

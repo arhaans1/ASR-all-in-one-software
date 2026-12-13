@@ -122,13 +122,14 @@ export async function unpublishWebsiteAction(subAccountId: string, websiteId: st
   });
 }
 
-export async function deleteWebsiteAction(subAccountId: string, websiteId: string): Promise<DataResult<null>> {
+export async function deleteWebsiteAction(subAccountId: string, websiteId: string, alsoPages = false): Promise<DataResult<{ pagesDeleted: number; kept: string[] }>> {
   return runDataAction(async () => {
     await scopeFor(subAccountId);
-    await asUser((tx) => deleteWebsite(tx, subAccountId, websiteId));
+    const r = await asUser((tx) => deleteWebsite(tx, subAccountId, websiteId, { pages: alsoPages }));
     purgeAccountPages(subAccountId);
     refresh(subAccountId);
-    return null;
+    revalidatePath(`/s/${subAccountId}/pages`);
+    return r;
   });
 }
 

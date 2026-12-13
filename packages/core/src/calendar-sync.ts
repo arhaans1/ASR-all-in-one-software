@@ -403,9 +403,25 @@ export function meetLinkOf(event: { hangoutLink?: string; conferenceData?: { ent
  * (completed / no-show keep the event as a record; `removing`: it's about to be deleted). Never throws; problems are noted on the
  * connection.
  */
-export async function pushAppointment(tx: UserTx, appointmentId: string, f: typeof fetch = fetch, opts: { moved?: boolean; removing?: boolean } = {}): Promise<"created" | "moved" | "removed" | "unchanged"> {
+export async function pushAppointment(
+  tx: UserTx,
+  appointmentId: string,
+  f: typeof fetch = fetch,
+  opts: { moved?: boolean; removing?: boolean; rehost?: boolean } = {},
+): Promise<"created" | "moved" | "removed" | "unchanged"> {
   const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
   if (!a) return "unchanged";
+  // Now with someone else (the team changed it, or a round robin move picked another person): an event in the previous
+  // person's own calendar, or a meeting in their Zoom, is taken away and made again for the new person.
+  if ((opts.moved || opts.rehost) && !opts.removing && a.status === "booked") {
+    const eventElsewhere = !!a.external_event_id && !!a.external_owner_user_id && a.external_owner_user_id !== a.host_user_id;
+    const zoomElsewhere = a.meeting_provider === "zoom" && !!a.meeting_external_id && a.meeting_host_user_id !== a.host_user_id;
+    if (eventElsewhere || zoomElsewhere) {
+      await pushAppointment(tx, appointmentId, f, { removing: true });
+      return pushAppointment(tx, appointmentId, f);
+    }
+    if (opts.rehost) return pushAppointment(tx, appointmentId, f);
+  }
   // About to be deleted: take its event (and Zoom meeting) away as for a cancellation.
   if (opts.removing) a.status = "cancelled";
   // Zoom first (in the host's own Zoom account), so a new calendar event can carry its link.

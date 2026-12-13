@@ -45,6 +45,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     appointmentStatus: rec("appointmentStatus", (_tx: unknown, _s: string, id: string) => (id === APPT ? "booked" : null)),
     deleteAppointment: rec("deleteAppointment", true),
     rescheduleAppointment: rec("rescheduleAppointment", () => ({ moved })),
+    reassignAppointment: rec("reassignAppointment", () => ({ changed: moved, meetingUrl: "https://zoom.us/j/1" })),
+    appointmentMeetingUrl: rec("appointmentMeetingUrl", () => "https://zoom.us/j/2"),
     pushAppointment: async (...args: unknown[]) => {
       calls.push({ name: "pushAppointment", args });
       if (syncFails) throw new Error("google down");
@@ -121,6 +123,19 @@ describe("MCP appointments", () => {
     syncFails = true;
     expect(await setup()("set_appointment_status")({ appointment_id: APPT, status: "cancelled" })).toEqual({ ok: true, calendar_sync: "failed" });
     expect(called("setAppointmentStatus")).toHaveLength(1);
+  });
+
+  it("changes who a round robin booking is with and moves its event", async () => {
+    const HOST = "66666666-2222-4333-8444-555555555555";
+    const out = await setup()("change_appointment_host")({ appointment_id: APPT, host_user_id: HOST });
+    expect(out).toEqual({ changed: true, calendar_sync: "moved", link_changed: true, meeting_url: "https://zoom.us/j/2" });
+    expect(called("reassignAppointment")[0]!.args.slice(1)).toEqual([{ subAccountId: SUB, userId: "u" }, APPT, HOST]);
+    expect(called("pushAppointment")[0]!.args).toEqual([{ service: true }, APPT, fetch, { rehost: true }]);
+    // Same person: nothing to sync.
+    calls.length = 0;
+    moved = false;
+    expect(await setup()("change_appointment_host")({ appointment_id: APPT, host_user_id: HOST })).toEqual({ changed: false, calendar_sync: "unchanged", link_changed: false });
+    expect(called("pushAppointment")).toHaveLength(0);
   });
 
   it("refuses a status change for an appointment it can't find", async () => {

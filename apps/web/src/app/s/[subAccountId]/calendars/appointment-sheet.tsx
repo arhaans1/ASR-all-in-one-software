@@ -8,9 +8,9 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { startZoomAction } from "@/app/zoom-actions";
-import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
+import { Badge, Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
-import { rescheduleAppointmentAction, setAppointmentStatusAction } from "./actions";
+import { appointmentHostOptionsAction, reassignAppointmentAction, rescheduleAppointmentAction, setAppointmentStatusAction } from "./actions";
 
 export const STATUS_TONE = { booked: "brand", pending_payment: "warning", completed: "success", no_show: "warning", cancelled: "neutral" } as const;
 
@@ -41,6 +41,8 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
   const [pending, start] = useTransition();
   const [moving, setMoving] = useState<{ date: string; time: string } | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
+  /** Changing who a round robin booking is with: the calendar's team, and the person picked. */
+  const [rehost, setRehost] = useState<{ options: { userId: string; name: string }[]; picked: string } | null>(null);
   if (!appt) return null;
 
   const when = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(appt.startsAt);
@@ -69,6 +71,25 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
       } else toast.error(res.error);
     });
 
+  const openRehost = () =>
+    start(async () => {
+      const res = await appointmentHostOptionsAction(subAccountId, appt.calendarId);
+      if (!res.ok) return void toast.error(res.error);
+      const options = res.data.filter((o) => o.userId !== appt.assignedUserId);
+      if (!options.length) return void toast.error("No one else is on this calendar's team.");
+      setRehost({ options, picked: options[0]!.userId });
+    });
+  const changeHost = () =>
+    start(async () => {
+      if (!rehost) return;
+      const res = await reassignAppointmentAction(subAccountId, appt.id, rehost.picked);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success(res.data.linkChanged ? "Changed. The meeting link changed too: send them the new one." : "Changed who it's with.");
+      setRehost(null);
+      router.refresh();
+      onClose();
+    });
+
   const actions = STATUS_ACTIONS.filter((a) => a.status !== appt.status && (appt.status !== "pending_payment" || a.status === "booked" || a.status === "cancelled"));
   const row = (label: string, value: ReactNode) =>
     value ? (
@@ -84,6 +105,7 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
       onOpenChange={(o) => {
         if (!o) {
           setMoving(null);
+          setRehost(null);
           setCancelling(null);
           onClose();
         }
@@ -151,10 +173,39 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
                   </Button>
                 </div>
               </div>
+            ) : rehost ? (
+              <div className="space-y-3">
+                <div>
+                  <Label htmlFor="appt-rehost">With</Label>
+                  <Select id="appt-rehost" value={rehost.picked} onChange={(e) => setRehost({ ...rehost, picked: e.target.value })}>
+                    {rehost.options.map((o) => (
+                      <option key={o.userId} value={o.userId}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <p className="text-xs text-muted">Same time. Their Google / Outlook calendar and Zoom get the booking; a meeting link made for {appt.assignedName ?? "the previous person"} is made again.</p>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={changeHost} disabled={pending}>
+                    Change
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setRehost(null)} disabled={pending}>
+                    Back
+                  </Button>
+                </div>
+              </div>
             ) : (
-              <Button size="sm" variant="secondary" onClick={() => setMoving(partsIn(appt.startsAt, tz))}>
-                Reschedule
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setMoving(partsIn(appt.startsAt, tz))}>
+                  Reschedule
+                </Button>
+                {appt.calendarKind === "round_robin" ? (
+                  <Button size="sm" variant="secondary" onClick={openRehost} disabled={pending}>
+                    Change who it&apos;s with
+                  </Button>
+                ) : null}
+              </div>
             )}
           </div>
         ) : null}
