@@ -19,7 +19,11 @@ import {
   courseAssignmentSubmissions,
   courseProgress,
   courseQuizResults,
+  courseWatchReport,
+  COMPLETION_BANDS,
   deleteLessonComment,
+  listPortalMembers,
+  MEMBER_SORTS,
   getCommunity,
   getCourse,
   linkGroupToCourse,
@@ -424,7 +428,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
   // ── Progress and quiz results (docs/COURSES.md "Progress", "Quizzes") ──
   tool(
     "get_course_progress",
-    "A course's progress: students with access now, how many started and finished, the average progress, how many finished each lesson in course order (where students drop off), and each student's best result on each quiz (attempts, best score, passed). Needs Courses.",
+    "A course's progress: students with access now, how many started and finished, the average progress, how many finished each lesson in course order (where students drop off), completion bands (how many students are at 0%, 1–25% … 100%), each lesson's video watching (viewers, average % and minutes watched, how many watched 25/50/75/95%), and each student's best result on each quiz (attempts, best score, passed). The team's own access is never counted. Needs Courses.",
     { ...subArg, course_id: z.uuid() },
     async ({ sub_account_id, course_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -433,13 +437,94 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         if (!(await getCourse(tx, sub, course_id))) throw new UserFacingError("No course with that id (list_courses shows them).");
         const [progress, quizzes] = await Promise.all([courseProgress(tx, course_id), courseQuizResults(tx, course_id)]);
+        const watch = await courseWatchReport(tx, sub, course_id);
+        const round = (n: number | null) => (n == null ? null : Math.round(n * 10) / 10);
         return {
           ...progress,
           average: progress.average == null ? null : Math.round(progress.average * 1000) / 1000,
+          completionBands: Object.fromEntries(COMPLETION_BANDS.map((b, i) => [b, watch.bands[i] ?? 0])),
+          lessonWatch: watch.lessons.map((l) => ({
+            lessonId: l.id,
+            title: l.title,
+            module: l.moduleTitle,
+            hasVideo: l.hasVideo,
+            completed: l.done,
+            viewers: l.viewers,
+            averagePercentWatched: round(l.averageWatched),
+            averageMinutesWatched: round(l.averageMinutes),
+            watched25: l.funnel[0],
+            watched50: l.funnel[1],
+            watched75: l.funnel[2],
+            watched95: l.funnel[3],
+          })),
           quizResults: quizzes.slice(0, 500),
           url: `${ctx.origin}/s/${sub}/learning/courses/${course_id}?tab=progress`,
         };
       });
+    },
+    { readOnly: true },
+  );
+
+  // ── Members table (docs/COURSES.md "Members table") ──
+  tool(
+    "list_learning_members",
+    "The Courses & Community members table: everyone with a course or a group, with groups, courses (lessons done of total), progress %, courses / modules / lessons completed, minutes of video watched, last active, active days, posts, comments, likes received, community level, joined date and last post. Filter by name or email (q), group, course, role (member, team, moderator), not_started or inactive (30 days); sort by lastActive (default), name, progress, lessons, watch, activeDays, posts, level or joined. Needs Courses or Community; each side's numbers need its module.",
+    {
+      ...subArg,
+      q: z.string().max(200).optional(),
+      group_id: z.uuid().optional(),
+      course_id: z.uuid().optional(),
+      role: z.enum(["member", "team", "moderator"]).optional(),
+      not_started: z.boolean().optional().describe("Has course access but hasn't finished a lesson."),
+      inactive: z.boolean().optional().describe("Not seen and no post or comment in 30 days."),
+      sort: z.enum(MEMBER_SORTS).optional(),
+      direction: z.enum(["asc", "desc"]).optional(),
+      limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
+    },
+    async ({ sub_account_id, q, group_id, course_id, role, not_started, inactive, sort, direction, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      try {
+        requireModuleAccess(a, "courses");
+      } catch (error) {
+        try {
+          requireModuleAccess(a, "community");
+        } catch {
+          throw error;
+        }
+      }
+      const sub = a.scope.subAccountId;
+      const max = limit ?? 100;
+      const list = await ctx.as((tx) =>
+        listPortalMembers(tx, sub, { q, group: group_id, course: course_id, role, notStarted: not_started, inactive, sort, dir: direction }, new Date(), max),
+      );
+      return {
+        total: list.total,
+        shown: list.members.length,
+        more: list.capped,
+        members: list.members.map((m) => ({
+          contactId: m.contactId,
+          name: m.name,
+          email: m.email,
+          role: m.blocked ? "blocked" : m.team ? "team" : m.roles.length ? (m.roles.some((r) => r.role === "admin") ? "admin" : "moderator") : "member",
+          groups: m.groups.map((g) => ({ id: g.id, name: g.name })),
+          courses: m.courses.map((c) => ({ id: c.id, title: c.title, lessonsDone: c.done, lessons: c.total, source: c.source })),
+          progressPercent: m.progress == null ? null : Math.round(m.progress * 100),
+          coursesCompleted: m.stats.coursesCompleted,
+          modulesCompleted: m.stats.modulesCompleted,
+          lessonsCompleted: m.stats.lessonsCompleted,
+          minutesWatched: Math.round(m.stats.watchSeconds / 60),
+          lastActive: m.lastActive?.toISOString() ?? null,
+          activeDays: m.stats.activeDays,
+          posts: m.stats.posts,
+          comments: m.stats.comments,
+          likesReceived: m.stats.likesReceived,
+          level: m.stats.level,
+          points: m.stats.points,
+          joinedAt: m.stats.joinedAt?.toISOString() ?? null,
+          lastPostAt: m.stats.lastPostAt?.toISOString() ?? null,
+        })),
+        url: `${ctx.origin}/s/${sub}/learning/members`,
+      };
     },
     { readOnly: true },
   );

@@ -26,7 +26,10 @@ You see the tabs your access allows: with only Community you don't see **Courses
 
 ### Members & access
 
-- **Filters**: search by name or email, or narrow to a group, a course, members or team, **Not started** (has a course but hasn't finished a lesson) or **Inactive 30 days** (no lesson opened and no post or comment in 30 days).
+- **Columns**: groups, courses (lessons done of total), progress, courses completed, modules completed, lessons completed, watch time, last active, active days (days they opened the portal), posts, comments, likes received, level, joined and last post.
+- **Sort**: click a column heading (Person, Progress, Lessons, Watch time, Last active, Active days, Posts, Level or Joined); click it again to reverse.
+- **Filters**: search by name or email, or narrow to a group, a course, members or team, **Not started** (has a course but hasn't finished a lesson) or **Inactive 30 days** (no portal visit, lesson opened, post or comment in 30 days).
+- **Export CSV**: downloads everyone matching your filters, in the same order, with every column. Your own team shows as **Team** (pick **Members** under Role to leave them out).
 - **Bulk actions**: tick people (or everyone shown), then **Give a course**, **Add to a group**, **Send sign-in link** (up to 100 at a time), **Remove from everything** or **Remove and block**. Giving a course or a group sends no email; send sign-in links when they're ready.
 - **Add people**: type or paste email addresses, one per line (a name before or after each is fine), or pick a CSV file with an email column. Choose a course and / or a group to give them, and whether to email each a sign-in link. New addresses become contacts; existing contacts are matched by email. Up to 500 people at a time.
 - **Remove member** is on each row too, and **Blocked** people are listed under the table with **Unblock** (see "Remove a member" below).
@@ -275,6 +278,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - **Progress** tab: students with access now, how many **Started**, how many **Finished**, the **Average progress**, and **By lesson**: how many students finished each lesson, in course order, so a big drop shows where students stop.
 - **Analytics** tab → **Overview**: members, new members in the last 30 days (compared with the 30 before), members active in the last 7 and 30 days, average course completion, members who visited and member posts and comments each week, and a chart of the days and hours members are most active.
 - **Analytics** tab → **Courses**: for each course, students, how many started and completed, the completion rate, average progress, the average time to complete, and the last 30 days. Click a course to see how far its students got (0%, 1–25%, up to 100%) and, for each lesson, how many completed it, how many watched its video, the average share watched, how many watched 25%, 50%, 75% and 95% of it, and minutes per viewer. **Where viewers stop** shows, for a lesson's video, the share of viewers who watched each part, so you can see where they drop off.
+- **Analytics** tab → **Courses** → a course → **Export lesson progress**: a spreadsheet with a row per student and a column per lesson, showing the date they completed it or how much of its video they watched.
 - Watch numbers count only what members really played: skipping ahead doesn't count. They work for YouTube videos, video files and Google Drive videos. Your team's own visits and previews are never counted.
 - **Comments** tab: the latest 100 threads with the lesson and student. Reply as yourself or **Remove** a comment.
 - Students' names in comments show as first name and last initial; your team shows with a **Team** badge. Students can post up to 30 comments a day.
@@ -296,6 +300,8 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change).
 - `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
+- `get_course_progress`: a course's students, completions, how far students got, each lesson's watching (how many watched and how much) and quiz results.
+- `list_learning_members`: the Members & access table with every column, filters and sort.
 - `list_portal_links`: the portal's link and the share links for each course, group and upcoming event.
 - `set_portal_address`: give the portal a short address name (/learn/<name>); `get_portal_branding` shows it and the portal's link.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.

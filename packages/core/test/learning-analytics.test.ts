@@ -5,6 +5,7 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   addLesson,
   courseAnalytics,
+  courseLessonProgress,
   courseWatchReport,
   createAgency,
   createCourse,
@@ -13,6 +14,7 @@ import {
   getCourse,
   learningOverviewStats,
   lessonRetention,
+  listPortalMembers,
   recordPortalVisit,
   saveVideoPosition,
   setLessonDone,
@@ -87,5 +89,34 @@ describe("Analytics", () => {
     expect(curve!.curve.slice(0, 50).every((v) => v === 1)).toBe(true);
     expect(curve!.curve.slice(50).every((v) => v === 0)).toBe(true);
     expect(await as(owner, (tx) => lessonRetention(tx, subAccountId, lessons[1]!))).toBeNull();
+  });
+
+  it("members table: completed courses, modules and lessons, watch time, active days, level, sort and filters", async () => {
+    const { members } = await as(owner, (tx) => listPortalMembers(tx, subAccountId, { sort: "watch" }));
+    expect(members.map((m) => m.name)).toEqual(["Asha", "Ravi"]);
+    expect(members[0]!.stats).toMatchObject({ coursesCompleted: 1, modulesCompleted: 1, lessonsCompleted: 2, watchSeconds: 300, activeDays: 0, posts: 0, level: 1, points: 2 });
+    expect(members[0]!.stats.joinedAt).toBeInstanceOf(Date);
+    expect(members[1]!.stats).toMatchObject({ coursesCompleted: 0, modulesCompleted: 0, lessonsCompleted: 0, watchSeconds: 0, activeDays: 1 });
+    // A portal visit counts as activity.
+    expect(members[1]!.lastActive).toBeInstanceOf(Date);
+    const byName = await as(owner, (tx) => listPortalMembers(tx, subAccountId, { sort: "name", dir: "desc" }));
+    expect(byName.members.map((m) => m.name)).toEqual(["Ravi", "Asha"]);
+    const notStarted = await as(owner, (tx) => listPortalMembers(tx, subAccountId, { notStarted: true }));
+    expect(notStarted.members.map((m) => m.name)).toEqual(["Ravi"]);
+    const one = await as(owner, (tx) => listPortalMembers(tx, subAccountId, { sort: "name" }, new Date(), 1));
+    expect(one).toMatchObject({ total: 2, capped: true });
+    expect(one.members).toHaveLength(1);
+  });
+
+  it("a course's lesson-by-lesson progress for the export", async () => {
+    const p = await as(owner, (tx) => courseLessonProgress(tx, subAccountId, courseId));
+    expect(p.lessons.map((l) => l.title)).toEqual(["Centering", "Pulling"]);
+    const a = p.students.find((s) => s.name === "Asha")!;
+    expect(a.cells[0]).toMatchObject({ watched: 50 });
+    expect(a.cells.every((c) => c.completedAt instanceof Date)).toBe(true);
+    const r = p.students.find((s) => s.name === "Ravi")!;
+    expect(r.cells).toEqual([{ completedAt: null, watched: null }, { completedAt: null, watched: null }]);
+    const stranger = await t.createUser("nobody@example.com");
+    expect((await as(stranger, (tx) => courseLessonProgress(tx, subAccountId, courseId))).students).toEqual([]);
   });
 });

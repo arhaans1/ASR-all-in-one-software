@@ -521,6 +521,28 @@ source `team`) are never counted, and previews write nothing.
   (0%, 1–25%, 26–50%, 51–75%, 76–99%, 100%), and per lesson completions (the drop-off), viewers, average share watched,
   how many watched 25%, 50%, 75% and 95%+, and minutes per viewer; and a lesson's retention curve, the share of viewers
   who watched each hundredth of its video (`lessonRetention`, from the coverage maps in "Watch time").
+- **Export lesson progress** (on a course, `learning/analytics/export?course=`, `courseLessonProgress`): a CSV with one
+  row per student with access now (not the team) and one column per lesson, "Done <date>" or "<n>% watched". Streamed
+  in batches of 500, up to 10,000 students.
+
+## Members table
+
+**Members & access** (`learning/members`, core `listPortalMembers`, Phase 5c) shows, for each person: groups, courses
+(lessons done of total), progress, courses completed (every lesson done), modules completed (every lesson in the module
+done), lessons completed, watch time (`lesson_watch_stats.seconds_watched`), last active (latest of a portal page load
+in `portal_visits`, a course visit, a post or a comment), active days (days in `portal_visits`), posts, comments, likes
+received (from other people), community level (the leaderboard's points: 2 a post, 1 a comment, 1 a like received, 1 a
+lesson completed; `levelFor`), joined (first course access or group membership) and last post. Course columns need
+Courses and community columns need Community (RLS returns nothing without the module, `memberStatsFor`).
+
+- **Sort** by clicking Person, Progress, Lessons, Watch time, Last active, Active days, Posts (posts and comments),
+  Level, Joined (`?sort=&dir=`, a link so it works without JavaScript); names go A to Z and everything else highest
+  first by default, and empty values go last either way.
+- **Filters**: search, group, course, role, and the quick filters **Not started** and **Inactive 30 days**.
+- **Export CSV** (`learning/members/export`): everyone matching the filters, in the same order, with every column
+  (watch time in minutes, dates in the account's time zone). Streamed in batches of 500, up to 10,000 people; the page
+  itself shows the first 2,000. It downloads straight away rather than emailing a link (as the contacts export does).
+- **MCP**: `list_learning_members` returns the same table with the same filters and sort.
 
 ## Google Drive videos
 

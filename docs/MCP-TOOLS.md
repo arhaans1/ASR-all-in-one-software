@@ -134,7 +134,8 @@ the module and lesson ids.
 
 | Tool | What it does |
 |---|---|
-| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, each student's best quiz result per quiz (up to 500), and the Progress tab link. Needs Courses. |
+| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, completion bands (`0%` … `100%`), each lesson's watching (`lessonWatch`: viewers, average % and minutes watched, how many watched 25/50/75/95%), each student's best quiz result per quiz (up to 500), and the Progress tab link. The team's own access isn't counted. Needs Courses. |
+| `list_learning_members` | The Members & access table (docs/COURSES.md "Members table"): per person groups, courses, progress %, courses / modules / lessons completed, minutes watched, last active, active days, posts, comments, likes received, level and points, joined and last post. Filters `q`, `group_id`, `course_id`, `role`, `not_started`, `inactive`; `sort` (`lastActive`, `name`, `progress`, `lessons`, `watch`, `activeDays`, `posts`, `level`, `joined`) and `direction`; `limit` up to 500 (default 100). Needs Courses or Community. |
 
 ### Lesson comments
 
