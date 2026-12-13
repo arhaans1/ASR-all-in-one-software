@@ -1,5 +1,6 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
+import { bookingLinkFor } from "./booking-prefill";
 import { triggerLinkToken } from "./trigger-links";
 
 /** What a public link points to (docs/CONVERSATIONS.md "Insert a link"). */
@@ -63,7 +64,29 @@ export function shareLinkPath(kind: ShareLinkKind, id: string, subAccountId: str
  * `{{trigger_link.<slug>}}` in automations), so their click is recorded on them and can start "Trigger link clicked"
  * automations. Without a contact (or for the other kinds) the path is unchanged.
  */
-export function shareLinksForContact(links: ShareLink[], contactId: string | null | undefined): ShareLink[] {
+export function shareLinksForContact(links: ShareLink[], contactId: string | null | undefined, details?: ContactLinkDetails | null): ShareLink[] {
   if (!contactId) return links;
-  return links.map((l) => (l.kind === "trigger_link" ? { ...l, path: `/l/${triggerLinkToken(l.id, contactId)}` } : l));
+  const fill = details ? contactBookingDetails(details) : null;
+  return links.map((l) =>
+    l.kind === "trigger_link"
+      ? { ...l, path: `/l/${triggerLinkToken(l.id, contactId)}` }
+      : l.kind === "calendar" && fill
+        ? { ...l, path: bookingLinkFor(l.path, fill) }
+        : l,
+  );
+}
+
+/** The conversation's contact as getConversation reads it: `name` falls back to the email, phone or "Unknown". */
+export type ContactLinkDetails = { name?: string | null; email?: string | null; phone?: string | null; waGroupJid?: string | null };
+
+/**
+ * Booking links in a contact's conversation fill in their name, email and phone (docs/CALENDARS.md "Fill in the
+ * visitor's details"), so they don't type them again. A WhatsApp group gets none, and a name that is only the
+ * fallback (their email or phone, or "Unknown") is left out.
+ */
+export function contactBookingDetails(c: ContactLinkDetails): { name: string | null; email: string | null; phone: string | null } | null {
+  if (c.waGroupJid) return null;
+  const name = c.name?.trim() && c.name.trim() !== "Unknown" && c.name !== c.email && c.name !== c.phone ? c.name.trim() : null;
+  const out = { name, email: c.email?.trim() || null, phone: c.phone?.trim() || null };
+  return out.name || out.email || out.phone ? out : null;
 }

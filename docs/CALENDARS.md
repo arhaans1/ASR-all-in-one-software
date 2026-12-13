@@ -158,6 +158,27 @@ widget (`components/booking/booking-widget.tsx`) laid out with container queries
   text and corners, the card's surface, lines, muted text, dark inputs on dark pages). The standalone page is a clean
   white card in the business's brand colour. Moving a booking (the visitor's manage link) shows only the month and times.
 
+## Fill in the visitor's details
+
+A booking link can fill in the booking form, so someone who already gave their details (on an opt-in page, in a
+message) doesn't type them again. Add them to the link's query:
+
+- `name` (or `full_name`, or `first_name` and `last_name`), `email` and `phone`;
+- booking questions by their input name (the label in snake_case, as in "Booking from your own design") or id. A
+  choice question takes only one of its options.
+
+For example `/book/<calendar>?name=Asha%20Rao&email=asha@example.com&phone=%2B919876543210`. It works on the booking page,
+the embed (put the query on the iframe's `src`) and Booking sections in funnel pages (the page's own query). The form is
+only filled in: the visitor can change anything, and what is booked is what they send. Values that don't look right (a
+bad email, letters in a phone number, an option that isn't offered, a merge tag left unfilled like
+`{{contact.email}}`) are left out. It's read in the browser (`bookingPrefill` in `packages/core/src/booking-prefill.ts`),
+so the page stays the same for everyone and can be cached, and the details never reach the server until the visitor
+books. Moving a booking on the manage link fills in nothing.
+
+In Conversations, the **Links** menu's booking calendars already carry the contact's name, email and phone (not for a
+WhatsApp group, and no name when the contact has none). In emails and automations, add them with merge fields, for
+example `?email={{contact.email}}`.
+
 ## Booking page brand
 
 The booking page header shows the client account's logo (`tax_profiles.logo_url`, the Settings → Logo used on emails;

@@ -2,10 +2,11 @@
 
 import { bookingPageSlots, seatsLeft, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { addToCalendarLinks, withBookedTime } from "@asr/core/booked-time";
+import { bookingPrefill, type BookingPrefill } from "@asr/core/booking-prefill";
 import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
 import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Loader2, MapPin, Users, Video } from "lucide-react";
-import { useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { PhoneInput } from "../forms/phone-input";
 import { cn } from "../ui/cn";
@@ -184,6 +185,13 @@ export function BookingWidget({
   const [month, setMonth] = useState<string | null>(null);
   const shownMonth = month ?? day?.slice(0, 7) ?? null;
   const [slot, setSlot] = useState<Date | null>(null);
+  // A booking link can fill in the visitor's details (?name=&email=&phone=, questions by name); read once in the
+  // browser, so the page's HTML stays the same for everyone. The form only shows after a time is picked.
+  const [prefill, setPrefill] = useState<BookingPrefill | null>(null);
+  const moving = !!reschedule;
+  useEffect(() => {
+    if (!preview && !moving) setPrefill(bookingPrefill(window.location.search, calendar.bookingQuestions ?? []));
+  }, [preview, moving, calendar.bookingQuestions]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Date | null>(null);
@@ -392,23 +400,23 @@ export function BookingWidget({
         {info ? <p className={cn("rounded-xl border px-4 py-3 text-[15px] font-medium @2xl/bk:hidden", line)}>{fullFmt.format(slot)}</p> : null}
         <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
         <div className="grid gap-4 @md:grid-cols-2">
-          <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
-          <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" inputMode="email" className={cn(inputCls, "mt-1.5")} /></label>
+          <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name || undefined} className={cn(inputCls, "mt-1.5")} /></label>
+          <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" inputMode="email" defaultValue={prefill?.email || undefined} className={cn(inputCls, "mt-1.5")} /></label>
         </div>
-        <PhoneInput id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} defaultCountry={countryFromTimeZone(calendar.timezone)} />
+        <PhoneInput id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} defaultCountry={countryFromTimeZone(calendar.timezone)} defaultValue={prefill?.phone || undefined} />
         {(calendar.bookingQuestions ?? []).map((q) => (
           <label key={q.id} className="block text-sm font-medium">
             {q.label}
             {q.required ? null : <span className="font-normal opacity-60"> (optional)</span>}
             {q.kind === "choice" ? (
-              <select name={`q_${q.id}`} required={q.required} defaultValue="" className={cn(inputCls, "mt-1.5")}>
+              <select name={`q_${q.id}`} required={q.required} defaultValue={prefill?.answers[q.id] ?? ""} className={cn(inputCls, "mt-1.5")}>
                 <option value="" disabled={q.required}>Choose…</option>
                 {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             ) : q.kind === "long" ? (
-              <textarea name={`q_${q.id}`} required={q.required} rows={3} maxLength={2000} className={cn(inputCls, "mt-1.5")} />
+              <textarea name={`q_${q.id}`} required={q.required} rows={3} maxLength={2000} defaultValue={prefill?.answers[q.id]} className={cn(inputCls, "mt-1.5")} />
             ) : (
-              <input name={`q_${q.id}`} required={q.required} maxLength={500} className={cn(inputCls, "mt-1.5")} />
+              <input name={`q_${q.id}`} required={q.required} maxLength={500} defaultValue={prefill?.answers[q.id]} className={cn(inputCls, "mt-1.5")} />
             )}
           </label>
         ))}

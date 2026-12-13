@@ -133,6 +133,14 @@ The **Share** card on the settings page has:
 
 Visitors pick a day on the month calendar and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. Their time zone is picked up from their device; they can click it to search for another (a city or "GMT+5:30"). On a computer your logo, the host and the meeting's details sit on the left, beside the month and the day's times; on a phone it's one column with large buttons, and **Confirm booking** stays at the bottom of the screen. They see "You're booked!" with the date and time, the meeting link, **Add to calendar** (Google, Outlook or an Apple Calendar file) and a link to change the booking. Inside a funnel, the booking calendar takes the funnel's look (colours, fonts, buttons and corners). If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
 
+### Fill in the visitor's details
+
+Add the visitor's details to the booking link and the form is already filled in, so they don't type them again: `?name=Asha%20Rao&email=asha@example.com&phone=%2B919876543210`. Booking questions work too, by their label in snake_case (for example `whats_your_budget=50000`). The visitor can still change anything before they book.
+
+- In emails and automations, use merge fields: `https://your-booking-link?name={{contact.name}}&email={{contact.email}}`.
+- In [Conversations](/help/conversations), booking links from the **Links** menu already include the contact's name, email and phone.
+- For the embed, add the details to the iframe's `src`. A booking calendar on a funnel page reads them from the page's own link.
+
 ### Booking calendar inside a funnel
 
 When the booking calendar is on a funnel's page, people who book go straight to the funnel's **next step** (usually your thank-you page with your own instructions) instead of seeing "You're booked!". The next step is the first step after the booking page that's published: a page, or a checkout or link step. A call-booking funnel's "Not a fit" page is skipped, so its booking page goes to the confirmation page. There's nothing to set up: change the order of the steps and the booking follows.

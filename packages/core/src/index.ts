@@ -79,6 +79,7 @@ export * from "./html-form-sync";
 export * from "./custom-page-guide";
 export * from "./contact-links";
 export * from "./headless-booking";
+export { bookingPrefill, bookingLinkFor, type BookingPrefill } from "./booking-prefill";
 export * from "./booking-script";
 export * from "./forms-script";
 export * from "./contact-filter";
