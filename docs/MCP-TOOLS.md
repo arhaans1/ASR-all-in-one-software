@@ -109,7 +109,7 @@ gets its own discussion group; its students join it), and `modules`:
 Modules and lessons are matched by title: missing ones are added, existing ones updated (only the fields passed),
 and nothing is deleted, so the same build can run again. A new course's empty "Module 1" becomes the first
 module. `drip_days` opens a module that many days after enrolling; `drip_on: "YYYY-MM-DD"` opens it on a date
-instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). Lesson text is plain text (line breaks kept);
+instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). `complete_at_percent: 50`–`100` completes a video lesson once members have watched that share of it, skipped parts not counted (null turns it off; docs/COURSES.md "Watch time"). Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
 adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
 signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
@@ -134,7 +134,11 @@ the module and lesson ids.
 
 | Tool | What it does |
 |---|---|
-| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, each student's best quiz result per quiz (up to 500), and the Progress tab link. Needs Courses. |
+| `get_course_progress` | `course_id`: students with access, started, finished, average progress (0-1), how many finished each lesson in course order, completion bands (`0%` … `100%`), each lesson's watching (`lessonWatch`: viewers, average % and minutes watched, how many watched 25/50/75/95%), each student's best quiz result per quiz (up to 500), and the Progress tab link. The team's own access isn't counted. Needs Courses. |
+| `list_learning_members` | The Members & access table (docs/COURSES.md "Members table"): per person groups, courses, progress %, courses / modules / lessons completed, minutes watched, last active, active days, posts, comments, likes received, level and points, joined and last post. Filters `q`, `group_id`, `course_id`, `role`, `not_started`, `inactive`; `sort` (`lastActive`, `name`, `progress`, `lessons`, `watch`, `activeDays`, `posts`, `level`, `joined`) and `direction`; `limit` up to 500 (default 100). Needs Courses or Community. |
+| `get_member_learning` | `contact_id`: one person's courses (module by module, lesson by lesson: completed date, % watched and minutes, best quiz score, assignment status), each course's completion date and certificate, their groups, posts and comments (latest 50 each), level, points and active days (docs/COURSES.md "Member detail"). Needs Courses or Community. |
+| `set_member_lesson_progress` | `contact_id`, `lesson_id`, `action` (`complete` or `reset`): marks a lesson complete for them (a required quiz or assignment is skipped) or clears its completion, watch time and video position. Needs "Edit courses and give access"; logged, with a contact note. |
+| `reset_member_course` | `contact_id`, `course_id`: clears every lesson's completion, watch time and video position in that course (quiz results and certificates are kept); returns `lessonsCleared`. Needs "Edit courses and give access"; logged, with a contact note. |
 
 ### Lesson comments
 
@@ -802,6 +806,20 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Imports and the team's bookings
+
+Like **Contacts → Import** and **Opportunities → Import**: the AI app maps the spreadsheet's columns and sends up to
+500 rows per call (one batch of the import wizard); call again with the next rows. Bad rows come back by line
+(`first_line` is the sheet line of the first row, default 2) and the rest still import. Ask the user before importing.
+
+| Tool | What it does |
+|---|---|
+| `import_contacts` | `rows` of `first_name`, `last_name`, `full_name`, `email`, `phone`, `company_name`, `source`, `tags` (comma-separated), `custom` (by key). `on_duplicate` `skip` / `update` (fills in empty values and adds tags), `add_tags` on every row. Contacts in the plan. |
+| `import_opportunities` | `pipeline_id`, `rows` of `title`, `stage` (by name; empty = first), `status`, `value`, `currency`, `lost_reason`, contact fields and deal `custom`. Contacts found by email then phone; `create_contacts` (needs Import contacts) adds missing ones. `on_duplicate` for a contact's deal of the same name. |
+| `fix_contact_phones` | Admins. `apply: false` (default) previews how many phones without a country code become +91…; `apply: true` changes them. |
+| `book_appointment_for_contact` | Needs Book and move appointments. `calendar_id`, `contact_id`, `starts_at` (ISO with offset), `host_user_id` (round robin), `notes`, `send_confirmation`. Not held to booking hours, notice or a paused calendar, no payment; a clash is refused. Added to the connected Google / Outlook calendar (`calendar_sync`). |
+| `disconnect_calendar_sync` | `calendar_id`: removes the calendar's own Google / Outlook connection. |
 
 ## Contact extras
 
