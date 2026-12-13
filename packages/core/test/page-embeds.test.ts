@@ -3,7 +3,12 @@ import { asc, eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createFromCatalog, findNode, insertNode } from "../src/page-tree/ops";
 import {
+  blankSection,
+  changePageTree,
+  emptyPage,
+  getPageTree,
   createAgency,
   createCalendarQuick,
   createFormForPage,
@@ -188,5 +193,26 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(saved.content.sections[1]).toMatchObject({ calendarId: cal.calendarId });
     expect(saved.content.sections[2]).toMatchObject({ productId: order.productId });
     expect((await as((tx) => getForm(tx, subAccountId, made.form.id)))?.name).toBe("Contact");
+  });
+
+  it("on a v2 page (page tree) fills the form block inside a column and adds a calendar block", async () => {
+    const page = await as((tx) => createPage(tx, scope(), { title: "Tree page", content: { ...emptyPage(), sections: [{ ...blankSection("hero"), id: "hero1" } as StoredSection] } }));
+    await as((tx) =>
+      changePageTree(tx, subAccountId, page.id, (r) => {
+        const section = createFromCatalog("section");
+        const next = insertNode(r, { parentId: null, node: section }).root;
+        return insertNode(next, { parentId: section.children![0]!.children![0]!.id, node: { id: "form9", type: "form", props: { heading: null, subheading: null, formId: null } } }).root;
+      }),
+    );
+    const made = await as((tx) => createFormForPage(tx, scope(), { name: "Tree form", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: made.form.id, mode: "inline", sectionId: "form9" }));
+    const cal = await as((tx) => createCalendarQuick(tx, scope(), { name: "Tree call", durationMinutes: 30 }));
+    await as((tx) => embedCalendar(tx, scope(), { pageId: page.id, calendarId: cal.calendarId }));
+    const tree = await as((tx) => getPageTree(tx, subAccountId, page.id));
+    expect(tree!.content.version).toBe(2);
+    expect(findNode(tree!.content.root, "form9")!.props.formId).toBe(made.form.id);
+    // The native section (with the form inside its column) stays; the booking block comes after it.
+    expect(tree!.content.root.map((n) => n.type)).toEqual(["hero", "section", "booking"]);
+    expect(tree!.content.root[2]!.props.calendarId).toBe(cal.calendarId);
   });
 });

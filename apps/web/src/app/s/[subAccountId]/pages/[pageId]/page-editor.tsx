@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
+import { treeCss } from "@asr/core/page-tree/style";
 import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
@@ -20,6 +21,7 @@ import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { copySectionAction, copyTargetsAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, setFunnelBookDelayAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
 import { GlobalSectionsDialog, MakeGlobalDialog } from "./global-sections";
+import { DeletePageDialog, PageDetailsDialog } from "./page-dialogs";
 import { SectionSettings } from "./section-settings";
 import { PageEmbedsProvider, PopupsPanel, sectionHrefs } from "@/components/page-embeds";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
@@ -450,6 +452,11 @@ export function PageEditor({
             <DropdownItem onSelect={() => setManageGlobals(true)}>
               <Layers /> Global sections
             </DropdownItem>
+            <DropdownItem asChild>
+              <Link href={`/s/${subAccountId}/pages/${pageId}?builder=new`}>
+                <LayoutTemplate /> Open in the new builder
+              </Link>
+            </DropdownItem>
             {live.at ? (
               <DropdownItem onSelect={() => publish(false)}>
                 <Globe /> Unpublish
@@ -465,7 +472,7 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} treeStyle={content.root ? treeCss(content.root) : null} />
         </EditContext.Provider>
       </div>
 
@@ -588,47 +595,17 @@ export function PageEditor({
         </form>
       </Dialog>
 
-      <Dialog open={details} onOpenChange={setDetails} title="Page details" description="Name, web address and how the page appears in Google." wide>
-        <ActionForm action={updatePageDetailsAction.bind(null, subAccountId, pageId)} successMessage="Page details saved." className="space-y-3">
-          <div>
-            <Label htmlFor="page-title">Page name</Label>
-            <Input id="page-title" name="title" defaultValue={title} required />
-          </div>
-          <div>
-            <Label htmlFor="page-slug">Web address</Label>
-            <div className="flex items-center gap-1 text-sm text-muted">
-              <span className="shrink-0">…/{liveUrl.split("/").slice(-2, -1)[0]?.slice(0, 8)}…/</span>
-              <Input id="page-slug" name="slug" defaultValue={slug} required pattern="[a-z0-9]([a-z0-9\-]{0,62}[a-z0-9])?" title="Lowercase letters, numbers and dashes" />
-            </div>
-          </div>
-          <div className="flex justify-end">
-            <SubmitButton size="sm">Save details</SubmitButton>
-          </div>
-        </ActionForm>
-        <div className="mt-6 space-y-3 border-t border-line pt-5">
-          <div>
-            <Label htmlFor="seo-title">Search title</Label>
-            <Input id="seo-title" value={content.seo.title} onChange={(e) => change({ ...content, seo: { ...content.seo, title: e.target.value } })} />
-          </div>
-          <div>
-            <Label htmlFor="seo-desc">Search description</Label>
-            <Textarea id="seo-desc" rows={2} value={content.seo.description} onChange={(e) => change({ ...content, seo: { ...content.seo, description: e.target.value } })} />
-          </div>
-          <div>
-            <Label htmlFor="seo-image" hint="Shown when the link is shared on WhatsApp, Facebook or LinkedIn. 1200 × 630 works best.">Share image</Label>
-            <div className="flex items-center gap-1">
-              <Input id="seo-image" type="url" placeholder="https://…" value={content.seo.image ?? ""} onChange={(e) => change({ ...content, seo: { ...content.seo, image: e.target.value } })} />
-              <MediaPicker onPick={(url) => change({ ...content, seo: { ...content.seo, image: url } })} />
-            </div>
-          </div>
-          <Checkbox
-            label="Hide from search engines (left out of the sitemap too)"
-            checked={!!content.seo.noindex}
-            onChange={(e) => change({ ...content, seo: { ...content.seo, noindex: e.target.checked } })}
-          />
-          <p className="text-xs text-muted">Search details save automatically with the page and go live when you publish.</p>
-        </div>
-      </Dialog>
+      <PageDetailsDialog
+        open={details}
+        onOpenChange={setDetails}
+        subAccountId={subAccountId}
+        pageId={pageId}
+        title={title}
+        slug={slug}
+        liveUrl={liveUrl}
+        seo={content.seo}
+        onSeo={(seo) => change({ ...content, seo })}
+      />
 
       <Dialog open={popupOpen} onOpenChange={setPopupOpen} title="Pop-ups" description="Forms or messages that open over the page: from a button, after a few seconds, on scroll or when the visitor is about to leave. A dialog on computers, a sheet from the bottom on phones.">
         <PopupsPanel popups={pagePopups(content)} onChange={(list) => change(applyPagePopups(content, list))} usedHrefs={sectionHrefs(sections)} />
@@ -656,16 +633,7 @@ export function PageEditor({
           </div>
         ) : null}
       </Dialog>
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this page?" description="It goes offline immediately. This can't be undone.">
-        <ActionForm action={deletePageAction.bind(null, subAccountId, pageId)}>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </Button>
-            <SubmitButton variant="danger">Delete page</SubmitButton>
-          </div>
-        </ActionForm>
-      </Dialog>
+      <DeletePageDialog open={confirmDelete} onOpenChange={setConfirmDelete} subAccountId={subAccountId} pageId={pageId} />
 
       <MakeGlobalDialog
         subAccountId={subAccountId}

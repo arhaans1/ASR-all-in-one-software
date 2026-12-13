@@ -1,6 +1,10 @@
 "use client";
 
-import { buttonEventOf, mapLinks, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
+import { mapLinks, safeHref, safeImageUrl, type ButtonEvents } from "@asr/core/page-links";
+import { trackClick } from "./track-click";
+import type { PageNode } from "@asr/core/page-tree/types";
+import { isBlockType, nodeClass, sectionFromNode } from "@asr/core/page-tree/walk";
+import { TreeRenderContext, type TreeRender } from "./tree-context";
 import { pageFonts } from "@asr/core/fonts";
 import { cleanPageTokens, isDarkHex, pageTokenVars } from "@asr/core/page-tokens";
 import type { PageContent, SectionTone, StoredSection } from "@asr/core/page-schema";
@@ -29,6 +33,8 @@ import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from 
 // Forms and booking pull in the phone library and zod; load them only on pages that have one (still server-rendered).
 const BookingWidget = dynamic(() => import("../booking/booking-widget").then((m) => m.BookingWidget));
 const PublicForm = dynamic(() => import("../forms/public-form").then((m) => m.PublicForm));
+// The page builder's layout and native elements: only pages built with them download this part.
+const TreeNode = dynamic(() => import("./tree-nodes").then((m) => m.TreeNode));
 
 const ICON: Record<string, LucideIcon> = {
   check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
@@ -48,17 +54,6 @@ function onColor(hex: string) {
 /** A section's "Track click as Meta event" settings (button key → event name). */
 const ButtonEventsContext = createContext<ButtonEvents | undefined>(undefined);
 
-/** The click's Meta event: the Pixel and the Conversions API (same event id), through window.asrTracking. */
-function trackClick(stored: ButtonEvent | undefined) {
-  const e = buttonEventOf(stored);
-  if (!e) return;
-  try {
-    const data = e.value !== undefined ? { value: e.value, currency: e.currency ?? "INR" } : {};
-    (window as unknown as { asrTracking?: { event?: (n: string, d?: Record<string, unknown>) => unknown } }).asrTracking?.event?.(e.name, data);
-  } catch {
-    // tracking never blocks a click
-  }
-}
 
 function Button({ label, href, path, labelKey, variant = "primary" }: { label: string | null; href: string | null; path: (string | number)[]; labelKey: string; variant?: "primary" | "ghost" }) {
   const editing = useEditing();
@@ -107,7 +102,7 @@ const ImagesContext = createContext<PageImages | undefined>(undefined);
 /** How a section's images load: "high" for the first screen's main section (asked for first), "eager" above it, else lazy. */
 const ImagePriorityContext = createContext<"high" | "eager" | "lazy">("lazy");
 
-function Img({ src, alt, className }: { src: string | null; alt: string; className?: string }) {
+function Img({ src, alt, className, style }: { src: string | null; alt: string; className?: string; style?: CSSProperties }) {
   const safe = safeImageUrl(src);
   const editing = useEditing();
   const images = useContext(ImagesContext);
@@ -134,6 +129,7 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
       fetchPriority={!editing && priority === "high" ? "high" : undefined}
       decoding="async"
       className={cn("rounded-2xl object-cover", className)}
+      style={style}
     />
   );
 }
@@ -1096,6 +1092,22 @@ function PageFontLinks({ hrefs }: { hrefs: string[] }) {
   );
 }
 
+const SECTION_TONES_SET = new Set<string>(["soft", "brand", "dark", "light"]);
+
+/** A block (a v1 section) inside the page tree: its section, with its own text editing, button events and background. */
+function BlockInTree({ node, p }: { node: PageNode; p: string }) {
+  const s = sectionFromNode(node);
+  return (
+    <SectionIdContext.Provider value={s.id}>
+      <ButtonEventsContext.Provider value={s.events}>
+        <Toned tone={s.tone} p={p}>
+          <SectionBody s={s} />
+        </Toned>
+      </ButtonEventsContext.Provider>
+    </SectionIdContext.Provider>
+  );
+}
+
 export function PageRenderer({
   content,
   businessName,
@@ -1108,6 +1120,8 @@ export function PageRenderer({
   order = null,
   fontLinks = true,
   images,
+  tree,
+  treeStyle,
 }: {
   content: PageContent;
   businessName: string;
@@ -1124,6 +1138,10 @@ export function PageRenderer({
   fontLinks?: boolean;
   /** The page's Library images with stored copies (published pages). */
   images?: PageImages;
+  /** The page builder's canvas (docs/FUNNELS.md "Page builder"): node ids on every node, hidden nodes dimmed. */
+  tree?: { editor?: NonNullable<TreeRender["editor"]> };
+  /** The page tree's style sheet (treeCss from @asr/core/page-tree/style), drawn in a <style>; null when it's elsewhere. */
+  treeStyle?: string | null;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -1155,18 +1173,35 @@ export function PageRenderer({
     ...(fonts.body ? { font: content.theme.bodyFont!.trim() } : content.theme.font === "serif" ? { font: "serif" } : {}),
   };
   if (tokens?.surface ?? tokens?.background) look.dark = isDarkHex(look.background!);
+  // The page tree (content v2; docs/FUNNELS.md "Page builder"): its top-level nodes, each a block or a section. v1
+  // pages draw their sections as before.
+  const root = content.root;
+  const items: { section: StoredSection | null; node: PageNode | null; id: string; type: string }[] = root
+    ? root.map((n) => ({ section: isBlockType(n.type) ? sectionFromNode(n) : null, node: n, id: n.id, type: n.type }))
+    : content.sections.map((s) => ({ section: s, node: null, id: s.id, type: s.type }));
   // The first section below the menu and announcement bars holds the first screen's main image.
-  const main = content.sections.findIndex((s) => s.type !== "header" && s.type !== "bar");
+  const main = items.findIndex((s) => s.type !== "header" && s.type !== "bar");
+  const editorTree = tree?.editor;
+  // The tree's style sheet (treeCss), made by the caller: on the server for live pages (the light page puts it in
+  // <head>), so the visitor's script doesn't carry the code that writes it.
+  const css = root ? (treeStyle ?? "") : "";
+  const treeRender: TreeRender = {
+    block: (n) => <BlockInTree node={n} p={p} />,
+    toned: (tone, children) => <Toned tone={SECTION_TONES_SET.has(tone ?? "") ? (tone as SectionTone) : undefined} p={p}>{children}</Toned>,
+    image: ({ src, alt, style }) => <Img src={src} alt={alt} style={style} className="rounded-none" />,
+    ...(editorTree ? { editor: editorTree } : {}),
+  };
   return (
     <ImagesContext.Provider value={images}>
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
     <VslContext.Provider value={vsl}>
     <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
-    <PopupProvider popups={pagePopups(content)} forms={forms} color={p} editing={frame !== undefined} pageLook={look}>
+    <PopupProvider popups={pagePopups(content)} forms={forms} color={p} editing={frame !== undefined || editorTree !== undefined} pageLook={look}>
+    <TreeRenderContext.Provider value={treeRender}>
     <div
       style={style}
       // Visitors always see the page's own colours, never the app's dark mode (globals.css).
-      data-light-page={frame === undefined ? "" : undefined}
+      data-light-page={frame === undefined && !editorTree ? "" : undefined}
       className={cn(
         "min-h-full antialiased",
         dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",
@@ -1176,35 +1211,48 @@ export function PageRenderer({
       )}
     >
       {fontLinks ? <PageFontLinks hrefs={fonts.hrefs} /> : null}
-      {content.sections.map((s, i) => {
+      {css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null}
+      {items.map((item, i) => {
+        const s = item.section;
+        const editing = frame !== undefined || editorTree !== undefined;
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
         // and "#contact" goes to the last section (the usual call to action).
-        const firstOfType = content.sections.findIndex((x) => x.type === s.type) === i;
+        const firstOfType = s && items.findIndex((x) => x.type === s.type) === i;
         const body = (
-          <ImagePriorityContext.Provider value={frame ? "lazy" : i === main ? "high" : i < main ? "eager" : "lazy"}>
-          <SectionIdContext.Provider value={s.id}>
-          <ButtonEventsContext.Provider value={s.events}>
-            {i === content.sections.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
-            <div id={firstOfType ? s.type : undefined} className="scroll-mt-4">
-              <Toned tone={s.tone} p={p}>
-                <SectionBody s={s} />
-              </Toned>
-            </div>
-          </ButtonEventsContext.Provider>
-          </SectionIdContext.Provider>
+          <ImagePriorityContext.Provider value={editing ? "lazy" : i === main ? "high" : i < main ? "eager" : "lazy"}>
+            {i === items.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
+            {s ? (
+              <SectionIdContext.Provider value={s.id}>
+              <ButtonEventsContext.Provider value={s.events}>
+                <div id={firstOfType ? s.type : undefined} className="scroll-mt-4">
+                  <Toned tone={s.tone} p={p}>
+                    <SectionBody s={s} />
+                  </Toned>
+                </div>
+              </ButtonEventsContext.Provider>
+              </SectionIdContext.Provider>
+            ) : (
+              <TreeNode node={item.node!} />
+            )}
           </ImagePriorityContext.Provider>
         );
         // A sticky menu bar or announcement bar sticks to the page (not in the editor, where it would cover the toolbars).
-        const sticky = (s.type === "header" || s.type === "bar") && s.sticky && !frame;
-        // Shown on phones or computers only (the editor shows every section, marked in its toolbar).
-        const device = frame ? undefined : s.hideOn === "mobile" ? "max-md:hidden" : s.hideOn === "desktop" ? "md:hidden" : undefined;
+        const sticky = s && (s.type === "header" || s.type === "bar") && s.sticky && !editing;
+        // v1: shown on phones or computers only (the editor shows every section, marked in its toolbar). v2: the tree's
+        // style sheet hides blocks by their class.
+        const device = item.node ? nodeClass(item.node.id) : frame ? undefined : s?.hideOn === "mobile" ? "max-md:hidden" : s?.hideOn === "desktop" ? "md:hidden" : undefined;
+        const blockAttrs = item.node && s && editorTree ? { "data-node-id": item.node.id, "data-node-type": item.node.type } : {};
         return (
-          <Fragment key={s.id}>
+          <Fragment key={item.id}>
             {/* After a booking, the next step shows the booked time (docs/CALENDARS.md "Booking calendar in a funnel"). */}
-            {i === Math.max(main, 0) && !frame ? <BookedTimeCard color={p} dark={dark} /> : null}
-            <div className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame ? undefined : s.hideOn}>
-              {frame ? frame(s, i, body) : body}
-            </div>
+            {i === Math.max(main, 0) && !editing ? <BookedTimeCard color={p} dark={dark} /> : null}
+            {s ? (
+              <div className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame || item.node ? undefined : s.hideOn} {...blockAttrs}>
+                {frame ? frame(s, i, body) : body}
+              </div>
+            ) : (
+              body
+            )}
           </Fragment>
         );
       })}
@@ -1214,6 +1262,7 @@ export function PageRenderer({
         </footer>
       )}
     </div>
+    </TreeRenderContext.Provider>
     </PopupProvider>
     </FormsContext.Provider>
     </VslContext.Provider>

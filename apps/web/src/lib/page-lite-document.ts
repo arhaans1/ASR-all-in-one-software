@@ -3,6 +3,7 @@ import { buildTrackingParts, pageEventToken, publishedPageTracking, thankYouPixe
 import { googleFontFamily, googleFontHref, pageFonts } from "@asr/core/fonts";
 import { LATIN_LETTERS, pageCharacters, selfHostedFonts } from "@asr/core/html-fonts";
 import { trackerCode } from "@asr/core/tracking";
+import { treeCss } from "@asr/core/page-tree/style";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { VslWatchClient } from "@/components/page/vsl-watch";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
@@ -89,7 +90,9 @@ export async function litePageDocument(input: {
     input.appHost ? "" : '<link rel="icon" href="/site-icon">',
   ].join("");
   const tracker = trackerCode(input.cached ? {} : (input.fields ?? {}), { pageToken: pageEventToken(page.id), lead: tracking.lead, names: tracking.names });
-  const formsScript = content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(content.sections));
+  const formsScript = content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(content.root ?? content.sections));
+  // The page tree's style sheet (docs/FUNNELS.md "Page builder"), made here so the page's script doesn't carry its code.
+  const treeStyle = content.root ? treeCss(content.root) : "";
   const head = [
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
     meta,
@@ -98,6 +101,7 @@ export async function litePageDocument(input: {
     PAGE_LITE_PRELOAD.map((c) => `<link rel="modulepreload" href="${c}">`).join(""),
     fontTags,
     `<style>${PAGE_LITE_CSS}</style>`,
+    treeStyle ? `<style data-asr-tree>${treeStyle}</style>` : "",
     `<script data-asr-tracker>${tracker}</script>`,
     `<script type="module" src="${PAGE_LITE_SCRIPT}"></script>`,
   ].join("");

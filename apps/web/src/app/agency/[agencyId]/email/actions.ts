@@ -65,7 +65,8 @@ export async function sendSignInTestAction(agencyId: string, _prev: ActionState,
     if (!user.email) throw new UserFacingError("Your account has no email address.");
     const status = await asUser((tx) => authEmailStatus(tx, agencyId));
     if (!status) throw new UserFacingError("Agency not found.");
-    const r = await sendAuthTestEmail({ to: user.email, kind: "magiclink", agencyName: status.brand.name, brand: status.branded ? status.brand : null, domain: status.branded ? status.sendingDomain : null, origin: await appUrl() });
+    const branded = status.branded && status.sesReady;
+    const r = await sendAuthTestEmail({ to: user.email, kind: "magiclink", agencyName: status.brand.name, brand: branded ? status.brand : null, domain: branded ? status.sendingDomain : null, origin: branded && status.appDomain ? `https://${status.appDomain}` : await appUrl() });
     if (!r.id) throw new UserFacingError("Nothing could send it: email isn't set up yet.");
     return { message: `Sent to ${user.email}${r.from ? ` from ${r.from}` : ""}.` };
   }, "sendSignInTest");

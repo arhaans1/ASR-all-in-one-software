@@ -4,6 +4,10 @@ import { cleanPopupImage } from "./popup-header";
 import { pagePopupsSchema, type PagePopupEntry } from "./page-popups";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
+import { ICONS } from "./page-tree/icons";
+import { NATIVE_PROPS } from "./page-tree/native";
+import { MAX_TREE_BLOCKS, MAX_TREE_DEPTH, MAX_TREE_NODES, type PageNode } from "./page-tree/types";
+import { applySectionsToTree, diffProps, isBlockType, mergeProps, nodeFromSection, sectionFromNode, sectionsOf } from "./page-tree/walk";
 
 export { buttonEventOf, cleanButtonEvents, EVERGREEN_MAX_MINUTES, evergreenMinutes, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
@@ -20,10 +24,7 @@ export { mapLinks } from "./page-links";
 /** Longest custom code section (characters). */
 export const CODE_SECTION_MAX = 100_000;
 
-export const ICONS = [
-  "check", "star", "zap", "shield", "heart", "clock", "phone", "map-pin",
-  "users", "sparkles", "trophy", "calendar", "smile", "award", "leaf", "rocket",
-] as const;
+export { ICONS };
 
 const icon = z.enum(ICONS).describe("Icon shown above the item");
 const href = z.string().describe('Link: a full https:// URL, "#section", "tel:+91…", "mailto:…" or "" for none');
@@ -558,6 +559,12 @@ export type PageContent = {
   /** Code for this page only (head and end of body), after the site's and the funnel's. Needs funnels.custom_code to change. */
   headCode?: string;
   bodyCode?: string;
+  /**
+   * Content v2 (docs/FUNNELS.md "Page builder"): the page tree. When set, it's what's drawn, and `sections` is derived
+   * from it on save (every block in page order), so v1 readers keep working.
+   */
+  version?: 2;
+  root?: PageNode[];
 };
 
 /** Head or body tracking code (site, funnel or page): at most 20,000 characters. */
@@ -589,6 +596,7 @@ export const pageContentSchema = z.object({
 });
 
 export function parsePageContent(value: unknown): PageContent {
+  if (isTreeContent(value)) return parseTreeContent(value, "strict").content;
   return pageContentSchema.parse(value) as PageContent;
 }
 
@@ -602,6 +610,13 @@ const FALLBACK_THEME = { primaryColor: "#4f46e5", style: "light", font: "sans" }
  * section never locks them out of the whole page.
  */
 export function readPageContent(value: unknown): { content: PageContent; issues: string[] } {
+  if (isTreeContent(value)) {
+    try {
+      return parseTreeContent(value, "strict");
+    } catch {
+      return parseTreeContent(value, "lenient");
+    }
+  }
   const strict = pageContentSchema.safeParse(value);
   if (strict.success) return { content: strict.data as PageContent, issues: [] };
   const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -730,3 +745,179 @@ export function blankSection(type: SectionType): Section {
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }
 }
+
+// ---- Content v2: the page tree (docs/FUNNELS.md "Page builder"; page-tree/) ----
+
+/** Stored content that holds a page tree. */
+export const isTreeContent = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value) && ((value as { version?: unknown }).version === 2 || Array.isArray((value as { root?: unknown }).root));
+
+const NODE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Which nodes may hold which: the root holds sections and blocks; sections rows, elements and blocks; rows columns; columns elements, blocks and rows. */
+export function canContain(parent: string | null, child: string): boolean {
+  if (parent === null) return child === "section" || isBlockType(child);
+  if (parent === "section") return child !== "section" && child !== "column";
+  if (parent === "row") return child === "column";
+  if (parent === "column") return child !== "section" && child !== "column";
+  return false;
+}
+
+class TreeError extends Error {}
+
+type TreeMode = "strict" | "lenient";
+
+/**
+ * Checks a tree: node ids (unique), types, where each may go, props (native: page-tree/native.ts; blocks: their v1
+ * section schema), per-device changes and visibility. Strict throws on the first problem; lenient leaves bad nodes
+ * out and says so in `issues`.
+ */
+function parseTree(raw: unknown, mode: TreeMode, issues: string[]): PageNode[] {
+  const ids = new Set<string>();
+  let count = 0;
+  const fail = (msg: string): null => {
+    if (mode === "strict") throw new TreeError(msg);
+    issues.push(msg);
+    return null;
+  };
+  const cleanProps = (type: string, props: Record<string, unknown>, id: string): Record<string, unknown> | null => {
+    if (isBlockType(type)) {
+      const r = storedSectionSchema.safeParse({ ...props, type, id });
+      if (!r.success) return null;
+      return nodeFromSection(r.data as StoredSection).props;
+    }
+    const schema = NATIVE_PROPS[type as keyof typeof NATIVE_PROPS];
+    const r = schema.safeParse(props);
+    if (!r.success) return null;
+    return Object.fromEntries(Object.entries(r.data).filter(([, v]) => v !== undefined));
+  };
+  const parseNode = (value: unknown, parentType: string | null, depth: number): PageNode | null => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return fail("A node isn't an object.");
+    const v = value as Record<string, unknown>;
+    const id = typeof v.id === "string" ? v.id : "";
+    const type = typeof v.type === "string" ? v.type : "";
+    if (!NODE_ID.test(id)) return fail(`A node has no valid id (${JSON.stringify(v.id ?? null)}).`);
+    if (ids.has(id)) return fail(`Two nodes have the id "${id}".`);
+    if (!isBlockType(type) ? !(type in NATIVE_PROPS) : !SECTION_TYPES.includes(type as SectionType)) return fail(`Node "${id}" has an unknown type "${type}".`);
+    if (!canContain(parentType, type)) return fail(`A ${type} can't go ${parentType ? `in a ${parentType}` : "at the top of the page"} (node "${id}").`);
+    if (depth > MAX_TREE_DEPTH) return fail(`Node "${id}" is nested too deep.`);
+    if (++count > MAX_TREE_NODES) return fail(`A page can have at most ${MAX_TREE_NODES} parts.`);
+    const rawProps = v.props && typeof v.props === "object" && !Array.isArray(v.props) ? (v.props as Record<string, unknown>) : {};
+    const props = cleanProps(type, rawProps, id);
+    if (!props) return fail(`Node "${id}" (${type}) has props that aren't valid.`);
+    ids.add(id);
+    const node: PageNode = { id, type, props };
+    // Per-device changes: checked as the whole props a device shows, then kept as what differs.
+    if (v.responsive && typeof v.responsive === "object") {
+      const resp = v.responsive as Record<string, unknown>;
+      let tabletProps = props;
+      for (const device of ["tablet", "mobile"] as const) {
+        const over = resp[device];
+        if (!over || typeof over !== "object" || Array.isArray(over)) continue;
+        const merged = mergeProps(tabletProps, over as Record<string, unknown>);
+        const clean = cleanProps(type, merged, id);
+        if (!clean) {
+          fail(`Node "${id}" has ${device} changes that aren't valid; they were left out.`);
+          continue;
+        }
+        const diff = diffProps(tabletProps, clean);
+        if (Object.keys(diff).length) (node.responsive ??= {})[device] = diff;
+        if (device === "tablet") tabletProps = clean;
+      }
+    }
+    if (v.hidden && typeof v.hidden === "object") {
+      const h = v.hidden as Record<string, unknown>;
+      const hidden = Object.fromEntries((["desktop", "tablet", "mobile"] as const).filter((d) => h[d] === true).map((d) => [d, true]));
+      if (Object.keys(hidden).length) node.hidden = hidden;
+    }
+    if (typeof v.globalId === "string" && z.string().uuid().safeParse(v.globalId).success) node.globalId = v.globalId;
+    if (typeof v.name === "string" && v.name.trim()) node.name = v.name.trim().slice(0, 80);
+    if (type === "section" || type === "row" || type === "column") node.children = parseList(v.children, type, depth + 1);
+    else if (Array.isArray(v.children) && v.children.length) fail(`A ${type} can't hold other parts (node "${id}").`);
+    return node;
+  };
+  const parseList = (value: unknown, parentType: string | null, depth: number): PageNode[] => {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) {
+      fail("A list of nodes isn't a list.");
+      return [];
+    }
+    return value.flatMap((x) => {
+      const n = parseNode(x, parentType, depth);
+      return n ? [n] : [];
+    });
+  };
+  return parseList(raw, null, 0);
+}
+
+/** Equal JSON, whatever the key order (jsonb reorders keys). */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((x, i) => sameJson(x, (b as unknown[])[i]));
+  const ka = Object.keys(a as object).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
+  const kb = Object.keys(b as object).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/**
+ * Reads content v2. `sections` given beside the tree that differ from the tree's blocks were changed by a v1 editor or
+ * MCP tool: the changes are applied to the tree first. The stored `sections` are always the tree's blocks.
+ */
+export function parseTreeContent(value: Record<string, unknown>, mode: TreeMode): { content: PageContent; issues: string[] } {
+  const issues: string[] = [];
+  let theme: PageTheme | undefined;
+  let seo: z.infer<typeof storedSeoSchema> | undefined;
+  if (mode === "strict") {
+    theme = storedThemeSchema.parse(value.theme);
+    seo = storedSeoSchema.parse(value.seo);
+  } else {
+    theme = storedThemeSchema.safeParse(value.theme).data ?? themeSchema.safeParse(value.theme).data;
+    if (!theme) issues.push("The page's colours and font couldn't be read, so the defaults are used.");
+    seo = storedSeoSchema.safeParse(value.seo).data;
+  }
+  let root: PageNode[];
+  try {
+    root = parseTree(value.root, mode, issues);
+  } catch (e) {
+    if (e instanceof TreeError) throw new z.ZodError([{ code: "custom", path: ["root"], message: e.message, input: value.root }]);
+    throw e;
+  }
+  if (Array.isArray(value.sections)) {
+    const incoming: StoredSection[] = [];
+    for (const item of value.sections) {
+      const r = storedSectionSchema.safeParse(item);
+      if (r.success) incoming.push(r.data as StoredSection);
+      else if (mode === "strict") throw r.error;
+    }
+    if (!sameJson(incoming, sectionsOf(root))) root = parseTree(applySectionsToTree(root, incoming), mode, issues);
+  }
+  const sections = sectionsOf(root);
+  if (sections.length > MAX_TREE_BLOCKS) {
+    if (mode === "strict") throw new z.ZodError([{ code: "custom", path: ["root"], message: `A page can have at most ${MAX_TREE_BLOCKS} blocks`, input: undefined }]);
+    issues.push(`A page can have at most ${MAX_TREE_BLOCKS} blocks.`);
+  }
+  const content: PageContent = { version: 2, theme: theme ?? { ...FALLBACK_THEME }, seo: seo ?? { title: "", description: "" }, root, sections };
+  for (const [key, schema, label] of [
+    ["popup", popupSchema.nullable(), "pop-up"],
+    ["popups", pagePopupsSchema, "pop-ups"],
+    ["headCode", trackingCodeSchema, "head code"],
+    ["bodyCode", trackingCodeSchema, "body code"],
+  ] as const) {
+    if (value[key] === undefined) continue;
+    const r = (schema as z.ZodType<unknown>).safeParse(value[key]);
+    if (r.success) (content as Record<string, unknown>)[key] = r.data;
+    else if (mode === "strict") throw r.error;
+    else issues.push(`The page's ${label} couldn't be read and was left out.`);
+  }
+  return { content, issues };
+}
+
+/** Content v2 of any page content: a v1 page becomes a tree of its sections (each a block), losing nothing. */
+export function toTreeContent(content: PageContent): PageContent & { version: 2; root: PageNode[] } {
+  if (content.version === 2 && content.root) return content as PageContent & { version: 2; root: PageNode[] };
+  return { ...content, version: 2, root: content.sections.map((s) => nodeFromSection(s)), sections: content.sections };
+}
+
+export { sectionFromNode };

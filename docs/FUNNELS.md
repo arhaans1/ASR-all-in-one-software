@@ -57,6 +57,35 @@ Saving settings updates the linked webinar (time, length, offer button, host) an
 values. Changing the room or the WhatsApp channel **rebuilds the template's automations** (draft
 funnels only; a live funnel must be unpublished first).
 
+## Funnels list and folders
+
+The Funnels list (`funnels/page.tsx`, `listFunnelsOverview` in `packages/core/src/funnel-list.ts`) shows every funnel
+with its folder, steps, first page, domain and its last-30-day numbers: unique visitors across its pages, opt-ins made
+on them (forms, webinar sign-ups and bookings; each visitor once) and sales by those visitors afterwards (after
+refunds), in one query, read as the person (RLS). Search matches the name, a step page's name or address, or the
+domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales.
+
+**Folders** (`asset_folders`, `packages/core/src/folders.ts`, migrations 0950–0951) organise the Funnels list
+(`kind` funnel → `funnels.folder_id`), the Websites list (website → `websites.folder_id`) and the pages inside one
+website (page, with `website_id` → `pages.site_folder_id`). One level for now (`parent_id` is kept for nesting later).
+A folder column only takes a folder of its kind (and a page only a folder of its own website; a page that leaves its
+site leaves the folder: trigger `app.asset_folder_ref_check`). Deleting a folder keeps what was in it: the folder
+columns are `ON DELETE SET NULL (column)`. Anyone with Pages & funnels reads them; `funnels.edit` changes them;
+moving a funnel writes `funnels`, which stays admin-only.
+
+## Websites
+
+A website (`websites`, `packages/core/src/websites.ts`) is a set of pages (`pages.website_id`) in folders with one
+menu (`nav`: items linking to a page of the account or an address, one level of sub-items, and an optional button),
+a footer (text, links, whether the menu repeats) and a look (`theme`), optionally on its own domain (`domain_id`;
+the domain's root opens the site's home page). The menu, footer and look are a draft; `publishWebsite` copies them to
+`published_chrome` (and publishes the site's pages with unpublished changes), which is all visitors ever see. The
+page renderer reads it with `getSiteChrome(tx, pageId, { base })` (withAnon → `app.page_site_chrome`): the site's
+published menu with each linked page's current address (only published pages; `base` is "" on the client's domain and
+`/p/<account>` on the app's address), the active item marked. A page in no site, or a site not published, gets null
+and renders exactly as before. Publishing a site, or a page joining or leaving one, marks the account's edge cache.
+Deleting a website keeps its pages (in no site); its page folders go with it.
+
 ## Editing the steps (Overview tab)
 
 Admins edit the steps on the funnel page (`funnel-steps.ts`; the same `funnel_steps` RLS as the rest of
@@ -1054,6 +1083,78 @@ once the page is published:
 - **Favicon:** an https image (`domains.favicon_url`). Pages on the domain link `/site-icon`, which the proxy sends to
   `app/site-files/[file]/route.ts` and which redirects to the image (cached for an hour); website pages get the
   link added unless their HTML names an icon. The app's own addresses show no client icon.
+
+## Page builder
+
+The drag-and-drop page builder (GHL / Elementor style; W1 of the builder overhaul) works on **content v2**, a tree of
+nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` (`types.ts`, `native.ts` props,
+`walk.ts`, `ops.ts`, `catalog.ts`, `style.ts`, `rich-text.ts`, `server.ts`), `page-schema.ts` (`parseTreeContent`),
+`apps/web/src/components/page/tree-nodes.tsx` with `tree-context.ts`, and `page-renderer.tsx`.
+
+- **Content v2** = `{ version: 2, theme, seo, root: Node[], popup?, popups?, headCode?, bodyCode?, sections }`.
+  `Node = { id, type, props, children?, responsive?: { tablet?, mobile? }, hidden?: { desktop?, tablet?, mobile? }, globalId?, name? }`.
+  Hierarchy: the root holds sections and blocks; a section holds rows, elements and blocks; a row holds columns; a column
+  holds elements, blocks and rows (one level of inner rows). At most 1,500 nodes, 8 deep, 200 blocks.
+- **Node types:** layout `section` (boxed or full width, content width, background preset `tone`, sticky), `row`
+  (columns stack on phones by default, or on tablets too, or never; reversed when stacked), `column` (`width` in % of
+  the row; unset ones share what's left); native elements `heading` (h1–h6, plain text, optional link), `paragraph`
+  (rich text: an allowlist of tags, cleaned when saved and again when drawn), `button` (link, `#popup`,
+  `#popup:<form id>`, variants, sizes, an icon, a second line, a Meta event on click), `picture`, `video_embed`,
+  `list`, `icon`, `spacer`; and **blocks**: every v1 section type (`hero`, `features`, `pricing`, `form`, `booking`,
+  `checkout`…) with exactly its v1 props (plus `tone` and `events`).
+- **Style and per-device props:** every native node has `style` (colours incl. `"brand"`, background image, gradient
+  and overlay, font, size, weight, line height, spacing, alignment, padding and margin `[t, r, b, l]`, border, radius,
+  shadow, width, max width, min height, gap, opacity) and the Advanced props `anchor`, `className` and `attrs` (data-*
+  and aria-* only). `responsive.tablet` / `responsive.mobile` hold only what differs on that device (tablet applies to
+  phones too); objects such as `style` merge key by key. Breakpoints: tablet ≤ 1023 px, phone ≤ 767 px.
+- **Upgrade:** a v1 page opens as a tree of its sections, one block each (`readContentV2`), and looks exactly as before
+  (top-level blocks draw through the same code as v1 sections). It's stored as v2 on its next save from the builder.
+- **`sections` stays:** on every save `sections` is derived from the tree (every block, in page order, as a v1
+  section), so the database's functions, the page's forms, calendars, checkouts and reviews, A/B tests, the paid VSL
+  and global sections all work unchanged. A v1 editor or MCP tool that changes `sections` on a v2 page has its changes
+  applied back to the tree (`applySectionsToTree`): changed blocks update, removed ones go, new ones are added at the
+  top level after the block before them (on a page of blocks only, the new order is followed too).
+- **Ops** (`page-tree/ops.ts`, pure, shared by the editor, the AI builder and MCP): `insertNode` (an element put at the
+  top of the page is wrapped in a section, row and column), `updateNodeProps` (per device; `null` removes a key),
+  `clearNodeOverride`, `moveNode`, `duplicateNode`, `removeNode`, `wrapInSection`, `setNodeHidden`, `renameNode`,
+  `createFromCatalog`, `findNode`, `readContentV2`, `withTree`. Server: `getPageTree`, `savePageTree` and
+  `changePageTree` (`page-tree/server.ts`) save through `savePageContent`, so versions, global sections and RLS apply.
+- **Live pages stay fast:** the tree's look is one small style sheet (`treeCss`): nodes are addressed by an `n-<id>`
+  class, per-device changes and hiding are media queries, and the base layout rules sit in their own cascade layer
+  (`asr-tree`, after Tailwind's). It's made on the server (light pages put it in `<head>`), so the visitor's script
+  doesn't carry the code that writes it, and the native elements' part (`tree-nodes.tsx`) is a separate chunk that only
+  pages with native elements download. Published HTML has no editor attributes (`data-node-id` only in the editor).
+
+### The builder (editor)
+
+`apps/web/src/app/s/[subAccountId]/pages/[pageId]/builder/`. It opens instead of the classic section editor when
+`PAGE_BUILDER` is `all` or lists the client account's id (comma-separated); `?builder=new` / `?builder=classic` choose
+for one visit, and both editors link to each other. A page is saved as content v2 on its first change in the builder.
+
+- **Top bar:** back to Pages, the page switcher, Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
+  breakpoints apply), zoom (Fit, 50–125 %), Undo / Redo, "Saved · just now", History (page versions), Preview, Save,
+  Publish / Update live, and More (page details & SEO, tracking code, A/B test, duplicate, global sections, the classic
+  editor, unpublish, delete).
+- **Left rail:** Add (the element library: Layout, Basic, Forms & booking, Advanced, and every section type as a block;
+  drag onto the page or click to add after the selection), Layers (the tree: click to select, drag to reorder, the eye
+  hides a part on the device being edited, double-click renames), Pages, Saved (global sections), Media (Library images
+  and videos), Theme (brand colour, light / dark, fonts) and AI (rewrite a ready-made section, write a new one, with the
+  account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
+  the AI chat).
+- **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
+  every part. Hover outlines and tags (sections green, rows and columns blue, elements purple), and on the selected part
+  a toolbar: drag to move, select the part around it, duplicate, ask AI, delete. Text is edited in place. Drag and drop
+  is the builder's own (pointer events, no library): the innermost part under the pointer that takes the item, between
+  its children by their middles, else before / after it, climbing outwards; an element dropped at the top of the page
+  gets a section (and a row and column), and "2 columns" dropped into a new section's empty column take its row's place.
+- **Right panel:** the breadcrumb, then Content (per element; ready-made sections show their section settings),
+  Style (text, background and border, spacing and size) and Advanced (show on each device, the Layers name, anchor id,
+  classes, data- / aria- attributes). Style changes made with Tablet or Mobile chosen apply to that device only; a
+  tablet / phone icon marks a field a smaller screen changes, and Reset takes the bigger screen's value back.
+- **Saving and shortcuts:** every change saves about a second later (and before Preview, Publish and AI); Undo / Redo
+  keep 100 steps (typing in one field is one step). Ctrl/Cmd+Z, Shift+Z or Y, Ctrl/Cmd+D duplicate, Delete removes,
+  Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Esc selects the part around it,
+  Ctrl/Cmd+S saves.
 
 ## Speed (edge cache)
 

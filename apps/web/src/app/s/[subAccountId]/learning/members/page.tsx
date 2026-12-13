@@ -119,6 +119,7 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
             <option value="">Everyone</option>
             <option value="member">Members</option>
             <option value="team">Team</option>
+            <option value="moderator">Moderators</option>
           </Select>
         </div>
         <div>
@@ -152,6 +153,7 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
           groups={groupOptions}
           canRemove={canRemove}
           canGive={canAdd}
+          canModerate={ctx.community && (ctx.manager || ctx.permissions.includes("community.moderate"))}
         />
       )}
       {canRemove ? <BlockedMembersCard subAccountId={subAccountId} blocked={blocked} timeZone={tz} back={base} /> : null}

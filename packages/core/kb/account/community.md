@@ -139,6 +139,24 @@ A bell in the portal shows new notifications from the last 30 days: comments on 
 
 Moderators (and admins) can delete any post or comment in the Feed, on a post's page or in **Recent activity**, and **Remove image** from a post (the text stays). Members can delete their own posts and comments.
 
+### Roles: owners, admins and moderators
+
+Moderating also works right inside the member portal, for three roles:
+
+- **Owner**: the account's owner (and your agency's owner), in the main community and every group.
+- **Admin**: everyone else on your team who can **Moderate the community**, in the main community and every group.
+- **Moderator**: a member (or a team member) you choose, for the main community or one group.
+
+You don't set owners and admins: they follow your team's access. To make someone a moderator, open the group's (or the main community's) **Members** tab and click **Make moderator** next to them; **Remove moderator** takes it away. The **Roles** card lists who moderates there. In **Members & access**, tick people and choose **Make moderator** or **Remove as moderator**, then pick the main community or a group. The **Role** filter's **Moderators** shows everyone with a role, and the **Role** column shows it.
+
+In the portal, owners, admins and moderators:
+
+- See **Waiting for a moderator** at the top of the feed, with members' posts waiting for approval and requests to join, each with **Approve** and **Decline**.
+- Open the **…** menu on a post to **Pin to the top** or **Unpin**, **Close the poll** (or open it again) and **Delete post**.
+- Click **Remove** under a comment to delete it.
+
+Their own posts skip post approval. Moderators can't delete posts or comments by your team. Their posts and comments show a **Moderator** badge; owners and admins show **Team**. A moderator who leaves the group (or loses access) stops moderating it.
+
 **Remove member** on the **Members** tab takes someone out of every community, group and course in this account at once (no refund), and **Block from rejoining** keeps a later purchase, automation or join request from letting them back in. Blocked people are listed under **Blocked**, with **Unblock**. See **Remove a member** in [Courses](/help/courses). It needs **Edit courses and give access** and **Moderate the community**.
 
 ## How it connects
@@ -153,6 +171,7 @@ Moderators (and admins) can delete any post or comment in the Feed, on a post's 
 - `list_communities`: communities and course groups with member and post counts and their portal links.
 - `create_community`: create a group with its channels, optionally as a course's group, and publish it.
 - `update_community`: change a community's name, description, status, channels and course link.
+- `list_community_roles`, `set_community_role`: see who moderates a community or group, and make contacts moderators (or take it away).
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting

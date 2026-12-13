@@ -318,6 +318,8 @@ export async function listMembers(tx: UserTx, communityId: string) {
       name: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, 'Contact')`,
       email: contacts.email,
       posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = community_members.community_id and p.author_contact_id = community_members.contact_id)`,
+      /** Moderator or admin, given by hand (docs/COMMUNITY.md "Roles and moderation"). */
+      role: sql<string | null>`(select r.role from community_roles r where r.community_id = community_members.community_id and r.contact_id = community_members.contact_id)`,
     })
     .from(communityMembers)
     .innerJoin(contacts, eq(contacts.id, communityMembers.contactId))

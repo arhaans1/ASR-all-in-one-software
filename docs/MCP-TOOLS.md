@@ -379,12 +379,13 @@ Agency owners (`agency_id`; changes need the White-label branding and domains pe
 
 | Tool | What it does |
 | --- | --- |
-| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `branded`, `brand`, `from`, `sendingDomain`. |
+| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `whiteLabel` (active app domain, not the platform's agency), `platformAgency`, `appDomain`, `appDomainStatus`, `branded` (white label + verified default domain + SES ready), `look`, `from`, `linkHost`, `sendingDomain`, `note` (why). |
 | `add_agency_email_domain` | `domain` (a subdomain like mail.youragency.com). Returns the DNS records. Idempotent (`created: false`). |
 | `verify_agency_email_domain` | `domain_id` or `domain`: asks Amazon SES now; returns the domain, `problem` and `signInEmails`. |
 | `set_agency_default_email_domain` | `domain_id` or `domain` (verified): client accounts without their own domain and sign-in emails use it (`noreply@`). Neither, or `domain_id: null`: back to the platform's. |
 | `remove_agency_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES. |
 | `send_test_sign_in_email` | `kind` magiclink / recovery / invite / email (code), optional `to` (default: your own email). A marked sample whose link and code don't work, sent the way real ones are; returns `via` (ses / resend) and `from`. The smoke test for branded sign-in emails. Only when the user asks. |
+| `set_platform_agency` | Super admins only: `agency_id`, `on` (default true). Marks the platform's own agency (ASR Media Pro): its sign-in emails always look like ASR Media Pro's, even with its own app domain. Marking one unmarks any other. `list_all_agencies` shows `platformAgency`. |
 
 ## Brand kit
 
@@ -626,7 +627,7 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 
-## Webinars: settings, questions, host console and YouTube
+## Webinars: settings, questions, host console and the YouTube live link
 
 The webinar editor and host console. Needs the Webinars module. Webinar ids come from `list_webinars`; registrations,
 analytics and watch time are `list_webinar_registrations` and `get_webinar_analytics`.
@@ -642,9 +643,9 @@ analytics and watch time are `list_webinar_registrations` and `get_webinar_analy
 | `answer_webinar_question` | `question_id`, `answer` (the attendee sees it in the room; `""` removes it) and/or `hidden`. |
 | `get_webinar_live` | `webinar_id` of a live webinar: the host console (status, minutes in, what's showing, chat mode, viewers, registered, moments, poll votes, the latest chat messages, attendees online). |
 | `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
-| `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
-| `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
-| `disconnect_youtube` | Disconnects the account's YouTube channel: deletes and revokes the saved sign-in and clears every webinar's stored broadcast. |
+| `get_webinar_live_link` | `webinar_id`: a live webinar's YouTube live link (pasted; the app never connects to YouTube), its video id and short watch link, or null when not set. |
+| `set_webinar_live_link` | Admins, `webinar_id`, `live_link` (`""` removes it): the stream's link from YouTube Studio (Create → Go live → Webcam, then Share). Takes `youtube.com/watch?v=…`, `youtube.com/live/…` or `youtu.be/…`; a channel page is refused. Live webinars only; the watch page plays it. |
+| `disconnect_youtube` | Removes a YouTube sign-in saved by the old "Connect YouTube" (no longer used): deletes and revokes it, and clears every webinar's stored broadcast. |
 
 ## Payments: refunds, subscriptions, tax invoices, gateways
 
@@ -794,6 +795,8 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
+| `list_community_roles` | Who was made a moderator or admin of a community or group by hand (the account owner and team members who moderate have their role without a row). |
+| `set_community_role` | Makes contacts moderators (or admins) of the main community or one group, or takes the role away (`role: null`); they moderate in the member portal. |
 | `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
 | `delete_community_channel` | Deletes a channel with every post in it (admins); a community keeps at least one channel. |
 
@@ -905,3 +908,50 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
 | `embed_calendar` | Puts a calendar on a page (a booking section). On a funnel page a booking goes on to the next step. |
 | `embed_order_form` | Puts an order form (checkout section) on a page, for an existing product or a new one-time product (`product`: name, price), with an optional order bump and upsell. Charges nothing itself. |
+
+## Folders and websites
+
+Anyone with Pages & funnels reads; people who can edit pages (`funnels.edit`) change folders and websites; moving
+funnels between folders is admin-only (docs/FUNNELS.md "Folders" and "Websites"). `list_funnels` takes `status`
+(live / draft), `folder_id` ("none" = in no folder), `search` (name, a step page's name or slug, or the domain) and
+`sort` (updated, name, visitors, sales, created), and returns each funnel's folder, steps, domain and 30-day visitors,
+opt-ins, opt-in rate, sales and revenue.
+
+| Tool | What it does |
+|---|---|
+| `list_folders` | `kind` funnel, website, or page (with `website_id`): the folders in order with how many items each holds. |
+| `create_folder` | `kind`, `name` (unique per list), `website_id` for page folders. Returns its id. |
+| `rename_folder` | `folder_id`, `name`. |
+| `delete_folder` | `folder_id`: the folder goes; what was in it stays, in no folder (`itemsKept`). Ask first. |
+| `move_to_folder` | `kind`, `ids`, `folder_id` (null = out of any folder). Pages move between folders of their own website only. |
+| `list_websites` | Websites with status, domain, page counts (live, with unpublished changes) and 30-day views; `search`, `folder_id`. |
+| `get_website` | A website's pages (folder, status, `inMenu`, `isHome`, views, live and editor links), page folders, `nav`, `footer`, `theme`, domain, and `menuOrFooterChangedSincePublish`. |
+| `create_website` | `name`, optional `domain_id`, `folder_id` and `page_ids` (added to the site and its menu; the first is the home page). |
+| `update_website` | `name`, `domain_id` (null disconnects; the domain's root opens the site's home page), `home_page_id`, `nav` (replaces the menu: `items` [{`label`, `page_id` or `href`, `children`}], one level of sub-items, and `cta`), `footer` (`text`, `links`, `show_menu`), `theme` (`primary_color`, `style`, `logo_url`, `font`), `folder_id`. Menu, footer and look are drafts until `publish_website`. |
+| `add_page_to_website` | `website_id`, `page_ids`, optional `folder_id`, `in_menu` (default true) and `menu_parent_id` (a menu item id from `get_website`, for a sub-item). |
+| `remove_page_from_website` | Takes a page out of the site and its menu; the page stays. |
+| `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
+| `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
+| `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
+| `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
+
+## Page builder (page tree)
+
+Pages built with the page builder store a tree of nodes (content version 2, docs/FUNNELS.md "Page builder"):
+section › row › column › element, plus every section type as a "block" element. These tools change one node at a time,
+as the person (row-level security applies); writes need the Pages & websites module. Older pages are upgraded to a tree
+on their first change, and `update_page` / `update_section` keep working on tree pages (a section edit lands on its
+block).
+
+| Tool | What it does |
+|---|---|
+| `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
+| `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
+| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). |
+| `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
+| `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
+| `remove_node` | Removes a node and everything inside it. |
+
+Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
+`[top, right, bottom, left]`.

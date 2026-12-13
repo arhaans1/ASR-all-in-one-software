@@ -104,4 +104,41 @@ describe("light section pages (docs/FUNNELS.md \"Speed\")", () => {
     expect(doc).not.toContain("/site-icon");
     expect(doc).toContain("utm_source");
   });
+
+  it("renders a page tree (content v2): natives, blocks and the tree's style sheet in <head>, no editor attributes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    const root = [
+      { id: "hero1", type: "hero", props: { eyebrow: null, heading: "Block hero", subheading: "Sub", ctaLabel: "Go", ctaHref: "#popup", secondaryCtaLabel: null, secondaryCtaHref: null, imageUrl: null, align: "center" } },
+      {
+        id: "sec",
+        type: "section",
+        props: { style: { padding: [40, 0, 40, 0], background: "#f0f0f0" } },
+        children: [
+          {
+            id: "row",
+            type: "row",
+            props: {},
+            children: [
+              { id: "c1", type: "column", props: {}, children: [{ id: "h", type: "heading", props: { text: "Tree headline", level: 2, style: { fontSize: 44 } }, responsive: { mobile: { style: { fontSize: 28 } } } }, { id: "b", type: "button", props: { label: "Book now", href: "https://example.com/book" } }, { id: "p", type: "paragraph", props: { html: "<p>Hi <strong>there</strong></p>" } }] },
+              { id: "c2", type: "column", props: {}, children: [{ id: "img", type: "picture", props: { src: "https://example.com/a.png", alt: "Pic" } }], hidden: { mobile: true } },
+            ],
+          },
+        ],
+      },
+    ];
+    const { parsePageContent } = await import("@asr/core");
+    const content = parsePageContent({ version: 2, theme, seo: { title: "T", description: "" }, root, popup: null });
+    const doc = await litePageDocument({ subAccountId: "9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9", page: { ...(page([]) as object), content } as never, clientDomain: false, cached: true });
+    expect(doc).toMatch(/<style data-asr-tree>@layer asr-tree\{[^<]*\.n-h \.asr-h\{font-size:44px\}[^<]*@media \(max-width:767px\)\{[^<]*\.n-h \.asr-h\{font-size:28px\}/);
+    expect(doc).toContain("@media (max-width:767px){.n-c2{display:none!important}}");
+    expect(doc).toContain("Block hero");
+    expect(doc).toContain("Tree headline");
+    expect(doc).toContain('<a href="https://example.com/book" target="_blank" rel="noopener noreferrer" class="asr-btn asr-btn-primary asr-btn-md">');
+    expect(doc).toContain("<p>Hi <strong>there</strong></p>");
+    expect(doc).toContain('class="asr-sec n-sec"');
+    expect(doc).not.toContain("data-node-id");
+    const data = JSON.parse(/<script id="asr-page-data" type="application\/json">([\s\S]*?)<\/script>/.exec(doc)![1]!);
+    // The native elements' part loads before the browser takes over.
+    expect(data.dynamic.length).toBeGreaterThan(0);
+  });
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { calendarZoomHosts, googleViaComposio, canManage, canSendEmail, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listPipelines, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
@@ -64,13 +65,40 @@ export default async function CalendarPage({ params, searchParams }: { params: P
       : zoomMissing.length
         ? `No Zoom link until ${zoomMissing.map(nameOf).join(", ")} connect${zoomMissing.length === 1 ? "s" : ""} Zoom under Account → Your calendar.`
         : null;
+  // Each card remounts only when its OWN saved data changes, so saving one card never discards unsaved edits in another.
+  const settingsInitial = {
+    name: cal.name,
+    description: cal.description,
+    durationMinutes: cal.durationMinutes,
+    slotIntervalMinutes: cal.slotIntervalMinutes,
+    bufferMinutes: cal.bufferMinutes,
+    minNoticeMinutes: cal.minNoticeMinutes,
+    maxDaysAhead: cal.maxDaysAhead,
+    timezone: cal.timezone,
+    weeklyHours: cal.weeklyHours,
+    blockedDates: cal.blockedDates,
+    dateHours: cal.dateHours,
+    bookingQuestions: cal.bookingQuestions,
+    location: cal.location,
+    confirmationMessage: cal.confirmationMessage,
+    redirectUrl: cal.redirectUrl,
+    tags: cal.tags,
+    blockedTags: cal.blockedTags,
+    meetingLink: (cal.meetingLink === "google_meet" || cal.meetingLink === "zoom" ? cal.meetingLink : "none") as "none" | "google_meet" | "zoom",
+    productId: cal.productId,
+    seatsPerSlot: cal.seatsPerSlot,
+    hostName: cal.hostName,
+    hostPhotoUrl: cal.hostPhotoUrl,
+  };
+  const teamInitial = { kind: cal.kind, distribution: cal.distribution, assignLead: cal.assignLead, leadPipelineId: cal.leadPipelineId, ownerUserId: cal.ownerUserId, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) };
+  const notificationsInitial = parseNotifications(cal.notifications);
   return (
     <>
       <Link href={`/s/${subAccountId}/calendars`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Calendars
       </Link>
       <CalendarSettings
-        key={cal.updatedAt.toISOString()}
+        key={cardKey(settingsInitial)}
         subAccountId={subAccountId}
         calendarId={cal.id}
         status={cal.status}
@@ -78,45 +106,22 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         meetNote={meetNote}
         zoomNote={zoomNote}
         products={products}
-        initial={{
-          name: cal.name,
-          description: cal.description,
-          durationMinutes: cal.durationMinutes,
-          slotIntervalMinutes: cal.slotIntervalMinutes,
-          bufferMinutes: cal.bufferMinutes,
-          minNoticeMinutes: cal.minNoticeMinutes,
-          maxDaysAhead: cal.maxDaysAhead,
-          timezone: cal.timezone,
-          weeklyHours: cal.weeklyHours,
-          blockedDates: cal.blockedDates,
-          dateHours: cal.dateHours,
-          bookingQuestions: cal.bookingQuestions,
-          location: cal.location,
-          confirmationMessage: cal.confirmationMessage,
-          redirectUrl: cal.redirectUrl,
-          tags: cal.tags,
-          blockedTags: cal.blockedTags,
-          meetingLink: cal.meetingLink === "google_meet" || cal.meetingLink === "zoom" ? cal.meetingLink : "none",
-          productId: cal.productId,
-          seatsPerSlot: cal.seatsPerSlot,
-          hostName: cal.hostName,
-          hostPhotoUrl: cal.hostPhotoUrl,
-        }}
+        initial={settingsInitial}
       />
       <TeamCard
-        key={`t-${cal.updatedAt.toISOString()}`}
+        key={cardKey(teamInitial)}
         subAccountId={subAccountId}
         calendarId={cal.id}
         calendarHours={cal.weeklyHours}
         candidates={candidates}
         pipelines={pipelines}
-        initial={{ kind: cal.kind, distribution: cal.distribution, assignLead: cal.assignLead, leadPipelineId: cal.leadPipelineId, ownerUserId: cal.ownerUserId, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) }}
+        initial={teamInitial}
       />
       <NotificationsCard
-        key={`n-${cal.updatedAt.toISOString()}`}
+        key={cardKey(notificationsInitial)}
         subAccountId={subAccountId}
         calendarId={cal.id}
-        initial={parseNotifications(cal.notifications)}
+        initial={notificationsInitial}
         templates={templates}
         channels={{ email, whatsappQr: channels.some((c) => c.kind === "whatsapp_qr"), whatsappApi: channels.some((c) => c.kind === "whatsapp") }}
       />
@@ -128,3 +133,6 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     </>
   );
 }
+
+/** A React key from a card's own data: the card starts over only when that data changed. */
+const cardKey = (data: unknown) => createHash("sha1").update(JSON.stringify(data)).digest("base64url");
