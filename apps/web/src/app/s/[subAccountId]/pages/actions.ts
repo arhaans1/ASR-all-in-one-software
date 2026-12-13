@@ -34,6 +34,7 @@ import {
   type PageContent,
   type SectionType,
   type StoredSection,
+  type FormSyncResult,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -152,12 +153,11 @@ export async function deleteGlobalSectionAction(subAccountId: string, id: string
   });
 }
 
-/** Saves a website page's draft HTML. */
-export async function saveHtmlPageAction(subAccountId: string, pageId: string, html: string): Promise<DataResult<null>> {
+/** Saves a website page's draft HTML; its `data-asr-form` forms are synced (the HTML comes back with new forms' ids). */
+export async function saveHtmlPageAction(subAccountId: string, pageId: string, html: string): Promise<DataResult<{ html: string; forms: FormSyncResult[] }>> {
   return runDataAction(async () => {
     await scopeFor(subAccountId);
-    await asUser((tx) => saveHtmlPage(tx, subAccountId, pageId, html));
-    return null;
+    return asUser((tx) => saveHtmlPage(tx, subAccountId, pageId, html));
   });
 }
 

@@ -135,14 +135,14 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
         ...(made.note ? { note: made.note } : {}),
         input_names: formInputNames(made.form.fields).map((f) => ({ id: f.id, kind: f.kind, label: f.label, input_name: f.inputName })),
         form_url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${made.form.id}`,
-        ...(placed ? { placed: { mode: placed.mode, section_id: placed.sectionId, popup: placed.popup ? { id: placed.popup.id, href: placed.popup.href } : null, buttons: placed.buttons, changed: placed.changed }, editor_url: editor(a.scope.subAccountId, placed.pageId) } : {}),
+        ...(placed ? { placed: { mode: placed.mode, section_id: placed.sectionId, popup: placed.popup ? { id: placed.popup.id, href: placed.popup.href } : null, buttons: placed.buttons, skipped_buttons: placed.skippedButtons, changed: placed.changed, changes: placed.changes }, editor_url: editor(a.scope.subAccountId, placed.pageId) } : {}),
       };
     },
   );
 
   tool(
     "embed_form",
-    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref; on a page tree the node id of a button element with path href). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again. On a funnel page the form then sends people to the next step unless it has its own redirect.',
+    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref; on a page tree the node id of a button element with path href). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again; changed is "created" or "updated" and changes lists what was done in words. With buttons "all", buttons that already go somewhere else are left alone (skippedButtons). On a funnel page the form then sends people to the next step unless it has its own redirect.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -157,7 +157,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       buttons: z
         .union([z.literal("all"), z.array(z.object({ section_id: z.string().max(64), path: z.string().max(40).optional() })).max(40)])
         .optional()
-        .describe('cta: which buttons open it ("all" by default: every button except the menu\'s and footer\'s, and on a page tree every button element)'),
+        .describe('cta: which buttons open it. "all" (the default) takes every button except the menu\'s and footer\'s (and on a page tree every button element) that has no link yet or opens a pop-up the page doesn\'t have; buttons that already go somewhere else (a page, a section, another pop-up) are left and listed in skippedButtons. Name buttons here to take over any of them.'),
     },
     async ({ sub_account_id, page_id, form_id, mode, section_id, placement: where, heading, subheading, popup_id, popup, buttons }) => {
       const a = await funnelsAccess(sub_account_id);
@@ -197,7 +197,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_popups",
-    'Replace all of a section page\'s pop-ups (the draft). Pass each kept pop-up\'s id (list_page_popups); one without an id is new. Each shows a form (form_id) or, without one, a message (message: heading, body, image_url, cta_label, cta_href). Leave one out to remove it; buttons that opened it then go to the last section. The first, "main" pop-up ("#popup" links) needs a form.',
+    'Replace all of a section page\'s pop-ups (the draft). Pass each kept pop-up\'s id (list_page_popups); one without an id is new. Each shows a form (form_id) or, without one, a message (message: heading, body, image_url, cta_label, cta_href). Leave one out to remove it; buttons that opened it then go to the last section. The first, "main" pop-up ("#popup" links, the page\'s original pop-up) needs a form and is kept when left out; pass remove_main true to remove it.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -214,8 +214,9 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
           }),
         )
         .max(10),
+      remove_main: z.boolean().optional().describe('true: also remove the main pop-up ("#popup") when it isn\'t in popups. Otherwise it is kept.'),
     },
-    async ({ sub_account_id, page_id, popups }) => {
+    async ({ sub_account_id, page_id, popups, remove_main }) => {
       const a = await funnelsAccess(sub_account_id);
       const list = popups.map((p) => ({
         ...toPopup(p),
@@ -224,7 +225,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
         formId: p.form_id ?? null,
         message: p.message ? { heading: p.message.heading ?? null, body: p.message.body ?? null, imageUrl: p.message.image_url ?? null, ctaLabel: p.message.cta_label ?? null, ctaHref: p.message.cta_href ?? null } : null,
       }));
-      const saved = await ctx.as((tx) => setPagePopups(tx, a.scope.subAccountId, page_id, list));
+      const saved = await ctx.as((tx) => setPagePopups(tx, a.scope.subAccountId, page_id, list, { removeMain: remove_main === true }));
       return { popups: saved, editor_url: editor(a.scope.subAccountId, page_id) };
     },
   );

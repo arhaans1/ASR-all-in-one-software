@@ -30,6 +30,9 @@ import {
   pagePopups,
   pagePopupsSchema,
   popupFormNumbers,
+  freeButton,
+  deleteProduct,
+  setOrderBump,
   popupHref,
   popupIdFromHref,
   setPagePopups,
@@ -111,6 +114,14 @@ describe("page pop-ups (data)", () => {
     const some = wireButtons(sections, [{ sectionId: "a", path: "secondaryCtaHref" }], "#popup");
     expect(some.sections[1]).toMatchObject({ ctaHref: "#", secondaryCtaHref: "#popup" });
     expect(() => wireButtons(sections, [{ sectionId: "zz" }], "#popup")).toThrow(/no section/);
+    // With a filter, "all" leaves buttons that go somewhere else and lists them.
+    const free = freeButton({ sections, popup: null, popups: [{ id: "pp-other123", name: "Other", formId: FORM_ID, trigger: "click", frequency: "visit", size: "md", position: "center" }] } as unknown as PageContent, "#popup:pp-abcd1234");
+    expect(["", "#", " # ", "#popup:pp-abcd1234", "#popup", "#popup:pp-gone1234"].map(free)).toEqual([true, true, true, true, true, true]);
+    expect(["#popup:pp-other123", "/pricing", "#contact", "https://x.test/pay/1"].map(free)).toEqual([false, false, false, false]);
+    const linked = [...sections, { id: "c", type: "cta", heading: "C", subheading: null, ctaLabel: "Pricing", ctaHref: "/pricing" }] as unknown as StoredSection[];
+    const some2 = wireButtons(linked, "all", "#popup:pp-abcd1234", free);
+    expect(some2.wired.map((w) => w.sectionId)).toEqual(["a", "b"]);
+    expect(some2.skipped).toEqual([{ sectionId: "c", path: "ctaHref", label: "Pricing" }]);
   });
 });
 
@@ -131,16 +142,28 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(f!.assets.formIds).toContain(made.form.id);
     expect(Object.values(f!.assets.forms ?? {})).toContain(made.form.id);
 
-    // As a pop-up the page's buttons open: the template already has a main pop-up, so this one gets its own id.
+    // As a pop-up the page's buttons open: the template already has a main pop-up that its buttons open, so this one
+    // gets its own id and "all" leaves those buttons alone; naming a button takes it over.
+    const before = JSON.stringify((await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!.content.sections);
     const cta = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "cta", popup: { name: "Get the guide" } }));
     expect(cta.popup?.id).toMatch(/^pp-/);
-    expect(cta.buttons.length).toBeGreaterThan(0);
+    expect(cta.changed).toBe("created");
+    expect(cta.buttons).toEqual([]);
+    expect(cta.skippedButtons.length).toBeGreaterThan(0);
+    expect(cta.changes.join(" ")).toMatch(/already go somewhere else/);
     let page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
+    expect(JSON.stringify(page.content.sections)).toBe(before);
+    const first = cta.skippedButtons[0]!;
+    const taken = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "cta", buttons: [{ sectionId: first.sectionId, path: first.path }] }));
+    expect(taken).toMatchObject({ changed: "updated", buttons: [first], skippedButtons: [] });
+    expect(taken.popup?.id).toBe(cta.popup!.id);
+    page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
     const hrefs = JSON.stringify(page.content.sections);
     expect(hrefs).toContain(cta.popup!.href);
     // The same again changes nothing new (idempotent).
     const again = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "popup" }));
     expect(again.popup?.id).toBe(cta.popup!.id);
+    expect(again.changed).toBe("updated");
 
     // A second, different pop-up on exit intent.
     const exitForm = await as((tx) => createFormForPage(tx, scope(), { name: "Exit offer", pageId: optIn.pageId!, fields: [{ kind: "email", required: true }], submitAction: { type: "message", message: "Check your inbox!" } }));
@@ -152,8 +175,13 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(listed[2]).toMatchObject({ trigger: "exit", frequency: "week", size: "sm", position: "bottom_right", href: expect.stringMatching(/^#popup:pp-/) });
     // A message pop-up can't use a form the page doesn't know; set_page_popups replaces the whole list.
     await expect(as((tx) => setPagePopups(tx, subAccountId, optIn.pageId!, [{ name: "Bad", formId: "11111111-2222-4333-8444-555555555555" }]))).rejects.toThrow(/no form/);
+    // Leaving the main pop-up out keeps it; removeMain removes it.
     const kept = await as((tx) => setPagePopups(tx, subAccountId, optIn.pageId!, listed.filter((p) => p.id !== "main")));
-    expect(kept.map((p) => p.id)).toEqual([cta.popup!.id, listed[2]!.id]);
+    expect(kept.map((p) => p.id)).toEqual(["main", cta.popup!.id, listed[2]!.id]);
+    page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
+    expect(page.content.popup).toMatchObject({ formId: listed[0]!.formId });
+    const removed = await as((tx) => setPagePopups(tx, subAccountId, optIn.pageId!, listed.filter((p) => p.id !== "main"), { removeMain: true }));
+    expect(removed.map((p) => p.id)).toEqual([cta.popup!.id, listed[2]!.id]);
     page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
     expect(page.content.popup).toBeNull();
 
@@ -195,6 +223,16 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(saved.content.sections[1]).toMatchObject({ calendarId: cal.calendarId });
     expect(saved.content.sections[2]).toMatchObject({ productId: order.productId });
     expect((await as((tx) => getForm(tx, subAccountId, made.form.id)))?.name).toBe("Contact");
+
+    // delete_product: not while another product offers it, not once bought; a test product nobody bought goes.
+    const main = await as((tx) => embedOrderForm(tx, scope(), { pageId: page.id, product: { name: "Main ₹99", price: 99 } }));
+    await as((tx) => setOrderBump(tx, subAccountId, main.productId, { bumpProductId: order.productId, headline: "Add it", description: null }));
+    await expect(as((tx) => deleteProduct(tx, subAccountId, order.productId))).rejects.toThrow(/order bump, upsell or downsell of "Main ₹99"/);
+    await t.admin.execute(sql`insert into orders (id, agency_id, sub_account_id, product_id, product_name, amount, currency, provider, provider_ref, status) values (gen_random_uuid(), ${agencyId}, ${subAccountId}, ${main.productId}, 'Main', 9900, 'INR', 'razorpay', 'order_test1', 'paid')`);
+    await expect(as((tx) => deleteProduct(tx, subAccountId, main.productId))).rejects.toThrow(/has been bought/);
+    await t.admin.execute(sql`update products set bump_product_id = null where id = ${main.productId}`);
+    expect(await as((tx) => deleteProduct(tx, subAccountId, order.productId))).toEqual({ id: order.productId, name: "Test ₹9" });
+    await expect(as((tx) => deleteProduct(tx, subAccountId, order.productId))).rejects.toThrow(/not found/);
   });
 
   it("on a v2 page (page tree) fills the form block inside a column and adds a calendar block", async () => {
@@ -235,11 +273,21 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).not.toBe(one.popup!.href);
 
     const other = await as((tx) => createFormForPage(tx, scope(), { name: "Tree pop-up 2", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    // "all" takes the free buttons only: btn1 already opens the first pop-up, cta1 goes to "#contact".
+    await as((tx) =>
+      changePageTree(tx, subAccountId, page.id, (r) => {
+        const section = createFromCatalog("section");
+        const next = insertNode(r, { parentId: null, node: section }).root;
+        return insertNode(next, { parentId: section.children![0]!.children![0]!.id, node: { ...createFromCatalog("button"), id: "btn2", props: { ...createFromCatalog("button").props, href: "" } } }).root;
+      }),
+    );
     const all = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: other.form.id, mode: "cta", buttons: "all" }));
-    expect(all.buttons.map((b) => b.sectionId).sort()).toEqual(["btn1", "cta1"]);
+    expect(all.buttons.map((b) => b.sectionId)).toEqual(["btn2"]);
+    expect(all.skippedButtons.map((b) => b.sectionId).sort()).toEqual(["btn1", "cta1"]);
     tree = await as((tx) => getPageTree(tx, subAccountId, page.id));
-    expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(all.popup!.href);
-    expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).toBe(all.popup!.href);
+    expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(one.popup!.href);
+    expect(findNode(tree!.content.root, "btn2")!.props.href).toBe(all.popup!.href);
+    expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).toBe("#contact");
   });
 
   it("counts each pop-up form's openings, people and submissions in one go", async () => {
