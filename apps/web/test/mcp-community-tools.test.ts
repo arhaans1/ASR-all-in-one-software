@@ -41,6 +41,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     declinePendingPost: async (_tx: unknown, _sub: string, id: string) => (calls.push(["declinePost", id]), ""),
     approveJoinRequest: async (_tx: unknown, _sub: string, id: string) => (calls.push(["approveJoin", id]), "c1"),
     declineJoinRequest: async (_tx: unknown, _sub: string, id: string) => void calls.push(["declineJoin", id]),
+    // r2 came from the portal's About page (the main community): approving it emails a sign-in link.
+    joinRequestTarget: async (_tx: unknown, _sub: string, id: string) => (id === "r2" ? { communityId: "general-1", kind: "general", email: "new@x.test" } : { communityId: COM, kind: "group", email: "a@x.test" }),
     removeMember: async (_tx: unknown, contact: string, opts: { block: boolean }) => (calls.push(["removeMember", contact, opts]), { courses: 2, communities: 1, blocked: opts.block }),
     unblockMember: async (_tx: unknown, contact: string) => (calls.push(["unblock", contact]), true),
     updatePost: async (_tx: unknown, _sub: string, id: string, input: { imageUrl?: string | null }) => (calls.push(["updatePost", id, input]), input.imageUrl !== undefined ? "https://x.supabase.co/storage/v1/object/public/media/old.png" : null),
@@ -109,6 +111,9 @@ describe("MCP community tools", () => {
     await setup()("decide_join_request")({ request_id: "r1", decision: "approve" });
     await setup()("decide_join_request")({ request_id: "r1", decision: "decline" });
     expect(calls).toEqual([["approvePost", "w1"], ["declinePost", "w1"], ["approveJoin", "r1"], ["declineJoin", "r1"]]);
+    calls.length = 0;
+    expect(await setup()("decide_join_request")({ request_id: "r2", decision: "approve" })).toMatchObject({ ok: true, decision: "approve", invite: { status: "sent" } });
+    expect(calls).toEqual([["approveJoin", "r2"], ["portalLink", SUB, "new@x.test", { communityId: "general-1" }, { invite: true, origin: "https://crm.example.test" }]]);
   });
 
   it("lists, adds and removes members", async () => {
