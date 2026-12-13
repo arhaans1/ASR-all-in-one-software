@@ -8,12 +8,8 @@ import {
   listCoupons,
   listCommunities,
   listCourses,
-  listCreditNotes,
-  listInvoices,
-  listOrders,
   listPaymentAccounts,
   listProducts,
-  listRefunds,
   listSubscriptions,
   myPermissions,
   PAYMENT_PROVIDERS,
@@ -26,7 +22,7 @@ import {
   type PlanOption,
   oneByOne,
 } from "@asr/core";
-import { BarChart3, CreditCard, FileText, TicketPercent } from "lucide-react";
+import { CreditCard, FileText, TicketPercent } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
@@ -43,9 +39,6 @@ import {
   createCouponAction,
   createProductAction,
   disconnectAccountAction,
-  issueCreditNoteAction,
-  issueInvoiceAction,
-  refundOrderAction,
   setCouponStatusAction,
   setOrderBumpAction,
   setProductOffersAction,
@@ -61,7 +54,8 @@ import {
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
 import { CheckoutLinkCell } from "./checkout-link-cell";
-import { ProductDialogs, RefundDialog, type ProductChoice } from "./row-dialogs";
+import { PaymentsTabs } from "./payments-tabs";
+import { ProductDialogs, type ProductChoice } from "./row-dialogs";
 
 export const metadata = { title: "Payments" };
 
@@ -104,12 +98,11 @@ const GATEWAY_SETUP: Record<ProviderKey, { blurb: string; help: string; events: 
   instamojo: {
     blurb: "UPI, cards and netbanking (India). One-time payments in INR.",
     help: "Instamojo dashboard → API & Plugins: the client ID, client secret and private salt. Pick Test for keys from test.instamojo.com.",
-    events: "Sent with every payment request, so payments confirm on their own. Refunds made in Instamojo's dashboard aren't seen here: refund from Recent orders instead.",
+    events: "Sent with every payment request, so payments confirm on their own. Refunds made in Instamojo's dashboard aren't seen here: refund from Transactions instead.",
     keyLabel: "Client ID",
     secretLabel: "Client secret",
   },
 };
-const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
 const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", cancelled: "neutral", completed: "success" } as const;
 
@@ -120,22 +113,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const catalog = startLoading(
     asUser((tx) => oneByOne(() => listProducts(tx, subAccountId), () => listCoupons(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getTaxProfile(tx, subAccountId))),
   );
-  const history = startLoading(
-    asUser((tx) =>
-      oneByOne(
-        () => listOrders(tx, subAccountId, { limit: 50 }),
-        () => listRefunds(tx, subAccountId, { limit: 200 }),
-        () => listSubscriptions(tx, subAccountId, { limit: 100 }),
-        () => listInvoices(tx, subAccountId, 500),
-        () => listCreditNotes(tx, subAccountId, 500),
-      ),
-    ),
-  );
+  const history = startLoading(asUser((tx) => listSubscriptions(tx, subAccountId, { limit: 100 })));
   const ctx = await requireModule(subAccountId, "payments");
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const [[items, couponList, perms, tax], [recent, refundList, subs, invoiceList, creditNoteList], [accounts, courseList, communityList, clientPlans]] = await Promise.all([
+  const [[items, couponList, perms, tax], subs, [accounts, courseList, communityList, clientPlans]] = await Promise.all([
     catalog(),
     history(),
     manager
@@ -160,18 +143,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         )
       : [],
   );
-  const invoiceOf = new Map(invoiceList.map((i) => [i.orderId, i]));
-  const creditNoteOf = new Map(creditNoteList.map((c) => [c.refundId, c]));
-  // Each order's refunds that went through, oldest first (for its credit notes).
-  const doneRefunds = new Map<string, (typeof refundList)[number][]>();
-  for (const r of [...refundList].reverse()) if (r.status === "succeeded") doneRefunds.set(r.orderId, [...(doneRefunds.get(r.orderId) ?? []), r]);
   const profileHref = `/s/${subAccountId}/profile`;
   const gstNeedsProfile = items.some((p) => p.gstApplicable && p.status === "active") && !tax.complete;
-  const canRefund = perms.includes("payments.refund");
   const canCancel = perms.includes("payments.manage");
   const connected = new Set(accounts.map((a) => a.provider));
   const withWebhook = new Set(accounts.filter((a) => a.hasWebhookSecret).map((a) => a.provider));
-  const paid = recent.filter((o) => o.status === "paid");
   const productName = new Map(items.map((p) => [p.id, p.name]));
   const courseTitle = new Map(courseList.map((c) => [c.id, c.title]));
   const communityName = new Map(communityList.map((c) => [c.id, c.name]));
@@ -183,11 +159,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const communityChoices = communityList.map((c) => ({ id: c.id, label: communityLabel(c) }));
   const salesRoles = Object.entries(SALES_ROLES);
   const gstInfo = { profileHref, registered: tax.complete, rate: tax.gstRate };
-  // The latest refund of each order (refunds come newest first).
-  const lastRefund = new Map<string, (typeof refundList)[number]>();
-  for (const r of refundList) if (!lastRefund.has(r.orderId)) lastRefund.set(r.orderId, r);
   const now = Date.now();
-  const subTotal = new Map(subs.map((x) => [x.id, x.totalCount]));
 
   const newCoupon = manager ? (
     <FormDialog trigger="New coupon" triggerVariant="secondary" title="New coupon" description="Buyers type the code on the checkout page. You can also share a link that fills it in: add ?coupon=CODE to a checkout link." action={createCouponAction.bind(null, subAccountId)} submitLabel="Create coupon">
@@ -270,9 +242,6 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         description="Take payments into your own Razorpay or Stripe account. Every sale creates or updates the contact."
         actions={
           <>
-            <ButtonLink href={`/s/${subAccountId}/payments/revenue`} variant="ghost">
-              <BarChart3 /> Revenue report
-            </ButtonLink>
             <ButtonLink href={`/s/${subAccountId}/payments/documents`} variant="ghost">
               <FileText /> Proposals &amp; invoices
             </ButtonLink>
@@ -280,6 +249,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
           </>
         }
       />
+      <PaymentsTabs subAccountId={subAccountId} current="" />
       {gstNeedsProfile ? (
         <div role="status" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
           Some products have GST turned on, but the business profile isn&apos;t complete, so no GST is added and no invoices are issued.{" "}
@@ -357,7 +327,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       ) : null}
 
       <Card className="mb-6">
-        <CardHeader title="Products" description={paid.length ? `${paid.length} recent ${paid.length === 1 ? "sale" : "sales"} · ${formatMoney(paid.reduce((s, o) => s + o.amount - o.refundedAmount, 0), paid[0]!.currency)}` : undefined} />
+        <CardHeader title="Products" actions={<Link href={`/s/${subAccountId}/payments/transactions`} className="text-sm font-medium text-brand underline decoration-brand/40 underline-offset-4 hover:decoration-brand">See every sale</Link>} />
         {items.length === 0 ? (
           <CardBody>
             <EmptyState icon={CreditCard} title="No products yet" action={newProduct}>Add something to sell, then share its checkout link.</EmptyState>
@@ -478,7 +448,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     <td className={`${table.td} max-w-64 truncate`}>{c.productIds.length ? c.productIds.map((id) => productName.get(id) ?? "a removed product").join(", ") : "Every product"}</td>
                     <td className={table.td}>
                       {c.redemptions}{c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ""}
-                      {c.discounted ? <span className="text-muted"> · {formatMoney(c.discounted, c.currency ?? paid[0]?.currency ?? "INR")} off</span> : null}
+                      {c.discounted ? <span className="text-muted"> · {formatMoney(c.discounted, c.currency ?? "INR")} off</span> : null}
                     </td>
                     <td className={`${table.td} whitespace-nowrap`}>{c.expiresAt ? zoneTime(c.expiresAt, ctx.subAccount.timezone, DAY) : "No end date"}</td>
                     <td className={`${table.td} text-right`}>
@@ -498,7 +468,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
 
       {subs.length ? (
         <Card className="mb-6">
-          <CardHeader title="Subscriptions and instalments" description="Each payment also appears under Recent orders." />
+          <CardHeader title="Subscriptions and instalments" description="Each payment also appears under Transactions." />
           <div className="overflow-x-auto"><table className={table.table}>
             <thead className={table.head}>
               <tr>
@@ -608,7 +578,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                           trigger="Cancel"
                           triggerVariant="ghost"
                           title={`Cancel ${who}'s ${x.billing === "instalments" ? "instalment plan" : "subscription"}`}
-                          description={`No more payments will be taken through ${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider}. Payments already made aren't refunded (refund them under Recent orders).`}
+                          description={`No more payments will be taken through ${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider}. Payments already made aren't refunded (refund them under Transactions).`}
                           action={cancelSubscriptionAction.bind(null, subAccountId, x.id)}
                           submitLabel="Cancel it"
                           submitVariant="danger"
@@ -635,96 +605,6 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         </Card>
       ) : null}
 
-      <Card>
-        <CardHeader title="Recent orders" />
-        {recent.length === 0 ? (
-          <CardBody><p className="text-sm text-muted">No orders yet.</p></CardBody>
-        ) : (
-          <div className="overflow-x-auto"><table className={table.table}>
-            <thead className={table.head}>
-              <tr>
-                <th className={table.th}>When</th>
-                <th className={table.th}>Buyer</th>
-                <th className={table.th}>Product</th>
-                <th className={table.th}>Amount</th>
-                <th className={table.th}>Status</th>
-                <th className={table.th}><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {recent.map((o) => (
-                <tr key={o.id} className={table.row}>
-                  <td className={`${table.td} whitespace-nowrap text-muted`}>{zoneTime(o.createdAt, ctx.subAccount.timezone)}</td>
-                  <td className={table.td}>
-                    {o.contactId ? (
-                      <Link href={`/s/${subAccountId}/contacts/${o.contactId}`} className="font-medium text-ink hover:underline">{o.customer.name || o.customer.email}</Link>
-                    ) : (
-                      <span>{o.customer.name || o.customer.email}</span>
-                    )}
-                  </td>
-                  <td className={table.td}>
-                    {o.productName}
-                    {o.quantity > 1 ? <span data-order-quantity className="text-muted"> × {o.quantity}</span> : null}
-                    {o.subscriptionSeq ? <span className="block text-xs text-muted">Payment {o.subscriptionSeq}{subTotal.get(o.subscriptionId!) ? ` of ${subTotal.get(o.subscriptionId!)}` : ""}</span> : null}
-                    {o.bumpProductId ? <span className="block text-xs text-muted">+ {productName.get(o.bumpProductId) ?? "order bump"} ({formatMoney(o.bumpAmount, o.currency)})</span> : null}
-                    {o.couponCode ? <span className="block text-xs text-muted">Coupon {o.couponCode}: −{formatMoney(o.discount, o.currency)}</span> : null}
-                  </td>
-                  <td className={table.td}>
-                    {formatMoney(o.amount, o.currency)}
-                    {o.refundedAmount > 0 && o.status !== "refunded" ? <span className="block text-xs text-muted">{formatMoney(o.refundedAmount, o.currency)} refunded</span> : null}
-                  </td>
-                  <td className={table.td}>
-                    <Badge tone={STATUS_TONE[o.status as "paid"] ?? "neutral"}>{o.status[0]!.toUpperCase() + o.status.slice(1)}</Badge>
-                    {(() => {
-                      const r = lastRefund.get(o.id);
-                      if (r?.status === "processing" || r?.status === "pending") return <span className="block text-xs text-muted">Refund on its way</span>;
-                      if (r?.status === "failed") return <span className="block max-w-56 text-xs text-danger">Refund failed: {r.error}</span>;
-                      return null;
-                    })()}
-                  </td>
-                  <td className={`${table.td} whitespace-nowrap text-right`}>
-                    {invoiceOf.get(o.id) ? (
-                      <Link href={`/s/${subAccountId}/payments/invoices/${invoiceOf.get(o.id)!.id}`} className="mr-2 text-sm text-brand hover:underline">
-                        {invoiceOf.get(o.id)!.number}
-                      </Link>
-                    ) : canCancel && tax.complete && o.status === "paid" && o.currency === "INR" && items.some((p) => p.id === o.productId && p.gstApplicable) ? (
-                      <ActionForm action={issueInvoiceAction.bind(null, subAccountId, o.id)} className="mr-1 inline-block">
-                        <SubmitButton variant="ghost" size="sm">Issue invoice</SubmitButton>
-                      </ActionForm>
-                    ) : null}
-                    {invoiceOf.get(o.id)
-                      ? (doneRefunds.get(o.id) ?? []).map((r) => {
-                          const cn = creditNoteOf.get(r.id);
-                          if (cn) {
-                            return (
-                              <Link key={r.id} href={`/s/${subAccountId}/payments/credit-notes/${cn.id}`} className={`mr-2 text-sm hover:underline ${cn.cancelledAt ? "text-muted line-through" : "text-brand"}`} title={`Credit note for ${formatMoney(cn.total, cn.currency)}`}>
-                                {cn.number}
-                              </Link>
-                            );
-                          }
-                          return canCancel ? (
-                            <ActionForm key={r.id} action={issueCreditNoteAction.bind(null, subAccountId, r.id)} className="mr-1 inline-block">
-                              <SubmitButton variant="ghost" size="sm">Issue credit note</SubmitButton>
-                            </ActionForm>
-                          ) : null;
-                        })
-                      : null}
-                    {canRefund && o.status === "paid" && o.refundedAmount < o.amount ? (
-                      <RefundDialog
-                        who={o.customer.name || o.customer.email || "this order"}
-                        provider={PAYMENT_PROVIDERS[o.provider as "razorpay"] ?? o.provider}
-                        left={o.amount - o.refundedAmount}
-                        leftMoney={formatMoney(o.amount - o.refundedAmount, o.currency)}
-                        action={refundOrderAction.bind(null, subAccountId, o.id)}
-                      />
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
-        )}
-      </Card>
     </>
   );
 }

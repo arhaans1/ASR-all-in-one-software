@@ -1,12 +1,12 @@
 import { parseRevenueRange, rangeQuery, subAccountRevenueParallel } from "@asr/core";
-import Link from "next/link";
 import { StatTile } from "@/components/charts";
 import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/revenue-sections";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { PaymentsTabs } from "../payments-tabs";
 
-export const metadata = { title: "Revenue" };
+export const metadata = { title: "Payments analytics" };
 export const dynamic = "force-dynamic";
 
 const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
@@ -30,11 +30,11 @@ export default async function RevenuePage({ params, searchParams }: { params: Pr
   return (
     <>
       <PageHeader
-        eyebrow={<Link href={`/s/${subAccountId}/payments`} className="hover:underline">Payments</Link>}
-        title="Revenue"
-        description={`${r.range.label}. Compared with ${prevLabel}. Amounts include GST; days are India time.`}
+        title="Payments"
+        description={`Analytics: ${r.range.label}. Compared with ${prevLabel}. Amounts include GST; days are India time.`}
         actions={<ButtonLink variant="secondary" href={`${base}/export?${rangeQuery(range)}`} prefetch={false}>Download orders (CSV)</ButtonLink>}
       />
+      <PaymentsTabs subAccountId={subAccountId} current="/revenue" />
       <div className="mb-6">
         <RevenueRangePicker base={base} range={range} />
       </div>

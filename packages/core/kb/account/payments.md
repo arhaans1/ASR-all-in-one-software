@@ -1,20 +1,36 @@
 ---
 title: Payments
-summary: Sell products with your own Razorpay or Stripe account. Set up one-time products, subscriptions and instalments, order bumps, upsells, coupons, refunds and automatic GST invoices, and see every order in one place.
+summary: Sell products with your own Razorpay or Stripe account. Set up one-time products, subscriptions and instalments, order bumps, upsells, coupons, refunds and automatic GST invoices, and see every transaction in one place.
 area: payments
 position: 160
 ---
 
 Payments lets a client account take money straight into **its own** Razorpay or Stripe account. Your agency and the app never hold the money: the keys you save are checked, stored encrypted and used only to create checkouts and confirm payments. Every sale creates or updates the buyer as a contact, so tags, courses, communities and automations follow on their own.
 
-Open it from **Payments** in the account's menu. The page has:
+Open it from **Payments** in the account's menu. It has three tabs:
 
-- the **Razorpay** and **Stripe** cards, where you connect your keys,
-- **Products**, with each product's price, sales and checkout link,
-- **Coupons**,
-- **Subscriptions and instalments** (shown once you have any),
-- **Recent orders**, with refunds, GST invoices and credit notes,
-- links at the top to the **Revenue report** and **Proposals & invoices** (see [Proposals, estimates, contracts and invoices](/help/documents-and-invoices)).
+- **Products**: the payment gateway cards (where you connect your keys), **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any).
+- **Transactions**: every sale, subscription or instalment payment, refund and failed payment, with search, filters and a CSV download. Click **Details** on a row for the order, its refunds, GST invoice and credit notes, and the **Refund** button. See [Transactions](#transactions).
+- **Analytics**: the revenue report. See [Revenue report](#revenue-report).
+
+**Proposals & invoices** is a button at the top (see [Proposals, estimates, contracts and invoices](/help/documents-and-invoices)).
+
+## Transactions
+
+**Payments → Transactions** lists everything that happened to money in the account, newest first, with the whole history (50 a page, **Previous** and **Next** at the bottom):
+
+- **Sale**: a one-time payment (with its order bump, coupon and quantity).
+- **Subscription payment** and **Instalment**: each charge of a plan ("Subscription payment 2", "Instalment 1 of 3").
+- **Refund**: money sent back, shown as a minus amount.
+- **Failed payment**: a checkout payment that failed, or a recurring payment the gateway couldn't take (with the reason). It shows **Paid later** once the buyer pays.
+
+Checkouts nobody paid for are left out; pick **Pending** under **Status** to see them.
+
+- **Search** finds a buyer's name, email or phone, a product, or a payment or refund ID (for example `pay_…` from Razorpay).
+- Filter by **From** and **To** dates (the account's time zone, both days included), **Type**, **Status**, **Product** and **Gateway**, then click **Apply**. **Clear filters** shows everything again.
+- The line above the list counts what matches and adds up what was collected and refunded.
+- **Download CSV** downloads the filtered list (up to 20,000 rows): date, type, status, buyer, email, phone, product, amount (refunds as minus), currency, gateway, payment ID, reference, order ID and note.
+- **Details** opens the order: amount, status, product, order bump, coupon, GST, gateway and payment ID, the subscription payment number, upsells and downsells, the buyer with **Open contact**, its GST invoice, and its refunds with their credit notes. **Refund** and **Issue invoice** are at the top. A failed recurring payment opens the buyer's contact instead.
 
 ## Who can use it
 
@@ -153,7 +169,7 @@ Renewals are confirmed only by the provider's webhook, so a subscription or inst
 
 ### What happens on each charge
 
-Every charge is a paid order under **Recent orders** (shown as "Payment 2 of 6" and so on), with the product's tags, a contact note and access granted again. Each can be refunded like any order.
+Every charge is a paid order under **Transactions** (shown as "Subscription payment 2", "Instalment 2 of 6" and so on), with the product's tags, a contact note and access granted again. Each can be refunded like any order.
 
 Automations:
 - the first charge starts "Payment received",
@@ -167,7 +183,7 @@ Automations:
 
 In **Subscriptions and instalments** each row shows the buyer, product, payments made, the next charge date and the status (Checkout started, Active, Free trial, Paused, Payment failed, Cancelled or Completed).
 
-- **Cancel**: choose **At the end of the paid period** (the default) or **Straight away**, then **Cancel it**. Payments already made aren't refunded; refund them under Recent orders.
+- **Cancel**: choose **At the end of the paid period** (the default) or **Straight away**, then **Cancel it**. Payments already made aren't refunded; refund them under Transactions.
 - **Pause** (active subscriptions only): no payments are taken until you click **Resume**. The buyer keeps their access and sees "Paused" in their portal account. With Stripe, invoices due while paused are voided. Razorpay can't pause some UPI AutoPay subscriptions and will say so.
 - **Change plan** (subscriptions in a plan group): a pricier plan starts now and the provider charges the difference for the rest of the period; a cheaper plan starts at the next renewal. Access moves from the old plan's course and community to the new plan's.
 
@@ -177,10 +193,10 @@ Buyers can also manage their own subscriptions from **My account** in the member
 
 ## Refunds
 
-1. In **Recent orders**, click **Refund** on a paid order.
+1. In **Transactions**, click **Details** on a paid order, then **Refund** at the top.
 2. Leave **Amount** empty to refund everything not refunded yet, or enter a smaller amount (you can make several partial refunds, one at a time).
 3. Add an optional **Reason** (saved on the contact and sent to the provider).
-4. Tick **Also remove the course and community access this order gave (full refunds only)** if needed. Only access that came from the payment is removed; access added by hand or by an automation stays.
+4. **Also remove the course and community access this order gave (full refunds only)** is ticked already. Untick it if the buyer should keep their access. Only access that came from the payment is removed; access added by hand or by an automation stays. A partial refund never removes access.
 5. Click **Refund**.
 
 The money goes back through your own Razorpay or Stripe to how the buyer paid, usually in 5 to 7 working days. A full refund marks the order **Refunded** and starts "Payment refunded in full" automations. Refunds made in your Razorpay or Stripe dashboard are picked up through the webhook too (no access is removed for those; use an automation if you need that).
@@ -196,17 +212,17 @@ How it works:
 
 - Invoices are numbered per account and financial year, for example `FIT/2026-27/0001`, and never reused. CGST and SGST are split half each.
 - Each order gets one invoice (each subscription charge is an order, so each gets one). Free orders get none.
-- The invoice number shows on the order in **Recent orders** and opens a printable page ("Print or save as PDF"). Buyers get "View your GST invoice" on the thank-you page and by email (if **Email buyers their invoice, and their credit note when you refund** is on).
+- The invoice number shows on the order in **Transactions** (and on its **Details**) and opens a printable page ("Print or save as PDF"). Buyers get "View your GST invoice" on the thank-you page and by email (if **Email buyers their invoice, and their credit note when you refund** is on).
 - Orders paid before the profile was complete show **Issue invoice**.
 - Until the profile has a GSTIN, legal name and address, no GST is added and nothing is issued; the Payments page shows a warning.
 
-When an invoiced order is refunded, a **credit note** is issued for that refund (numbered like `FIT/CN2627/0001`), shown next to the invoice. A struck-through number means the refund later failed and the note was cancelled. Older refunds without one show **Issue credit note**.
+When an invoiced order is refunded, a **credit note** is issued for that refund (numbered like `FIT/CN2627/0001`), shown on the refund in **Transactions** and on the order's **Details**. A struck-through number means the refund later failed and the note was cancelled. Older refunds without one show **Issue credit note**.
 
 These automatic invoices are separate from the invoices you write yourself under [Proposals & invoices](/help/documents-and-invoices).
 
 ## Revenue report
 
-**Payments → Revenue report** shows your sales for a date range (presets from the last 7 days to the last financial year, or custom dates up to 3 years), compared with the same length of time before. Days are in India time and amounts include GST.
+**Payments → Analytics** shows your sales for a date range (presets from the last 7 days to the last financial year, or custom dates up to 3 years), compared with the same length of time before. Days are in India time and amounts include GST.
 
 - Tiles: net revenue, gross sales (with the GST inside), refunds, orders and average order, one-time sales, recurring payments, courses sold and subscriptions sold.
 - Month on month bars and a table.

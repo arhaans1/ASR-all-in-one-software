@@ -78,7 +78,7 @@ card shows the webhook URL, `/api/payments/webhook/<payu|cashfree|instamojo>/<su
 | | Keys (where to find them) | Webhook | Test hosts / live hosts |
 |---|---|---|---|
 | **Cashfree** | Dashboard → Developers → API keys (Payment Gateway): **App ID** and **Secret key**. Test keys start `TEST…` / `cfsk_ma_test_…`; a test key in Live mode (or the other way round) is refused | Sent with every payment link (`link_meta.notify_url`, https only), so nothing to set up for payments. For refunds made in Cashfree's dashboard, add the URL under Developers → Webhooks. Signed with the secret key: `x-webhook-signature` = base64 HMAC-SHA256 of `x-webhook-timestamp` + raw body, refused when older than 5 minutes | `sandbox.cashfree.com/pg` / `api.cashfree.com/pg`, `x-api-version: 2023-08-01` |
-| **Instamojo** | Dashboard → API & Plugins: **Client ID**, **Client secret** and **Private salt** (required) | Sent with every payment request (`webhook`, https only). A form post whose `mac` is the hex HMAC-SHA1 (private salt) of the other fields' values sorted by name, ignoring case, joined with `\|`. Refunds made in Instamojo's dashboard aren't seen: refund from Recent orders | `test.instamojo.com` / `api.instamojo.com` (OAuth client credentials; the token is kept for its lifetime less a minute) |
+| **Instamojo** | Dashboard → API & Plugins: **Client ID**, **Client secret** and **Private salt** (required) | Sent with every payment request (`webhook`, https only). A form post whose `mac` is the hex HMAC-SHA1 (private salt) of the other fields' values sorted by name, ignoring case, joined with `\|`. Refunds made in Instamojo's dashboard aren't seen: refund from Transactions | `test.instamojo.com` / `api.instamojo.com` (OAuth client credentials; the token is kept for its lifetime less a minute) |
 | **PayU** | Dashboard → Developers (or Payment Gateway → Key & Salt): **Merchant key** and **Salt** | Optional: Dashboard → Webhooks, successful payments, this URL. PayU posts the same fields as its return (form or JSON); the reverse hash with the salt is checked | Browser form to `test.payu.in/_payment` / `secure.payu.in/_payment`; API `test.payu.in` / `info.payu.in` `/merchant/postservice.php?form=2` |
 
 How each one runs (`packages/core/src/payment-gateways.ts`, reached through `createCheckout`, `checkPaid`,
@@ -293,15 +293,17 @@ Payments → Coupons → New coupon.
 
 ## Refunds
 
-Payments → Recent orders → **Refund** on a paid order. Only people with the `payments.refund`
+Payments → Transactions → **Details** on a paid order → **Refund**. Only people with the `payments.refund`
 permission see it (account owners and admins, agency owners, admins and managers by default; it's
 a sensitive key, so custom roles get it only when it's ticked).
 
 - **Amount:** empty refunds everything not refunded yet; otherwise any amount up to that (partial
   refunds, several times if needed). One refund of an order at a time.
 - **Reason** (optional) goes in the contact note and the provider's notes.
-- **Remove access** (full refunds only): takes away the course and community access the order's
-  product (and order bump) gave **through a payment**. Access added by hand or by an automation stays.
+- **Remove access** (full refunds only; ticked by default in the app, untick to keep access; MCP `refund_order`'s
+  `revoke_access` stays off unless asked): takes away the course and community access the order's product (and order
+  bump) gave **through a payment**. Access added by hand or by an automation stays. On a partial refund the database
+  clears it (`app.check_refund`), so nothing is removed.
 - The money goes back with the client's own gateway (Razorpay, Stripe, PayU, Cashfree or Instamojo), to how the buyer
   paid; providers say 5–7 working days. Razorpay refunds at normal speed (instant refunds cost extra there).
 
@@ -504,9 +506,52 @@ have their own rule: docs/HIERARCHY.md "SaaS mode" and "Agency billing" above.)
   clears `emailed_at` so the tick sends it within a minute). `list_payment_failures` lists them.
 - Automations still get "Subscription payment failed" (`set_subscription_state`), for extra reminders.
 
+## Tabs
+
+The Payments page (`/s/<id>/payments`) has three tabs (`payments-tabs.tsx`, the shared `LinkTabs`):
+
+- **Products** (`/payments`): the gateway cards, products, coupons, and subscriptions and instalments.
+- **Transactions** (`/payments/transactions`): below.
+- **Analytics** (`/payments/revenue`, the address kept): the revenue report below.
+
+**Proposals & invoices** stays a button in the header; GST invoice and credit note pages stay at
+`/payments/invoices/<id>` and `/payments/credit-notes/<id>`.
+
+## Transactions
+
+Payments → **Transactions** (`/s/<id>/payments/transactions`, needs the Payments module) lists every
+sale, subscription or instalment charge, refund and failed payment, newest first, 50 a page over the
+whole history. `listTransactions` (`packages/core/src/transactions.ts`) reads one `union all` of three
+sources as the signed-in person, so RLS applies to each:
+
+- **orders**: type `sale` (no subscription), `subscription` or `instalment` (the subscription's billing),
+  or `failed` (a failed checkout payment). Status `paid`, `partly_refunded` (paid with some refunded),
+  `refunded`, `pending` or `failed`. The time is `paid_at`, else `created_at`. The invoice is joined.
+- **refunds**: type `refund`; status `refunded` (succeeded), `pending` (pending or processing) or
+  `failed`. Joined to its order for the buyer, product and gateway; its credit note is joined.
+- **subscription_payment_failures**: type `failed`; status `failed`, or `resolved` ("Paid later") once
+  `resolved_at` is set. The buyer and product come from the subscription.
+
+Unpaid checkouts (`pending` orders) are left out unless the Status filter is Pending.
+
+- **Search** (`q`): the buyer's name, email or phone, the product, the payment / refund id or the
+  provider reference (`ilike`, wildcards escaped), or an order id exactly.
+- **Filters**: `from` / `to` (days in the account's time zone, both included), `type`, `status`,
+  `product`, `gateway`. They live in the address (a plain GET form), so filtered views can be shared.
+  Bad values (an impossible date, an unknown type) are dropped, not errors.
+- **Totals** above the list: how many match and, per currency, what was collected (orders that went
+  through, before refunds) and refunded.
+- **CSV** (`/payments/transactions/export`, the same query): up to 20,000 rows (`TRANSACTIONS_CSV_MAX`),
+  read 500 at a time; refunds as negative amounts; dates in the account's time zone.
+- **Details** (`/payments/transactions/<orderId>`, `getOrderDetail`): the order, its refunds (with credit
+  notes and **Issue credit note**), its GST invoice (or **Issue invoice**), the subscription payment
+  number, the order it came after or the upsells / downsells taken after it, the buyer with **Open
+  contact**, and **Refund**. Refund rows open their order; failed recurring payments open the contact.
+- **MCP**: `list_transactions` (the same filters, `page` / `page_size`) and `get_order`.
+
 ## Revenue report
 
-Payments → **Revenue report** (`/s/<id>/payments/revenue`, needs the Payments module; read with the
+Payments → **Analytics** (`/s/<id>/payments/revenue`, needs the Payments module; read with the
 viewer's own permissions, so RLS applies to every number).
 
 - **Date range**: presets (last 7/30/90 days, this or last month, last 12 months, this or last
@@ -638,7 +683,7 @@ returns the total with GST, and `create_checkout_order` stores `tax_amount` and 
 - seller details are copied onto the invoice; a later profile change doesn't alter old invoices;
 - a problem with the invoice never undoes the payment (it's logged and skipped).
 
-**Seeing them:** Payments → Recent orders shows the invoice number (opens a printable page; "Print
+**Seeing them:** Payments → Transactions shows the invoice number on the order (and its Details) (opens a printable page; "Print
 or save as PDF"). Orders paid before the profile was complete have **Issue invoice**
 (`app.request_invoice`, needs `payments.manage`), which taxes them at today's rate inside what was
 paid. Buyers get "View your GST invoice" on the thank-you page and by email: `/invoice/<id>.<signature>`
@@ -666,7 +711,7 @@ the invoice.
 - **Reversed refunds**: if the provider later says a refund failed, the note isn't deleted.
   `cancelled_at` is set and the printed note says "Cancelled". If the provider then confirms the
   refund after all, the note stands again.
-- **Seeing them**: Payments → Recent orders shows each note's number next to the invoice (a struck
+- **Seeing them**: Payments → Transactions shows each note's number on its refund (and the order's Details lists them) (a struck
   through number means cancelled). It opens a printable page at `/s/<id>/payments/credit-notes/<id>`.
 - **Refunds with no credit note** (made before the order had its invoice, or before credit notes
   existed) show **Issue credit note** (`app.request_credit_note`, needs `payments.manage`).

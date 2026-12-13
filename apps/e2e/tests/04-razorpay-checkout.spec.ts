@@ -74,7 +74,7 @@ test("checkout with Razorpay (test mode): order paid, tags, and a GST invoice fo
   // Intra-state B2C sale (the seller's state is the place of supply): 9% CGST + 9% SGST.
   expect(invoice).toMatchObject({ taxable: 100000, cgst: 9000, sgst: 9000, igst: 0, total: 118000 });
 
-  // Staff see the paid order and its invoice number.
-  await page.goto(`/s/${subAccountId}/payments`);
+  // Staff see the paid order and its invoice number on Transactions.
+  await page.goto(`/s/${subAccountId}/payments/transactions`);
   await expect(page.getByText(invoice!.number).first()).toBeVisible();
 });

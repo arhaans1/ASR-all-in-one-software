@@ -41,6 +41,14 @@ import {
   listCourses,
   listCustomValues,
   listOrders,
+  listTransactions,
+  PROVIDER_KEYS,
+  getOrderDetail,
+  transactionFilter,
+  TRANSACTION_STATUSES,
+  TRANSACTION_TYPES,
+  type TransactionStatus,
+  type TransactionType,
   listProducts,
   listRegistrations,
   listStudents,
@@ -121,6 +129,50 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     return ctx.as((tx) => listOrders(tx, a.scope.subAccountId, { contactId: contact_id, limit }));
   }, { readOnly: true });
+
+  tool(
+    "list_transactions",
+    "Payments → Transactions: every sale, subscription or instalment payment, refund and failed payment, newest first, the whole history in pages. " +
+      "Unpaid checkouts are left out unless status is pending. Amounts are in minor units (paise); a refund's amount is money going back. " +
+      "q searches the buyer's name, email or phone, the product and payment / refund ids; from / to are days (YYYY-MM-DD) in the account's time zone, both included. " +
+      "totals add up the matching ones per currency (collected: payments that went through, before refunds). Open one with get_order (order_id).",
+    {
+      ...subArg,
+      q: z.string().max(200).optional(),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      type: z.enum(Object.keys(TRANSACTION_TYPES) as [TransactionType, ...TransactionType[]]).optional(),
+      status: z.enum(Object.keys(TRANSACTION_STATUSES) as [TransactionStatus, ...TransactionStatus[]]).optional(),
+      product_id: z.uuid().optional(),
+      gateway: z.enum(PROVIDER_KEYS as unknown as [string, ...string[]]).optional(),
+      page: z.number().int().min(1).default(1),
+      page_size: z.number().int().min(1).max(200).default(50),
+    },
+    async ({ sub_account_id, q, from, to, type, status, product_id, gateway, page, page_size }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "payments");
+      const filter = transactionFilter.parse({ q: q?.trim() || undefined, from, to, type, status, productId: product_id, provider: gateway });
+      const r = await ctx.as((tx) =>
+        listTransactions(tx, a.scope.subAccountId, filter, { limit: page_size, offset: (page - 1) * page_size, timeZone: a.subAccount.timezone || "Asia/Kolkata" }),
+      );
+      return { ...r, page, pageSize: page_size, pages: Math.max(1, Math.ceil(r.total / page_size)) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_order",
+    "One order with its refunds (and their credit notes), GST invoice, the subscription it was charged on and its upsells / downsells. Refund it with refund_order.",
+    { ...subArg, order_id: z.uuid() },
+    async ({ sub_account_id, order_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "payments");
+      const d = await ctx.as((tx) => getOrderDetail(tx, a.scope.subAccountId, order_id));
+      if (!d) throw new UserFacingError("Order not found in this client account.");
+      return { ...d, url: `${ctx.origin}/s/${a.scope.subAccountId}/payments/transactions/${order_id}` };
+    },
+    { readOnly: true },
+  );
 
   // ── Meta ads (read-only) ──
   tool(

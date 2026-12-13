@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { db, newWorkspace, unique } from "./helpers";
 
-async function refund(page: Page, name: string, amount?: string) {
-  const row = page.getByRole("row").filter({ hasText: name }).first();
-  await row.getByRole("button", { name: "Refund" }).click();
+// From the order's page under Payments → Transactions.
+async function refund(page: Page, subAccountId: string, orderId: string, amount?: string) {
+  await page.goto(`/s/${subAccountId}/payments/transactions/${orderId}`);
+  await page.getByRole("button", { name: "Refund" }).click();
   const dialog = page.getByRole("dialog");
   if (amount) await dialog.getByLabel("Amount").fill(amount);
   await dialog.getByLabel("Reason").fill("Session not needed");
@@ -56,10 +57,12 @@ test("GST credit notes: a refund of a GST order gets a credit note for its share
   expect(invoice).toBeTruthy();
 
   // ₹295 back (a quarter of ₹1,180): the credit note takes back ₹250 + ₹22.50 CGST + ₹22.50 SGST.
-  await page.reload();
-  await refund(page, "Anjali Nair", "295");
-  const row = page.getByRole("row").filter({ hasText: "Anjali Nair" }).first();
-  await expect(row.getByText("₹295.00 refunded")).toBeVisible();
+  await refund(page, subAccountId, order!.id, "295");
+  const list = `/s/${subAccountId}/payments/transactions?q=Anjali`;
+  await page.goto(list);
+  const sale = page.locator("[data-transaction-type=sale]").filter({ hasText: "Anjali Nair" });
+  await expect(sale.getByText("₹295.00 refunded")).toBeVisible();
+  await expect(sale.getByRole("link", { name: invoice!.number })).toBeVisible();
   const notes = async () =>
     db<{ id: string; number: string; taxable: number; cgst: number; sgst: number; igst: number; total: number }[]>`
       select id, number, taxable, cgst, sgst, igst, total from credit_notes where invoice_id = ${invoice!.id} order by created_at`;
@@ -69,21 +72,23 @@ test("GST credit notes: a refund of a GST order gets a credit note for its share
   expect(cn[0]).toMatchObject({ taxable: 25000, cgst: 2250, sgst: 2250, igst: 0, total: 29500 });
   expect(cn[0]!.number).not.toBe(invoice!.number);
   await page.reload();
-  await page.getByRole("row").filter({ hasText: "Anjali Nair" }).first().getByRole("link", { name: cn[0]!.number }).click();
+  await page.locator("[data-transaction-type=refund]").filter({ hasText: "Anjali Nair" }).first().getByRole("link", { name: cn[0]!.number }).click();
   await expect(page).toHaveURL(new RegExp(`/payments/credit-notes/${cn[0]!.id}`));
   await expect(page.getByText(/credit note/i).first()).toBeVisible();
   await expect(page.getByText(invoice!.number).first()).toBeVisible();
   await expect(page.getByText(/295\.00/).first()).toBeVisible();
 
   // The rest (₹885): a second credit note; together they add up to the invoice.
-  await page.goto(`/s/${subAccountId}/payments`);
-  await refund(page, "Anjali Nair");
-  await expect(page.getByRole("row").filter({ hasText: "Anjali Nair" }).first().getByText("Refunded", { exact: true })).toBeVisible();
+  await refund(page, subAccountId, order!.id);
+  await expect(page.locator("[data-order-detail]").getByText("Refunded", { exact: true })).toBeVisible();
   cn = await notes();
   expect(cn).toHaveLength(2);
   expect(cn[1]).toMatchObject({ taxable: 75000, cgst: 6750, sgst: 6750, total: 88500 });
   expect(cn[1]!.number).not.toBe(cn[0]!.number);
+  // The order's page lists its invoice and both credit notes; the list shows it Refunded.
   await page.reload();
-  const links = page.getByRole("row").filter({ hasText: "Anjali Nair" }).first().getByRole("link");
+  const links = page.getByRole("main").getByRole("link");
   for (const n of [invoice!.number, cn[0]!.number, cn[1]!.number]) await expect(links.filter({ hasText: n })).toBeVisible();
+  await page.goto(list);
+  await expect(page.locator("[data-transaction-type=sale]").filter({ hasText: "Anjali Nair" }).getByText("Refunded", { exact: true })).toBeVisible();
 });
