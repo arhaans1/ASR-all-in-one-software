@@ -316,6 +316,8 @@ export type PublishedPage = {
 
 type PageValues = {
   custom_values: Record<string, string>;
+  /** The business phone and address, only when the page uses them (0972). */
+  location?: { phone: string | null; address: string | null } | null;
   funnel: { name: string; settings: unknown; webinar_id?: string | null; next?: NextStepCandidate[] } | null;
 };
 
@@ -338,7 +340,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   // A section that no longer parses is left out rather than taking the whole live page down.
   let content = readPageContent(r.content).content;
   let afterBooking: string | null = null;
-  // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}; a booking calendar's next step.
+  // {{custom_values.*}}, {{location.name}} (and .phone, .address) and, on a funnel's pages, {{funnel.*}}; a booking calendar's next step.
   // (HTML pages are served as written.)
   const json = isHtmlPage(content) ? "" : JSON.stringify(content);
   const merges = json.includes("{{");
@@ -348,7 +350,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
     const values = v?.v;
     const origin = appOrigin();
     const funnel = values?.funnel ? funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && origin ? `${origin}${webinarJoinPath(values.funnel.webinar_id)}` : null) : null;
-    if (merges) content = fillPageContent(content, { custom_values: values?.custom_values ?? {}, location: { name: r.sub_account_name }, ...(funnel ? { funnel } : {}) } as MergeContext);
+    if (merges) content = fillPageContent(content, { custom_values: values?.custom_values ?? {}, location: { name: r.sub_account_name, phone: values?.location?.phone ?? undefined, address: values?.location?.address ?? undefined }, ...(funnel ? { funnel } : {}) } as MergeContext);
     if (booking && funnel) afterBooking = firstNextStep(values?.funnel?.next ?? [], { origin, subAccountId, merge: funnel });
   }
   return {
