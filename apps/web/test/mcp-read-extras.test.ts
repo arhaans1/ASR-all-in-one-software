@@ -22,6 +22,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     getDocVersion: async () => ({ id: "v1", revision: 3, title: "Plan", html: "<h1>Plan</h1><p>Hello</p>", label: null, createdAt: new Date("2026-12-01") }),
     getSheetVersion: async () => null,
     accountTimeZone: async () => "Asia/Kolkata",
+    webinarWatchReport: async (_tx: unknown, _s: string, id: string, limit: number) => (id === INV ? { watchers: 2, limit } : null),
+    listShareLinks: async () => [
+      { kind: "form", id: "f1", name: "Contact", path: "/f/f1" },
+      { kind: "trigger_link", id: "t1", name: "Offer", path: "/l/plain" },
+    ],
     learningOverviewStats: async (_tx: unknown, _s: string, tz: string) => ({ members: 4, tz }),
   };
 });
@@ -81,5 +86,22 @@ describe("read extras", () => {
     expect(await t("get_learning_analytics")({})).toMatchObject({ members: 4, tz: "Asia/Kolkata", timeZone: "Asia/Kolkata" });
     modules = ["payments"];
     await expect(t("get_learning_analytics")({})).rejects.toThrow();
+  });
+
+  it("reads a webinar's watch report and refuses an unknown webinar", async () => {
+    const t = setup();
+    expect(await t("get_webinar_watch_report")({ sub_account_id: SUB, webinar_id: INV, limit: 10 })).toEqual({ watchers: 2, limit: 10 });
+    await expect(t("get_webinar_watch_report")({ sub_account_id: SUB, webinar_id: U1, limit: 10 })).rejects.toThrow(/No webinar/);
+  });
+
+  it("lists share links as full addresses, signing trigger links for a contact", async () => {
+    vi.stubEnv("APP_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+    const t = setup();
+    const plain = (await t("list_share_links")({ sub_account_id: SUB })) as { kind: string; url: string }[];
+    expect(plain.map((l) => l.url)).toEqual(["https://crm.example.test/f/f1", "https://crm.example.test/l/plain"]);
+    const signed = (await t("list_share_links")({ sub_account_id: SUB, contact_id: U1 })) as { kind: string; url: string }[];
+    expect(signed[0]!.url).toBe("https://crm.example.test/f/f1");
+    expect(signed[1]!.url).not.toBe("https://crm.example.test/l/plain");
+    expect(signed[1]!.url).toMatch(/^https:\/\/crm\.example\.test\/l\//);
   });
 });

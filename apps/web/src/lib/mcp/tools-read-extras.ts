@@ -10,7 +10,10 @@ import {
   getSheetVersion,
   isPlatformOwner,
   learningOverviewStats,
+  listShareLinks,
+  shareLinksForContact,
   UserFacingError,
+  webinarWatchReport,
 } from "@asr/core";
 import { z } from "zod";
 import { docAccess } from "@/lib/docs";
@@ -117,6 +120,30 @@ export function readExtraTools(tool: ToolFn, ctx: McpCtx) {
         const tz = await accountTimeZone(tx, sub);
         return { timeZone: tz, ...(await learningOverviewStats(tx, sub, tz)), url: `${ctx.origin}/s/${sub}/learning/analytics` };
       });
+    },
+    { readOnly: true },
+  );
+  tool(
+    "get_webinar_watch_report",
+    "A webinar's Analytics tab, watch time: everyone who watched (newest-longest first, up to 2000) with seconds watched, furthest point reached, % of the session, whether they reached the pitch or left early, rejoins, skips and replay, grouped into buckets, plus totals (watchers, reached the pitch, average %). Times are in seconds.",
+    { ...subArg, webinar_id: z.uuid(), limit: z.number().int().min(1).max(2000).default(500) },
+    async ({ sub_account_id, webinar_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const r = await ctx.as((tx) => webinarWatchReport(tx, a.scope.subAccountId, webinar_id, limit));
+      if (!r) throw new UserFacingError("No webinar with that id in this account.");
+      return r;
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "list_share_links",
+    "The inbox's \"Insert a link\" list: the account's public links to drop into a message (active products' checkout, active calendars' booking page, active forms, published pages and webinars, and trigger links), up to 50 of each, as full addresses. With contact_id, each trigger link is that contact's own tracked copy, so their click is recorded and can start \"Trigger link clicked\" automations.",
+    { ...subArg, contact_id: z.uuid().optional().describe("The contact the message is for (signs trigger links for them)") },
+    async ({ sub_account_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const links = await ctx.as((tx) => listShareLinks(tx, a.scope.subAccountId));
+      return shareLinksForContact(links, contact_id).map((l) => ({ kind: l.kind, id: l.id, name: l.name, url: `${ctx.origin}${l.path}` }));
     },
     { readOnly: true },
   );

@@ -1186,3 +1186,5 @@ call runs as you; the database checks the role again.
 | `get_agency_invoice` | One invoice from ASR to an agency: `agency_id` for your own agency (ids from `get_agency_billing`); the platform owner leaves it out. |
 | `get_doc_version` / `get_sheet_version` | An old version in full (Markdown or HTML for docs; tabs and cells for sheets). Ids from `list_doc_versions` / `list_sheet_versions`. |
 | `get_learning_analytics` | Courses & Community › Analytics › Overview: members, activity, average completion, 12 weeks of posts, comments and visitors, and the weekday × hour heatmap on the account's clock. |
+| `get_webinar_watch_report` | A webinar's Analytics › watch time: each watcher's seconds watched, furthest point, % of the session, reached the pitch / left early, rejoins and skips, grouped into buckets, with totals. |
+| `list_share_links` | The inbox's "Insert a link" list as full addresses (checkouts, booking pages, forms, published pages and webinars, trigger links); with `contact_id`, trigger links are that contact's own tracked copy. |
