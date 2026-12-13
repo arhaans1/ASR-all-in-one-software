@@ -53,6 +53,7 @@ kit, then the agency, so with nothing set the portal looks as it always did:
 | Theme | Light, dark, or the member's device ("system") | Light |
 | Font | One of ten Google Fonts (Inter, Poppins, Montserrat, Lato, Open Sans, Roboto, Nunito, DM Sans, Playfair Display, Merriweather) | The app's own |
 | What you call members / your team | The Members tab and page title; the "Team" badge on posts | "Members", "Team" |
+| Portal name, logos, brand colour (again) | Emails from the portal: sign-in links, reply and chat notices, event reminders | The account's usual email look (Settings → Logo, business name) |
 
 The tab has one **Save branding** button, recommended sizes under each image (upload, or pick from the Library), and a
 live preview of the portal header, sign-in box and a course card in light and dark. At the bottom of every portal page
@@ -70,6 +71,11 @@ The platform's own pages are never linked.
 - The dark theme: the portal is drawn in black and white (`bg-white`, `text-black/60`…), so `data-portal-theme="dark"`
   (or `system` on a dark device) swaps Tailwind's `--color-white` and `--color-black`; anything on the business's
   colour (an inline background) keeps white text (`globals.css`).
+- Portal emails: `sendStudentLink`, `sendReplyNotice`, the member chat notice and community event reminders queue their
+  message with `portal: true`. `deliverEmail` then reads `app.portal_look` (these sends run `withService`) and uses the
+  portal's name, https logos and `#rrggbb` brand colour in the shared email layout (header, button colour, "You're
+  receiving this because of your activity with <portal name>"). If the look can't be read, the email goes out with the
+  account's usual look. Designed emails and every other email are unchanged.
 - MCP: `get_portal_branding`, `set_portal_branding` (only the fields passed change; `""` or null clears one). The brand
   kit's own fields: `get_brand_kit` returns `businessName`, `privacyUrl` / `termsUrl`; `update_brand_kit` takes
   `business_name`, `privacy_url` / `terms_url`.

@@ -28,6 +28,7 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       kind: communities.kind,
       courseId: communities.courseId,
       coverImageUrl: communities.coverImageUrl,
+      iconUrl: communities.iconUrl,
       memberChat: communities.memberChat,
       postApproval: communities.postApproval,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
@@ -131,11 +132,26 @@ export async function createCommunity(tx: UserTx, scope: Scope, communityName: s
 /** A banner image link: "" removes it. */
 const coverUrl = z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\/[^\s"<>]+$/.test(v), "Use a full https:// link for the banner");
 
-export async function updateCommunity(tx: UserTx, subAccountId: string, id: string, input: { name: string; description: string; /** Left out keeps it (the page publishes with setCommunityStatus). */ status?: "draft" | "published"; /** Left out keeps it. */ coverImageUrl?: string }) {
+/** A group icon link (docs/COMMUNITY.md "Group icon"): "" removes it. */
+const iconUrl = z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\/[^\s"<>]+$/.test(v), "Use a full https:// link for the icon");
+
+export async function updateCommunity(
+  tx: UserTx,
+  subAccountId: string,
+  id: string,
+  input: { name: string; description: string; /** Left out keeps it (the page publishes with setCommunityStatus). */ status?: "draft" | "published"; /** Left out keeps it. */ coverImageUrl?: string; /** Left out keeps it. */ iconUrl?: string },
+) {
   const cover = input.coverImageUrl === undefined ? undefined : coverUrl.parse(input.coverImageUrl) || null;
+  const icon = input.iconUrl === undefined ? undefined : iconUrl.parse(input.iconUrl) || null;
   await tx
     .update(communities)
-    .set({ name: name.parse(input.name), description: input.description.trim().slice(0, 2000) || null, ...(input.status !== undefined ? { status: z.enum(["draft", "published"]).parse(input.status) } : {}), ...(cover !== undefined ? { coverImageUrl: cover } : {}) })
+    .set({
+      name: name.parse(input.name),
+      description: input.description.trim().slice(0, 2000) || null,
+      ...(input.status !== undefined ? { status: z.enum(["draft", "published"]).parse(input.status) } : {}),
+      ...(cover !== undefined ? { coverImageUrl: cover } : {}),
+      ...(icon !== undefined ? { iconUrl: icon } : {}),
+    })
     .where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id)))
     .catch(denied);
 }
@@ -157,8 +173,16 @@ export async function deleteCommunity(tx: UserTx, subAccountId: string, id: stri
   await tx.delete(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id))).catch(denied);
 }
 
-export async function saveChannel(tx: UserTx, scope: Omit<Scope, "userId">, communityId: string, input: { id?: string; name: string; teamOnly: boolean }) {
-  const values = { name: z.string().trim().min(1).max(60).parse(input.name), teamOnly: input.teamOnly };
+/** One emoji (with its modifiers) before a channel's name, or "" for none (docs/COMMUNITY.md "Channels"). */
+export const channelEmoji = z
+  .string()
+  .trim()
+  .max(16, "Pick one emoji")
+  .refine((v) => v === "" || (/^\p{Extended_Pictographic}/u.test(v) && [...new Intl.Segmenter().segment(v)].length === 1), "Pick one emoji");
+
+export async function saveChannel(tx: UserTx, scope: Omit<Scope, "userId">, communityId: string, input: { id?: string; name: string; teamOnly: boolean; /** Left out keeps it; "" removes it. */ emoji?: string }) {
+  const emoji = input.emoji === undefined ? undefined : channelEmoji.parse(input.emoji) || null;
+  const values = { name: z.string().trim().min(1).max(60).parse(input.name), teamOnly: input.teamOnly, ...(emoji !== undefined ? { emoji } : {}) };
   if (input.id) {
     await tx.update(communityChannels).set(values).where(and(eq(communityChannels.subAccountId, scope.subAccountId), eq(communityChannels.id, input.id))).catch(denied);
   } else {
@@ -382,7 +406,7 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 
 type Author = { name: string; team: boolean; contact_id?: string };
 export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; liked: boolean; mine: boolean; author: Author };
-export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null }; channels: { id: string; name: string; team_only: boolean }[]; posts: FeedPost[] };
+export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[] };
 export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; comments: { id: string; body: string; created_at: string; mine: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
@@ -400,8 +424,8 @@ export type AccessOffer = {
   trial_days: number | null;
 };
 export type StudentSpace = {
-  general: { id: string; name: string; description: string | null; access: boolean; members: number } | null;
-  groups: { id: string; name: string; description: string | null; cover_image_url: string | null; course_id: string | null; members: number; access: boolean; offers: AccessOffer[] }[];
+  general: { id: string; name: string; description: string | null; icon_url?: string | null; access: boolean; members: number } | null;
+  groups: { id: string; name: string; description: string | null; cover_image_url: string | null; icon_url?: string | null; course_id: string | null; members: number; access: boolean; offers: AccessOffer[] }[];
   /** status: "draft" only for the team's own enrollment (docs/COURSES.md "Team in the portal"; shown with a Draft badge). */
   courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; access: boolean; group_id: string | null; lessons: number; completed: number; offers: AccessOffer[] }[];
 };
@@ -529,7 +553,7 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
   const body = `${n.by} replied to your post "${n.post.trim()}":\n\n${n.comment.trim()}\n\nRead and reply: ${portal}/community/${n.community_id}/p/${n.post_id}\n\nTo stop these emails, open your profile: ${portal}/account\n\n${n.business}`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${n.sub_account_id}, ${n.contact_id}, ${subject}, ${body}) as id`);
   if (!row?.id) return null;
-  const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body };
+  const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body, portal: true };
   await deliverMessage(tx, q, deps);
   return row.id;
 }

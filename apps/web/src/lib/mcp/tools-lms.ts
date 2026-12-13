@@ -259,18 +259,28 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       kind: c.kind,
       status: c.status,
       coverImageUrl: c.coverImageUrl,
+      iconUrl: c.iconUrl,
       courseId: c.courseId,
       adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.id}`,
       portalUrl: `${portal}/learn/${sub}/community/${c.id}`,
-      channels: c.channels.map((ch) => ({ id: ch.id, name: ch.name, teamOnly: ch.teamOnly })),
+      channels: c.channels.map((ch) => ({ id: ch.id, name: ch.name, teamOnly: ch.teamOnly, emoji: ch.emoji })),
     };
   }
 
   const communityShape = {
     description: z.string().max(2000).optional(),
     cover_image_url: z.string().max(1000).optional().describe("Banner across the top of the community in the member portal: an https image link (upload_media, or pick_library_media's url; about 1600 × 400 works best); \"\" removes it"),
+    icon_url: z.string().max(1000).optional().describe("A square icon beside the community's name in the member portal: an https image link (about 280 × 280); \"\" removes it"),
     status: z.enum(["draft", "published"]).optional().describe("published shows it to members in the portal"),
-    channels: z.array(z.object({ name: z.string().trim().min(1).max(60), team_only: z.boolean().optional().describe("Only the team can post (e.g. Announcements)") })).max(30).optional().describe("Channels matched by name: missing ones are added; nothing is deleted. New communities start with Announcements, General and Wins."),
+    channels: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(60),
+          team_only: z.boolean().optional().describe("Only the team can post (e.g. Announcements)"),
+          emoji: z.string().max(16).optional().describe("One emoji shown before the channel's name in the portal (e.g. 📣); \"\" shows # again"),
+        }),
+      )
+      .max(30).optional().describe("Channels matched by name: missing ones are added; nothing is deleted. New communities start with Announcements, General and Wins."),
     course_id: z.uuid().nullable().optional().describe("Make this a course's group (its students join); null unlinks"),
   };
   type CommunityArgs = { name?: string } & { [K in keyof typeof communityShape]?: z.infer<(typeof communityShape)[K]> };
@@ -279,13 +289,14 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     const sub = a.scope.subAccountId;
     const c = await getCommunity(tx, sub, id);
     if (!c) throw new UserFacingError("No community with that id in this client account.");
-    if (args.name !== undefined || args.description !== undefined || args.status !== undefined || args.cover_image_url !== undefined) {
-      await updateCommunity(tx, sub, id, { name: args.name ?? c.name, description: args.description ?? c.description ?? "", status: args.status ?? (c.status as "draft" | "published"), coverImageUrl: args.cover_image_url });
+    if (args.name !== undefined || args.description !== undefined || args.status !== undefined || args.cover_image_url !== undefined || args.icon_url !== undefined) {
+      await updateCommunity(tx, sub, id, { name: args.name ?? c.name, description: args.description ?? c.description ?? "", status: args.status ?? (c.status as "draft" | "published"), coverImageUrl: args.cover_image_url, iconUrl: args.icon_url });
     }
     for (const ch of args.channels ?? []) {
       const found = c.channels.find((x) => same(x.name, ch.name));
-      if (!found) await saveChannel(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, id, { name: ch.name, teamOnly: ch.team_only ?? false });
-      else if (ch.team_only !== undefined && ch.team_only !== found.teamOnly) await saveChannel(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, id, { id: found.id, name: found.name, teamOnly: ch.team_only });
+      if (!found) await saveChannel(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, id, { name: ch.name, teamOnly: ch.team_only ?? false, emoji: ch.emoji });
+      else if ((ch.team_only !== undefined && ch.team_only !== found.teamOnly) || (ch.emoji !== undefined && (ch.emoji.trim() || null) !== found.emoji))
+        await saveChannel(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, id, { id: found.id, name: found.name, teamOnly: ch.team_only ?? found.teamOnly, emoji: ch.emoji });
     }
     if (args.course_id !== undefined && args.course_id !== c.courseId) await linkGroupToCourse(tx, sub, id, args.course_id);
   }
@@ -308,7 +319,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_community",
-    "Change a community: name, description, banner image (cover_image_url), status, channels (matched by name: added if missing; nothing is deleted) and its course link. Only what's passed changes.",
+    "Change a community: name, description, banner image (cover_image_url), icon (icon_url), status, channels (matched by name: added if missing; nothing is deleted; each can have an emoji) and its course link. Only what's passed changes.",
     { ...subArg, community_id: z.uuid(), name: z.string().trim().min(1).max(120).optional(), ...communityShape },
     async ({ sub_account_id, community_id, ...args }) => {
       const a = await admin(sub_account_id, "community");

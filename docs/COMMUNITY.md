@@ -38,6 +38,24 @@ it across the top of the main community (`app.community_feed` returns `community
 (the groups list already had it); nothing shows without one. MCP: `cover_image_url` on `create_community` and
 `update_community`; `list_communities` and both tools return `coverImageUrl`.
 
+## Group icon
+
+The main community and every group can have a square icon too (`communities.icon_url`, 0952: https, at most 1,000
+characters, checked by the table). Settings → Details has **Icon** under the banner (Upload, Add from Library or a link;
+**Save details**). The portal shows it beside the group's name at the top of the group, and as the group's small image in
+the groups list and "Your groups" (else the banner, else the coloured square with the people icon). `app.community_feed`
+returns `community.icon_url` and `app.student_space` returns each group's and the main community's `icon_url` (0953).
+`updateCommunity` takes `iconUrl` ("" removes it, left out keeps it). About 280 × 280 works best. MCP: `icon_url` on
+`create_community` / `update_community`; both return `iconUrl`, as does `list_communities`.
+
+## Channels
+
+A channel can have one emoji (`community_channels.emoji`, 0952: 1 to 16 characters in the table; `channelEmoji` in core
+accepts exactly one emoji, with skin tones and joined emoji). The portal shows it instead of the `#` before the
+channel's name in the channel pills and on posts. Settings → Channels has an emoji box before each name (empty shows `#`);
+`saveChannel` takes `emoji` ("" removes it, left out keeps it). New communities' channels start without one. MCP: each
+channel in `create_community` / `update_community` takes `emoji`; the tools return it.
+
 ## Courses and their groups
 
 - **Every new course gets its own group** (database trigger `course_group`): same name and cover, one
@@ -267,7 +285,8 @@ group).
 on posts (first name and last initial), level, points, bio and link, never email addresses.
 
 **Reply emails:** when someone (a member or the team) comments on a member's post, the author gets an
-email from the account's own email channel with a link to the post. Not for their own comments, not
+email from the account's own email channel with a link to the post, in the portal's look (name, logo and colour;
+docs/COURSES.md "Portal branding"). Not for their own comments, not
 when they turned replies off, and at most one every 30 minutes (`community_reply_notice`, then
 `queue_system_email`). A failed email never fails the comment. The "announcements" setting is used by
 the team's announcement emails (below).

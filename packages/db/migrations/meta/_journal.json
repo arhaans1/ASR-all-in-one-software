@@ -3984,6 +3984,20 @@
       "when": 1797169847199,
       "tag": "0948_module_thumbnails_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 569,
+      "version": "7",
+      "when": 1797170976008,
+      "tag": "0952_group_icons",
+      "breakpoints": true
+    },
+    {
+      "idx": 570,
+      "version": "7",
+      "when": 1797170977008,
+      "tag": "0953_group_icons_fns",
+      "breakpoints": true
     }
   ]
 }

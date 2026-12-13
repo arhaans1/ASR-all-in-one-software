@@ -192,7 +192,7 @@ export async function runCommunityEventReminders(run: Runner, deps: { transport?
       if (!mark?.ok) return;
       const [m] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}, ${r.contact_id}, ${subject}, ${body}) as id`);
       if (m?.id) {
-        await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body }, deps);
+        await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, portal: true }, deps);
         sent += 1;
       }
     });

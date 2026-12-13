@@ -452,6 +452,8 @@ export type EmailToSend = {
   design?: EmailDesign;
   /** Structured card for an app-written email (details, button). The stored text stays `body`. */
   presentation?: EmailPresentation | null;
+  /** From the member portal: the portal's name, logos and brand colour (app.portal_look; docs/COURSES.md "Portal branding"). */
+  portal?: boolean;
 };
 
 export type EmailDeps = {
@@ -590,6 +592,23 @@ async function subAccountLogos(tx: UserTx, subAccountId: string): Promise<{ ligh
   return { light: fromTable ?? null, dark: null };
 }
 
+/**
+ * The member portal's look for its emails (app.portal_look, app_service: portal emails are sent withService): name,
+ * https logos and the brand colour. Undefined or null keeps the account's usual email look; a missing function must not
+ * abort the send.
+ */
+async function portalEmailLook(tx: UserTx, subAccountId: string) {
+  const row = await readInSavepoint(tx, async (inner) => {
+    const [r] = await inner.execute<{ l: { name: string | null; logo_url: string | null; logo_dark_url: string | null; brand_color: string | null } | null }>(
+      sql`select app.portal_look(${subAccountId}::uuid, false) as l`,
+    );
+    return r?.l ?? null;
+  });
+  if (!row) return null;
+  const color = row.brand_color && /^#[0-9a-f]{6}$/i.test(row.brand_color) ? row.brand_color : null;
+  return { name: row.name ? oneLine(row.name) : null, logo: emailLogoSrc(row.logo_url), logoDark: emailLogoSrc(row.logo_dark_url), color };
+}
+
 /** Collapses runs of spaces, tabs and line breaks into one space. */
 export const oneLine = (v: string) => v.replace(/\s+/g, " ").trim();
 
@@ -611,7 +630,18 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   let footerHtml: string | undefined;
   let logoUrl: string | null = null;
   let logoDarkUrl: string | null = null;
+  let brandColor: string | null = null;
+  let brandName = s.business_name;
   if (m.marketing || !m.design) ({ light: logoUrl, dark: logoDarkUrl } = await subAccountLogos(tx, m.subAccountId));
+  if (m.portal && !m.design) {
+    const look = await portalEmailLook(tx, m.subAccountId);
+    if (look) {
+      brandName = look.name || brandName;
+      logoUrl = look.logo ?? logoUrl;
+      logoDarkUrl = look.logo ? look.logoDark : logoDarkUrl;
+      brandColor = look.color;
+    }
+  }
   if (m.marketing) {
     const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl, logoDarkUrl });
     body = c.body;
@@ -626,7 +656,8 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
       ? layoutFromPlain({
           subject,
           body: m.body,
-          brandName: s.business_name,
+          brandName,
+          brandColor,
           logoUrl,
           logoDarkUrl,
           marketingFooterHtml: footerHtml,
@@ -634,11 +665,12 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
       : layoutFromPlain({
           subject,
           body,
-          brandName: s.business_name,
+          brandName,
+          brandColor,
           logoUrl,
           logoDarkUrl,
           address: footerAddress(s.physical_address),
-          reason: `You're receiving this because of your activity with ${s.business_name}.`,
+          reason: `You're receiving this because of your activity with ${brandName}.`,
           presentation: m.presentation,
         }).html;
 

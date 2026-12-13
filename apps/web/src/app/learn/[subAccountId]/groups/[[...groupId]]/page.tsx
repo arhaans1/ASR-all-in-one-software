@@ -49,9 +49,10 @@ export default async function Groups({ params, searchParams }: { params: Promise
               >
                 <span
                   className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-cover bg-center text-white"
-                  style={g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.cover_image_url)})` } : { backgroundColor: g.access ? color : "#a1a1aa" }}
+                  data-group-icon
+                  style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: g.access ? color : "#a1a1aa" }}
                 >
-                  {g.cover_image_url ? null : <Users className="size-4" aria-hidden="true" />}
+                  {g.icon_url || g.cover_image_url ? null : <Users className="size-4" aria-hidden="true" />}
                 </span>
                 <span className="min-w-0 max-w-[10rem] truncate md:line-clamp-2 md:max-w-none md:flex-1 md:whitespace-normal">{g.name}</span>
                 {g.access ? null : <Lock className="size-3.5 shrink-0 text-black/40" aria-label="Locked" />}
@@ -65,12 +66,17 @@ export default async function Groups({ params, searchParams }: { params: Promise
           {selected ? (
             <>
               <CommunityBanner url={selected.cover_image_url} name={selected.name} />
-              <div>
-                <h1 className="text-xl font-bold">{selected.name}</h1>
-                <p className="mt-0.5 text-sm text-black/60">
-                  {selected.description ? `${selected.description} · ` : ""}
-                  {selected.members} {selected.members === 1 ? "member" : "members"}
-                </p>
+              <div className="flex items-center gap-3">
+                {selected.icon_url?.startsWith("https://") ? (
+                  <span data-testid="group-icon" role="img" aria-label={`${selected.name} icon`} className="size-12 shrink-0 rounded-xl bg-cover bg-center shadow-sm ring-1 ring-black/5" style={{ backgroundImage: `url(${JSON.stringify(selected.icon_url)})` }} />
+                ) : null}
+                <div className="min-w-0">
+                  <h1 className="text-xl font-bold">{selected.name}</h1>
+                  <p className="mt-0.5 text-sm text-black/60">
+                    {selected.description ? `${selected.description} · ` : ""}
+                    {selected.members} {selected.members === 1 ? "member" : "members"}
+                  </p>
+                </div>
               </div>
               {selected.access && groupCourses.length ? (
                 <div data-testid="group-courses-strip">

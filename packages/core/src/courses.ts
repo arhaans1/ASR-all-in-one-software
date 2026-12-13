@@ -477,7 +477,7 @@ export async function sendStudentLink(tx: UserTx, subAccountId: string, email: s
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${subject}, ${body}) as id`);
   if (!row?.id) return "failed";
   // They asked for it just now (or the team just gave them access), so it goes out even with Do not disturb on.
-  const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body, requested: true };
+  const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body, requested: true, portal: true };
   return (await deliverMessage(tx, q, deps)) === "sent" ? "sent" : "failed";
 }
 

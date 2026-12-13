@@ -83,7 +83,7 @@ export async function sendChatNotice(tx: UserTx, messageId: string, origin: stri
   const body = `${n.by} sent you a message in the ${n.business} community.\n\nRead and reply: ${portal}/chats/${n.from_contact_id}\n\nTo stop these emails, turn off reply emails in your profile: ${portal}/account\n\n${n.business}`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${n.sub_account_id}, ${n.contact_id}, ${subject}, ${body}) as id`);
   if (!row?.id) return null;
-  const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body };
+  const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body, portal: true };
   await deliverMessage(tx, q, deps);
   return row.id;
 }

@@ -28,11 +28,13 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, tea
   // Owners, admins and moderators (docs/COMMUNITY.md "Roles and moderation") moderate right here.
   const queue = roles.me ? await portalTx((tx) => moderatorQueue(tx, sub, contactId, communityId)) : null;
   const postable = feed.channels.filter((c) => !c.team_only);
-  const chName = Object.fromEntries(feed.channels.map((c) => [c.id, c.name]));
+  // A channel's emoji stands in for the # (docs/COMMUNITY.md "Channels").
+  const chLabel = (c: { name: string; emoji?: string | null }) => `${c.emoji || "#"} ${c.name}`;
+  const chName = Object.fromEntries(feed.channels.map((c) => [c.id, chLabel(c)]));
   const postUrl = (id: string) => `/learn/${sub}/community/${communityId}/p/${id}`;
   const pills = (
     <nav aria-label="Channels" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-[13px] [scrollbar-width:none]">
-      {[{ id: null as string | null, name: "All" }, ...feed.channels.map((c) => ({ id: c.id as string | null, name: c.name }))].map((c) => {
+      {[{ id: null as string | null, name: "All" }, ...feed.channels.map((c) => ({ id: c.id as string | null, name: chLabel(c) }))].map((c) => {
         const on = channel === c.id;
         return (
           <Link
@@ -42,7 +44,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, tea
             className={`rounded-full px-3 py-1.5 font-medium whitespace-nowrap transition ${on ? "text-white shadow-sm" : "bg-white text-black/65 ring-1 ring-black/[0.07] hover:text-black hover:ring-black/15"}`}
             style={on ? { backgroundColor: color } : undefined}
           >
-            {c.id ? `# ${c.name}` : c.name}
+            {c.name}
           </Link>
         );
       })}
@@ -126,7 +128,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, tea
                 </p>
                 <p className="text-xs text-black/45">
                   {TIME.format(new Date(p.created_at))}
-                  {feed.channels.length > 1 && chName[p.channel_id] ? <> · <span className="font-medium text-black/55"># {chName[p.channel_id]}</span></> : null}
+                  {feed.channels.length > 1 && chName[p.channel_id] ? <> · <span className="font-medium text-black/55">{chName[p.channel_id]}</span></> : null}
                 </p>
               </div>
               {roles.me ? (

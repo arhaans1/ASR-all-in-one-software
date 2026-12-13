@@ -204,9 +204,10 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                     <Link href={`/learn/${subAccountId}/groups/${g.id}`} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.04]">
                       <span
                         className="flex size-7 shrink-0 items-center justify-center rounded-md bg-cover bg-center text-white"
-                        style={g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.cover_image_url)})` } : { backgroundColor: color }}
+                        data-group-icon
+                        style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: color }}
                       >
-                        {g.cover_image_url ? null : <Users className="size-3.5" aria-hidden="true" />}
+                        {g.icon_url || g.cover_image_url ? null : <Users className="size-3.5" aria-hidden="true" />}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{g.name}</span>
                       <span className="shrink-0 text-xs text-black/40 tabular-nums">{g.members}</span>

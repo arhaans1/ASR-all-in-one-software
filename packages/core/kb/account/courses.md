@@ -205,6 +205,8 @@ Open **Courses & Community → Branding** (account admins) to make the portal lo
 
 Each image can be uploaded or picked from your Library. Use https image links.
 
+Emails the portal sends to members (sign-in links, reply and chat notices, event reminders) use the portal name, logo and brand colour too. Your other emails keep your usual email logo and business name.
+
 ## Open the portal as yourself
 
 Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
