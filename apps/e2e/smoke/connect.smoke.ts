@@ -3,7 +3,6 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 const EMAIL = process.env.SMOKE_EMAIL;
 const PASSWORD = process.env.SMOKE_PASSWORD;
 const SUB = process.env.SMOKE_SUB_ACCOUNT_ID;
-const WEBINAR = process.env.SMOKE_WEBINAR_ID;
 
 test.skip(!EMAIL || !PASSWORD, "SMOKE_EMAIL / SMOKE_PASSWORD not set");
 test.describe.configure({ mode: "serial" });
@@ -39,7 +38,6 @@ const CONNECTS: { name: string; path: () => string | null; hosts: RegExp }[] = [
   { name: "Zoom (Your calendar)", path: () => "/api/zoom/connect", hosts: /^(connect\.composio\.dev|backend\.composio\.dev|platform\.composio\.dev|zoom\.us)$/ },
   { name: "Facebook / Instagram (Social planner)", path: () => (SUB ? `/api/social/meta/start?sub=${SUB}` : null), hosts: /^www\.facebook\.com$/ },
   { name: "Facebook Login (Meta Ads)", path: () => (SUB ? `/api/meta-ads/start?sub=${SUB}` : null), hosts: /^www\.facebook\.com$/ },
-  { name: "YouTube (webinars)", path: () => (SUB && WEBINAR ? `/api/youtube-oauth/start?sub=${SUB}&webinar=${WEBINAR}` : null), hosts: /^accounts\.google\.com$/ },
 ];
 
 test("every Connect button reaches its provider's approval screen", async ({ page }) => {
@@ -48,7 +46,7 @@ test("every Connect button reaches its provider's approval screen", async ({ pag
   for (const c of CONNECTS) {
     const path = c.path();
     if (!path) {
-      test.info().annotations.push({ type: "skipped", description: `${c.name}: needs SMOKE_SUB_ACCOUNT_ID${c.name.startsWith("YouTube") ? " and SMOKE_WEBINAR_ID" : ""}` });
+      test.info().annotations.push({ type: "skipped", description: `${c.name}: needs SMOKE_SUB_ACCOUNT_ID` });
       continue;
     }
     try {

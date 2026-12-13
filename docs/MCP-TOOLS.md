@@ -628,7 +628,7 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 
-## Webinars: settings, questions, host console and YouTube
+## Webinars: settings, questions, host console and the YouTube live link
 
 The webinar editor and host console. Needs the Webinars module. Webinar ids come from `list_webinars`; registrations,
 analytics and watch time are `list_webinar_registrations` and `get_webinar_analytics`.
@@ -644,9 +644,9 @@ analytics and watch time are `list_webinar_registrations` and `get_webinar_analy
 | `answer_webinar_question` | `question_id`, `answer` (the attendee sees it in the room; `""` removes it) and/or `hidden`. |
 | `get_webinar_live` | `webinar_id` of a live webinar: the host console (status, minutes in, what's showing, chat mode, viewers, registered, moments, poll votes, the latest chat messages, attendees online). |
 | `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
-| `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
-| `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
-| `disconnect_youtube` | Disconnects the account's YouTube channel: deletes and revokes the saved sign-in and clears every webinar's stored broadcast. |
+| `get_webinar_live_link` | `webinar_id`: a live webinar's YouTube live link (pasted; the app never connects to YouTube), its video id and short watch link, or null when not set. |
+| `set_webinar_live_link` | Admins, `webinar_id`, `live_link` (`""` removes it): the stream's link from YouTube Studio (Create → Go live → Webcam, then Share). Takes `youtube.com/watch?v=…`, `youtube.com/live/…` or `youtu.be/…`; a channel page is refused. Live webinars only; the watch page plays it. |
+| `disconnect_youtube` | Removes a YouTube sign-in saved by the old "Connect YouTube" (no longer used): deletes and revokes it, and clears every webinar's stored broadcast. |
 
 ## Payments: refunds, subscriptions, tax invoices, gateways
 

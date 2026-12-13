@@ -3,23 +3,20 @@ import {
   answerQuestion,
   createEvergreenCopy,
   createWebinar,
-  createYouTubeLive,
   deleteWebinar,
   disconnectYouTube,
   getWebinar,
+  getWebinarLiveLink,
   liveAttendees,
   liveConsole,
   listQuestions,
-  parseYouTubeLive,
   REMINDER_KINDS,
   runHostAction,
-  transitionYouTubeLive,
+  setWebinarLiveLink,
   updateWebinar,
   UserFacingError,
   webinarSettings,
   youtubeConnection,
-  youtubeLiveDetails,
-  youtubeStreamStatus,
   zonedLocalToIso,
   type HostAction,
   type WebinarSettings,
@@ -31,7 +28,7 @@ import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 /**
  * Webinars, the rest of the webinar editor and host console (standing rule: every action a person can take works from
  * MCP): create, read and change every setting, delete, the evergreen copy of a finished live session, attendees'
- * questions, the live host console and the YouTube live stream. Same core steps as the app's actions, under RLS, with
+ * questions, the live host console and the live webinar's YouTube live link (pasted: the app never connects to YouTube). Same core steps as the app's actions, under RLS, with
  * the Webinars module.
  */
 
@@ -43,7 +40,7 @@ const settingsArgs = {
   description: z.string().max(3000).optional(),
   kind: z.enum(["live", "evergreen"]).optional().describe("evergreen: a recorded video on a schedule; live: one session you host from the console"),
   status: z.enum(["draft", "published"]).optional().describe("published opens registration (needs a video or stream link, or a Zoom/Meet link for live)"),
-  video_url: z.string().max(1000).optional().describe('The video (evergreen: a Library video (MP4 or MOV, up to 50 MB), or a YouTube (unlisted) or Vimeo link; Google Drive links are refused) or stream link (live), https; "" removes it'),
+  video_url: z.string().max(1000).optional().describe('The video (evergreen: a Library video (MP4 or MOV, up to 50 MB), or a YouTube (unlisted) or Vimeo link; Google Drive links are refused) or, for a live webinar, its YouTube live link (youtube.com/watch?v=…, youtube.com/live/… or youtu.be/…; also set_webinar_live_link), https; "" removes it'),
   join_url: z.string().max(1000).optional().describe('Live on Zoom, Meet or another platform: the link the tracked join link sends people to; "" removes it'),
   duration_minutes: z.number().int().min(5).max(600).optional(),
   timezone: z.string().optional().describe("IANA time zone, e.g. Asia/Kolkata"),
@@ -127,7 +124,7 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
   const links = (sub: string, id: string) => ({ editorUrl: `${ctx.origin}/s/${sub}/webinars/${id}`, registrationUrl: `${ctx.origin}/w/${id}`, joinLink: `${ctx.origin}/w/join/${id}` });
   const describe = (sub: string, w: Awaited<ReturnType<typeof getWebinar>> & object) => {
     const { interactions, ...s } = webinarSettings(w);
-    return { id: w.id, ...s, moments: interactions, hasPassword: Boolean(w.passwordHash), youtubeLive: Boolean(parseYouTubeLive(w.youtube)), ...links(sub, w.id) };
+    return { id: w.id, ...s, moments: interactions, hasPassword: Boolean(w.passwordHash), ...links(sub, w.id) };
   };
 
   tool(
@@ -264,7 +261,7 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "webinar_host_action",
-    "Run the live session from the host console. op: start (go live: the room switches to the stream) and end; offer / poll (id of a prepared moment, null hides it); handout (id: shares it); announce (text, null removes it); chat (mode on, questions or off); mute (registration_id, muted); say (body, reply_to message id, private: only that attendee sees the reply); flag (message id, field pinned/highlighted/hidden, value). Attendees see every action at once: start, end and messages only when the user clearly asks. Going live or ending also switches the YouTube broadcast when it was made here.",
+    "Run the live session from the host console. op: start (go live: the room switches to the stream) and end; offer / poll (id of a prepared moment, null hides it); handout (id: shares it); announce (text, null removes it); chat (mode on, questions or off); mute (registration_id, muted); say (body, reply_to message id, private: only that attendee sees the reply); flag (message id, field pinned/highlighted/hidden, value). Attendees see every action at once: start, end and messages only when the user clearly asks.",
     {
       ...subArg,
       webinar_id: z.uuid(),
@@ -297,60 +294,34 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
       }[args.op] as HostAction;
       await ctx.as((tx) => runHostAction(tx, { subAccountId: sub, userId: a.scope.userId }, args.webinar_id, action));
       if (action.op !== "start" && action.op !== "end") return { ok: true };
-      // Same as the console: the YouTube broadcast follows when it was made here (best effort, a warning otherwise).
-      const warning = await ctx.as(async (tx) => {
-        const live = parseYouTubeLive((await getWebinar(tx, sub, args.webinar_id))?.youtube);
-        if (!live || !(await youtubeConnection(tx, sub))) return null;
-        try {
-          await transitionYouTubeLive(tx, sub, live, action.op === "start" ? "live" : "complete");
-          return null;
-        } catch (e) {
-          return `YouTube said: ${e instanceof UserFacingError ? e.message : "something went wrong"}${action.op === "start" ? " The host can also press Go Live in YouTube Studio." : ""}`;
-        }
-      });
-      return { ok: true, status: action.op === "start" ? "live" : "ended", ...(warning ? { warning } : {}) };
+      return { ok: true, status: action.op === "start" ? "live" : "ended" };
     },
   );
 
   tool(
-    "get_webinar_youtube",
-    "Admins: whether YouTube is connected for the account, and for a live webinar the YouTube live stream made here (watch link, Studio link, server addresses) and whether YouTube is receiving the encoder. The stream key itself is shown only in the app (Setup tab).",
+    "get_webinar_live_link",
+    "A live webinar's YouTube live link (the host's own stream, pasted: the app never connects to YouTube), its video id and short watch link. Null when it isn't set yet; evergreen webinars have none (they play their recording).",
     { ...subArg, webinar_id: z.uuid() },
     async ({ sub_account_id, webinar_id }) => {
-      const a = await account(sub_account_id, "Only admins can see the YouTube stream.");
-      const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => {
-        const w = await mustWebinar(tx, sub, webinar_id);
-        const live = parseYouTubeLive(w.youtube);
-        const conn = await youtubeConnection(tx, sub);
-        const base = { connected: Boolean(conn), channel: conn?.channelTitle ?? null, connectUrl: `${ctx.origin}/s/${sub}/webinars/${webinar_id}` };
-        if (!live) return { ...base, live: null, status: null };
-        const { streamKey: _key, ...details } = youtubeLiveDetails(live);
-        return { ...base, live: details, status: conn ? await youtubeStreamStatus(tx, sub, live).catch(() => null) : null };
-      });
+      const a = await account(sub_account_id);
+      return ctx.as((tx) => getWebinarLiveLink(tx, a.scope.subAccountId, webinar_id));
     },
     { readOnly: true },
   );
 
   tool(
-    "create_webinar_youtube_live",
-    "For a live webinar, with YouTube connected (Connect YouTube on the webinar's Setup tab): creates the YouTube live broadcast and stream for its date and fills in the stream link. The host streams to it from OBS or similar (server and key on the Setup tab).",
-    { ...subArg, webinar_id: z.uuid() },
-    async ({ sub_account_id, webinar_id }) => {
+    "set_webinar_live_link",
+    'Set a live webinar\'s YouTube live link: the host starts the stream in YouTube Studio (Create > Go live > Webcam), copies its share link and pastes it here; the webinar\'s watch page plays it. Takes youtube.com/watch?v=…, youtube.com/live/… or youtu.be/… (a channel page like youtube.com/@name/live is refused: it isn\'t the stream). "" removes it. Live webinars only.',
+    { ...subArg, webinar_id: z.uuid(), live_link: z.string().max(1000).describe("The YouTube live link, or \"\" to remove it") },
+    async ({ sub_account_id, webinar_id, live_link }) => {
       const a = await account(sub_account_id);
-      const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => {
-        await createYouTubeLive(tx, sub, webinar_id);
-        const live = parseYouTubeLive((await mustWebinar(tx, sub, webinar_id)).youtube);
-        const details = live ? youtubeLiveDetails(live) : null;
-        return { ok: true, watchUrl: details?.watchUrl ?? null, studioUrl: details?.studioUrl ?? null, message: "Your YouTube live stream is ready. The stream link is filled in." };
-      });
+      return ctx.as((tx) => setWebinarLiveLink(tx, a.scope.subAccountId, webinar_id, live_link));
     },
   );
 
   tool(
     "disconnect_youtube",
-    "Disconnect the client account's YouTube channel: its saved sign-in is deleted (and revoked at Google), and every webinar's stored YouTube broadcast details are cleared, with its Video link when that was the broadcast's link. Live streams already made stay on the channel. Only when the user clearly asks.",
+    "Remove a YouTube sign-in saved by the old \"Connect YouTube\" (the app no longer uses it): it's deleted and revoked at Google, and every webinar's stored YouTube broadcast details are cleared, with its video link when that was the broadcast's link. Live streams already made stay on the channel. Only when the user clearly asks.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await account(sub_account_id);

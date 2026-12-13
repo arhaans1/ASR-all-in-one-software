@@ -30,7 +30,7 @@ const timeLabel = (page: Page, at: Date) => page.evaluate((iso) => new Intl.Date
 test("Google Calendar: a host connects their own calendar; its busy times block slots, bookings get an event with a Meet link, moves in Google move the booking, cancelling removes the event", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "GCal");
 
-  // Account → Your calendar: Google's consent screen sends them back; cancelling there is said plainly.
+  // My profile → Calendar: Google's consent screen sends them back; cancelling there is said plainly.
   await page.goto("/account/calendar");
   await connectGoogle(page, false);
   await expect(page.getByRole("status")).toHaveText("Connecting was cancelled.");

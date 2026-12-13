@@ -175,7 +175,7 @@ export async function zoomStartUrl(tx: UserTx, appointmentId: string, viewerUser
   if (!a || a.meeting_provider !== "zoom" || !a.meeting_external_id) throw new UserFacingError("This booking has no Zoom meeting.");
   if (a.meeting_host_user_id !== viewerUserId) throw new UserFacingError("Only the host can start this Zoom meeting.");
   const conn = await hostZoom(tx, viewerUserId);
-  if (!conn) throw new UserFacingError("Connect your Zoom account again under Account → Your calendar.");
+  if (!conn) throw new UserFacingError("Connect your Zoom account again under My profile → Calendar.");
   try {
     const m = await runZoom(conn, "ZOOM_GET_A_MEETING", { meeting_id: a.meeting_external_id }, f);
     if (!m.start_url?.startsWith("https://")) throw new ComposioError("no start link");
