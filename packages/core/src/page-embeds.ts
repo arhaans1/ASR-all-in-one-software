@@ -10,6 +10,7 @@ import { firstNextStep } from "./funnel-next-step";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { addFormToFunnel, syncFunnelFormRedirects } from "./funnels";
 import { MAIN_POPUP_ID, newPopupId, pagePopups, popupHref, withPagePopups, type PagePopupEntry, type PagePopupInput } from "./page-popups";
+import { popupIdFromHref } from "./page-popup-links";
 import { blankSection, isHtmlPage, type PageContent, type StoredSection } from "./page-schema";
 import { getPage, savePageContent } from "./pages";
 import { updateNodeProps } from "./page-tree/ops";
@@ -226,21 +227,44 @@ export const buttonTargetsInput = z.union([
 ]);
 export type ButtonTargets = z.infer<typeof buttonTargetsInput>;
 
-/** Points buttons at a link: "all" (every button on the page except the menu's), or given sections (their first button, or `path`). */
-export function wireButtons(sections: StoredSection[], targets: ButtonTargets, href: string): { sections: StoredSection[]; wired: { sectionId: string; path: string; label: string }[] } {
-  const wired: { sectionId: string; path: string; label: string }[] = [];
+type Wired = { sectionId: string; path: string; label: string };
+
+/** A section button's current link ("" when it has none). */
+function pathValue(section: StoredSection, path: string): string {
+  const [head, index, key] = path.split(".");
+  const s = section as unknown as Record<string, unknown>;
+  const v = index ? (s[head!] as Record<string, unknown>[] | undefined)?.[Number(index)]?.[key!] : s[head!];
+  return typeof v === "string" ? v.trim() : "";
+}
+
+/**
+ * Points buttons at a link: "all" (the page's buttons, except the menu's and second buttons, that `free` allows: by
+ * default every one), or given sections (their first button, or `path`; always, whatever they link to now).
+ */
+export function wireButtons(
+  sections: StoredSection[],
+  targets: ButtonTargets,
+  href: string,
+  free: (current: string) => boolean = () => true,
+): { sections: StoredSection[]; wired: Wired[]; skipped: Wired[] } {
+  const wired: Wired[] = [];
+  const skipped: Wired[] = [];
   const next = sections.map((s) => {
     const paths = sectionButtonPaths(s);
-    const chosen =
-      targets === "all"
-        ? s.type === "header" || s.type === "footer"
-          ? []
-          : paths.filter((p) => p.path !== "secondaryCtaHref")
-        : targets.filter((t) => t.sectionId === s.id).map((t) => {
-            const p = paths.find((x) => x.path === (t.path ?? paths[0]?.path));
-            if (!p) throw new UserFacingError(`The ${s.type} section has no ${t.path ?? "button"}.`);
-            return p;
-          });
+    let chosen: { path: string; label: string }[];
+    if (targets === "all") {
+      chosen = [];
+      if (s.type !== "header" && s.type !== "footer")
+        for (const p of paths.filter((x) => x.path !== "secondaryCtaHref")) {
+          if (free(pathValue(s, p.path))) chosen.push(p);
+          else skipped.push({ sectionId: s.id, ...p });
+        }
+    } else
+      chosen = targets.filter((t) => t.sectionId === s.id).map((t) => {
+        const p = paths.find((x) => x.path === (t.path ?? paths[0]?.path));
+        if (!p) throw new UserFacingError(`The ${s.type} section has no ${t.path ?? "button"}.`);
+        return p;
+      });
     let out = s;
     for (const p of chosen) {
       out = setPath(out, p.path, href);
@@ -249,35 +273,54 @@ export function wireButtons(sections: StoredSection[], targets: ButtonTargets, h
     return out;
   });
   if (targets !== "all") for (const t of targets) if (!sections.some((s) => s.id === t.sectionId)) throw new UserFacingError(`There's no section with the id "${t.sectionId}" on the page.`);
-  return { sections: next, wired };
+  return { sections: next, wired, skipped };
+}
+
+/**
+ * Whether "all" may take over a button that links to `current` for the pop-up at `href`: one with no link ("" or "#"),
+ * one already opening it, or one opening a pop-up the page doesn't have. Buttons that go somewhere else (a page, a
+ * section, another pop-up, a checkout) are left alone; name them in `buttons` to take them over.
+ */
+export function freeButton(content: PageContent, href: string): (current: string) => boolean {
+  const ids = new Set(pagePopups(content).map((p) => p.id));
+  return (current) => {
+    const v = current.trim();
+    if (!v || v === "#" || v === href) return true;
+    const id = popupIdFromHref(v);
+    return id !== null && !ids.has(id);
+  };
 }
 
 /**
  * Points buttons at a link on any page: on a page tree (content v2), targets that are button elements get the link
- * (`props.href`), and "all" includes every button element; the rest go to the sections (blocks) as in `wireButtons`,
- * which a v2 save folds back into the tree.
+ * (`props.href`), and "all" includes every free button element; the rest go to the sections (blocks) as in
+ * `wireButtons`, which a v2 save folds back into the tree. "all" only takes over free buttons (`freeButton`).
  */
-export function wirePageButtons(content: PageContent, targets: ButtonTargets, href: string): { content: PageContent; wired: { sectionId: string; path: string; label: string }[] } {
+export function wirePageButtons(content: PageContent, targets: ButtonTargets, href: string): { content: PageContent; wired: Wired[]; skipped: Wired[] } {
+  const free = freeButton(content, href);
   const root = content.root;
   if (!root?.length) {
-    const r = wireButtons(content.sections, targets, href);
-    return { content: { ...content, sections: r.sections }, wired: r.wired };
+    const r = wireButtons(content.sections, targets, href, free);
+    return { content: { ...content, sections: r.sections }, wired: r.wired, skipped: r.skipped };
   }
   const buttons: PageNode[] = [];
   walkTree(root, (n) => {
     if (n.type === "button") buttons.push(n);
   });
   const isButton = (id: string) => buttons.some((b) => b.id === id);
-  const chosen = targets === "all" ? buttons : buttons.filter((b) => targets.some((t) => t.sectionId === b.id));
+  const label = (b: PageNode) => String(b.props.label ?? "Button");
+  const current = (b: PageNode) => (typeof b.props.href === "string" ? b.props.href : "");
+  const chosen = targets === "all" ? buttons.filter((b) => free(current(b))) : buttons.filter((b) => targets.some((t) => t.sectionId === b.id));
+  const skipped: Wired[] = targets === "all" ? buttons.filter((b) => !free(current(b))).map((b) => ({ sectionId: b.id, path: "href", label: label(b) })) : [];
   let nextRoot = root;
-  const wired: { sectionId: string; path: string; label: string }[] = [];
+  const wired: Wired[] = [];
   for (const b of chosen) {
     nextRoot = updateNodeProps(nextRoot, b.id, { href });
-    wired.push({ sectionId: b.id, path: "href", label: String(b.props.label ?? "Button") });
+    wired.push({ sectionId: b.id, path: "href", label: label(b) });
   }
   const rest = targets === "all" ? "all" : targets.filter((t) => !isButton(t.sectionId));
-  const r = rest === "all" || rest.length ? wireButtons(content.sections, rest, href) : { sections: content.sections, wired: [] };
-  return { content: { ...content, root: nextRoot, sections: r.sections }, wired: [...wired, ...r.wired] };
+  const r = rest === "all" || rest.length ? wireButtons(content.sections, rest, href, free) : { sections: content.sections, wired: [], skipped: [] };
+  return { content: { ...content, root: nextRoot, sections: r.sections }, wired: [...wired, ...r.wired], skipped: [...skipped, ...r.skipped] };
 }
 
 // ── Pop-ups ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -320,10 +363,21 @@ export async function popupFormNumbers(tx: UserTx, subAccountId: string, formIds
   return Object.fromEntries(rows.map((r) => [r.form_id, { views: Number(r.views ?? 0), visitors: Number(r.visitors ?? 0), submissions: Number(r.submissions ?? 0) }]));
 }
 
-/** Replaces all of a page's pop-ups (ids kept; new ones get one). Checks each form is the account's. */
-export async function setPagePopups(tx: UserTx, subAccountId: string, pageId: string, list: (Omit<PagePopupInput, "id"> & { id?: string })[]) {
+/**
+ * Replaces a page's pop-ups (ids kept; new ones get one). Checks each form is the account's. The main pop-up (the one
+ * "#popup" buttons open, the page's old single pop-up) stays when it's left out of the list, unless `removeMain`.
+ */
+export async function setPagePopups(
+  tx: UserTx,
+  subAccountId: string,
+  pageId: string,
+  list: (Omit<PagePopupInput, "id"> & { id?: string })[],
+  opts: { removeMain?: boolean } = {},
+) {
   const page = await sectionPage(tx, subAccountId, pageId);
-  const withIds = list.map((p) => ({ ...p, id: p.id ?? newPopupId() }));
+  const main = pagePopups(page.content).find((p) => p.id === MAIN_POPUP_ID);
+  const keepMain = main && !opts.removeMain && !list.some((p) => p.id === MAIN_POPUP_ID) ? [main] : [];
+  const withIds = [...keepMain, ...list.map((p) => ({ ...p, id: p.id ?? newPopupId() }))];
   for (const p of withIds) if (p.formId && !(await getForm(tx, subAccountId, p.formId))) throw new UserFacingError(`"${p.name}": no form with that id in this account.`);
   const content = withPagePopups(page.content, withIds);
   await saveDraft(tx, subAccountId, pageId, content);
@@ -353,8 +407,10 @@ export type EmbedFormInput = z.input<typeof embedFormInput>;
 
 /**
  * Puts a form on a page: inline (a form section), as a pop-up, or as a pop-up the page's buttons open ("cta").
- * Idempotent: a form already on the page in that way is updated, not added twice. On a funnel page the form is added
- * to the funnel and sends people to the next step, unless it already has its own redirect.
+ * Idempotent: a form already on the page in that way is updated, not added twice (`changed` says which; `changes`
+ * lists what was done in words). "cta" with buttons "all" only takes over free buttons (`freeButton`); the others come
+ * back in `skippedButtons`. On a funnel page the form is added to the funnel and sends people to the next step, unless
+ * it already has its own redirect.
  */
 export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
   const input = embedFormInput.parse(raw);
@@ -363,7 +419,9 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
   const form = await getForm(tx, sub, input.formId);
   if (!form) throw new UserFacingError("No form with that id in this account.");
   let content: PageContent = page.content;
-  const changed: string[] = [];
+  const changes: string[] = [];
+  let created = false;
+  let skipped: Wired[] = [];
   let sectionId: string | null = null;
   let popup: (PagePopupEntry & { href: string }) | null = null;
   let wired: { sectionId: string; path: string; label: string }[] = [];
@@ -377,13 +435,14 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
       sectionId = existing.id;
       const next = { ...existing, formId: form.id, ...(input.heading !== undefined ? { heading: input.heading } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) } as StoredSection;
       content = { ...content, sections: content.sections.map((s) => (s.id === existing.id ? next : s)) };
-      changed.push(`form section ${existing.id} shows "${form.name}"`);
+      changes.push(`form section ${existing.id} shows "${form.name}"`);
     } else {
       const blank = blankSection("form") as Extract<StoredSection, { type: "form" }>;
       sectionId = newSectionId();
       const section = { ...blank, id: sectionId, formId: form.id, ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) } as StoredSection;
       content = { ...content, sections: insertAt(content.sections, section, input.placement ?? {}) };
-      changed.push(`added a form section (${sectionId}) with "${form.name}"`);
+      created = true;
+      changes.push(`added a form section (${sectionId}) with "${form.name}"`);
     }
   } else {
     const list = pagePopups(content);
@@ -403,12 +462,16 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
     const nextList = current ? list.map((p) => (p.id === id ? (entry as PagePopupEntry) : p)) : [...list, entry as PagePopupEntry];
     content = withPagePopups(content, nextList);
     popup = { ...(pagePopups(content).find((p) => p.id === id) as PagePopupEntry), href: popupHref(id) };
-    changed.push(current ? `updated the pop-up "${popup.name}"` : `added the pop-up "${popup.name}" (${popup.href})`);
+    created = !current;
+    changes.push(current ? `updated the pop-up "${popup.name}"` : `added the pop-up "${popup.name}" (${popup.href})`);
     if (input.mode === "cta") {
       const result = wirePageButtons(content, input.buttons ?? "all", popup.href);
       content = result.content;
       wired = result.wired;
-      changed.push(wired.length ? `${wired.length} button${wired.length === 1 ? "" : "s"} open it` : "no buttons were found to open it");
+      skipped = result.skipped;
+      changes.push(wired.length ? `${wired.length} button${wired.length === 1 ? "" : "s"} open it` : "no free buttons were found to open it");
+      if (skipped.length)
+        changes.push(`left ${skipped.length} button${skipped.length === 1 ? "" : "s"} that already go somewhere else: ${skipped.map((b) => `"${b.label}"`).join(", ")} (name them in buttons to take them over)`);
     }
   }
   await saveDraft(tx, sub, input.pageId, content);
@@ -421,7 +484,8 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
     if (followsFunnel) await syncFunnelFormRedirects(tx, sub, place.funnelId);
   }
   const after = await getForm(tx, sub, form.id);
-  return { pageId: input.pageId, formId: form.id, mode: input.mode, sectionId, popup, buttons: wired, changed, redirectUrl: after?.settings.redirectUrl ?? null, funnel: place ? { id: place.funnelId, name: place.funnelName, nextStep: place.nextStepName } : null, followsFunnel };
+  const changed: "created" | "updated" = created ? "created" : "updated";
+  return { pageId: input.pageId, formId: form.id, mode: input.mode, sectionId, popup, buttons: wired, skippedButtons: skipped, changed, changes, redirectUrl: after?.settings.redirectUrl ?? null, funnel: place ? { id: place.funnelId, name: place.funnelName, nextStep: place.nextStepName } : null, followsFunnel };
 }
 
 // ── Calendars ───────────────────────────────────────────────────────────────────────────────────────────────────────
