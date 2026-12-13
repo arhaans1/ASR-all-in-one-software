@@ -17,12 +17,24 @@ export type UserClaims = {
   [key: string]: unknown;
 };
 
+/**
+ * Connections each server instance may hold. Supabase's pooler takes at most 200 clients for the whole platform (this
+ * plan), so a burst that starts many instances must stay under it: at 3, about 66 instances fit (at the old 5, 40 filled
+ * it in a load test). DB_POOL_MAX (1–10) changes it without a deploy of new code.
+ */
+export const DEFAULT_POOL_MAX = 3;
+
+export function poolMax(env: string | undefined = process.env.DB_POOL_MAX): number {
+  const n = Number.parseInt(env ?? "", 10);
+  return Number.isFinite(n) && n >= 1 && n <= 10 ? n : DEFAULT_POOL_MAX;
+}
+
 export function createDatabase(url: string, options: { max?: number } = {}): Database {
   const client = postgres(url, {
     // Supabase's transaction pooler (port 6543) does not support prepared statements. patches/postgres@3.4.9.patch
     // remembers each query's parameter types instead, so a repeated query takes one round trip (docs/ARCHITECTURE.md).
     prepare: false,
-    max: options.max ?? 5,
+    max: options.max ?? poolMax(),
     // Close a connection after 20 s unused. Supabase's pooler takes at most 200 clients at once (this plan), and a burst
     // of visitors starts many server instances: without this, each kept its connections open for as long as it lived.
     idle_timeout: 20,
