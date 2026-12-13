@@ -35,6 +35,9 @@ import {
   saveMyCalendarConnection,
   disconnectMyCalendar,
   runExternalMoves,
+  appointmentStatus,
+  deleteAppointment,
+  bookingPageSlots,
 } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -123,6 +126,29 @@ describe("calendar sync", () => {
     await as(owner, (tx) => setAppointmentStatus(tx, subAccountId, appt!.id, "cancelled"));
     expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("removed");
     expect(g.calls.some((c) => c.method === "DELETE" && c.url.includes("gevt_1"))).toBe(true);
+  });
+
+  it("deletes an appointment after removing its event, and reports a status change on one it can't find", async () => {
+    const cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    const slot = bookingPageSlots(cal, [], [])[12]!;
+    expect([...availableSlots(cal, []).values()].flat()[12]!.getTime()).toBe(slot.getTime()); // the booking page's slots
+    const g = fakeGoogle([]);
+    const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: slot.toISOString(), name: "Ravi K", email: "ravi@example.com", phone: "", notes: "" }));
+    expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("created");
+    // Still booked, but about to be deleted: the event goes as for a cancellation.
+    expect(await server((tx) => pushAppointment(tx, appointmentId, g.f, { removing: true }))).toBe("removed");
+    expect(g.calls.filter((c) => c.method === "DELETE" && c.url.includes("gevt_1"))).toHaveLength(1);
+    expect(await as(owner, (tx) => appointmentStatus(tx, subAccountId, appointmentId))).toBe("booked");
+    expect(await as(owner, (tx) => deleteAppointment(tx, subAccountId, appointmentId))).toBe(true);
+    expect(await as(owner, (tx) => appointmentStatus(tx, subAccountId, appointmentId))).toBeNull();
+    expect(await as(owner, (tx) => deleteAppointment(tx, subAccountId, appointmentId))).toBe(false);
+    expect(await as(owner, (tx) => setAppointmentStatus(tx, subAccountId, appointmentId, "cancelled"))).toBe(false);
+    // Someone outside the account sees nothing and deletes nothing (RLS).
+    const stranger = await t.createUser("stranger@example.com");
+    const { appointmentId: other } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: bookingPageSlots(cal, [], [])[14]!.toISOString(), name: "Asha", email: "asha@example.com", phone: "", notes: "" }));
+    expect(await as(stranger, (tx) => appointmentStatus(tx, subAccountId, other))).toBeNull();
+    expect(await as(stranger, (tx) => deleteAppointment(tx, subAccountId, other))).toBe(false);
+    expect(await as(owner, (tx) => appointmentStatus(tx, subAccountId, other))).toBe("booked");
   });
 
   it("records errors instead of breaking booking, and can be disconnected", async () => {

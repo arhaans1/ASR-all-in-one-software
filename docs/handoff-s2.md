@@ -325,4 +325,4 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 
 Prod note: 0380 was applied without its `workflows.folder` column and `workflows_folder_check`, because PR #397's `0379_workflow_folders` had already added them to prod (the check allows 1–60 characters there, 1–40 on a fresh build; the app limits folders to 40).
 
-Blog (draft PR #379, on hold for the user's OK) holds 0342–0343. Migration numbers used by this session: 0306–0347, 0379–0383, 0420–0435 and 0601–0635, 0811–0830 (0375–0376: email logo work; 0377–0378: broadcast A/B test; 0389: the branding policy fix from PR #401; 0390 and 0396: other sessions).
+(Historical: reserved number ranges are retired; take the next free migration number and journal slot from the latest `main`, see `AGENTS.md`.) Blog (draft PR #379, on hold for the user's OK) holds 0342–0343. Migration numbers used by this session: 0306–0347, 0379–0383, 0420–0435 and 0601–0635, 0811–0830 (0375–0376: email logo work; 0377–0378: broadcast A/B test; 0389: the branding policy fix from PR #401; 0390 and 0396: other sessions).

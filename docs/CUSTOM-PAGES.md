@@ -153,7 +153,11 @@ HTML's own inputs and saves the page with the new form's id in its place:
   empty value is a prompt, not a choice), radio and checkbox values.
 - Left out: names starting with `_`, tracking names (`utm_*`, `fbclid`…), `*_country`, buttons, file and password inputs.
 - With a form's id instead of `auto`, inputs the form doesn't have are added as fields; fields whose input was removed
-  stop being required (never deleted: their answers stay).
+  stop being required (never deleted: their answers stay). Saving a page's first HTML again (still `auto`) updates the
+  form the page already has (the one with the same `data-asr-form-name`, else the one in the same place) instead of
+  making another.
+- On a funnel step's page, the form goes on to the funnel's next step (with the visitor's `asr_c` link) unless its
+  redirect was set to another page.
 - The form needs an email or phone input. Nothing here stops the page saving: problems come back as warnings. The
   editor shows **Fields detected** (each input → its field, "New form" / "Updated", warnings) after Save draft; MCP
   replies have the same list as `forms`.
@@ -171,14 +175,18 @@ An assessment can carry its scoring in the HTML: `data-asr-score="3"` on radio a
 ```
 
 Saving turns scoring on and replaces those questions' points (and all outcomes, when given). Each outcome: `label`,
-`min`, `max`, optional `tags`, `message` and `redirect_url` (a full https link; `{{score}}` and `{{outcome}}` are filled
-in). The visitor goes to the matching outcome's page (docs/FORMS.md "Scored surveys"). Code: `packages/core/src/html-form-sync.ts`.
+`min` and / or `max` (leave one out for an open range: `{"label":"Qualified","min":5}`, `{"label":"Not yet","max":4}`),
+optional `tags` (default: the outcome's label), `message` and `redirect_url` (a full https link; `{{score}}` and
+`{{outcome}}` are filled in). The visitor goes to the matching outcome's page (docs/FORMS.md "Scored surveys"); the
+contact gets the outcome's tags and their total in the **Score** number field (made when missing; another field can be
+chosen in the form's Scoring settings). Code: `packages/core/src/html-form-sync.ts`.
 
 ### Building through MCP in one call
 
 `get_custom_page_guide` gives an outside AI the rules (all of this file, short); `save_custom_page` saves a whole page
 (new, or `page_id`), syncs its forms, can add it to a funnel (`funnel_id`, `position`) and publish it, and returns the
-forms, a preview link and the live address (docs/MCP-TOOLS.md "Custom pages").
+forms, a preview link and the live address (docs/MCP-TOOLS.md "Custom pages"). To change part of a page later,
+`get_page_html` (with `search`) and `edit_page_html` (exact find / replace) change only that part.
 
 ### Editing in the preview
 
@@ -229,7 +237,7 @@ pages that use it; elsewhere `<script src="https://crm.asrmediapro.com/booking.j
 ```
 
 - Times: `GET /api/book/<calendar>/slots?tz=<visitor's time zone>&days=<n>` (also MCP `get_calendar_slots`): the
-  same open times and questions as the booking page, grouped by date. A `<select data-asr-slots>` gets `<option>`s.
+  same open times and questions as the booking page, grouped by date (each question with the `inputName` to use). A `<select data-asr-slots>` gets `<option>`s.
 - Questions: the calendar's booking questions (`set_calendar_booking_questions`), each input named by its label in
   snake_case or its id. Answers are saved on the appointment and in the contact's booking note.
 - Booking: `POST /api/book/<calendar>` (CORS) with the page's input names; `contact_token` (the page's `asr_c`) fills

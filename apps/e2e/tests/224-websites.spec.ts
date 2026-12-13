@@ -1,0 +1,107 @@
+import { expect, test } from "@playwright/test";
+import { db, newWorkspace } from "./helpers";
+
+test("Websites: create a site, add pages with a sub-item, quick actions, menu toggle and publish", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "Sites");
+  await page.goto(`/s/${subAccountId}/websites`);
+  await expect(page.getByRole("link", { name: "Websites" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "New website" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Coaching site");
+  await page.getByRole("dialog").getByRole("button", { name: "Create website" }).click();
+  await page.waitForURL(/websites\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  const websiteId = /websites\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+
+  // Home, About, Programs, Contact, then "1:1 Coaching" under Programs in the menu.
+  const add = async (title: string, slug: string, under?: string) => {
+    await page.getByRole("button", { name: "Add page" }).click();
+    const d = page.getByRole("dialog");
+    await d.getByLabel("Page name").fill(title);
+    await d.getByLabel("Web address").fill(slug);
+    if (under) await d.getByLabel("In the menu under").selectOption({ label: under });
+    await d.getByRole("button", { name: "Add page" }).click();
+    await expect(page.locator(`tr[data-site-page="${title}"]`)).toBeVisible();
+  };
+  await add("Home", "home");
+  await add("About", "about");
+  await add("Programs", "programs");
+  await add("Contact", "contact");
+  await add("1:1 Coaching", "coaching", "Programs");
+  const table = page.getByTestId("website-pages");
+  await expect(table.locator("tr[data-site-page]")).toHaveCount(5);
+  await expect(table.locator('tr[data-site-page="Home"]')).toContainText("Home");
+
+  // Publish the whole site (pages and menu).
+  await page.locator("[data-publish-site]").click();
+  await expect(page.getByText(/Website published with 5 pages/)).toBeVisible();
+  const [site] = await db<{ status: string; published_chrome: { nav: { items: { label: string; children: { label: string }[] }[] } } }[]>`select status, published_chrome from websites where id = ${websiteId}`;
+  expect(site!.status).toBe("published");
+  expect(site!.published_chrome.nav.items.map((i) => i.label)).toEqual(["Home", "About", "Programs", "Contact"]);
+  expect(site!.published_chrome.nav.items[2]!.children.map((c) => c.label)).toEqual(["1:1 Coaching"]);
+
+  // Pencil: change About's address inline; the old one redirects.
+  const about = table.locator('tr[data-site-page="About"]');
+  await about.getByRole("button", { name: 'Change the address of "About"' }).click();
+  await about.getByLabel("Web address").fill("about-us");
+  await expect(about.getByRole("status")).toContainText("/about will send visitors to /about-us");
+  await about.getByLabel("Web address").press("Enter");
+  await expect(page.getByText(/The old one, \/about, now sends visitors to \/about-us/)).toBeVisible();
+  await expect(about.locator("[data-page-path]")).toContainText("/about-us");
+  const res = await page.request.get(`/p/${subAccountId}/about`, { maxRedirects: 0 });
+  expect(res.status()).toBe(308);
+  expect(res.headers().location).toContain("/about-us");
+  expect((await page.request.get(`/p/${subAccountId}/about-us`)).status()).toBe(200);
+
+  // Gear: the quick-settings drawer saves search details.
+  await table.locator('tr[data-site-page="Contact"]').getByRole("button", { name: 'Quick settings for "Contact"' }).click();
+  const drawer = page.getByRole("dialog", { name: "Quick settings: Contact" });
+  await drawer.getByLabel("Search title").fill("Contact us | Coaching");
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+  const [contact] = await db<{ title: string }[]>`select content->'seo'->>'title' as title from pages where website_id = ${websiteId} and slug = 'contact'`;
+  expect(contact!.title).toBe("Contact us | Coaching");
+
+  // New tab actions are links that open in a new tab.
+  await expect(table.locator('tr[data-site-page="Contact"]').getByRole("link", { name: 'Open the page "Contact" in a new tab' })).toHaveAttribute("target", "_blank");
+  await expect(table.locator('tr[data-site-page="Contact"]').getByRole("link", { name: 'Edit "Contact" in a new tab' })).toHaveAttribute("target", "_blank");
+
+  // "In menu" off for Contact, then publish: the live menu loses it.
+  await table.getByRole("switch", { name: 'Show "Contact" in the menu' }).uncheck();
+  await expect(page.getByText(/"Contact" taken out of the menu/)).toBeVisible();
+  await page.getByRole("link", { name: "Navigation" }).click();
+  await expect(page.locator("[data-menu-item]")).toHaveCount(4);
+  await expect(page.locator('[data-menu-item="1:1 Coaching"]')).toHaveAttribute("data-depth", "1");
+  await page.locator("[data-publish-menu]").click();
+  await expect(page.getByText("Menu and footer published on every page.")).toBeVisible();
+  const [after] = await db<{ labels: string[] }[]>`select array(select jsonb_array_elements(published_chrome->'nav'->'items')->>'label') as labels from websites where id = ${websiteId}`;
+  expect(after!.labels).toEqual(["Home", "About", "Programs"]);
+  // Contact's search title (saved in the drawer above) is still a draft: the menu is live, the badge says only that page waits.
+  await expect(page.getByText(/1 page still has unpublished changes/)).toBeVisible();
+  await page.reload();
+  await expect(page.locator("[data-site-pending]")).toHaveText("1 page has unpublished changes");
+  await page.getByRole("link", { name: "Pages", exact: true }).click();
+  const contactRow = page.getByTestId("website-pages").locator('tr[data-site-page="Contact"]');
+  await expect(contactRow).toContainText("Unpublished changes");
+  await contactRow.getByRole("button", { name: 'More actions for "Contact"' }).click();
+  await expect(page.getByRole("menuitem", { name: "Remove from website" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Delete page…" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Publish changes" }).click();
+  await expect(contactRow).not.toContainText("Unpublished changes");
+  await page.reload();
+  await expect(page.locator("[data-site-pending]")).toHaveText("Live");
+  await page.getByRole("link", { name: "Navigation" }).click();
+
+  // A page folder; drag a page onto it.
+  await page.getByRole("link", { name: "Pages", exact: true }).click();
+  await page.getByRole("button", { name: "Add a page folder" }).click();
+  await page.getByRole("dialog").getByLabel("Folder name").fill("Legal");
+  await page.getByRole("dialog").getByRole("button", { name: "Add folder" }).click();
+  const folder = page.locator('[data-page-folder^="folder:"]', { hasText: "Legal" });
+  await expect(folder).toBeVisible();
+  await page.getByTestId("website-pages").locator('tr[data-site-page="Contact"]').dragTo(folder);
+  await expect(page.getByText("Moved to Legal.")).toBeVisible();
+  await expect(folder).toContainText("1");
+
+  // The list shows the site with its pages.
+  await page.goto(`/s/${subAccountId}/websites`);
+  await expect(page.locator('tr[data-website-row="Coaching site"]')).toContainText("5");
+});

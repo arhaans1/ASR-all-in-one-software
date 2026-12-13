@@ -1,4 +1,4 @@
-import { checkTimeZone, slotDays } from "@asr/core";
+import { checkTimeZone, questionInputName, slotDays } from "@asr/core";
 import { loadBookingCalendar } from "@/lib/page-forms";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ cale
         durationMinutes: cal.durationMinutes,
         timeZone: cal.timezone,
         price: cal.price,
-        questions: cal.bookingQuestions.map((q) => ({ id: q.id, label: q.label, kind: q.kind, required: q.required, options: q.options })),
+        questions: cal.bookingQuestions.map((q) => ({ id: q.id, label: q.label, inputName: questionInputName(q), kind: q.kind, required: q.required, options: q.options })),
       },
       timeZone,
       days: slotDays(cal, timeZone, { days: days && days > 0 ? Math.min(days, 366) : undefined }),

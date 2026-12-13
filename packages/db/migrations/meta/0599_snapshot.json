@@ -1,6 +1,6 @@
 {
-  "id": "78e76e82-a2d8-497f-8cb1-2e8970f78040",
-  "prevId": "b04e853a-70c0-4338-8109-1e874699533d",
+  "id": "9352c6f8-f855-432a-86fa-7e07dc70efdf",
+  "prevId": "4fc3e314-c11a-49ef-bca0-79d70318058d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2269,6 +2269,120 @@
         "contact_smart_lists_name_check": {
           "name": "contact_smart_lists_name_check",
           "value": "length(btrim(\"contact_smart_lists\".\"name\")) between 1 and 80"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.contact_tags": {
+      "name": "contact_tags",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "contact_tags_name_key": {
+          "name": "contact_tags_name_key",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "contact_tags_created_by_profiles_id_fk": {
+          "name": "contact_tags_created_by_profiles_id_fk",
+          "tableFrom": "contact_tags",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "contact_tags_sub_account_fk": {
+          "name": "contact_tags_sub_account_fk",
+          "tableFrom": "contact_tags",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "contact_tags_name_check": {
+          "name": "contact_tags_name_check",
+          "value": "length(btrim(\"contact_tags\".\"name\")) between 1 and 50"
         }
       },
       "isRLSEnabled": false
@@ -6185,6 +6299,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'global'"
+        },
         "section": {
           "name": "section",
           "type": "jsonb",
@@ -6272,6 +6393,10 @@
         "global_sections_name_check": {
           "name": "global_sections_name_check",
           "value": "char_length(btrim(\"global_sections\".\"name\")) between 1 and 80"
+        },
+        "global_sections_kind_check": {
+          "name": "global_sections_kind_check",
+          "value": "\"global_sections\".\"kind\" in ('global', 'template')"
         },
         "global_sections_section_check": {
           "name": "global_sections_section_check",
@@ -16525,6 +16650,13 @@
           "notNull": true,
           "default": false
         },
+        "unlock_emails": {
+          "name": "unlock_emails",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "unlock_level": {
           "name": "unlock_level",
           "type": "integer",
@@ -17254,6 +17386,197 @@
       },
       "isRLSEnabled": false
     },
+    "public.module_unlock_notices": {
+      "name": "module_unlock_notices",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enrollment_id": {
+          "name": "enrollment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module_id": {
+          "name": "module_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "module_unlock_notices_sub_account_idx": {
+          "name": "module_unlock_notices_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "module_unlock_notices_enrollment_id_course_enrollments_id_fk": {
+          "name": "module_unlock_notices_enrollment_id_course_enrollments_id_fk",
+          "tableFrom": "module_unlock_notices",
+          "tableTo": "course_enrollments",
+          "columnsFrom": [
+            "enrollment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "module_unlock_notices_module_id_course_modules_id_fk": {
+          "name": "module_unlock_notices_module_id_course_modules_id_fk",
+          "tableFrom": "module_unlock_notices",
+          "tableTo": "course_modules",
+          "columnsFrom": [
+            "module_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "module_unlock_notices_sub_account_fk": {
+          "name": "module_unlock_notices_sub_account_fk",
+          "tableFrom": "module_unlock_notices",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "module_unlock_notices_enrollment_id_module_id_pk": {
+          "name": "module_unlock_notices_enrollment_id_module_id_pk",
+          "columns": [
+            "enrollment_id",
+            "module_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.portal_about_stats": {
+      "name": "portal_about_stats",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "visits": {
+          "name": "visits",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "joins": {
+          "name": "joins",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "requests": {
+          "name": "requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "portal_about_stats_sub_account_fk": {
+          "name": "portal_about_stats_sub_account_fk",
+          "tableFrom": "portal_about_stats",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "portal_about_stats_sub_account_id_day_pk": {
+          "name": "portal_about_stats_sub_account_id_day_pk",
+          "columns": [
+            "sub_account_id",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "portal_about_stats_counts_check": {
+          "name": "portal_about_stats_counts_check",
+          "value": "\"portal_about_stats\".\"visits\" >= 0 and \"portal_about_stats\".\"joins\" >= 0 and \"portal_about_stats\".\"requests\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.portal_settings": {
       "name": "portal_settings",
       "schema": "",
@@ -17374,6 +17697,57 @@
           "primaryKey": false,
           "notNull": false
         },
+        "about_page": {
+          "name": "about_page",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "about_text": {
+          "name": "about_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "welcome_popup": {
+          "name": "welcome_popup",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "welcome_title": {
+          "name": "welcome_title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "welcome_text": {
+          "name": "welcome_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guidelines": {
+          "name": "guidelines",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guidelines_updated_at": {
+          "name": "guidelines_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checklist": {
+          "name": "checklist",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "slug": {
           "name": "slug",
           "type": "text",
@@ -17463,7 +17837,7 @@
         },
         "portal_settings_text_check": {
           "name": "portal_settings_text_check",
-          "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000"
+          "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000 and coalesce(length(\"portal_settings\".\"about_text\"), 0) <= 4000 and coalesce(length(\"portal_settings\".\"welcome_title\"), 0) <= 120 and coalesce(length(\"portal_settings\".\"welcome_text\"), 0) <= 2000 and coalesce(length(\"portal_settings\".\"guidelines\"), 0) <= 4000"
         }
       },
       "isRLSEnabled": false
@@ -17968,7 +18342,7 @@
         },
         "communities_join_group_check": {
           "name": "communities_join_group_check",
-          "value": "\"communities\".\"join_mode\" = 'closed' or (\"communities\".\"kind\" = 'group' and \"communities\".\"course_id\" is null)"
+          "value": "\"communities\".\"join_mode\" = 'closed' or \"communities\".\"course_id\" is null"
         },
         "communities_join_questions_check": {
           "name": "communities_join_questions_check",
@@ -18287,6 +18661,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "after_days": {
+          "name": "after_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opens_on": {
+          "name": "opens_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -18393,6 +18779,10 @@
         "community_course_access_level_check": {
           "name": "community_course_access_level_check",
           "value": "(\"community_course_access\".\"mode\" = 'level') = (\"community_course_access\".\"level\" is not null) and (\"community_course_access\".\"level\" is null or \"community_course_access\".\"level\" between 2 and 9)"
+        },
+        "community_course_access_schedule_check": {
+          "name": "community_course_access_schedule_check",
+          "value": "(\"community_course_access\".\"after_days\" is null or (\"community_course_access\".\"mode\" = 'included' and \"community_course_access\".\"after_days\" between 1 and 365)) and (\"community_course_access\".\"opens_on\" is null or \"community_course_access\".\"mode\" = 'included') and (\"community_course_access\".\"after_days\" is null or \"community_course_access\".\"opens_on\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -20488,6 +20878,13 @@
           "notNull": true,
           "default": true
         },
+        "notify_unlocks": {
+          "name": "notify_unlocks",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "last_reply_email_at": {
           "name": "last_reply_email_at",
           "type": "timestamp with time zone",
@@ -20496,6 +20893,36 @@
         },
         "notifications_seen_at": {
           "name": "notifications_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "onboarded_at": {
+          "name": "onboarded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "welcomed_at": {
+          "name": "welcomed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guidelines_accepted_at": {
+          "name": "guidelines_accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checklist_closed_at": {
+          "name": "checklist_closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_live_call_at": {
+          "name": "first_live_call_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

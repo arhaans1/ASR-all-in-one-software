@@ -1,6 +1,6 @@
 "use server";
 
-import { listPages, savePageContent, type PageContent } from "@asr/core";
+import { deleteGlobalSection, deleteSectionTemplate, listPages, renameGlobalSection, renameSectionTemplate, savePageContent, saveSectionTemplate, type PageContent } from "@asr/core";
 import type { PageNode } from "@asr/core/page-tree/types";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -25,5 +25,40 @@ export async function builderPagesAction(subAccountId: string): Promise<DataResu
     await requireModule(subAccountId, "funnels");
     const list = await asUser((tx) => listPages(tx, subAccountId));
     return list.filter((p) => !p.isHtml).map((p) => ({ id: p.id, title: p.title, slug: p.slug, live: p.publishedAt !== null }));
+  });
+}
+
+export type TemplateItem = { id: string; name: string; label: string; node: PageNode };
+
+/** Saves a part of the page as a template (docs/FUNNELS.md "Saved sections"), as the person (RLS). */
+export async function saveTemplateAction(subAccountId: string, name: string, node: PageNode): Promise<DataResult<TemplateItem>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    const t = await asUser((tx) => saveSectionTemplate(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, name, node));
+    return { id: t.id, name: t.name, label: t.label, node: t.node };
+  });
+}
+
+/** Renames a saved section: a template or a global section (docs/FUNNELS.md "Saved sections"), as the person (RLS). */
+export async function renameSavedAction(subAccountId: string, kind: "global" | "template", id: string, name: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "funnels");
+    await asUser((tx) => (kind === "global" ? renameGlobalSection(tx, subAccountId, id, name) : renameSectionTemplate(tx, subAccountId, id, name)));
+    return null;
+  });
+}
+
+/**
+ * Deletes a saved section, as the person (RLS). A global section's pages keep their copies as their own; returns how
+ * many pages used it (0 for a template, whose copies were never linked).
+ */
+export async function deleteSavedAction(subAccountId: string, kind: "global" | "template", id: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "funnels");
+    return asUser(async (tx) => {
+      if (kind === "global") return deleteGlobalSection(tx, subAccountId, id);
+      await deleteSectionTemplate(tx, subAccountId, id);
+      return 0;
+    });
   });
 }

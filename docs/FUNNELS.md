@@ -86,7 +86,72 @@ published menu with each linked page's current address (only published pages; `b
 and renders exactly as before. Publishing a site, or a page joining or leaving one, marks the account's edge cache.
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
-## Editing the steps (Overview tab)
+In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
+search (name or domain), pages and 30-day views. A website has six tabs:
+
+- **Pages**: a page tree (the site's folders, each with its pages, and the top level; drag a page row onto a folder)
+  and a table of pages (address, an "In menu" switch, status Draft / Live / Unpublished changes, views, updated).
+  Each row has the same quick actions as a funnel step: the pencil changes the address inline (the old one keeps
+  working with a 308), the gear opens the quick-settings drawer (name, address, search and share details, the page's
+  own code, where its forms send people; `savePageQuickSettings`), open the live page (off until it's published;
+  Preview shows the draft), edit and preview in a new tab, copy the address, and a menu: publish, set as home page,
+  duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
+  (`createWebsitePage`) or adds pages that are in no website and no funnel.
+- **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
+  any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
+  keeps it as a draft; "Save and publish" puts it on every page. That publishes the menu and footer only: a page with its
+  own unpublished edits keeps them, and the toast and the site's header badge say so ("1 page has unpublished changes";
+  "Menu changes not published" when only the menu waits). The menu's draft and published copy are compared as JSON
+  values, not as text, since jsonb reorders keys (`sameJson`).
+- **Stats** (`websiteStats`: views and visitors per day and per page), **Tracking** (the account's dataset and code,
+  and which pages have their own code), **Settings** (name, home page, logo, colour, light or dark, delete) and
+  **Domain** (connect, switch or disconnect one of the account's domains).
+
+Migration 0952 gave every client account that had pages outside funnels a draft "<Business> website" with those pages
+(not A/B test variants), on the domain whose home page is one of them. Its menu is empty and it isn't published, so
+nothing changed for visitors.
+
+## All pages
+
+The Pages & websites item in the sidebar is now **All pages** (`/s/<account>/pages`): every page of the account,
+grouped by the funnel it's a step of (`pageFunnels`), the website it's in (`pageWebsites`), or "Not in a funnel or
+website", with one search over page names, addresses and funnel or website names and a filter (In funnels, In
+websites, Unassigned). A funnel's group says when some of its steps aren't pages ("4 pages of 5 steps (Checkout isn't
+a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). Domains, Tracking, New page and New HTML page stay on this page.
+
+## Steps tab
+
+A funnel's page has the tabs **Steps · Stats · Sales · Tracking · Settings · A/B tests · Publishing** (old links with
+`?tab=overview` open Steps, `?tab=products` opens Sales). The Steps tab (`steps-workspace.tsx`) is two columns:
+
+- **Left: the steps**, numbered and joined by a line, each with its icon, address (or link), the last 30 days' key number
+  (opt-in rate on opt-in, registration and booking pages; sales on sales, order and upsell pages; else views) and a
+  status dot. Drag a card to reorder (the forms' "next step" follows, `syncFunnelFormRedirects`); **+ Add step** at the end.
+- **Right: the selected step's panel.** Clicking a step switches the panel without reloading (the step and sub-tab
+  are kept in the address as `?step=…&panel=…`). The header shows the name (rename with the pencil), status (Draft,
+  Published, Unpublished changes), page type, the full live address (the connected domain's when there is one, with a
+  QR code), **Preview**, **Edit with AI** (W2's builder; "coming soon" until `AI_BUILDER_PATH` in
+  `lib/ai-builder-links.ts` is set), **Edit page**, and **Publish** for a draft page in a live funnel. Sub-tabs:
+  **Overview** (thumbnail, 30-day numbers, address, next step, forms, tracking and A/B status), **Page settings** (name,
+  address, search title and description, share image, hide from search, where the forms send people), **Stats**,
+  **Tracking** (the funnel's Meta dataset, Conversions API token, which automatic events this page sends, and the page's
+  own head / body code) and **A/B test**. Everything is loaded once with the page (`funnelStepDetails`, `funnelStats`).
+
+**Quick actions** sit on every step card and in the panel header: a **pencil** to change the address inline (Enter
+saves, Escape cancels, with a note that the old address keeps working with a 308), a **gear** opening the quick-settings
+drawer (name, address, search and share details, head / body code, and where the page's forms send people; one save,
+`saveFunnelStepSettings`), **open the live page** in a new tab (off, with a tooltip, until the page is published:
+Preview shows the draft), **edit** and **preview** in a new tab, **copy the address**, and a menu with **Duplicate step**,
+**Move to another funnel** (`moveFunnelStepToFunnel`: the step goes to the end of the other funnel with its page,
+address and stats; both funnels' forms are re-pointed), **Move up / down**, and **Remove or delete…** (the page stays
+under Pages, or, with "Delete the page too", it's deleted and its address stops working). Over MCP: `get_funnel_step`,
+`update_funnel_step_settings`, `move_funnel_step_to_funnel`, `delete_funnel_step` (docs/MCP-TOOLS.md).
+
+The **Settings** tab also lists what the funnel created (forms, automations, pipeline, webinar, tags), the Funnel look
+and **Delete funnel**. **Sales** shows the funnel's product, its checkout and offer steps, and each step's 30-day sales
+and revenue; **A/B tests** lists each page step's split test.
+
+## Editing the steps
 
 Admins edit the steps on the funnel page (`funnel-steps.ts`; the same `funnel_steps` RLS as the rest of
 the funnel, so only account admins can write):
@@ -775,7 +840,10 @@ pop-ups load with the page (`loadPageForms`).
 In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
 the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
 **Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was
-opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them.
+opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them. **Preview**
+shows a pop-up over the page in the editor as it stands, unsaved changes included, with sending off (the form doesn't
+submit and its links don't leave the editor; `previewPagePopup` in `components/page/page-popups.tsx`). A form chosen
+since the last save loads once the page is saved.
 
 ## Create in place
 
@@ -805,8 +873,14 @@ In the editor:
 - A button's link (in a section's settings) is a **When clicked** choice: go to a link, open a pop-up (one of the
   page's, a form the account has, or **Create new form**), scroll to a section, or go to another funnel step. A pop-up
   made from a button is wired to that button on the server (call to action, hero and pricing buttons, and on a page
-  tree its button elements; other links choose one of the page's pop-ups).
+  tree its button elements; other links choose one of the page's pop-ups). "Scroll to" links are `#form`, `#booking`,
+  `#checkout`, `#pricing`…: the first section of that type at the page's top level carries the anchor. On a builder page
+  a form, booking calendar or order form placed inside a section has none, so the page's script finds the first one
+  shown (never one in a pop-up) and scrolls to it, on click and on arriving with that `#…` (`scrollFallbackTarget` in
+  `components/page/page-popups.tsx`).
 - Form, booking calendar and order form sections have **Create new form / calendar / product** under their picker.
+  Once one is chosen, a link next to it opens it in a new tab: **Edit form**, **Edit calendar**, or **See checkout**
+  (the product's checkout page).
 
 Each drawer first saves the editor's changes, then the server creates the record, puts it in the page's draft and
 the editor reloads with it (`apps/web/src/components/page-embeds/actions.ts`, as the signed-in person: RLS applies).
@@ -828,7 +902,7 @@ The AI connector uses `set_page_fonts` (`heading_font`, `body_font`; null clears
 
 ## Funnel look
 
-A funnel's **Overview** tab (admins) has a **Funnel look** card: brand colour, Light / Dark, Modern / Classic and the
+A funnel's **Settings** tab (admins) has a **Funnel look** card: brand colour, Light / Dark, Modern / Classic and the
 Google fonts for headings and text. **Apply to all pages** sets them on every section page of the funnel at once, as
 GHL's funnel-wide settings do, so the opt-in, sales, checkout and thank-you pages match. It changes the drafts;
 **Publish funnel** makes them live. Website (HTML) pages keep their own look, and the card says how many there are.
@@ -1135,9 +1209,10 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
 
 ### The builder (editor)
 
-`apps/web/src/app/s/[subAccountId]/pages/[pageId]/builder/`. It opens instead of the classic section editor when
-`PAGE_BUILDER` is `all` or lists the client account's id (comma-separated); `?builder=new` / `?builder=classic` choose
-for one visit, and both editors link to each other. A page is saved as content v2 on its first change in the builder.
+`apps/web/src/app/s/[subAccountId]/pages/[pageId]/builder/`. It is the page editor; the classic section editor is still
+there (More → Classic editor, or `?builder=classic`), and links back. `PAGE_BUILDER` set to `off` gives everyone the
+classic editor, or to client account ids (comma-separated) gives only those the builder; `?builder=new` opens the
+builder for one visit either way (the e2e run sets `off`, so the older specs keep the classic editor). A page is saved as content v2 on its first change in the builder.
 
 - **Top bar:** back to Pages, the page switcher, Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
   breakpoints apply), zoom (Fit, 50–125 %), Undo / Redo, "Saved · just now", History (page versions), Preview, Save,
@@ -1163,6 +1238,20 @@ for one visit, and both editors link to each other. A page is saved as content v
   keep 100 steps (typing in one field is one step). Ctrl/Cmd+Z, Shift+Z or Y, Ctrl/Cmd+D duplicate, Delete removes,
   Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Esc selects the part around it,
   Ctrl/Cmd+S saves.
+
+### Saved sections
+
+Saved parts of pages live in `global_sections`, with `kind`: `global` (a global section, above: every page holds a
+linked copy that changes with it) or `template` (a saved section: any page-tree node, from a whole section down to a
+row, column, element or block, kept under a name and copied onto pages with new ids; copies are the page's own, so
+nothing syncs). In the builder, a part's Advanced tab has **Save as template** and, for ready-made blocks, **Make
+global** (a global block shows **Detach** instead); the Saved panel lists both kinds, to drag onto the page or click to
+add, with **Rename** (the pencil, or right-click) and **Delete** (asks first) on each. Deleting a template leaves its
+copies alone; deleting a global section makes every page's copy its own section (this page's too, at once). Templates
+are checked like a page's tree when saved and when read, and lose links to global sections. The global section
+functions only touch `kind = 'global'` rows and the template ones only templates. MCP: `save_section_template`,
+`list_section_templates`, `rename_section_template`, `delete_section_template`, `insert_node` with `template_id`
+(`packages/core/src/global-sections.ts`).
 
 ## Speed (edge cache)
 

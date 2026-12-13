@@ -26,6 +26,38 @@ type PopupApi = {
 export const PopupContext = createContext<PopupApi>({ open: () => {}, has: () => false, enabled: false });
 export const usePopup = () => useContext(PopupContext);
 
+const PREVIEW_EVENT = "asr:popup-preview";
+
+/**
+ * The editor's Pop-ups panel: shows a pop-up as it stands (unsaved changes included) over the page in the editor, with
+ * sending off. False when there's no editor page to show it on, or its form hasn't loaded yet (save the page first).
+ */
+export function previewPagePopup(popup: PagePopupEntry): boolean {
+  return !window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: popup, cancelable: true }));
+}
+
+/**
+ * Where a button's "Scroll to…" goes when the page has no element with that id: on builder pages a form, booking
+ * calendar or order form placed inside a section (not at the page's top level) has no "#form" / "#booking" /
+ * "#checkout" anchor of its own, so find the block by what it shows. Never one inside an open pop-up.
+ */
+const SCROLL_FALLBACK: Record<string, string> = {
+  form: "form[data-form-id], [data-form-id][role=status]",
+  booking: "[data-booking-widget]",
+  checkout: "#order",
+};
+
+export function scrollFallbackTarget(id: string, doc: Document = document): HTMLElement | null {
+  const selector = SCROLL_FALLBACK[id];
+  if (!selector || doc.getElementById(id)) return null;
+  const found = [...doc.querySelectorAll<HTMLElement>(selector)].find((el) => !el.closest("[role=dialog]"));
+  // The block's own band (with its heading), not just the form inside it.
+  return (found?.closest<HTMLElement>("section") ?? found) || null;
+}
+
+const scrollToBlock = (el: HTMLElement) =>
+  el.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+
 /** A pop-up a visitor can open: a form pop-up whose form loaded, or a message pop-up. */
 const usable = (p: PagePopupEntry, forms: Record<string, PublicFormData | undefined>) => (p.formId ? Boolean(forms[p.formId]) : Boolean(p.message?.heading || p.message?.body));
 
@@ -90,12 +122,63 @@ export function PopupProvider({
     return () => document.removeEventListener("click", onClick);
   }, [ids]);
 
+  // "Scroll to the form / booking / order form" links whose block has no anchor (scrollFallbackTarget), and arriving
+  // on "…#form" for one.
+  useEffect(() => {
+    if (editing) return;
+    // Forms and the calendar load in their own chunk, so look again a moment later.
+    const fromHash = window.location.hash.slice(1);
+    let found = !fromHash;
+    const timers = [0, 800].map((ms) =>
+      setTimeout(() => {
+        if (found || window.location.hash.slice(1) !== fromHash) return;
+        const el = scrollFallbackTarget(fromHash);
+        if (el) {
+          found = true;
+          scrollToBlock(el);
+        }
+      }, ms),
+    );
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const href = (e.target as Element | null)?.closest?.("a[href]")?.getAttribute("href") ?? "";
+      if (!/^#[a-z]+$/.test(href)) return;
+      const el = scrollFallbackTarget(href.slice(1));
+      if (!el) return;
+      e.preventDefault();
+      history.pushState(null, "", href);
+      scrollToBlock(el);
+    };
+    document.addEventListener("click", onClick);
+    return () => {
+      timers.forEach(clearTimeout);
+      document.removeEventListener("click", onClick);
+    };
+  }, [editing]);
+
   const sent = (p: PagePopupEntry) => {
     try {
       localStorage.setItem(`${popupStorageKey(p)}_sent`, "1");
     } catch {}
   };
   const current = live.find((p) => p.id === shownId) ?? null;
+
+  // In the editor: the Pop-ups panel's Preview (previewPagePopup). Accepted (preventDefault) only when it can show.
+  const [previewing, setPreviewing] = useState<PagePopupEntry | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  useEffect(() => {
+    if (!editing) return;
+    const onPreview = (e: Event) => {
+      const p = (e as CustomEvent<PagePopupEntry>).detail;
+      if (!p || !usable(p, forms)) return;
+      e.preventDefault();
+      void loadPopupDialog();
+      setPreviewing(p);
+      setPreviewOpen(true);
+    };
+    window.addEventListener(PREVIEW_EVENT, onPreview);
+    return () => window.removeEventListener(PREVIEW_EVENT, onPreview);
+  }, [editing, forms]);
 
   return (
     <PopupContext.Provider value={{ open: (id) => (has(id) ? show(id ?? MAIN_POPUP_ID) : undefined), has, enabled: has(MAIN_POPUP_ID) }}>
@@ -111,6 +194,19 @@ export function PopupProvider({
           pageLook={pageLook}
           returnFocus={returnFocus}
           onSent={() => sent(current)}
+        />
+      ) : null}
+      {previewing ? (
+        <PopupDialog
+          open={previewOpen}
+          setOpen={setPreviewOpen}
+          popup={previewing}
+          form={previewing.formId ? forms[previewing.formId] : undefined}
+          color={color}
+          pageLook={pageLook}
+          returnFocus={returnFocus}
+          onSent={() => {}}
+          preview
         />
       ) : null}
     </PopupContext.Provider>

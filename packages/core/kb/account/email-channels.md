@@ -131,9 +131,16 @@ How it works once connected:
 
 ## Use it from AI apps (MCP)
 
-There are no MCP tools for email settings, domains or mailboxes; set those up in the app. Related tools:
+Connecting your own SMTP or mailbox needs its password, so that stays in the app. These tools cover the rest:
+- `get_email_settings`, `update_email_settings`: the from address, sender name, reply-to and postal address.
+- `add_email_domain`, `verify_email_domain`, `remove_email_domain`: your own sending domains and their DNS records.
+- `update_email_reply_settings`: whether replies come back into Conversations, a forwarding copy, and new contacts from replies.
+- `send_test_email`: one test email with the saved settings.
+- `get_messaging_channels`: which channels are connected and working.
+- `disconnect_channel`: disconnect your SMTP (`email`), mailbox (`imap`) or website chat (`chat`).
 - `send_message` with `channel: "email"` sends an email from a contact's thread.
 - `get_email_report`: sent, delivered, opened, clicked, bounced, failed and unsubscribed over 7, 30 or 90 days.
+- `get_email_events`: each email with its opens, clicks and bounces, for one contact, broadcast or automation.
 
 ## Troubleshooting
 
