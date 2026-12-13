@@ -86,6 +86,35 @@ published menu with each linked page's current address (only published pages; `b
 and renders exactly as before. Publishing a site, or a page joining or leaving one, marks the account's edge cache.
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
+In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
+search (name or domain), pages and 30-day views. A website has six tabs:
+
+- **Pages**: a page tree (the site's folders, each with its pages, and the top level; drag a page row onto a folder)
+  and a table of pages (address, an "In menu" switch, status Draft / Live / Unpublished changes, views, updated).
+  Each row has the same quick actions as a funnel step: the pencil changes the address inline (the old one keeps
+  working with a 308), the gear opens the quick-settings drawer (name, address, search and share details, the page's
+  own code, where its forms send people; `savePageQuickSettings`), open the live page (off until it's published;
+  Preview shows the draft), edit and preview in a new tab, copy the address, and a menu: publish, set as home page,
+  duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
+  (`createWebsitePage`) or adds pages that are in no website and no funnel.
+- **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
+  any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
+  keeps it as a draft; "Save and publish" puts it on every page.
+- **Stats** (`websiteStats`: views and visitors per day and per page), **Tracking** (the account's dataset and code,
+  and which pages have their own code), **Settings** (name, home page, logo, colour, light or dark, delete) and
+  **Domain** (connect, switch or disconnect one of the account's domains).
+
+Migration 0952 gave every client account that had pages outside funnels a draft "<Business> website" with those pages
+(not A/B test variants), on the domain whose home page is one of them. Its menu is empty and it isn't published, so
+nothing changed for visitors.
+
+## All pages
+
+The Pages & websites item in the sidebar is now **All pages** (`/s/<account>/pages`): every page of the account,
+grouped by the funnel it's a step of (`pageFunnels`), the website it's in (`pageWebsites`), or "Not in a funnel or
+website", with one search over page names, addresses and funnel or website names and a filter (In funnels, In
+websites, Unassigned). Domains, Tracking, New page and New HTML page stay on this page.
+
 ## Steps tab
 
 A funnel's page has the tabs **Steps · Stats · Sales · Tracking · Settings · A/B tests · Publishing** (old links with

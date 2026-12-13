@@ -13,6 +13,9 @@ import {
   removeFunnelStep,
   saveFunnelStepSettings,
   createWebsite,
+  createWebsitePage,
+  savePageQuickSettings,
+  websiteStats,
   deleteFolder,
   deleteWebsite,
   FOLDER_KINDS,
@@ -210,6 +213,8 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
         });
         return getWebsite(tx, sub, website_id);
       });
+      // The domain and home page are live at once (the domain's root opens the home page).
+      if (domain_id !== undefined || home_page_id !== undefined) purgeAccountPages(sub);
       return websiteOut(sub, w!);
     },
   );
@@ -225,6 +230,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
         await addPagesToWebsite(tx, sub, website_id, page_ids, { folderId: folder_id ?? null, inMenu: in_menu, menuParentId: menu_parent_id ?? null });
         return getWebsite(tx, sub, website_id);
       });
+      purgeAccountPages(sub);
       return websiteOut(sub, w!);
     },
   );
@@ -236,6 +242,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, website_id, page_id }) => {
       const a = await account(sub_account_id);
       await ctx.as((tx) => removePageFromWebsite(tx, a.scope.subAccountId, website_id, page_id));
+      purgeAccountPages(a.scope.subAccountId);
       return { removed: true };
     },
   );
@@ -271,9 +278,12 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       if (unpublish) {
         await ctx.as((tx) => unpublishWebsite(tx, sub, website_id));
+        purgeAccountPages(sub);
         return { status: "draft" };
       }
       const r = await ctx.as((tx) => publishWebsite(tx, sub, website_id, { pages }));
+      // Every page of the site shows the menu and footer.
+      purgeAccountPages(sub);
       return { status: "published", pagesPublished: r.published, url: websiteUrl(sub, website_id) };
     },
   );
@@ -285,6 +295,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, website_id }) => {
       const a = await account(sub_account_id);
       await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id));
+      purgeAccountPages(a.scope.subAccountId);
       return { deleted: true };
     },
     { destructive: true },
@@ -398,4 +409,55 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     },
     { destructive: true },
   );
+
+  // Website pages' quick actions (the Pages tab of a website, docs/FUNNELS.md "Websites").
+  tool(
+    "create_website_page",
+    "Add a new blank page (brand kit colour and font, a draft) to a website, optionally in one of its page folders and in its menu (in_menu, default true; under the menu item menu_parent_id from get_website for a sub-item, e.g. \"1:1 Coaching\" under \"Programs\"). Fill it with the page tools, then publish_website or publish_page.",
+    { ...subArg, website_id: z.uuid(), title: z.string().min(1).max(120), slug: z.string().max(64).optional().describe("Web address; made from the title when left out"), folder_id: z.uuid().nullable().optional(), in_menu: z.boolean().default(true), menu_parent_id: z.string().max(40).optional() },
+    async ({ sub_account_id, website_id, title, slug, folder_id, in_menu, menu_parent_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const page = await ctx.as((tx) => createWebsitePage(tx, a.scope, website_id, { title, slug, folderId: folder_id ?? null, inMenu: in_menu, menuParentId: menu_parent_id ?? null }));
+      return { id: page.id, slug: page.slug, editUrl: `${ctx.origin}/s/${sub}/pages/${page.id}`, websiteUrl: websiteUrl(sub, website_id) };
+    },
+  );
+
+  tool(
+    "update_page_settings",
+    "A page's quick settings in one save, like the gear on a website's page rows: title, slug (the old address keeps working with a 308 redirect; a funnel step's address is changed with update_funnel_step_settings instead), seo_title, seo_description, seo_image (https, null removes), noindex, and the page's own head_code / body_code (needs the custom code permission). Only what you pass changes; search, share and code go live when the page is published.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      title: z.string().min(1).max(120).optional(),
+      slug: z.string().min(1).max(64).optional(),
+      seo_title: z.string().max(200).optional(),
+      seo_description: z.string().max(500).optional(),
+      seo_image: z.string().max(2000).nullable().optional(),
+      noindex: z.boolean().optional(),
+      head_code: z.string().optional(),
+      body_code: z.string().optional(),
+    },
+    async ({ sub_account_id, page_id, title, slug, seo_title, seo_description, seo_image, noindex, head_code, body_code }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) =>
+        savePageQuickSettings(tx, sub, page_id, { title, slug, seoTitle: seo_title, seoDescription: seo_description, seoImage: seo_image, noindex, headCode: head_code, bodyCode: body_code }),
+      );
+      if (r.changed.includes("address") || r.changed.includes("name")) purgeAccountPages(sub);
+      return { changed: r.changed, oldAddressRedirects: r.previousSlug ? `/${r.previousSlug}` : null };
+    },
+  );
+
+  tool(
+    "get_website_stats",
+    "A website's views and unique visitors over the last days (default 30, the account's time zone): totals, per day and per page.",
+    { ...subArg, website_id: z.uuid(), days: z.number().int().min(1).max(365).default(30) },
+    async ({ sub_account_id, website_id, days }) => {
+      const a = await account(sub_account_id);
+      return ctx.as((tx) => websiteStats(tx, a.scope.subAccountId, website_id, days));
+    },
+    { readOnly: true },
+  );
+
 }

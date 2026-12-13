@@ -918,6 +918,9 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
+| `create_website_page` | A new blank draft page (brand kit colour and font) in a website: `title`, optional `slug`, `folder_id`, `in_menu` (default true), `menu_parent_id` (a sub-item). |
+| `update_page_settings` | A page's quick settings (the gear on a website's page rows): `title`, `slug` (the old address 308-redirects; funnel steps use `update_funnel_step_settings`), `seo_title`, `seo_description`, `seo_image`, `noindex`, `head_code` / `body_code` (custom code permission). Returns what changed. |
+| `get_website_stats` | Views and unique visitors of a website's pages over `days` (default 30): totals, per day and per page. |
 
 Funnel steps' quick actions (the step cards and step panel on a funnel's Steps tab; admins change, everyone with Pages &
 funnels reads). Renaming, the address and reordering also work through `update_funnel_step`; duplicate with

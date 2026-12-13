@@ -650,30 +650,9 @@ export async function saveFunnelStepSettings(tx: UserTx, subAccountId: string, f
       changed.push("address");
     }
   }
-  const touchesPage = [input.seoTitle, input.seoDescription, input.seoImage, input.noindex, input.headCode, input.bodyCode].some((v) => v !== undefined);
-  if (touchesPage) {
+  if (pageSettingsTouched(input)) {
     if (!step.pageId) throw new UserFacingError("This step isn't a page: it has no search details or page code.");
-    const [p] = await tx
-      .select({ seo: sql<Record<string, unknown> | null>`${pages.content} -> 'seo'`, headCode: sql<string | null>`${pages.content} ->> 'headCode'`, bodyCode: sql<string | null>`${pages.content} ->> 'bodyCode'` })
-      .from(pages)
-      .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, step.pageId)));
-    if (!p) throw new UserFacingError("That page no longer exists.");
-    const seo = (p.seo ?? {}) as { title?: string; description?: string; image?: string; noindex?: boolean };
-    const seoPatch: { title?: string; description?: string; image?: string | null; noindex?: boolean } = {};
-    if (input.seoTitle !== undefined && input.seoTitle.trim() !== (seo.title ?? "")) seoPatch.title = input.seoTitle;
-    if (input.seoDescription !== undefined && input.seoDescription.trim() !== (seo.description ?? "")) seoPatch.description = input.seoDescription;
-    if (input.seoImage !== undefined && (input.seoImage ?? "").trim() !== (seo.image ?? "")) seoPatch.image = input.seoImage;
-    if (input.noindex !== undefined && input.noindex !== (seo.noindex === true)) seoPatch.noindex = input.noindex;
-    if (Object.keys(seoPatch).length) {
-      await setPageSeo(tx, subAccountId, step.pageId, seoPatch);
-      changed.push("seo");
-    }
-    const head = input.headCode ?? p.headCode ?? "";
-    const body = input.bodyCode ?? p.bodyCode ?? "";
-    if (head !== (p.headCode ?? "") || body !== (p.bodyCode ?? "")) {
-      await savePageTrackingCode(tx, subAccountId, step.pageId, { headCode: head, bodyCode: body });
-      changed.push("code");
-    }
+    changed.push(...(await savePageSeoAndCode(tx, subAccountId, step.pageId, input)));
   }
   return { changed, previousSlug };
 }
@@ -711,4 +690,44 @@ export async function moveFunnelStepToFunnel(tx: UserTx, subAccountId: string, f
   } catch (error) {
     rethrow(error);
   }
+}
+
+/** Whether a quick-settings save touches the page's search details or code. */
+export function pageSettingsTouched(input: { seoTitle?: unknown; seoDescription?: unknown; seoImage?: unknown; noindex?: unknown; headCode?: unknown; bodyCode?: unknown }) {
+  return [input.seoTitle, input.seoDescription, input.seoImage, input.noindex, input.headCode, input.bodyCode].some((v) => v !== undefined);
+}
+
+/**
+ * Saves a page's search and share details and its own head / body code from a quick-settings drawer, leaving unchanged
+ * values alone (so someone without the custom code permission can still save the rest). Returns what changed: "seo", "code".
+ */
+export async function savePageSeoAndCode(
+  tx: UserTx,
+  subAccountId: string,
+  pageId: string,
+  input: { seoTitle?: string; seoDescription?: string; seoImage?: string | null; noindex?: boolean; headCode?: string; bodyCode?: string },
+): Promise<string[]> {
+  const changed: string[] = [];
+  const [p] = await tx
+    .select({ seo: sql<Record<string, unknown> | null>`${pages.content} -> 'seo'`, headCode: sql<string | null>`${pages.content} ->> 'headCode'`, bodyCode: sql<string | null>`${pages.content} ->> 'bodyCode'` })
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  if (!p) throw new UserFacingError("That page no longer exists.");
+  const seo = (p.seo ?? {}) as { title?: string; description?: string; image?: string; noindex?: boolean };
+  const seoPatch: { title?: string; description?: string; image?: string | null; noindex?: boolean } = {};
+  if (input.seoTitle !== undefined && input.seoTitle.trim() !== (seo.title ?? "")) seoPatch.title = input.seoTitle;
+  if (input.seoDescription !== undefined && input.seoDescription.trim() !== (seo.description ?? "")) seoPatch.description = input.seoDescription;
+  if (input.seoImage !== undefined && (input.seoImage ?? "").trim() !== (seo.image ?? "")) seoPatch.image = input.seoImage;
+  if (input.noindex !== undefined && input.noindex !== (seo.noindex === true)) seoPatch.noindex = input.noindex;
+  if (Object.keys(seoPatch).length) {
+    await setPageSeo(tx, subAccountId, pageId, seoPatch);
+    changed.push("seo");
+  }
+  const head = input.headCode ?? p.headCode ?? "";
+  const body = input.bodyCode ?? p.bodyCode ?? "";
+  if (head !== (p.headCode ?? "") || body !== (p.bodyCode ?? "")) {
+    await savePageTrackingCode(tx, subAccountId, pageId, { headCode: head, bodyCode: body });
+    changed.push("code");
+  }
+  return changed;
 }
